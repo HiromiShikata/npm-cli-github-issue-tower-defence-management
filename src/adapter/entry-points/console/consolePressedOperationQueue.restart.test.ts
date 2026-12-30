@@ -596,4 +596,80 @@ describe('accepted operation restart recovery', () => {
     })));
   });
 
+  const project = {
+    id: 'project-id', url: 'https://github.com/orgs/owner/projects/1',
+    status: { fieldId: 'status-field', statuses: [{ id: 'status-new', name: 'Ready' }] },
+    story: { fieldId: 'story-field', stories: [{ id: 'story-new', name: 'Story', color: 'RED' }] },
+    nextActionDate: { fieldId: 'date-field' },
+    nextActionHour: { fieldId: 'hour-field', options: [{ id: 'hour-new', name: '9' }] },
+    dependedIssueUrlSeparatedByComma: { fieldId: 'dep-field' },
+    agent: { fieldId: 'agent-field', options: [{ id: 'agent-new', name: 'developer' }] },
+  };
+  const projectIssue = {
+    ...issue, itemId: 'item-id', status: 'Ready', story: 'Story', storyOptionId: 'story-new',
+    nextActionDate: new Date('2026-01-02T00:00:00.000Z'), nextActionHour: 9,
+    dependedIssueUrls: ['https://github.com/owner/repo/issues/2'], agent: 'developer', agentOptionId: 'agent-new',
+  };
+  const oldProjectIssue = {
+    ...projectIssue, status: 'Todo', story: 'Old', storyOptionId: 'story-old',
+    nextActionDate: null, nextActionHour: null, dependedIssueUrls: [], agent: null, agentOptionId: null,
+  };
+  const dependencyUrl = 'https://github.com/owner/repo/issues/2';
+  it.each([
+    { method: 'addIssueToProject', args: [project, issueUrl], readMethod: 'get', applied: projectIssue, absent: null },
+    { method: 'removeIssueFromProject', args: [project, issueUrl], readMethod: 'get', applied: null, absent: projectIssue },
+    { method: 'clearProjectField', args: [project, 'dep-field', projectIssue], readMethod: 'get', applied: oldProjectIssue, absent: projectIssue },
+    { method: 'replaceDependedIssueUrlField', args: [project, projectIssue, dependencyUrl], readMethod: 'get', applied: projectIssue, absent: oldProjectIssue },
+    { method: 'setDependedIssueUrl', args: [issueUrl, project, dependencyUrl], readMethod: 'get', applied: projectIssue, absent: oldProjectIssue },
+    { method: 'setIssueAgentField', args: [issueUrl, project, 'agent-new'], readMethod: 'get', applied: projectIssue, absent: oldProjectIssue },
+    { method: 'updateNextActionDate', args: [issueUrl, project, new Date('2026-01-02T00:00:00.000Z'), 'item-id'], readMethod: 'get', applied: projectIssue, absent: oldProjectIssue },
+    { method: 'updateNextActionHour', args: [project, projectIssue, 9], readMethod: 'get', applied: projectIssue, absent: oldProjectIssue },
+    { method: 'updateStatus', args: [project, projectIssue, 'status-new'], readMethod: 'get', applied: projectIssue, absent: oldProjectIssue },
+    { method: 'updateStory', args: [project, projectIssue, 'story-new'], readMethod: 'get', applied: projectIssue, absent: oldProjectIssue },
+    { method: 'updateStoryByProjectItemId', args: [project, 'item-id', 'story-new'], readMethod: 'get', applied: projectIssue, absent: oldProjectIssue },
+    { method: 'updateStoryOptionColor', args: [project, 'story-new', 'RED'], readMethod: 'getAllIssues', applied: { issues: [], project, cacheUsed: false }, absent: { issues: [], project: { ...project, story: { ...project.story, stories: [{ id: 'story-new', name: 'Story', color: 'BLUE' }] } }, cacheUsed: false } },
+  ])('reconciles interrupted project write $method', async (methodCase) => {
+    const scenarios = methodCase.readMethod ? ['applied', 'absent', 'read error'] : ['read error'];
+    const outcomes = [];
+    for (const scenario of scenarios) {
+      const queue = createFileRateLimitWriteQueue(join(directory, `${methodCase.method}-${scenario}.json`));
+      queue.append({
+        id: 'accepted', method: 'dispatch',
+        args: [{ requestPath: '/api/state', body, acceptedAt: now.toISOString(), completedWrites: [],
+          attemptedWrites: [{ method: methodCase.method, argsJson: JSON.stringify(methodCase.args), attemptedAt: now.toISOString() }] }],
+        tokenKey: '/api/state', enqueuedAt: now.toISOString(), rateLimitResetAt: null, resendAttempts: 0,
+      });
+      const write = jest.fn(async (..._args: unknown[]) => {});
+      const read = jest.fn(async (..._args: unknown[]) => {
+        if (scenario === 'read error') throw new Error('state unavailable');
+        return scenario === 'applied' ? methodCase.applied : methodCase.absent;
+      });
+      const github: Record<string, (...args: unknown[]) => Promise<unknown>> = {
+        [methodCase.method]: write,
+        getProjectItemById: async () => ({ itemId: 'item-id', projectId: 'project-id', url: issueUrl, isPr: false }),
+      };
+      if (methodCase.readMethod) github[methodCase.readMethod] = read;
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target: github, methodNames: [methodCase.method], tokenKey: issueUrl,
+        queue: createFileRateLimitWriteQueue(join(directory, 'writes.json')), now: () => now, log: () => {},
+      });
+      const restart = () => createConsolePressedOperationQueue({
+        queue, now: () => new Date(now.getTime() + 120000), log: () => {},
+        dispatch: async () => ({ statusCode: 200, body: await wrapped[methodCase.method](...methodCase.args) }),
+      });
+      await restart().resend();
+      if (scenario === 'read error') await restart().resend();
+      const unwritten = listConsoleUnwrittenOperations({
+        pressed: queue, writes: createFileRateLimitWriteQueue(join(directory, 'writes.json')),
+        running: [], nowMs: now.getTime() + 120000,
+      });
+      outcomes.push({ scenario, writes: write.mock.calls.length, remaining: queue.list().length,
+        failed: unwritten.some((entry) => entry.id === 'accepted' && entry.failed === true) });
+    }
+    expect(outcomes).toEqual(scenarios.map((scenario) => ({
+      scenario, writes: scenario === 'absent' ? 1 : 0,
+      remaining: scenario === 'read error' ? 1 : 0, failed: scenario === 'read error',
+    })));
+  });
+
 });
