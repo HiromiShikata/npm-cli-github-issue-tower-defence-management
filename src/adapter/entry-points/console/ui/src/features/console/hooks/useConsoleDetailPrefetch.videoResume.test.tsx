@@ -8,6 +8,7 @@ import type { ConsoleCaches } from './useConsoleCaches';
 
 const imageSource = 'https://github.com/user-attachments/assets/image-1';
 const videoSource = 'https://github.com/user-attachments/assets/video-1';
+const itemBody = `![image](${imageSource})\n${imageSource}\n${videoSource}`;
 
 const mediaSourceOf = (url: string): string | null =>
   new URL(url, 'http://localhost').searchParams.get('url');
@@ -68,15 +69,21 @@ const jsonResponse = (body: unknown): Response =>
     blob: async () => new Blob(),
   }) as unknown as Response;
 
-const videoResponse = (bytes: Uint8Array, signal?: AbortSignal): Response => {
+const videoResponse = (
+  bytes: Uint8Array,
+  signal?: AbortSignal,
+  status = 200,
+  contentRange?: string,
+): Response => {
   let read = false;
   return {
     ok: true,
-    status: 200,
+    status,
     headers: {
       get: (name: string) => {
         if (name === 'content-type') return 'video/mp4';
         if (name === 'content-length') return String(bytes.byteLength);
+        if (name === 'content-range') return contentRange ?? null;
         return null;
       },
     },
@@ -143,7 +150,9 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+    window.localStorage.clear();
     jest.restoreAllMocks();
+    jest.resetModules();
   });
 
   it('requests and stores a video again after its failed run and a return to the task', async () => {
@@ -152,21 +161,24 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
     const taskA = makeItem(1);
     const taskB = makeItem(2);
     let allowVideo = false;
+    let successfulVideoResponses = 0;
     const mediaRequests: string[] = [];
     const imageRequests: string[] = [];
     global.fetch = jest.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         if (url.startsWith('/api/itembody'))
-          return jsonResponse({ body: `${imageSource}\n${videoSource}` });
+          return jsonResponse({ body: itemBody });
         if (url.startsWith('/api/comments'))
           return jsonResponse({ comments: [] });
         if (url.startsWith('/api/issuetitle')) return jsonResponse({});
         if (url.startsWith('/api/attachment-kind'))
           return jsonResponse({
-            kind: url.includes(encodeURIComponent(videoSource))
-              ? 'video'
-              : 'image',
+            kind:
+              new URL(url, 'http://localhost').searchParams.get('url') ===
+              videoSource
+                ? 'video'
+                : 'image',
           });
         if (url.startsWith('/api/img')) {
           imageRequests.push(url);
@@ -177,7 +189,15 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
             `${url}|${init?.headers === undefined ? '' : JSON.stringify(init.headers)}`,
           );
           if (!allowVideo) return { ok: false, status: 503 } as Response;
-          return videoResponse(new Uint8Array([1, 2, 3]));
+          successfulVideoResponses += 1;
+          return successfulVideoResponses === 1
+            ? videoResponse(new Uint8Array([1]), undefined, 206, 'bytes 0-0/3')
+            : videoResponse(
+                new Uint8Array([2, 3]),
+                undefined,
+                206,
+                'bytes 1-2/3',
+              );
         }
         return jsonResponse({});
       },
@@ -192,6 +212,9 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
       { initialProps: { selectedItem: taskA } },
     );
     await flushMicrotasks();
+    expect(imageRequests).toHaveLength(1);
+    expect(imageRequests[0]).toContain(encodeURIComponent(imageSource));
+    expect(mediaRequests).toHaveLength(1);
     allowVideo = true;
     const { rerender } = renderHook(
       ({ selectedItem }) =>
@@ -201,8 +224,7 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
     rerender({ selectedItem: taskA });
     await flushMicrotasks();
 
-    expect(imageRequests).toHaveLength(1);
-    expect(mediaRequests.length).toBeGreaterThanOrEqual(2);
+    expect(mediaRequests).toHaveLength(3);
     expect(
       [...stored.keys()].some(
         (key) => key.startsWith('/api/media?url=') && key.includes('video-1'),
@@ -220,15 +242,25 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
       releaseVideo = resolve;
     });
     const mediaRequests: string[] = [];
+    const imageRequests: string[] = [];
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.startsWith('/api/itembody'))
-        return jsonResponse({ body: `${imageSource}\n${videoSource}` });
+        return jsonResponse({ body: itemBody });
       if (url.startsWith('/api/comments'))
         return jsonResponse({ comments: [] });
       if (url.startsWith('/api/attachment-kind'))
-        return jsonResponse({ kind: 'video' });
-      if (url.startsWith('/api/img')) return jsonResponse({});
+        return jsonResponse({
+          kind:
+            new URL(url, 'http://localhost').searchParams.get('url') ===
+            videoSource
+              ? 'video'
+              : 'image',
+        });
+      if (url.startsWith('/api/img')) {
+        imageRequests.push(url);
+        return jsonResponse({});
+      }
       if (url.startsWith('/api/media') && mediaSourceOf(url) === videoSource) {
         mediaRequests.push(url);
         await videoStarted;
@@ -245,6 +277,8 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
       { initialProps: { selectedItem: taskA } },
     );
     await flushMicrotasks();
+    expect(imageRequests).toHaveLength(1);
+    expect(imageRequests[0]).toContain(encodeURIComponent(imageSource));
     rerender({ selectedItem: taskB });
     rerender({ selectedItem: taskA });
     await flushMicrotasks();
@@ -259,15 +293,25 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
     const taskA = makeItem(1);
     const taskB = makeItem(2);
     const mediaRequests: string[] = [];
+    const imageRequests: string[] = [];
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.startsWith('/api/itembody'))
-        return jsonResponse({ body: `${imageSource}\n${videoSource}` });
+        return jsonResponse({ body: itemBody });
       if (url.startsWith('/api/comments'))
         return jsonResponse({ comments: [] });
       if (url.startsWith('/api/attachment-kind'))
-        return jsonResponse({ kind: 'video' });
-      if (url.startsWith('/api/img')) return new Promise<Response>(() => {});
+        return jsonResponse({
+          kind:
+            new URL(url, 'http://localhost').searchParams.get('url') ===
+            videoSource
+              ? 'video'
+              : 'image',
+        });
+      if (url.startsWith('/api/img')) {
+        imageRequests.push(url);
+        return new Promise<Response>(() => {});
+      }
       if (url.startsWith('/api/media') && mediaSourceOf(url) === videoSource) {
         mediaRequests.push(url);
         return videoResponse(new Uint8Array([1]));
@@ -284,6 +328,8 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
     );
     await flushMicrotasks();
 
+    expect(imageRequests).toHaveLength(1);
+    expect(imageRequests[0]).toContain(encodeURIComponent(imageSource));
     expect(
       mediaRequests.filter((url) =>
         url.includes(encodeURIComponent(videoSource)),
