@@ -607,4 +607,58 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
       });
     }
   });
+
+  it('keeps the starting Awaiting Workspace status and patches the console after a send-back', async () => {
+    const patchIssueTabTransition = useCaseWithConsoleTabs();
+    mockIssueRepository.get.mockResolvedValue(
+      createMockIssue({ status: 'Awaiting Workspace' }),
+    );
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      agentReport(),
+      agentSendBack(),
+    ]);
+
+    await runFinish();
+
+    expect(writtenStatusIds()).toEqual([]);
+    expect(patchIssueTabTransition).toHaveBeenCalledTimes(1);
+    expect(patchIssueTabTransition.mock.calls[0][0].status).toBe(
+      'Awaiting Workspace',
+    );
+  });
+
+  it('patches Awaiting Workspace when the fresh Status changes during a send-back', async () => {
+    const patchIssueTabTransition = useCaseWithConsoleTabs();
+    mockIssueRepository.get
+      .mockResolvedValueOnce(createMockIssue())
+      .mockResolvedValueOnce(createMockIssue({ status: 'Awaiting Workspace' }));
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      agentReport(),
+      agentSendBack(),
+    ]);
+
+    await runFinish();
+
+    expect(writtenStatusIds()).toEqual([]);
+    expect(patchIssueTabTransition).toHaveBeenCalledTimes(1);
+    expect(patchIssueTabTransition.mock.calls[0][0].status).toBe(
+      'Awaiting Workspace',
+    );
+  });
+
+  it('does not write or patch when the fresh Status changes to another status during a send-back', async () => {
+    const patchIssueTabTransition = useCaseWithConsoleTabs();
+    mockIssueRepository.get
+      .mockResolvedValueOnce(createMockIssue())
+      .mockResolvedValueOnce(createMockIssue({ status: 'Failed Preparation' }));
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      agentReport(),
+      agentSendBack(),
+    ]);
+
+    await runFinish();
+
+    expect(writtenStatusIds()).toEqual([]);
+    expect(patchIssueTabTransition).not.toHaveBeenCalled();
+  });
 });

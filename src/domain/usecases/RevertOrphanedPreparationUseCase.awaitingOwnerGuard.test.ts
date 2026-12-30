@@ -380,4 +380,48 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
       mockIssueRepository.updateStatus.mock.calls.map((call) => call[2]),
     ).toEqual([AWAITING_OWNER_ID]);
   });
+
+  it('does not write a closed orphaned issue when its fresh Status is not Preparation', async () => {
+    const closedIssue = issue({ isClosed: true, state: 'CLOSED' });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [closedIssue],
+      cacheUsed: false,
+    });
+    mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
+      new Error('comments unavailable'),
+    );
+    mockIssueRepository.get.mockResolvedValue(
+      issue({ url: closedIssue.url, status: 'Awaiting Workspace' }),
+    );
+
+    await useCase.run({
+      projectUrl: PROJECT_URL,
+      preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+    });
+
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('does not write a closed orphaned issue when its fresh Status read fails', async () => {
+    const closedIssue = issue({ isClosed: true, state: 'CLOSED' });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [closedIssue],
+      cacheUsed: false,
+    });
+    mockIssueCommentRepository.getCommentsFromIssue.mockRejectedValue(
+      new Error('comments unavailable'),
+    );
+    mockIssueRepository.get.mockRejectedValue(new Error('Status unavailable'));
+
+    await useCase.run({
+      projectUrl: PROJECT_URL,
+      preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+      thresholdForAutoReject: 3,
+    });
+
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
 });
