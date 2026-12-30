@@ -21,7 +21,6 @@ type OpenStream = {
   push: (frame: string) => void;
 };
 
-/** A controllable event stream: the test pushes frames and the hook reads them as they arrive. */
 const createStreamServer = () => {
   const opened: OpenStream[] = [];
   let failNext = false;

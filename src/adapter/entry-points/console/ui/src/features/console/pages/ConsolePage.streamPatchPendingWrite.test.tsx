@@ -169,7 +169,6 @@ const listsFull = () => ({
   },
 });
 
-/** A stream the test controls: frames pushed by the test are read by the page as they arrive. */
 const createStream = () => {
   const frames: Array<string | null> = [];
   let wake: (() => void) | null = null;
