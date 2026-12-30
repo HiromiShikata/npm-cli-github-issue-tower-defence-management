@@ -174,6 +174,31 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     );
   };
 
+  const writeSevenDayRejectionCache = (
+    token: string,
+    resetsAt: number,
+  ): void => {
+    const payload = {
+      ts: NOW,
+      headers: {
+        'anthropic-ratelimit-unified-status': 'allowed',
+        'anthropic-ratelimit-unified-5h-status': 'allowed',
+        'anthropic-ratelimit-unified-5h-reset': String(NOW + HOUR),
+        'anthropic-ratelimit-unified-5h-utilization': '0.1',
+        'anthropic-ratelimit-unified-7d-status': 'allowed',
+        'anthropic-ratelimit-unified-7d-reset': String(NOW + DAY),
+        'anthropic-ratelimit-unified-7d-utilization': '0.1',
+      },
+      modelWeeklyLimits: {
+        seven_day: { rejected: true, resetsAt },
+      },
+    };
+    fs.writeFileSync(
+      path.join(cacheDirectory, `${hashToken(token)}.json`),
+      JSON.stringify(payload),
+    );
+  };
+
   it('excludes a token whose fable marker is set even when it is unoccupied', () => {
     writeTokenList([
       { name: 'fable-out', token: 'fake-fable-out' },
@@ -201,6 +226,44 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
       'fable weekly limit exhausted',
     );
   });
+
+  it.each([
+    {
+      description: 'while the seven-day rejection is active',
+      resetsAt: NOW + DAY,
+      expected: 'account-b',
+    },
+    {
+      description: 'after the seven-day rejection has expired',
+      resetsAt: NOW - HOUR,
+      expected: 'account-a',
+    },
+  ])(
+    'selects the correct account $description',
+    ({ resetsAt, expected }) => {
+      writeTokenList([
+        { name: 'account-a', token: 'fake-account-a' },
+        { name: 'account-b', token: 'fake-account-b' },
+      ]);
+      writeSevenDayRejectionCache('fake-account-a', resetsAt);
+      writeCache('fake-account-b', {
+        fiveHourUtilization: 0.1,
+        fiveHourReset: NOW + HOUR,
+        sevenDayUtilization: 0.1,
+        sevenDayReset: NOW + DAY,
+      });
+
+      const output = buildHandler([]).handle({
+        tokenListJsonPath: tokenListPath,
+        cacheDirectory,
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+      });
+
+      expect(output.selectedName).toBe(expected);
+    },
+  );
 
   it('selects the token with fewer live sessions when seven day reset epochs are equal', () => {
     writeTokenList([
