@@ -18,6 +18,10 @@ import {
 
 let streamOpenDelayMs = 300;
 
+jest.mock('../lib/clientDiagnostics', () => ({
+  recordClientDiagnostic: jest.fn(),
+}));
+
 jest.mock('../lib/consoleTimings', () => ({
   ...jest.requireActual<typeof import('../lib/consoleTimings')>(
     '../lib/consoleTimings',
@@ -294,6 +298,156 @@ describe('useConsoleTabData stream frames on the open page', () => {
     expect(streams.opened).toHaveLength(1);
     expect(streams.opened[0]?.signal.aborted).toBe(false);
   });
+
+  it.each([
+    { name: 'full refresh', refreshMode: 'full', reconnectAddsSibling: false },
+    {
+      name: 'delta refresh with a new sibling',
+      refreshMode: 'delta',
+      reconnectAddsSibling: true,
+    },
+  ] as const)(
+    'keeps every server item and the sibling next after a story write when an older $name finishes after the reconnect patch',
+    async ({ refreshMode, reconnectAddsSibling }) => {
+      jest.useFakeTimers();
+      const storyItem = {
+        projectItemId: 'story-item',
+        itemId: 'story-item',
+        title: 'Documentation story',
+        labels: ['story'],
+      };
+      const siblingItem = {
+        projectItemId: 'sibling-item',
+        itemId: 'sibling-item',
+        title: 'Publish documentation',
+        labels: [],
+      };
+      const initialItems = [storyItem, siblingItem];
+      const initialList: ConsoleListsResponse = {
+        revision: 1,
+        mode: 'full',
+        removedTabs: [],
+        tabs: {
+          'todo-by-human': {
+            document: { statusOptions: [] },
+            order: initialItems.map((item) => item.projectItemId),
+            upserts: initialItems.map((item) => ({
+              id: item.projectItemId,
+              row: item,
+            })),
+          },
+        },
+      };
+      const staleRefresh: ConsoleListsResponse =
+        refreshMode === 'full'
+          ? initialList
+          : { revision: 1, mode: 'delta', removedTabs: [], tabs: {} };
+      let finishRefresh!: (body: ConsoleListsResponse) => void;
+      const refreshBody = new Promise<ConsoleListsResponse>((resolve) => {
+        finishRefresh = resolve;
+      });
+      let listReads = 0;
+      global.fetch = jest.fn((url: string, init?: { signal?: AbortSignal }) => {
+        if (url.includes('/lists/stream')) return streams.respond(url, init);
+        if (!url.includes('/lists')) return new Promise(() => undefined);
+        listReads += 1;
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => (listReads === 1 ? initialList : refreshBody),
+        });
+      }) as unknown as typeof fetch;
+
+      const { result } = renderHook(() => useConsoleTabData('acme'));
+      await waitFor(() =>
+        expect(itemIds(result.current.snapshots['todo-by-human'])).toEqual(
+          initialItems.map((item) => item.projectItemId),
+        ),
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(300);
+      });
+      expect(streams.opened).toHaveLength(1);
+
+      let finishDeleteStory!: () => void;
+      let deleteStoryWrite!: Promise<void>;
+      act(() => {
+        deleteStoryWrite = sharedConsoleRequestPriorityGate.runForegroundWrite(
+          () =>
+            new Promise<void>((resolve) => {
+              finishDeleteStory = resolve;
+            }),
+        );
+      });
+      expect(streams.opened[0]?.signal.aborted).toBe(true);
+      await act(async () => {
+        finishDeleteStory();
+        await deleteStoryWrite;
+      });
+      await waitFor(() => expect(streams.opened).toHaveLength(2));
+      expect(streams.opened[1]?.url).toBe(
+        '/projects/acme/lists/stream?since=1',
+      );
+
+      let postWriteRefresh!: Promise<void>;
+      act(() => {
+        postWriteRefresh = result.current.refreshSingleTab('todo-by-human');
+      });
+      await waitFor(() => expect(listReads).toBe(2));
+
+      const reconnectedSiblingItem = {
+        ...siblingItem,
+        projectItemId: 'reconnected-sibling-item',
+        itemId: 'reconnected-sibling-item',
+        title: 'Review documentation',
+      };
+      const addedItems = reconnectAddsSibling ? [reconnectedSiblingItem] : [];
+      const serverItems = [siblingItem, ...addedItems];
+      act(() => {
+        streams.opened[1]?.push(
+          patchFrame({
+            revision: 2,
+            mode: 'delta',
+            removedTabs: [],
+            tabs: {
+              'todo-by-human': {
+                order: serverItems.map((item) => item.projectItemId),
+                upserts: addedItems.map((item) => ({
+                  id: item.projectItemId,
+                  row: item,
+                })),
+              },
+            },
+          }),
+        );
+      });
+      await waitFor(() => expect(result.current.streamPatchSeq).toBe(1));
+      expect(itemIds(result.current.snapshots['todo-by-human'])).toEqual(
+        serverItems.map((item) => item.projectItemId),
+      );
+
+      await act(async () => {
+        finishRefresh(staleRefresh);
+        await postWriteRefresh;
+      });
+
+      const stored = await readStoredConsoleLists('acme');
+      expect(stored?.revision).toBe(2);
+      expect(stored?.tabs['todo-by-human'].order).toEqual(
+        serverItems.map((item) => item.projectItemId),
+      );
+      const shownItems = result.current.snapshots['todo-by-human']?.items ?? [];
+      expect({
+        nextPendingTitle: shownItems[0]?.title,
+        itemIds: itemIds(result.current.snapshots['todo-by-human']),
+        count: shownItems.length,
+      }).toEqual({
+        nextPendingTitle: siblingItem.title,
+        itemIds: serverItems.map((item) => item.projectItemId),
+        count: serverItems.length,
+      });
+    },
+  );
 
   it('aborts the stream of the previous project on project change and opens one for the new project', async () => {
     const { result, rerender } = renderHook(
