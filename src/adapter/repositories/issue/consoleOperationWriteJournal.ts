@@ -60,7 +60,15 @@ export const recordConsoleWrite = async (
     throw new UnknownConsoleWriteOutcomeError(`Unknown outcome for ${method}`);
   }
   if (previousAttempt !== undefined && confirmAccepted !== undefined) {
-    const confirmed = await confirmAccepted(previousAttempt);
+    let confirmed: { accepted: true; result: unknown } | null;
+    try {
+      confirmed = await confirmAccepted(previousAttempt);
+    } catch (error) {
+      if (isGitHubRateLimitError(error)) throw error;
+      throw new UnknownConsoleWriteOutcomeError(`Unknown outcome for ${method}`, {
+        cause: error,
+      });
+    }
     if (confirmed !== null) {
       const completed = {
         method,

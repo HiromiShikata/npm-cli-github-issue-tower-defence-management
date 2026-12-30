@@ -1890,15 +1890,10 @@ const queueConsoleItemOperation = <T>(
       ) ?? Promise.resolve(),
   );
   const queued = Promise.all(previous).then(operation);
-  const lane = queued
-    .then(
-      async (result) => {
-        if (isRecord(result) && result.backgroundTask instanceof Promise)
-          await result.backgroundTask;
-      },
-      () => undefined,
-    )
-    .catch(() => undefined);
+  const lane = queued.then(
+    () => undefined,
+    () => undefined,
+  );
   for (const identifier of identifiers) {
     const queueKey = `${context.operationQueueNamespace ?? 'memory'}:${identifier}`;
     consoleItemOperationQueues.set(queueKey, lane);

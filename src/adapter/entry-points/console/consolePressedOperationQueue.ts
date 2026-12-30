@@ -350,7 +350,8 @@ export const listConsoleUnwrittenOperations = (params: {
           id: item.id,
           issueUrl: consoleOperationIssueUrlOf(operation.body),
           acceptedAt: operation.acceptedAt,
-          failed: operation.failed === true || item.resendAttempts > 0,
+          failed: operation.failed === true ||
+            item.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
         };
       }),
     ...params.writes
