@@ -1,10 +1,12 @@
 import 'fake-indexeddb/auto';
+
 jest.mock('../lib/clientDiagnosticsTransport', () => ({
   sendClientDiagnostics: jest.fn(() => Promise.resolve()),
 }));
+
 import { setImmediate as realSetImmediate } from 'node:timers';
-import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 import { ConsoleNetworkError } from '../lib/consoleApi';
+import { failedSubmitAutoRetryDelayMs } from '../logic/failedSubmitAutoRetry';
 import {
   deliverPersistedConsoleAction,
   loadPersistedConsoleActions,
