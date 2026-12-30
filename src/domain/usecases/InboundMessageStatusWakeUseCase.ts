@@ -8,6 +8,7 @@ import {
 } from '../services/inboundMessage/inboundStatusWakeTrigger';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { AgentCommentWakeLogRepository } from './adapter-interfaces/AgentCommentWakeLogRepository';
+import { InboundStatusWakePendingRepository } from './adapter-interfaces/InboundStatusWakePendingRepository';
 import { agentCommentWakeTargetStatusNamesOf } from './IssueAgentCommentWakeUseCase';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
@@ -43,6 +44,7 @@ export class InboundMessageStatusWakeUseCase {
       ownMailboxDomains: readonly string[];
       wakeLog?: AgentCommentWakeLogRepository;
       nowMs?: () => number;
+      pendingRepository?: InboundStatusWakePendingRepository;
     },
   ) {}
 
@@ -60,13 +62,49 @@ export class InboundMessageStatusWakeUseCase {
       result.reason !== 'notHumanCounterparty'
     )
       this.pendingMoves.delete(params.issueUrl);
+    await this.savePending();
     return result;
   };
 
   retryPending = async (): Promise<void> => {
+    await this.loadPending();
     for (const pending of [...this.pendingMoves.values()]) {
       const result = await this.attempt(pending);
       if (result.kind !== 'pending') this.pendingMoves.delete(pending.issueUrl);
+    }
+    await this.savePending();
+  };
+
+  private loadPending = async (): Promise<void> => {
+    const repository = this.dependencies.pendingRepository;
+    if (repository === undefined) return;
+    for (const record of await repository.load()) {
+      if (this.pendingMoves.has(record.issueUrl)) continue;
+      this.pendingMoves.set(record.issueUrl, {
+        issueUrl: record.issueUrl,
+        message: record.message,
+        personToUs: record.personToUs,
+        commentedAt: new Date(record.commentedAtIso),
+      });
+    }
+  };
+
+  private savePending = async (): Promise<void> => {
+    const repository = this.dependencies.pendingRepository;
+    if (repository === undefined) return;
+    try {
+      await repository.save(
+        [...this.pendingMoves.values()].map((pending) => ({
+          issueUrl: pending.issueUrl,
+          message: pending.message,
+          personToUs: pending.personToUs,
+          commentedAtIso: pending.commentedAt.toISOString(),
+        })),
+      );
+    } catch (error) {
+      console.error(
+        `InboundMessageStatusWakeUseCase: the pending Status moves could not be saved; they are kept in memory only: ${error instanceof Error ? error.message : String(error)}`,
+      );
     }
   };
 

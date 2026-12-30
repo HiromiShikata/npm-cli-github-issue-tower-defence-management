@@ -142,13 +142,13 @@ describe('RunInboundTriageCheckUseCase correction and status wake', () => {
     expect(statusWake.run).not.toHaveBeenCalled();
   });
 
-  it('does not move the item for an older record without the field and logs it', async () => {
+  it('leaves the deterministic exclusions to decide for a record without the field and logs it', async () => {
     const errorSpy = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
     const { statusWake } = await runWithPending({});
     expect(statusWake.run).toHaveBeenCalledWith(
-      expect.objectContaining({ issueUrl: ITEM_URL, personToUs: false }),
+      expect.objectContaining({ issueUrl: ITEM_URL, personToUs: null }),
     );
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('writtenByPerson'),

@@ -70,6 +70,7 @@ import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/Read
 import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
+import { FileSystemInboundStatusWakePendingRepository } from '../../repositories/FileSystemInboundStatusWakePendingRepository';
 import {
   slackCursorsAfter,
   type SlackCursorMap,
@@ -487,6 +488,7 @@ export const runInboundTriageCheck = async (
                 .split('@')
                 .at(-1) ?? '',
             ],
+            stateDirectoryPath: config.operations.stateDirectoryPath,
           }),
         }),
     triageRepository: new ClaudeCliInboundTriageRepository(
@@ -781,6 +783,7 @@ export const runIngestSlackInboundMessages = async (
                 .split('@')
                 .at(-1) ?? '',
             ],
+            stateDirectoryPath: config.operations.stateDirectoryPath,
           }),
         }),
     triageRepository: new ClaudeCliInboundTriageRepository(
@@ -899,6 +902,7 @@ export const inboundStatusWakeUseCaseOf = (params: {
   readTokenSource?: ReadTokenSource;
   ownerSenderIds: readonly string[];
   ownMailboxDomains: readonly string[];
+  stateDirectoryPath: string;
 }): InboundMessageStatusWakeUseCase => {
   const repositories = inboundGithubRepositories(params.readTokenSource);
   let projectLoad: Promise<Project> | null = null;
@@ -926,5 +930,8 @@ export const inboundStatusWakeUseCaseOf = (params: {
     ownerSenderIds: params.ownerSenderIds,
     ownMailboxDomains: params.ownMailboxDomains,
     wakeLog: new FileSystemAgentCommentWakeLogRepository(),
+    pendingRepository: new FileSystemInboundStatusWakePendingRepository(
+      path.join(params.stateDirectoryPath, 'status-wake-pending.json'),
+    ),
   });
 };

@@ -293,6 +293,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     readTokenSource,
     ownerSenderIds: operationsConfig.ownerSenderIds ?? [],
     ownMailboxDomains: [config.gmail.mailboxAddress.split('@').at(-1) ?? ''],
+    stateDirectoryPath: operationsConfig.operations.stateDirectoryPath,
   });
   return {
     inboundStatusWake,

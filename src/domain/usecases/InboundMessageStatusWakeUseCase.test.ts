@@ -1,3 +1,7 @@
+import type {
+  InboundStatusWakePendingRecord,
+  InboundStatusWakePendingRepository,
+} from './adapter-interfaces/InboundStatusWakePendingRepository';
 import { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import { Issue } from '../entities/Issue';
 import { FieldOption, Project } from '../entities/Project';
@@ -659,5 +663,47 @@ describe('InboundMessageStatusWakeUseCase', () => {
       }),
     ).toEqual({ kind: 'skipped', reason: 'alreadyWoken' });
     expect(fake.updateStatus).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('InboundMessageStatusWakeUseCase pending store', () => {
+  test('keeps a pending move in the store so a later process retries it', async () => {
+    const saved: InboundStatusWakePendingRecord[] = [];
+    const pendingRepository: InboundStatusWakePendingRepository = {
+      load: async () => [...saved],
+      save: async (records) => {
+        saved.splice(0, saved.length, ...records);
+      },
+    };
+    const failing = fakeIssueRepositoryOf(issueOf());
+    failing.updateStatusError = new Error('GitHub refused the Status write');
+    const first = new InboundMessageStatusWakeUseCase({
+      issueRepository: failing,
+      projectOf: async () => projectOf(),
+      ownerSenderIds: [OWNER_ADDRESS],
+      ownMailboxDomains: [FLEET_DOMAIN],
+      pendingRepository,
+    });
+    expect(
+      await first.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf(),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'pending' });
+    expect(saved.map((record) => record.issueUrl)).toEqual([ISSUE_URL]);
+
+    const healthy = fakeIssueRepositoryOf(issueOf());
+    const later = new InboundMessageStatusWakeUseCase({
+      issueRepository: healthy,
+      projectOf: async () => projectOf(),
+      ownerSenderIds: [OWNER_ADDRESS],
+      ownMailboxDomains: [FLEET_DOMAIN],
+      pendingRepository,
+    });
+    await later.retryPending();
+    expect(healthy.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
+    expect(saved).toEqual([]);
   });
 });
