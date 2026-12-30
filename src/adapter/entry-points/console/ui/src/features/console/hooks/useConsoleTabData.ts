@@ -294,6 +294,10 @@ const fetchDetailPage = (
     signal,
   );
 
+/**
+ * Holds a visible-priority background slot while a list request is in flight, so item
+ * detail prefetch waits for it (the speculative tier yields to any visible slot).
+ */
 const acquireListRequestSlot = (
   gate: ConsoleRequestPriorityGate,
 ): Promise<() => void> =>
@@ -312,6 +316,7 @@ const acquireListRequestSlot = (
     }, 'visible');
   });
 
+/** One list sync per project at a time; every caller shares its result. */
 const refreshProjectListsOnce = (
   pjcode: string,
   options: { afterWrite: boolean; full?: boolean } = { afterWrite: false },
@@ -501,6 +506,10 @@ export const prefetchUpdatedItems = (
   );
 };
 
+/**
+ * Refreshes one project's lists from the server, delta only, and keeps the
+ * device copy current. Used by the background refresh of other projects.
+ */
 export const refreshProjectTabsToCache = (pjcode: string): Promise<void> =>
   refreshProjectListsOnce(pjcode).then((applied) => {
     writeConsoleLastRefreshAt(pjcode, Date.now());
