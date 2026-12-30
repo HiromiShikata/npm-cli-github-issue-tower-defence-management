@@ -252,6 +252,12 @@ const pendingPatchItemId = (payload: unknown): string | null =>
     ? payload.itemId
     : null;
 
+const isReplaceIssuePayload = (payload: unknown): boolean =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  'kind' in payload &&
+  payload.kind === 'replaceIssue';
+
 export class ProjectIssuesCacheRepository {
   constructor(
     private readonly localStorageCacheRepository: ProjectIssuesCacheDependencies,
@@ -298,6 +304,26 @@ export class ProjectIssuesCacheRepository {
               issue.itemId === payload.itemId
             )
               issues.splice(index, 1);
+          }
+        } else if (
+          payload.kind === 'replaceIssue' &&
+          'issue' in payload &&
+          typeof payload.issue === 'object' &&
+          payload.issue !== null
+        ) {
+          const issueIndex = issues.findIndex(
+            (candidate) =>
+              typeof candidate === 'object' &&
+              candidate !== null &&
+              'itemId' in candidate &&
+              candidate.itemId === payload.itemId,
+          );
+          if (issueIndex >= 0) {
+            const existingIssue = issues[issueIndex];
+            if (typeof existingIssue === 'object' && existingIssue !== null)
+              issues[issueIndex] = { ...existingIssue, ...payload.issue };
+          } else {
+            issues.push(payload.issue);
           }
         } else if (
           payload.kind === 'issueFields' &&
@@ -360,7 +386,10 @@ export class ProjectIssuesCacheRepository {
       const storedItemIds = storedIssueItemIds(stored);
       lastReadPendingChangesStoredItem = pending.some(({ payload }) => {
         const itemId = pendingPatchItemId(payload);
-        return itemId !== null && storedItemIds.has(itemId);
+        return (
+          itemId !== null &&
+          (storedItemIds.has(itemId) || isReplaceIssuePayload(payload))
+        );
       });
       return {
         raw: foldPendingPatches(stored, pending),
@@ -556,6 +585,23 @@ export class ProjectIssuesCacheRepository {
     itemId: Issue['itemId'],
   ): Promise<void> => {
     await this.recordChange(projectId, { kind: 'removeIssue', itemId });
+  };
+
+  replaceIssue = async (
+    projectId: Project['id'],
+    issue: Issue,
+  ): Promise<void> => {
+    const serializedIssue = Object.fromEntries(
+      Object.entries(issue).map(([name, value]) => [
+        name,
+        value instanceof Date ? value.toISOString() : value,
+      ]),
+    );
+    await this.recordChange(projectId, {
+      kind: 'replaceIssue',
+      itemId: issue.itemId,
+      issue: serializedIssue,
+    });
   };
 
   private recordChange = async (

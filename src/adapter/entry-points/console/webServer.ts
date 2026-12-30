@@ -86,7 +86,10 @@ import {
   type ConsoleSyncService,
   createConsoleSyncService,
 } from './consoleSyncDelivery';
-import { openConsoleListStream } from './consoleListStreamHub';
+import {
+  hasOpenListStream,
+  openConsoleListStream,
+} from './consoleListStreamHub';
 import {
   createDuplicateSweeper,
   type DuplicateSweeper,
@@ -175,6 +178,11 @@ import {
   writeConsoleTimerSettings,
 } from './consoleProjectTimerStore';
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
+import {
+  CONSOLE_STATUS_CHANGE_PATH,
+  parseStatusChangeUrls,
+} from './consoleStatusChangeApi';
+import { createConsoleStatusChangeWiring } from './consoleStatusChangeWiring';
 import {
   startConsoleStatusLabelSync,
   startConsoleStatusLabelSyncForProjects,
@@ -712,6 +720,15 @@ export type WebServerOptions = {
   runLegoCommand?: (
     args: string[],
   ) => Promise<{ exitCode: number; output: string }>;
+  hasOpenListStream?: (pjcode: string) => boolean;
+  statusWatchFetch?: typeof fetch;
+  recordConsoleListRequest?: (pjcode: string) => void;
+  statusChangeProcessor?: {
+    submit: (
+      urls: string[],
+      trigger: 'api' | 'watch',
+    ) => Promise<boolean | void>;
+  };
 };
 
 const FLAT_IN_TMUX_PREFIX = '/in-tmux-by-human/';
@@ -2712,6 +2729,17 @@ const handleTokenedRequest = async (
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;
       }
+      if (requestPath === CONSOLE_STATUS_CHANGE_PATH) {
+        const urls = parseStatusChangeUrls(parsedBody);
+        if (urls === null) {
+          sendJson(response, 400, { error: 'invalid status change body' });
+          return;
+        }
+        sendJson(response, 202, { accepted: urls.length });
+        if (options.statusChangeProcessor !== undefined)
+          void options.statusChangeProcessor.submit(urls, 'api');
+        return;
+      }
       const actionId = actionIdOfRequestBody(parsedBody);
       const receipt =
         actionId === null
@@ -2796,6 +2824,7 @@ const handleTokenedRequest = async (
         return;
       }
       const pjcode = consoleSyncSegments[1];
+      options.recordConsoleListRequest?.(pjcode);
       const sinceParameter = searchParams.get('since');
       const since = sinceParameter === null ? null : Number(sinceParameter);
       try {
@@ -3551,6 +3580,7 @@ export const createWebServer = (
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
     stopConsoleListItemUpdateSync: null,
+    stopConsoleStatusWatch: null,
     consoleSyncService: options.consoleSyncService,
     consoleWebPushTimer: null,
   });
@@ -3568,6 +3598,7 @@ type WebServerResources = {
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
   stopConsoleListItemUpdateSync: (() => void) | null;
+  stopConsoleStatusWatch: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
   consoleWebPushTimer: NodeJS.Timeout | null;
 };
@@ -3721,7 +3752,7 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
   console.error('Console issue cache warm-up failed:', message);
 };
 
-const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 60_000;
+const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 120_000;
 const CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS = 10_000;
 
 const safeStatusLabelSyncMessage = (value: unknown): string => {
@@ -3811,8 +3842,39 @@ const startConsoleListItemUpdateSyncForWebServer = (
 };
 
 export const startWebServer = async (
-  options: StartWebServerOptions,
+  startOptions: StartWebServerOptions,
 ): Promise<http.Server> => {
+  let stopConsoleStatusWatch: (() => void) | null = null;
+  let statusChangeProcessor = startOptions.statusChangeProcessor;
+  const recentListRequests = new Map<string, number>();
+  if (startOptions.consoleDataOutputDir !== null) {
+    const statusChangeCacheResolver =
+      startOptions.projectIssuesCacheRepositoryResolver ??
+      ((pjcode: string) =>
+        startOptions.projectIssuesCacheRepository ??
+        new ProjectIssuesCacheRepository(
+          new LocalStorageCacheRepository(
+            new LocalStorageRepository(),
+            projectCacheDirectory(pjcode),
+          ),
+        ));
+    const wiring = createConsoleStatusChangeWiring({
+      ...startOptions,
+      consoleDataOutputDir: startOptions.consoleDataOutputDir,
+      projectIssuesCacheRepositoryResolver: statusChangeCacheResolver,
+      hasOpenListStream: (pjcode) =>
+        (startOptions.hasOpenListStream ?? hasOpenListStream)(pjcode) ||
+        Date.now() - (recentListRequests.get(pjcode) ?? -Infinity) < 60_000,
+    });
+    if (statusChangeProcessor === undefined)
+      statusChangeProcessor = wiring.processor;
+    stopConsoleStatusWatch = wiring.startWatch();
+  }
+  const options: StartWebServerOptions = Object.assign(startOptions, {
+    statusChangeProcessor,
+    recordConsoleListRequest: (pjcode: string) =>
+      recentListRequests.set(pjcode, Date.now()),
+  });
   const listenHost =
     options.listenHost ??
     (process.env.TDPM_CONSOLE_LISTEN_HOST?.trim() || undefined);
@@ -3952,6 +4014,7 @@ export const startWebServer = async (
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
     stopConsoleListItemUpdateSync,
+    stopConsoleStatusWatch,
     consoleSyncService: server.consoleSyncService,
     consoleWebPushTimer,
   });
@@ -3970,6 +4033,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   resources?.stopConsoleTimeTrackingSelectionSync?.();
   resources?.stopConsoleStatusLabelSync?.();
   resources?.stopConsoleListItemUpdateSync?.();
+  resources?.stopConsoleStatusWatch?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) => (error ? reject(error) : resolve()));

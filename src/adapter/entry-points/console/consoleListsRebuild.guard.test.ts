@@ -12,6 +12,7 @@ import { createConsoleListsRebuilder } from './consoleOperationApi';
 import { openConsoleListStream } from './consoleListStreamHub';
 import { createConsoleSyncService } from './consoleSyncDelivery';
 import { writeConsoleLists } from '../handlers/consoleListsWriter';
+import * as consoleListsWriter from '../handlers/consoleListsWriter';
 
 const project: Project = {
   ...mock<Project>(),
@@ -105,6 +106,76 @@ describe('console list rebuild', () => {
     })('acme', project, { refreshIssues: true });
 
     expect(queuedList()).toBe(before);
+  });
+
+  it('fails a cached-list rewrite whose write was discarded and leaves the cache entry unchanged', async () => {
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [issue('changed-item')],
+      project,
+      cacheUsed: false,
+    });
+    issueRepository.getLastIssuesFetchedAt.mockReturnValue(
+      '2026-01-02T00:00:00.000Z',
+    );
+    issueRepository.readCachedIssues.mockResolvedValue(null);
+    const projectRepository = mock<ProjectRepository>();
+    projectRepository.getProject.mockResolvedValue(project);
+    const updateProjectCacheEntry = jest.fn();
+    const rebuild = createConsoleListsRebuilder({
+      consoleDataOutputDir: dataDirectory,
+      consoleProjectConfigDirectory: configDirectory,
+      resolveProjectRepository: () => projectRepository,
+      resolveIssueRepository: () => issueRepository,
+      updateProjectCacheEntry,
+    });
+    const writer = jest
+      .spyOn(consoleListsWriter, 'writeConsoleLists')
+      .mockReturnValue(false);
+    try {
+      await expect(
+        rebuild('acme', project, {
+          refreshIssues: false,
+          refreshCachedList: true,
+        }),
+      ).rejects.toThrow('Console list rewrite discarded for acme');
+      expect(updateProjectCacheEntry).not.toHaveBeenCalled();
+    } finally {
+      writer.mockRestore();
+    }
+  });
+
+  it('returns without error or cache update when a non-cached rebuild write is discarded', async () => {
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [issue('changed-item')],
+      project,
+      cacheUsed: false,
+    });
+    issueRepository.getLastIssuesFetchedAt.mockReturnValue(
+      '2026-01-02T00:00:00.000Z',
+    );
+    issueRepository.readCachedIssues.mockResolvedValue(null);
+    const projectRepository = mock<ProjectRepository>();
+    projectRepository.getProject.mockResolvedValue(project);
+    const updateProjectCacheEntry = jest.fn();
+    const writer = jest
+      .spyOn(consoleListsWriter, 'writeConsoleLists')
+      .mockReturnValue(false);
+    try {
+      await expect(
+        createConsoleListsRebuilder({
+          consoleDataOutputDir: dataDirectory,
+          consoleProjectConfigDirectory: configDirectory,
+          resolveProjectRepository: () => projectRepository,
+          resolveIssueRepository: () => issueRepository,
+          updateProjectCacheEntry,
+        })('acme', project, { refreshIssues: true }),
+      ).resolves.toBeUndefined();
+      expect(updateProjectCacheEntry).not.toHaveBeenCalled();
+    } finally {
+      writer.mockRestore();
+    }
   });
 
   it('sends one stream frame for one rebuild and none while it is half written', async () => {
