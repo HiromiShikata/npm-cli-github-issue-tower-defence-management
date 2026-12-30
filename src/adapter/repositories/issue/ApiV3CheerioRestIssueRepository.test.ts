@@ -12005,6 +12005,74 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(result?.isPassedAllCiJob).toBe(false);
     });
 
+    it('T8a: rejects a pull-request item when the base branch detail is forbidden', async () => {
+      mockFetchRoutes({
+        slimPullRequest: () => buildSlimPullRequestResponse(),
+        branchRules: () => [],
+        branchDetail: () =>
+          new Response(JSON.stringify({ message: 'Forbidden' }), {
+            status: 403,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        checkRuns: () => ({ total_count: 0, check_runs: [] }),
+        combinedStatus: () => ({ statuses: [] }),
+      });
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = await repository.getOpenPullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/31',
+      );
+
+      expect(result?.isPassedAllCiJob).toBe(false);
+    });
+
+    it('T8b: rejects a pull-request item when branch rules are missing', async () => {
+      mockFetchRoutes({
+        slimPullRequest: () => buildSlimPullRequestResponse(),
+        branchRules: () =>
+          new Response(JSON.stringify({ message: 'Not Found' }), {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        branchDetail: () => ({}),
+        checkRuns: () => ({ total_count: 0, check_runs: [] }),
+        combinedStatus: () => ({ statuses: [] }),
+      });
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = await repository.getOpenPullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/31',
+      );
+
+      expect(result?.isPassedAllCiJob).toBe(false);
+    });
+
+    it('T8c: rejects a pull-request item when check runs and check suites are missing', async () => {
+      mockFetchRoutes({
+        slimPullRequest: () => buildSlimPullRequestResponse(),
+        branchRules: () => [],
+        branchDetail: () => ({}),
+        checkRuns: () =>
+          new Response(JSON.stringify({ message: 'Not Found' }), {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        checkSuites: () =>
+          new Response(JSON.stringify({ message: 'Not Found' }), {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        combinedStatus: () => ({ statuses: [] }),
+      });
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = await repository.getOpenPullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/31',
+      );
+
+      expect(result?.isPassedAllCiJob).toBe(false);
+    });
+
     it('returns cached check-run results without additional REST calls for the same commit SHA', async () => {
       const fetchSpy = mockFetchRoutes({
         slimPullRequest: () => buildSlimPullRequestResponse(),
