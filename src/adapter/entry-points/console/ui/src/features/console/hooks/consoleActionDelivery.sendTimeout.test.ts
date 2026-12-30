@@ -125,7 +125,7 @@ describe('persisted comment delivery hedge', () => {
 
       await jest.advanceTimersByTimeAsync(responseDelayMs);
       await expect(delivery).resolves.toMatchObject({ ok: true });
-      expect(firstRequestSignal?.aborted).toBe(false);
+      expect(firstRequestSignal?.aborted).toBe(true);
       expect(executionCountByActionId.get('persisted-comment-slow')).toBe(1);
       expect(SUBMIT_REQUEST_TIMEOUT_MS).toBeGreaterThan(
         SUBMIT_HEDGE_DELAY_MS + responseDelayMs,
