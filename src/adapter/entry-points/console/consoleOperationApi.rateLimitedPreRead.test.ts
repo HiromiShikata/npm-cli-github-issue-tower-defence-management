@@ -24,6 +24,8 @@ import {
   handleCreateWorkflowIssue,
   handleDeleteAllComments,
   handleIssueCommentBodyUpdate,
+  handleIssueBodyUpdate,
+  handleIssueRename,
   handleReview,
   handleProjectMaxPreparingUpdate,
   handleStoryColor,
@@ -251,6 +253,166 @@ describe('console writes with a rate-limited pre-read', () => {
 
   it.each([
     {
+      name: 'title',
+      method: 'updateIssueTitle',
+      field: 'title',
+      run: (repository: IssueRepository) =>
+        handleIssueRename(contextFor(repository), {
+          issueUrl,
+          newTitle: 'New title',
+        }),
+      write: (repository: MockProxy<IssueRepository>) => {
+        repository.updateIssueTitle.mockRejectedValue(rateLimitError());
+      },
+    },
+    {
+      name: 'body',
+      method: 'updateIssueBody',
+      field: 'body',
+      run: (repository: IssueRepository) =>
+        handleIssueBodyUpdate(contextFor(repository), {
+          issueUrl,
+          body: 'New body',
+        }),
+      write: (repository: MockProxy<IssueRepository>) => {
+        repository.updateIssueBody.mockRejectedValue(rateLimitError());
+      },
+    },
+  ])(
+    'queues an unseen $name write with a null owner-seen value',
+    async ({ method, field, run, write }) => {
+      const repository = mock<IssueRepository>();
+      repository.getIssueByUrlForWritePreRead.mockRejectedValue(
+        rateLimitError(),
+      );
+      repository.getIssueByUrl.mockRejectedValue(rateLimitError());
+      write(repository);
+      const items: RateLimitQueuedWrite[] = [];
+      const queuedRepository = wrapWithRateLimitWriteQueue({
+        target: repository,
+        methodNames: [method],
+        tokenKey: issueUrl,
+        queue: queueFor(items),
+        now: () => new Date('2026-12-20T00:00:00.000Z'),
+        log: () => undefined,
+      });
+
+      await expect(run(queuedRepository)).resolves.toMatchObject({
+        statusCode: 200,
+        body: { ok: true, queued: true },
+      });
+      expect(items).toHaveLength(1);
+      expect(items[0]?.ownerSeen).toEqual({ [field]: null });
+    },
+  );
+
+  it.each([
+    {
+      name: 'title',
+      method: 'updateIssueTitle',
+      field: 'title',
+      value: 'New title',
+    },
+    {
+      name: 'body',
+      method: 'updateIssueBody',
+      field: 'body',
+      value: 'New body',
+    },
+  ])(
+    'replays an unseen $name write when the issue was not updated after enqueue',
+    async ({ method, field, value }) => {
+      const replayMethod = jest.fn().mockResolvedValue(undefined);
+      const items: RateLimitQueuedWrite[] = [
+        {
+          id: `unseen-${field}`,
+          method,
+          tokenKey: issueUrl,
+          args: [issue, value],
+          enqueuedAt: '2026-12-20T00:00:00.000Z',
+          rateLimitResetAt: '2026-12-20T01:00:00.000Z',
+          resendAttempts: 0,
+          ownerSeen: { [field]: null },
+        },
+      ];
+      const liveIssue =
+        field === 'title'
+          ? { title: null, issueUpdatedAt: '2026-12-20T00:00:00.000Z' }
+          : { body: null, issueUpdatedAt: '2026-12-20T00:00:00.000Z' };
+      const replay = {
+        queue: queueFor(items),
+        resolveTarget: () => ({ [method]: replayMethod }),
+        shouldSend: createLiveIssueReplayGuard({
+          readLiveIssue: async () => liveIssue,
+          log: () => undefined,
+        }),
+        now: () => new Date('2026-12-20T01:00:00.000Z'),
+        log: () => undefined,
+      };
+
+      await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+        expect.objectContaining({ sent: 1 }),
+      );
+      expect(replayMethod).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    {
+      name: 'title',
+      method: 'updateIssueTitle',
+      field: 'title',
+      value: 'New title',
+    },
+    {
+      name: 'body',
+      method: 'updateIssueBody',
+      field: 'body',
+      value: 'New body',
+    },
+  ])(
+    'records a skipped unseen $name write when the issue was updated later',
+    async ({ method, field, value }) => {
+      const replayMethod = jest.fn().mockResolvedValue(undefined);
+      const postSkippedWriteRecord = jest.fn().mockResolvedValue(undefined);
+      const items: RateLimitQueuedWrite[] = [
+        {
+          id: `changed-unseen-${field}`,
+          method,
+          tokenKey: issueUrl,
+          args: [issue, value],
+          enqueuedAt: '2026-12-20T00:00:00.000Z',
+          rateLimitResetAt: '2026-12-20T01:00:00.000Z',
+          resendAttempts: 0,
+          ownerSeen: { [field]: null },
+        },
+      ];
+      const liveIssue =
+        field === 'title'
+          ? { title: null, issueUpdatedAt: '2026-12-20T00:00:01.000Z' }
+          : { body: null, issueUpdatedAt: '2026-12-20T00:00:01.000Z' };
+      const replay = {
+        queue: queueFor(items),
+        resolveTarget: () => ({ [method]: replayMethod }),
+        shouldSend: createLiveIssueReplayGuard({
+          readLiveIssue: async () => liveIssue,
+          log: () => undefined,
+        }),
+        postSkippedWriteRecord,
+        now: () => new Date('2026-12-20T01:00:00.000Z'),
+        log: () => undefined,
+      };
+
+      await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+        expect.objectContaining({ sent: 0 }),
+      );
+      expect(replayMethod).not.toHaveBeenCalled();
+      expect(postSkippedWriteRecord).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each([
+    {
       name: 'issue comment body update',
       methodName: 'updateIssueCommentBody' satisfies
         'updateIssueCommentBody' | 'deleteAllCommentsByUrl',
@@ -395,6 +557,74 @@ describe('console writes with a rate-limited pre-read', () => {
     expect(response).toEqual({ statusCode: 200, body: { ok: true } });
     expect(repository.updateIssueCommentBody).toHaveBeenCalledTimes(1);
   });
+
+  it.each([
+    { name: 'unchanged', liveCount: 7, sent: 1 },
+    { name: 'changed', liveCount: 8, sent: 0 },
+  ])(
+    'uses the UI seen settings count when the README read is rate limited and the live count is $name',
+    async ({ liveCount, sent }) => {
+      setProjectSettingsReadCountFilePath(null);
+      const updateMaxPreparingIssuesCount = jest
+        .fn()
+        .mockRejectedValue(rateLimitError());
+      const items: RateLimitQueuedWrite[] = [];
+      const settingsRepository = wrapWithRateLimitWriteQueue({
+        target: { updateMaxPreparingIssuesCount },
+        methodNames: ['updateMaxPreparingIssuesCount'],
+        tokenKey: projectUrl,
+        queue: queueFor(items),
+        now: () => new Date('2026-12-20T00:00:00.000Z'),
+        log: () => undefined,
+      });
+      jest
+        .spyOn(projectConfig, 'fetchProjectReadme')
+        .mockRejectedValue(rateLimitError());
+
+      const response = await handleProjectMaxPreparingUpdate(
+        contextFor(mock<IssueRepository>(), {
+          resolveProjectSettingsRepository: () => settingsRepository,
+        }),
+        () => 'token',
+        {
+          pjcode: 'acme',
+          maximumPreparingIssuesCount: 9,
+          seenMaximumPreparingIssuesCount: 7,
+        },
+      );
+
+      expect(response).toMatchObject({
+        statusCode: 200,
+        body: { ok: true, queued: true },
+      });
+      expect(items[0]?.ownerSeen).toEqual({ maxPreparingIssuesCount: 7 });
+
+      const replayTarget = { updateMaxPreparingIssuesCount: jest.fn() };
+      const postSkippedWriteRecord = jest.fn().mockResolvedValue(undefined);
+      const replay = {
+        queue: queueFor(items),
+        resolveTarget: () => replayTarget,
+        shouldSend: createLiveIssueReplayGuard({
+          readLiveIssue: async () => ({ maxPreparingIssuesCount: liveCount }),
+          log: () => undefined,
+        }),
+        postSkippedWriteRecord,
+        now: () => new Date('2026-12-20T01:00:00.000Z'),
+        log: () => undefined,
+      };
+
+      await expect(resendQueuedRateLimitWrites(replay)).resolves.toEqual(
+        expect.objectContaining({ sent }),
+      );
+      expect(replayTarget.updateMaxPreparingIssuesCount).toHaveBeenCalledTimes(
+        sent,
+      );
+      if (sent === 0) {
+        expect(postSkippedWriteRecord).toHaveBeenCalledTimes(1);
+      }
+      setProjectSettingsReadCountFilePath(null);
+    },
+  );
 
   it('keeps the ordinary delete all comments path non-queued', async () => {
     const repository = mock<IssueRepository>();
