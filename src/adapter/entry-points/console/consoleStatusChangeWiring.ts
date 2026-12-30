@@ -171,7 +171,10 @@ export const createConsoleStatusChangeWiring = (
     )
       return 'skipped';
     cachedProjects.set(cached.project.url, cached.project);
-    await rebuild(pjcode, cached.project, { refreshIssues: false });
+    await rebuild(pjcode, cached.project, {
+      refreshIssues: false,
+      refreshCachedList: true,
+    });
     return 'wrote';
   };
   const rateLimitPause = createConsoleGithubRateLimitPause(Date.now);

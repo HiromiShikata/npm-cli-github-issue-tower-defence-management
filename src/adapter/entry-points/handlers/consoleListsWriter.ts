@@ -37,6 +37,7 @@ export type ConsoleListsWriterParams = {
   consoleVisibleAssigneeLogins?: string[] | null;
   urlOfStoryView?: string | null;
   generatedAt?: string;
+  refreshCachedList?: boolean;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
 };
@@ -433,31 +434,34 @@ export const writeConsoleLists = (
   fs.mkdirSync(lockDir, { recursive: true });
   const lockPath = path.join(lockDir, '.console-list-write.lock');
 
-  const generatedAt =
+  const sourceReadAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
-  const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
-    project: params.project,
-    issues: params.issues,
-    pjcode,
-    assigneeLogin,
-    generatedAt,
-    workflowBlockerStoryName: params.workflowBlockerStoryName ?? null,
-    visibleAssigneeLogins: params.consoleVisibleAssigneeLogins ?? null,
-    urlOfStoryView: params.urlOfStoryView ?? null,
-    now: new Date(nowMs),
-    defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
-    summarizeLastComments: summarizeLastCommentBodies,
-  });
   const lockAcquired = acquireLock(lockPath);
-  if (!lockAcquired) {
-    return false;
-  }
+  if (!lockAcquired) return false;
 
   try {
     const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
       consoleDataOutputDir,
       pjcode,
     );
+    const generatedAt = params.refreshCachedList
+      ? formatConsoleGeneratedAt(
+          new Date(Math.max(Date.now(), (newestGeneratedAtMs ?? 0) + 1)),
+        )
+      : sourceReadAt;
+    const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
+      project: params.project,
+      issues: params.issues,
+      pjcode,
+      assigneeLogin,
+      generatedAt,
+      workflowBlockerStoryName: params.workflowBlockerStoryName ?? null,
+      visibleAssigneeLogins: params.consoleVisibleAssigneeLogins ?? null,
+      urlOfStoryView: params.urlOfStoryView ?? null,
+      now: new Date(nowMs),
+      defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
+      summarizeLastComments: summarizeLastCommentBodies,
+    });
     if (
       newestGeneratedAtMs !== null &&
       generatedAtMsOf(generatedAt) < newestGeneratedAtMs
@@ -467,7 +471,7 @@ export const writeConsoleLists = (
     const listsWithOwnerMoves = filterMovedItems(
       lists,
       listConsoleOwnerMoves(consoleDataOutputDir, pjcode),
-      generatedAt,
+      sourceReadAt,
     );
     const newlyClosedCount = recordNewlyClosedItems(
       consoleDataOutputDir,

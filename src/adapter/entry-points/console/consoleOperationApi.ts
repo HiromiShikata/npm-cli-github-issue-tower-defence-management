@@ -4207,7 +4207,10 @@ export const handleReviewComment = async (
 const isStoryColor = (value: unknown): value is FieldOption['color'] =>
   FIELD_OPTION_COLORS.some((c) => c === value);
 
-export type ConsoleListsRebuildOptions = { refreshIssues: boolean };
+export type ConsoleListsRebuildOptions = {
+  refreshIssues: boolean;
+  refreshCachedList?: boolean;
+};
 
 export type ConsoleListsRebuilder = (
   pjcode: string,
@@ -4303,18 +4306,24 @@ export const createConsoleListsRebuilder =
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
-    writeConsoleLists({
+    const written = writeConsoleLists({
       consoleDataOutputDir: deps.consoleDataOutputDir,
       pjcode,
       assigneeLogin: settings.manager,
       project: freshProject,
       issues,
       generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
+      refreshCachedList: options.refreshCachedList,
       workflowBlockerStoryName: settings.workflowBlockerStoryName,
       consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
       urlOfStoryView: settings.urlOfStoryView,
       defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
     });
+    if (!written) {
+      if (options.refreshCachedList)
+        throw new Error(`Console list rewrite discarded for ${pjcode}`);
+      return;
+    }
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
 
