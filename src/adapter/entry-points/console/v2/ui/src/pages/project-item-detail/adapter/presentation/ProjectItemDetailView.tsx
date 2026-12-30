@@ -249,6 +249,12 @@ const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
       index += 1;
       continue;
     }
+    const indentedDiffFence = readIndentedDiffFence(lines, index);
+    if (indentedDiffFence !== null) {
+      blocks.push(indentedDiffFence.block);
+      index = indentedDiffFence.next;
+      continue;
+    }
     const fence = fenceMarkerOf(line);
     if (fence !== null) {
       const language = line.trim().slice(fence.length).trim();
@@ -271,12 +277,6 @@ const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
           </code>
         </pre>,
       );
-      continue;
-    }
-    const indentedDiffFence = readIndentedDiffFence(lines, index);
-    if (indentedDiffFence !== null) {
-      blocks.push(indentedDiffFence.block);
-      index = indentedDiffFence.next;
       continue;
     }
     const heading = line.match(/^(#{1,6})\s+(.+)$/);
