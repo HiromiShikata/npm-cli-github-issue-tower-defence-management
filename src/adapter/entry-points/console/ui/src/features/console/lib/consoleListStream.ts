@@ -4,6 +4,7 @@ import {
   type ConsoleStoredLists,
   isConsoleListsResponse,
 } from './consoleListSync';
+import type { ConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 
 export const CONSOLE_LIST_STREAM_RETRY_MIN_MS = 1000;
 export const CONSOLE_LIST_STREAM_RETRY_MAX_MS = 30000;
@@ -82,6 +83,10 @@ export type ConsoleListStreamInput = {
   onUnsupported: () => void;
   fetchStream: (url: string, signal: AbortSignal) => Promise<Response>;
   wait: (ms: number, signal: AbortSignal) => Promise<void>;
+  writeGate: Pick<
+    ConsoleRequestPriorityGate,
+    'isWritePending' | 'onWriteStart' | 'onWriteIdle'
+  >;
   signal: AbortSignal;
 };
 
@@ -114,56 +119,118 @@ export const runConsoleListStream = async (
   input: ConsoleListStreamInput,
 ): Promise<void> => {
   let delayMs = CONSOLE_LIST_STREAM_RETRY_MIN_MS;
+  let activeFetchController: AbortController | null = null;
+  let intentionalWriteAbort = false;
+  const unsubscribeWriteStart = input.writeGate.onWriteStart(() => {
+    if (activeFetchController !== null) {
+      intentionalWriteAbort = true;
+      activeFetchController.abort();
+    }
+  });
+  const waitForWriteIdle = async (): Promise<boolean> => {
+    if (input.signal.aborted) return false;
+    if (!input.writeGate.isWritePending()) return true;
+    return new Promise<boolean>((resolve) => {
+      let settled = false;
+      const finish = (result: boolean): void => {
+        if (settled) return;
+        settled = true;
+        unsubscribeIdle();
+        input.signal.removeEventListener('abort', abort);
+        resolve(result);
+      };
+      const abort = (): void => finish(false);
+      const unsubscribeIdle = input.writeGate.onWriteIdle(() => finish(true));
+      input.signal.addEventListener('abort', abort, { once: true });
+      if (input.signal.aborted) finish(false);
+    });
+  };
   const retryAfter = async (): Promise<void> => {
     await input.wait(delayMs, input.signal);
     delayMs = Math.min(delayMs * 2, CONSOLE_LIST_STREAM_RETRY_MAX_MS);
   };
-  while (!input.signal.aborted) {
-    const url = buildConsoleListStreamUrl(
-      input.pjcode,
-      input.readSinceRevision(),
-    );
-    let response: Response | undefined;
-    try {
-      response = await input.fetchStream(url, input.signal);
-    } catch (cause: unknown) {
-      if (input.signal.aborted) return;
-      console.warn('Console list stream could not connect:', cause);
-      await retryAfter();
-      continue;
-    }
-    if (response === undefined || response.status === 404) {
-      input.onUnsupported();
-      return;
-    }
-    if (!response.ok) {
-      console.warn(`Console list stream answered HTTP ${response.status}`);
-      await retryAfter();
-      continue;
-    }
-    if (!response.body) {
-      console.warn('Console list stream answered without an event stream');
-      input.onUnsupported();
-      return;
-    }
-    delayMs = CONSOLE_LIST_STREAM_RETRY_MIN_MS;
-    try {
-      await readConsoleListStreamEvents(response.body, async (event) => {
-        if (event.kind === 'resync') {
-          await input.onResync();
-          return;
+  try {
+    while (!input.signal.aborted) {
+      if (!(await waitForWriteIdle())) return;
+      const url = buildConsoleListStreamUrl(
+        input.pjcode,
+        input.readSinceRevision(),
+      );
+      const fetchController = new AbortController();
+      activeFetchController = fetchController;
+      intentionalWriteAbort = false;
+      const abortFromInput = (): void => fetchController.abort();
+      input.signal.addEventListener('abort', abortFromInput, { once: true });
+      let response: Response | undefined;
+      try {
+        response = await input.fetchStream(url, fetchController.signal);
+      } catch (cause: unknown) {
+        input.signal.removeEventListener('abort', abortFromInput);
+        activeFetchController = null;
+        if (input.signal.aborted) return;
+        if (fetchController.signal.aborted && input.writeGate.isWritePending()) {
+          intentionalWriteAbort = true;
         }
-        try {
-          await input.onPatch(event.body);
-        } catch (cause: unknown) {
-          console.error('Failed to apply a console list stream patch:', cause);
+        if (intentionalWriteAbort) continue;
+        console.warn('Console list stream could not connect:', cause);
+        await retryAfter();
+        continue;
+      }
+      if (intentionalWriteAbort) {
+        activeFetchController = null;
+        input.signal.removeEventListener('abort', abortFromInput);
+        continue;
+      }
+      if (response === undefined || response.status === 404) {
+        activeFetchController = null;
+        input.signal.removeEventListener('abort', abortFromInput);
+        input.onUnsupported();
+        return;
+      }
+      if (!response.ok) {
+        activeFetchController = null;
+        input.signal.removeEventListener('abort', abortFromInput);
+        console.warn(`Console list stream answered HTTP ${response.status}`);
+        await retryAfter();
+        continue;
+      }
+      if (!response.body) {
+        activeFetchController = null;
+        input.signal.removeEventListener('abort', abortFromInput);
+        console.warn('Console list stream answered without an event stream');
+        input.onUnsupported();
+        return;
+      }
+      delayMs = CONSOLE_LIST_STREAM_RETRY_MIN_MS;
+      try {
+        await readConsoleListStreamEvents(response.body, async (event) => {
+          if (event.kind === 'resync') {
+            await input.onResync();
+            return;
+          }
+          try {
+            await input.onPatch(event.body);
+          } catch (cause: unknown) {
+            console.error('Failed to apply a console list stream patch:', cause);
+          }
+        });
+      } catch (cause: unknown) {
+        if (input.signal.aborted) return;
+        if (fetchController.signal.aborted && input.writeGate.isWritePending()) {
+          intentionalWriteAbort = true;
         }
-      });
-    } catch (cause: unknown) {
+        if (!intentionalWriteAbort) {
+          console.warn('Console list stream was interrupted:', cause);
+        }
+      } finally {
+        activeFetchController = null;
+        input.signal.removeEventListener('abort', abortFromInput);
+      }
       if (input.signal.aborted) return;
-      console.warn('Console list stream was interrupted:', cause);
+      if (intentionalWriteAbort || input.writeGate.isWritePending()) continue;
+      await retryAfter();
     }
-    if (input.signal.aborted) return;
-    await retryAfter();
+  } finally {
+    unsubscribeWriteStart();
   }
 };

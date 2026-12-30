@@ -685,6 +685,7 @@ export const useConsoleTabData = (
               { once: true },
             );
           }),
+        writeGate: sharedConsoleRequestPriorityGate,
         signal: streamController.signal,
       });
     };
