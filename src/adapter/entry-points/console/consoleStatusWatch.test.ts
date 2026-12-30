@@ -572,4 +572,36 @@ describe('console status watch', () => {
       jest.useRealTimers();
     }
   });
+
+  it('rewrites on the next run after a failed run even when nothing differs', async () => {
+    const fetch = createFetchMock()
+      .mockRejectedValueOnce(new Error('read failed'))
+      .mockResolvedValueOnce(response(200, [], { etag: 'page-one' }));
+    const { deps, setNow } = createDeps({
+      listPjcodes: () => ['acme'],
+      fetch,
+    });
+    const watch = createConsoleStatusWatch(deps);
+    await watch.tick();
+    setNow(60_000);
+    await watch.tick();
+    expect(deps.rewriteLists).toHaveBeenCalledTimes(1);
+    expect(deps.rewriteLists).toHaveBeenCalledWith('acme');
+  });
+
+  it('rewrites an all-304 run while the project has a failed rewrite', async () => {
+    const fetch = createFetchMock()
+      .mockResolvedValueOnce(response(200, [], { etag: 'page-one' }))
+      .mockResolvedValueOnce(response(304, null));
+    const { deps, setNow } = createDeps({
+      listPjcodes: () => ['acme'],
+      fetch,
+      hasFailedRewrite: jest.fn(() => true),
+    });
+    const watch = createConsoleStatusWatch(deps);
+    await watch.tick();
+    setNow(60_000);
+    await watch.tick();
+    expect(deps.rewriteLists).toHaveBeenCalledWith('acme');
+  });
 });

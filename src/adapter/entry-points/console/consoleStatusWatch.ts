@@ -22,6 +22,7 @@ export type ConsoleStatusWatchDeps = {
   readCachedItems: (pjcode: string) => Promise<ConsoleStatusWatchItem[] | null>;
   applyStatus: (pjcode: string, url: string, status: string) => Promise<void>;
   rewriteLists: (pjcode: string) => Promise<'wrote' | 'skipped'>;
+  hasFailedRewrite?: (pjcode: string) => boolean;
   rereadUrls: (urls: string[]) => Promise<boolean | void>;
   rateLimitPause: ConsoleGithubRateLimitPause;
   fetch: typeof fetch;
@@ -108,6 +109,8 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
     let failedRun = false;
     let silentRun = false;
     let writeResult: 'wrote' | 'skipped' = 'skipped';
+    const forceRewrite =
+      failed.has(pjcode) || (deps.hasFailedRewrite?.(pjcode) ?? false);
     try {
       const target = await deps.resolveWatchTarget(pjcode);
       if (target === null) return;
@@ -204,6 +207,7 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
       if (notModified === page && page > 0) {
         sumNotModified(pjcode, notModified);
         silentRun = true;
+        if (forceRewrite) writeResult = await deps.rewriteLists(pjcode);
         return;
       }
       const byUrl = new Map(cached.map((item) => [item.url, item]));
@@ -237,7 +241,8 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
         }
         unchanged = false;
       }
-      if (!unchanged) writeResult = await deps.rewriteLists(pjcode);
+      if (!unchanged || forceRewrite)
+        writeResult = await deps.rewriteLists(pjcode);
       failed.delete(pjcode);
       if (notModified > 0) sumNotModified(pjcode, notModified);
     } catch (error) {

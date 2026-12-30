@@ -173,35 +173,6 @@ describe('createConsoleStatusChangeProcessor', () => {
     );
   });
 
-  it('serializes rewrites for URLs in one project and starts the last rewrite after its cache write', async () => {
-    const urls = [
-      'https://github.com/acme/repo/issues/1',
-      'https://github.com/acme/repo/issues/2',
-    ];
-    let activeRewrites = 0;
-    let maxActiveRewrites = 0;
-    const events: string[] = [];
-    const deps = createDeps({
-      resolvePjcodeOfUrl: jest.fn(async () => 'acme'),
-      writeIssue: jest.fn(async (_pjcode, url) => {
-        events.push(`write:${url}`);
-      }),
-      rewriteLists: jest.fn(async () => {
-        activeRewrites++;
-        maxActiveRewrites = Math.max(maxActiveRewrites, activeRewrites);
-        events.push('rewrite');
-        await Promise.resolve();
-        activeRewrites--;
-        return 'wrote';
-      }),
-    });
-    await createConsoleStatusChangeProcessor(deps).submit(urls, 'api');
-    expect(maxActiveRewrites).toBe(1);
-    expect(events.lastIndexOf('rewrite')).toBeGreaterThan(
-      events.indexOf(`write:${urls[1]}`),
-    );
-  });
-
   it('reports a failed read to the caller so the watch retries it', async () => {
     const deps = createDeps({
       readIssue: jest.fn(async () => {
@@ -216,33 +187,5 @@ describe('createConsoleStatusChangeProcessor', () => {
     ).resolves.toBe(false);
     expect(deps.writeIssue).not.toHaveBeenCalled();
     expect(deps.rewriteLists).not.toHaveBeenCalled();
-  });
-
-  it('rewrites the lists of a project again after an earlier rewrite failed', async () => {
-    let fail: (error: Error) => void = () => undefined;
-    const rewriteLists = jest
-      .fn<Promise<'wrote' | 'skipped'>, [string]>()
-      .mockImplementationOnce(
-        () =>
-          new Promise((_resolve, reject) => {
-            fail = reject;
-          }),
-      )
-      .mockResolvedValue('wrote');
-    const processor = createConsoleStatusChangeProcessor(
-      createDeps({ rewriteLists }),
-    );
-    const first = processor.submit(
-      ['https://github.com/acme/repo/issues/1'],
-      'api',
-    );
-    const second = processor.submit(
-      ['https://github.com/acme/repo/issues/2'],
-      'api',
-    );
-    await new Promise((resolve) => setImmediate(resolve));
-    fail(new Error('write failed'));
-    await expect(Promise.all([first, second])).resolves.toEqual([false, true]);
-    expect(rewriteLists).toHaveBeenCalledTimes(2);
   });
 });

@@ -20,6 +20,7 @@ import {
   type ConsoleStatusWatchDeps,
 } from './consoleStatusWatch';
 import { createConsoleGithubRateLimitPause } from './consoleGithubRateLimitPause';
+import { createConsoleListsRewriteQueue } from './consoleListsRewriteQueue';
 
 type Cache = Pick<
   ProjectIssuesCacheRepository,
@@ -174,11 +175,12 @@ export const createConsoleStatusChangeWiring = (
     return 'wrote';
   };
   const rateLimitPause = createConsoleGithubRateLimitPause(Date.now);
+  const rewriteQueue = createConsoleListsRewriteQueue(rewriteLists);
   const processor = createConsoleStatusChangeProcessor({
     resolvePjcodeOfUrl,
     readIssue,
     writeIssue,
-    rewriteLists,
+    rewriteLists: rewriteQueue.rewrite,
     rateLimitPause,
     log: options.log ?? console.log,
     now: Date.now,
@@ -237,7 +239,8 @@ export const createConsoleStatusChangeWiring = (
           status,
         });
     },
-    rewriteLists,
+    rewriteLists: rewriteQueue.rewrite,
+    hasFailedRewrite: rewriteQueue.hasFailedRewrite,
     rereadUrls: (urls) => processor.submit(urls, 'watch'),
     rateLimitPause,
     fetch: options.statusWatchFetch ?? fetch,
