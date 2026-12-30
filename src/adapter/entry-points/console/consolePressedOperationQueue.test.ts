@@ -149,6 +149,65 @@ describe('consolePressedOperationQueue', () => {
     expect(pressedQueue.list()).toEqual([]);
   });
 
+  it('does not duplicate a createCommentByUrl that stores before the accepted press throws', async () => {
+    const issueUrl = 'https://github.com/example/repository/issues/1';
+    const body = 'accepted reply';
+    const comments: Array<{ body: string; createdAt: Date }> = [];
+    let attempts = 0;
+    const target = {
+      createCommentByUrl: async (
+        receivedIssueUrl: string,
+        commentBody: string,
+      ) => {
+        expect(receivedIssueUrl).toBe(issueUrl);
+        attempts += 1;
+        comments.push({ body: commentBody, createdAt: now });
+        if (attempts === 1) throw new Error('HTTP 503 after acceptance');
+        return { body: commentBody, createdAt: now };
+      },
+      getIssueOrPullRequestComments: async () => comments,
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['createCommentByUrl'],
+      tokenKey: issueUrl,
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
+    const pressedQueue = createFileRateLimitWriteQueue(
+      join(directory, 'pressed.json'),
+    );
+    const createQueue = () =>
+      createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(join(directory, 'pressed.json')),
+        now: () => now,
+        log: () => undefined,
+        dispatch: async (_requestPath, requestBody) => ({
+          statusCode: 200,
+          body: await wrapped.createCommentByUrl(
+            String(requestBody.issueUrl),
+            String(requestBody.text),
+          ),
+        }),
+      });
+    const queue = createQueue();
+
+    await expect(
+      queue.run('/api/comment', {
+        actionId: 'accepted-reply',
+        acceptsInProgress: true,
+        issueUrl,
+        text: body,
+      }),
+    ).resolves.toEqual({ statusCode: 200, body: { ok: true, queued: true } });
+    expect(pressedQueue.list()).toHaveLength(1);
+    await createQueue().resend();
+
+    expect(comments.map((comment) => comment.body)).toEqual([body]);
+    expect(createFileRateLimitWriteQueue(join(directory, 'pressed.json')).list()).toEqual([]);
+  });
+
   it('returns promptly and persists several pressed operations while every later write is sent once', async () => {
     const target = {
       postComment: async (body: unknown) => {
