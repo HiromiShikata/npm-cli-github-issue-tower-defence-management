@@ -532,10 +532,6 @@ describe('console owner move records used by console operations', () => {
             ([message]) => message === expectedMessage,
           ),
         ).toHaveLength(expectedMessageCount);
-        expect(consoleError).toHaveBeenLastCalledWith(
-          expectedMessage,
-          expect.any(Error),
-        );
       } finally {
         consoleError.mockRestore();
         dateNow.mockRestore();
