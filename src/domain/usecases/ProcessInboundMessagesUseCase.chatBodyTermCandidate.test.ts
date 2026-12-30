@@ -107,6 +107,7 @@ const execute = (fakes: Fakes, message: InboundMessage = chatMessage) => {
     processedStateRepository,
     triageRepository: { runTriage: fakes.triage },
     threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   }).execute({
     project,
     triageModel: 'triage-model',
@@ -408,9 +409,9 @@ describe('ProcessInboundMessagesUseCase matter continuation', () => {
     const result = await execute(fakes);
 
     expect(result.outcomes).toContainEqual(
-      expect.objectContaining({ outcome: 'recordedToDigest' }),
+      expect.objectContaining({ outcome: 'ignored' }),
     );
-    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
   it('creates a new task when an action continuation is null', async () => {

@@ -77,7 +77,6 @@ describe('ProcessInboundMessagesUseCase no-reply label persistence', () => {
       config: { model: 'model', skillsDirectoryPath: '/unused-skills' },
       readDutiesText: () => 'duty',
       decisionLog: { append: async () => undefined },
-      skippedMessageLog: { append: async () => undefined },
     };
     const useCase = new ProcessInboundMessagesUseCase({
       triageRepository,
@@ -85,6 +84,7 @@ describe('ProcessInboundMessagesUseCase no-reply label persistence', () => {
       processedStateRepository,
       threadIdOfRfcMessageId: async () => null,
       workNeedGate,
+      skippedMessageLog: { append: async () => undefined },
     });
 
     await useCase.execute({
