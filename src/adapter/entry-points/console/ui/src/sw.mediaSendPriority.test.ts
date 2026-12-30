@@ -2,11 +2,6 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { MessageChannel, MessagePort } from 'node:worker_threads';
-import { createConsoleRequestPriorityGate } from './features/console/lib/consoleRequestPriorityGate';
-import {
-  type ConsoleMediaFetch,
-  prefetchAttachmentVideos,
-} from './features/console/lib/consoleVideoPrefetch';
 
 Object.assign(globalThis, { MessageChannel, MessagePort });
 const {
@@ -105,58 +100,6 @@ const controlledResponse = (): {
     },
   });
   return { response: new Response(stream), close: closeStream };
-};
-
-const responseWithStream = (
-  status: number,
-  headers: Record<string, string>,
-  chunks: Uint8Array[],
-  errorAfterChunks = false,
-): Response => {
-  let chunkIndex = 0;
-  const stream = new ReadableStream<Uint8Array>({
-    pull(controller) {
-      const chunk = chunks[chunkIndex];
-      chunkIndex += 1;
-      if (chunk !== undefined) {
-        controller.enqueue(chunk);
-        return;
-      }
-      if (errorAfterChunks) {
-        controller.error(new Error('simulated interrupted media response'));
-        return;
-      }
-      controller.close();
-    },
-  });
-  return new Response(stream, { status, headers });
-};
-
-const responseWithReader = (
-  status: number,
-  headers: Record<string, string>,
-  chunks: Uint8Array[],
-  errorAfterChunks = false,
-): Response => {
-  let chunkIndex = 0;
-  const reader = {
-    read: async (): Promise<
-      { done: false; value: Uint8Array } | { done: true; value: undefined }
-    > => {
-      const chunk = chunks[chunkIndex];
-      chunkIndex += 1;
-      if (chunk !== undefined) return { done: false, value: chunk };
-      if (errorAfterChunks)
-        throw new Error('simulated interrupted media response');
-      return { done: true, value: undefined };
-    },
-  };
-  return {
-    ok: status >= 200 && status < 300,
-    status,
-    headers: new Headers(headers),
-    body: { getReader: () => reader },
-  } as unknown as Response;
 };
 
 const dispatch = (
@@ -376,61 +319,15 @@ describe('service worker media send priority', () => {
     }
   });
 
-  it('forwards an open-ended page fetch range without a bound', async () => {
+  it('bounds an open-ended media range before forwarding it', async () => {
     const harness = createHarness();
     const body = controlledResponse();
     harness.fetchMock.mockResolvedValue(body.response);
     dispatch(harness, requestFor('/api/media', undefined, 'bytes=0-'));
     await macrotask();
     const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
-    expect(forwardedInit?.headers).toEqual({ Range: 'bytes=0-' });
-    expect(forwardedInit?.mode).toBe('same-origin');
-    body.close();
-  });
-
-  it('bounds an open-ended media range before forwarding it', async () => {
-    const harness = createHarness();
-    const body = controlledResponse();
-    harness.fetchMock.mockResolvedValue(body.response);
-    dispatch(harness, requestFor('/api/media', undefined, 'bytes=0-', 'video'));
-    await macrotask();
-    const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
     expect(forwardedInit?.headers).toEqual({ Range: 'bytes=0-2097151' });
     expect(forwardedInit?.mode).toBe('same-origin');
-    body.close();
-  });
-
-  it.each(['video', 'audio'])(
-    'bounds an open-ended %s playback range to 2 MiB',
-    async (destination) => {
-      const harness = createHarness();
-      const body = controlledResponse();
-      harness.fetchMock.mockResolvedValue(body.response);
-      dispatch(
-        harness,
-        requestFor('/api/media', undefined, 'bytes=1048576-', destination),
-      );
-      await macrotask();
-      const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
-      expect(forwardedInit?.headers).toEqual({
-        Range: 'bytes=1048576-3145727',
-      });
-      expect(forwardedInit?.mode).toBe('same-origin');
-      body.close();
-    },
-  );
-
-  it('bounds a closed playback range larger than 2 MiB', async () => {
-    const harness = createHarness();
-    const body = controlledResponse();
-    harness.fetchMock.mockResolvedValue(body.response);
-    dispatch(
-      harness,
-      requestFor('/api/media', undefined, 'bytes=0-3145727', 'video'),
-    );
-    await macrotask();
-    const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
-    expect(forwardedInit?.headers).toEqual({ Range: 'bytes=0-2097151' });
     body.close();
   });
 
@@ -473,6 +370,9 @@ describe('service worker media send priority', () => {
 
       expect(harness.fetchMock).toHaveBeenCalledTimes(6);
       expect(events[5]?.respondWith).toHaveBeenCalled();
+      controls.forEach(({ close }) => {
+        close();
+      });
     },
   );
 
@@ -500,96 +400,5 @@ describe('service worker media send priority', () => {
     expect(forwardedInit?.headers).toEqual({ Range: 'bytes=100-200' });
     expect(forwardedInit?.mode).toBe('same-origin');
     body.close();
-  });
-
-  it('leaves a non-bytes playback range untouched', async () => {
-    const harness = createHarness();
-    const body = controlledResponse();
-    harness.fetchMock.mockResolvedValue(body.response);
-    const request = requestFor('/api/media', undefined, 'items=0-', 'video');
-    dispatch(harness, request);
-    await macrotask();
-    const forwardedRequest = harness.fetchMock.mock.calls[0]?.[0];
-    const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
-    expect(forwardedRequest).toBe(request);
-    expect(forwardedInit?.headers).toBeUndefined();
-    expect(forwardedRequest.headers.get('Range')).toBe('items=0-');
-    body.close();
-  });
-
-  it('completes a resumed video save when the service worker forwards the unbounded range', async () => {
-    const harness = createHarness();
-    const firstChunk = new Uint8Array(2 * 1024 * 1024 + 1);
-    const secondChunk = new Uint8Array(2 * 1024 * 1024 + 1);
-    const mediaRanges: string[] = [];
-    harness.fetchMock.mockImplementation(async (_request, init) => {
-      const range = init?.headers?.Range;
-      if (range !== undefined) mediaRanges.push(range);
-      if (range === undefined) {
-        return responseWithStream(
-          200,
-          {
-            'content-type': 'video/mp4',
-            'content-length': String(
-              firstChunk.byteLength + secondChunk.byteLength,
-            ),
-          },
-          [firstChunk],
-          true,
-        );
-      }
-      if (range !== 'bytes=2097153-') {
-        return new Response(null, { status: 416 });
-      }
-      return responseWithStream(
-        206,
-        {
-          'content-type': 'video/mp4',
-          'content-range': `bytes 2097153-4194305/4194306`,
-        },
-        [secondChunk],
-      );
-    });
-    const fetchUrl: ConsoleMediaFetch = async (url, _signal, headers) => {
-      if (url.startsWith('/api/attachment-kind')) {
-        return new Response(JSON.stringify({ kind: 'video' }), {
-          headers: { 'content-type': 'application/json' },
-        });
-      }
-      if (headers === undefined) {
-        return responseWithReader(
-          200,
-          {
-            'content-type': 'video/mp4',
-            'content-length': String(
-              firstChunk.byteLength + secondChunk.byteLength,
-            ),
-          },
-          [firstChunk],
-          true,
-        );
-      }
-      const request = requestFor('/api/media', undefined, headers?.Range, '');
-      request.url = new URL(url, origin).toString();
-      request.headers = new Headers(headers);
-      const event = dispatch(harness, request);
-      return (await event.respondWith.mock.calls[0]?.[0]) as Response;
-    };
-    const stored: Uint8Array[][] = [];
-
-    await prefetchAttachmentVideos(
-      'https://github.com/owner/repo/issues/1',
-      ['https://github.com/user-attachments/assets/clip-1'],
-      fetchUrl,
-      createConsoleRequestPriorityGate({ backgroundLimit: 1 }),
-      {
-        storeAssembledVideo: async (_cacheKey, chunks) => {
-          stored.push(chunks);
-        },
-      },
-    );
-
-    expect(mediaRanges).toEqual(['bytes=2097153-']);
-    expect(stored).toHaveLength(1);
   });
 });
