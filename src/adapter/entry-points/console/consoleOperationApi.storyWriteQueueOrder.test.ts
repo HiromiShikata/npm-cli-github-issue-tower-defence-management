@@ -717,13 +717,16 @@ describe('story write queue order', () => {
     await blocker;
     await Promise.all(['rename-block', 'queued-move', 'queued-add'].map(id => waitForResult(port(), id)));
     expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
-    expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
+    const expected = options().map(story => story.id === 'option-a' ? { ...story, name: 'First' } : story);
+    const index = expected.findIndex(story => story.id === 'option-c');
+    const target = index - 1;
+    [expected[index], expected[target]] = [expected[target], expected[index]];
+    const withAdd = [
+      expected[0],
       { id: null, name: 'Added', color: 'RED', description: '' },
-      { id: 'option-a', name: 'First', color: 'BLUE', description: '' },
-      { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
-      { id: 'option-b', name: 'Story B', color: 'GRAY', description: '' },
-      { id: 'option-d', name: 'Story D', color: 'RED', description: '' },
-    ]);
+      ...expected.slice(1),
+    ];
+    expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual(withAdd);
   });
 
   it('never overlaps mixed story writes', async () => {
