@@ -329,6 +329,7 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
         expect.objectContaining({ messageId: 'm1', channel: 'gmail' }),
       ],
       nowIso: '2026-12-13T00:01:00Z',
+      markedMessageKey: 'gmail:m1',
       mayAlreadyBeRecorded: true,
     });
     expect(test.state.gmailPendingRetries).toEqual([]);
