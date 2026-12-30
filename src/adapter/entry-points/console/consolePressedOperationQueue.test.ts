@@ -208,6 +208,324 @@ describe('consolePressedOperationQueue', () => {
     expect(createFileRateLimitWriteQueue(join(directory, 'pressed.json')).list()).toEqual([]);
   });
 
+  it('passes the landed createCommentByUrl result to replay dispatch', async () => {
+    const issueUrl = 'https://github.com/example/repository/issues/1';
+    const body = 'accepted reply';
+    const comments: Array<{ body: string; createdAt: Date }> = [];
+    const receivedBodies: unknown[] = [];
+    let attempts = 0;
+    const target = {
+      createCommentByUrl: async (_url: string, commentBody: string) => {
+        attempts += 1;
+        comments.push({ body: commentBody, createdAt: now });
+        if (attempts === 1) throw new Error('HTTP 503 after acceptance');
+        return { body: commentBody, createdAt: now };
+      },
+      getIssueOrPullRequestComments: async () => comments,
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['createCommentByUrl'],
+      tokenKey: issueUrl,
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
+    const createQueue = () =>
+      createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(join(directory, 'pressed-result.json')),
+        now: () => now,
+        log: () => undefined,
+        dispatch: async (_path, requestBody) => {
+          const result = await wrapped.createCommentByUrl(
+            String(requestBody.issueUrl),
+            String(requestBody.text),
+          );
+          receivedBodies.push(result.body);
+          return { statusCode: 200, body: result };
+        },
+      });
+    await createQueue().run('/api/comment', {
+      actionId: 'comment-result',
+      acceptsInProgress: true,
+      issueUrl,
+      text: body,
+    });
+
+    await createQueue().resend();
+
+    expect(receivedBodies).toEqual([body]);
+    expect(comments.map((comment) => comment.body)).toEqual([body]);
+  });
+
+  it('replays a createNewIssue with the landed issue number', async () => {
+    const issues: Array<{ number: number; title: string }> = [];
+    const receivedNumbers: unknown[] = [];
+    let attempts = 0;
+    const target = {
+      createNewIssue: async (_owner: string, _repo: string, title: string) => {
+        attempts += 1;
+        const issue = { number: 42, title };
+        issues.push(issue);
+        if (attempts === 1) throw new Error('HTTP 503 after acceptance');
+        return issue;
+      },
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['createNewIssue'],
+      tokenKey: 'https://github.com/example/repository/issues',
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
+    const createQueue = () =>
+      createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(join(directory, 'issue-number.json')),
+        now: () => now,
+        log: () => undefined,
+        dispatch: async (_path, requestBody) => {
+          const result = await wrapped.createNewIssue(
+            String(requestBody.owner),
+            String(requestBody.repository),
+            String(requestBody.title),
+          );
+          receivedNumbers.push(result.number);
+          return { statusCode: 200, body: result };
+        },
+      });
+    await createQueue().run('/api/issue', {
+      actionId: 'issue-number',
+      acceptsInProgress: true,
+      owner: 'example',
+      repository: 'repository',
+      title: 'A task',
+      text: 'Issue body',
+    });
+
+    await createQueue().resend();
+
+    expect(receivedNumbers).toEqual([42]);
+    expect(issues).toEqual([{ number: 42, title: 'A task' }]);
+  });
+
+  it('does not duplicate a landed review comment after an accepted press throws', async () => {
+    const reviewComments: Array<{ body: string }> = [];
+    let attempts = 0;
+    const target = {
+      createPullRequestReviewComment: async (
+        _url: string,
+        _path: string,
+        _line: number,
+        _side: string,
+        body: string,
+      ) => {
+        attempts += 1;
+        reviewComments.push({ body });
+        if (attempts === 1) throw new Error('HTTP 503 after acceptance');
+        return { body };
+      },
+      listPullRequestReviewComments: async () => reviewComments,
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['createPullRequestReviewComment'],
+      tokenKey: 'https://github.com/example/repository/pull/1',
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
+    const createQueue = () =>
+      createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(join(directory, 'review-comment.json')),
+        now: () => now,
+        log: () => undefined,
+        dispatch: async (_path, requestBody) => ({
+          statusCode: 200,
+          body: await wrapped.createPullRequestReviewComment(
+            String(requestBody.url),
+            String(requestBody.path),
+            Number(requestBody.line),
+            String(requestBody.side),
+            String(requestBody.text),
+          ),
+        }),
+      });
+    await createQueue().run('/api/review-comment', {
+      actionId: 'review-comment',
+      acceptsInProgress: true,
+      url: 'https://github.com/example/repository/pull/1',
+      path: 'src/example.ts',
+      line: 12,
+      side: 'RIGHT',
+      text: 'Review reply',
+    });
+
+    await createQueue().resend();
+
+    expect(reviewComments).toEqual([{ body: 'Review reply' }]);
+  });
+
+  it('does not duplicate a createCommentByUrl that lands and throws during replay', async () => {
+    const issueUrl = 'https://github.com/example/repository/issues/2';
+    const comments: Array<{ body: string; createdAt: Date }> = [];
+    let attempts = 0;
+    let dispatchAttempts = 0;
+    const target = {
+      createCommentByUrl: async (_url: string, body: string) => {
+        attempts += 1;
+        comments.push({ body, createdAt: now });
+        if (attempts === 1) throw new Error('HTTP 503 after acceptance');
+        return { body, createdAt: now };
+      },
+      getIssueOrPullRequestComments: async () => comments,
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['createCommentByUrl'],
+      tokenKey: issueUrl,
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
+    const createQueue = () =>
+      createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(join(directory, 'replay-throws.json')),
+        now: () => now,
+        log: () => undefined,
+        dispatch: async (_path, requestBody) => {
+          dispatchAttempts += 1;
+          if (dispatchAttempts === 1) {
+            throw new GitHubRateLimitError('exhausted', resetAt);
+          }
+          return {
+            statusCode: 200,
+            body: await wrapped.createCommentByUrl(
+              String(requestBody.issueUrl),
+              String(requestBody.text),
+            ),
+          };
+        },
+      });
+    await createQueue().run('/api/comment', {
+      actionId: 'replay-throws',
+      acceptsInProgress: true,
+      issueUrl,
+      text: 'replayed reply',
+    });
+    now = new Date(resetAt);
+
+    await createQueue().resend();
+    await createQueue().resend();
+
+    expect(comments.map((comment) => comment.body)).toEqual(['replayed reply']);
+    expect(createFileRateLimitWriteQueue(join(directory, 'replay-throws.json')).list()).toEqual([]);
+  });
+
+  it('does not repeat a void createComment after a later rate-limited write and JSON replay', async () => {
+    const issueUrl = 'https://github.com/example/repository/issues/3';
+    const comments: Array<{ body: string; createdAt: Date }> = [];
+    let firstDispatch = true;
+    const target = {
+      createComment: async (_url: string, body: string): Promise<void> => {
+        comments.push({ body, createdAt: now });
+      },
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['createComment'],
+      tokenKey: issueUrl,
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
+    const createQueue = () =>
+      createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(join(directory, 'void-comment.json')),
+        now: () => now,
+        log: () => undefined,
+        dispatch: async (_path, requestBody) => {
+          await wrapped.createComment(
+            String(requestBody.issueUrl),
+            String(requestBody.text),
+          );
+          if (firstDispatch) {
+            firstDispatch = false;
+            throw new GitHubRateLimitError('later write limited', resetAt);
+          }
+          return { statusCode: 200, body: { ok: true } };
+        },
+      });
+    await createQueue().run('/api/comment', {
+      actionId: 'void-comment',
+      acceptsInProgress: true,
+      issueUrl,
+      text: 'void reply',
+    });
+    now = new Date(resetAt);
+
+    await createQueue().resend();
+
+    expect(comments.map((comment) => comment.body)).toEqual(['void reply']);
+    expect(createFileRateLimitWriteQueue(join(directory, 'void-comment.json')).list()).toEqual([]);
+  });
+
+  it('posts an identical second reply when its own create did not land', async () => {
+    const issueUrl = 'https://github.com/example/repository/issues/4';
+    const comments: Array<{ body: string; createdAt: Date }> = [];
+    let attempts = 0;
+    const target = {
+      createCommentByUrl: async (_url: string, body: string) => {
+        attempts += 1;
+        if (attempts === 2) throw new Error('request failed before storage');
+        comments.push({ body, createdAt: now });
+        return { body, createdAt: now };
+      },
+      getIssueOrPullRequestComments: async () => comments,
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target,
+      methodNames: ['createCommentByUrl'],
+      tokenKey: issueUrl,
+      queue: writeQueue,
+      now: () => now,
+      log: () => undefined,
+    });
+    const queuePath = join(directory, 'identical-replies.json');
+    const createQueue = () =>
+      createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(queuePath),
+        now: () => now,
+        log: () => undefined,
+        dispatch: async (_path, requestBody) => ({
+          statusCode: 200,
+          body: await wrapped.createCommentByUrl(
+            String(requestBody.issueUrl),
+            String(requestBody.text),
+          ),
+        }),
+      });
+    const queue = createQueue();
+    await queue.run('/api/comment', {
+      actionId: 'first-identical-reply',
+      acceptsInProgress: true,
+      issueUrl,
+      text: 'same reply',
+    });
+    now = new Date(now.getTime() + 2_000);
+    await queue.run('/api/comment', {
+      actionId: 'second-identical-reply',
+      acceptsInProgress: true,
+      issueUrl,
+      text: 'same reply',
+    });
+
+    await createQueue().resend();
+
+    expect(comments.map((comment) => comment.body)).toEqual(['same reply', 'same reply']);
+    expect(createFileRateLimitWriteQueue(queuePath).list()).toEqual([]);
+  });
+
   it('returns promptly and persists several pressed operations while every later write is sent once', async () => {
     const target = {
       postComment: async (body: unknown) => {
