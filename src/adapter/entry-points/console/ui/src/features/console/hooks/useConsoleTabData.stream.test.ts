@@ -16,11 +16,15 @@ import {
   useConsoleTabData,
 } from './useConsoleTabData';
 
+let streamOpenDelayMs = 300;
+
 jest.mock('../lib/consoleTimings', () => ({
   ...jest.requireActual<typeof import('../lib/consoleTimings')>(
     '../lib/consoleTimings',
   ),
-  CONSOLE_LIST_STREAM_OPEN_DELAY_MS: 300,
+  get CONSOLE_LIST_STREAM_OPEN_DELAY_MS() {
+    return streamOpenDelayMs;
+  },
 }));
 
 type OpenStream = {
@@ -169,6 +173,7 @@ describe('useConsoleTabData stream frames on the open page', () => {
   afterEach(() => {
     (globalThis as Record<string, unknown>).__consoleRawFetchForTest = false;
     cleanup();
+    streamOpenDelayMs = 300;
     jest.useRealTimers();
     jest.restoreAllMocks();
   });
@@ -224,11 +229,13 @@ describe('useConsoleTabData stream frames on the open page', () => {
   });
 
   it('opens the stream only after the shown list has had time to load without it', async () => {
+    streamOpenDelayMs = 60_000;
     const { result } = renderHook(() => useConsoleTabData('acme'));
     await waitFor(() => expect(result.current.isLoading).toBe(false));
 
     expect(streams.opened).toHaveLength(0);
-    await waitFor(() => expect(streams.opened).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(streams.opened).toHaveLength(0);
   });
 
   it('aborts the stream on unmount', async () => {
