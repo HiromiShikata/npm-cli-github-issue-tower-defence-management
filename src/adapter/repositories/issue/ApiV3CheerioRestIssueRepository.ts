@@ -3326,17 +3326,23 @@ export class ApiV3CheerioRestIssueRepository
         const baseWorkflowText = baseWorkflowPaths.has(workflowPath)
           ? await readWorkflowFile(workflowPath, baseBranch)
           : null;
-        const workflowText =
-          baseWorkflowText !== null &&
-          (isPullRequestTargetWorkflow(baseWorkflowText) ||
-            !headWorkflowPaths.has(workflowPath))
-            ? baseWorkflowText
-            : await readWorkflowFile(workflowPath, headSha);
+        if (baseWorkflowText !== null) {
+          if (
+            isPullRequestWorkflowTriggered(baseWorkflowText, {
+              baseBranch,
+              changedFiles,
+            })
+          ) {
+            return false;
+          }
+          if (isPullRequestTargetWorkflow(baseWorkflowText)) continue;
+        }
         if (
-          isPullRequestWorkflowTriggered(workflowText, {
-            baseBranch,
-            changedFiles,
-          })
+          headWorkflowPaths.has(workflowPath) &&
+          isPullRequestWorkflowTriggered(
+            await readWorkflowFile(workflowPath, headSha),
+            { baseBranch, changedFiles },
+          )
         ) {
           return false;
         }
