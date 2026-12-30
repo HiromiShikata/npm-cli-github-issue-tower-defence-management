@@ -665,14 +665,6 @@ export class RunInboundTriageCheckUseCase {
       next.nextDueAtIso = hasPendingFollowUps(next)
         ? new Date(Date.parse(input.nowIso) + 3600000).toISOString()
         : null;
-    if (
-      errors.length > 0 &&
-      effectfulErrors.length === 0 &&
-      !hasPendingFollowUps(next)
-    ) {
-      next.stable = true;
-      next.nextDueAtIso = null;
-    }
     if (!input.dryRun)
       await this.dependencies.opusCheckStateRepository.write(next);
     return {
