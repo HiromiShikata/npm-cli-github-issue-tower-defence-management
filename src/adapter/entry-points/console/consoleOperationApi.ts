@@ -4703,10 +4703,10 @@ type StoryChangeGroup = {
   context: ConsoleOperationContext;
   pjcode: string;
   entries: StoryChangeEntry[];
-  completed?: boolean;
 };
 
-let openStoryChangeGroup: StoryChangeGroup | null = null;
+const openStoryChangeGroups = new Map<string, StoryChangeGroup>();
+let drainingStoryChangeGroups = false;
 
 const storyChangePjcode = (body: Record<string, unknown>): string | null =>
   isNonEmptyString(body.pjcode) ? body.pjcode : null;
@@ -4807,7 +4807,7 @@ const applyStoryChange = async (
 };
 
 const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
-  const runningEntries = group.entries.slice();
+  const runningEntries = group.entries;
   const resolveAll = (response: ConsoleOperationResponse): void =>
     runningEntries.forEach((entry) => entry.resolve(response));
   try {
@@ -4919,14 +4919,6 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
         }
       }
     }
-    const pendingEntries = group.entries.slice(runningEntries.length);
-    if (pendingEntries.length > 0) {
-      await runStoryChangeGroup({
-        context: group.context,
-        pjcode,
-        entries: pendingEntries,
-      });
-    }
     if (writeFailure !== null) {
       runningEntries.forEach((entry) => entry.reject(writeFailure));
       return;
@@ -4979,11 +4971,27 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
           : (response ?? { statusCode: 200, body: { ok: true, stories } }),
       );
     }
-    if (openStoryChangeGroup === group) group.completed = true;
   } catch (error) {
-    if (openStoryChangeGroup === group) openStoryChangeGroup = null;
     runningEntries.forEach((entry) => entry.reject(error));
   }
+};
+
+const drainStoryChangeGroups = async (): Promise<void> => {
+  while (openStoryChangeGroups.size > 0) {
+    const iterator = openStoryChangeGroups.entries().next();
+    if (iterator.done) break;
+    const [pjcode, group] = iterator.value;
+    openStoryChangeGroups.delete(pjcode);
+    await runStoryChangeGroup(group);
+  }
+  drainingStoryChangeGroups = false;
+  openStoryChangeGroups.clear();
+};
+
+const startStoryChangeDrain = (): void => {
+  if (drainingStoryChangeGroups) return;
+  drainingStoryChangeGroups = true;
+  void queueStoryWrite(drainStoryChangeGroups);
 };
 
 const enqueueStoryChange = (
@@ -5001,24 +5009,9 @@ const enqueueStoryChange = (
     },
   );
   const entry = { kind, body, resolve, reject };
-  if (openStoryChangeGroup?.completed === true && kind === 'move') {
-    openStoryChangeGroup = null;
-  }
-  if (
-    openStoryChangeGroup !== null &&
-    openStoryChangeGroup.completed !== true &&
-    (pjcode === '' || openStoryChangeGroup.pjcode === pjcode)
-  ) {
-    openStoryChangeGroup.entries.push(entry);
-  } else if (
-    openStoryChangeGroup?.completed === true &&
-    kind === 'delete' &&
-    body.acceptsInProgress === true
-  ) {
-    const group = { context, pjcode, entries: [entry] };
-    openStoryChangeGroup = group;
-    void runStoryChangeGroup(group);
-  } else if (kind !== 'move') {
+  const shouldGroupDelete =
+    kind === 'delete' && body.acceptsInProgress === true;
+  if (kind !== 'move' && !drainingStoryChangeGroups && !shouldGroupDelete) {
     const unlocked =
       kind === 'add'
         ? handleStoryAddUnlocked
@@ -5032,11 +5025,14 @@ const enqueueStoryChange = (
                 ? handleDeleteStoryUnlocked
                 : handleSortStoriesByColorUnlocked;
     return runStoryWriteExclusively(() => unlocked(context, body));
-  } else {
-    const group = { context, pjcode, entries: [entry] };
-    openStoryChangeGroup = group;
-    void queueStoryWrite(() => runStoryChangeGroup(group));
   }
+  const group = openStoryChangeGroups.get(pjcode);
+  if (group === undefined) {
+    openStoryChangeGroups.set(pjcode, { context, pjcode, entries: [entry] });
+  } else {
+    group.entries.push(entry);
+  }
+  startStoryChangeDrain();
   return result;
 };
 
