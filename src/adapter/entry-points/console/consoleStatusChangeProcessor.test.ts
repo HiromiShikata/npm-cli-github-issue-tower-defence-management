@@ -151,6 +151,27 @@ describe('createConsoleStatusChangeProcessor', () => {
     expect(deps.readIssue).not.toHaveBeenCalled();
   });
 
+  it('logs a status change skipped by the rate-limit pause', async () => {
+    const now = () => 1_000;
+    const pause = createConsoleGithubRateLimitPause(now);
+    pause.recordFailure('acme', new Error('Retry-After: 60'));
+    const log = jest.fn();
+    const deps = createDeps({ rateLimitPause: pause, now, log });
+    await createConsoleStatusChangeProcessor(deps).submit(
+      ['https://github.com/acme/repo/issues/1'],
+      'api',
+    );
+    expect(log).toHaveBeenCalledTimes(1);
+    for (const field of [
+      'project=acme',
+      'trigger=api',
+      'durationMs=',
+      'requests=0',
+    ]) {
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(field));
+    }
+  });
+
   it('resolves false for resolver failures and pauses while continuing other URLs', async () => {
     const failedUrl = 'https://github.com/acme/repo/issues/failed';
     const pausedUrl = 'https://github.com/acme/repo/issues/paused';

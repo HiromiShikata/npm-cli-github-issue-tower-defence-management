@@ -366,6 +366,29 @@ describe('console status watch', () => {
     expect(deps.rewriteLists).not.toHaveBeenCalled();
   });
 
+  it('logs a watch run skipped by the rate-limit pause', async () => {
+    const now = () => 1_000;
+    const pause = createConsoleGithubRateLimitPause(now);
+    pause.recordFailure('acme', new Error('Retry-After: 60'));
+    const log = jest.fn();
+    const { deps } = createDeps({
+      listPjcodes: () => ['acme'],
+      rateLimitPause: pause,
+      now,
+      log,
+    });
+    await createConsoleStatusWatch(deps).tick();
+    expect(log).toHaveBeenCalledTimes(1);
+    for (const field of [
+      'project=acme',
+      'trigger=watch',
+      'durationMs=',
+      'requests=0',
+    ]) {
+      expect(log).toHaveBeenCalledWith(expect.stringContaining(field));
+    }
+  });
+
   it('stops watch requests of an open page until the Retry-After of a rate-limit response', async () => {
     const fetch = createFetchMock().mockResolvedValue(
       response(429, null, { 'retry-after': '60' }),
