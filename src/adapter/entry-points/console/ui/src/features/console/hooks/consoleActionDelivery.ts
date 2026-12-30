@@ -1585,12 +1585,6 @@ const deliverUntilAnsweredOrOffline = async (
       sendNeeded = true;
       continue;
     }
-    if (acceptedActions.has(action.id))
-      throw new ConsoleOperationRejectedError(
-        'The server no longer has the accepted action result.',
-        null,
-        409,
-      );
     sendNeeded = true;
     if (unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
       throw new ConsoleSubmitManualRetryError(
