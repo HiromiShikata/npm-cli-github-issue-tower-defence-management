@@ -345,9 +345,15 @@ const refreshProjectListsOnce = (
           fetchLists: fetchListsResponse,
           signal: new AbortController().signal,
         });
-        if (!isStaleRefresh(applied.stored)) {
-          rememberStoredConsoleLists(applied.stored);
+        const newestStored = newestStoredConsoleLists(pjcode);
+        if (
+          !options.full &&
+          newestStored &&
+          newestStored.revision > applied.stored.revision
+        ) {
+          return { stored: newestStored, changedTabs: [] };
         }
+        rememberStoredConsoleLists(applied.stored);
         return applied;
       } finally {
         releaseListRequestSlot();
