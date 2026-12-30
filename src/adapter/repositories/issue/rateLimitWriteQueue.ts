@@ -643,7 +643,19 @@ export const resendQueuedRateLimitWrites = async (params: {
           break;
         }
         const resendAttempts = item.resendAttempts + 1;
-        if (resendAttempts === RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
+        if (
+          params.retainFailed &&
+          item.resendAttempts < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS &&
+          resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
+        ) {
+          params.log(
+            `[console-write-queue] id=${item.id} method=${item.method} failed after ${resendAttempts} attempts: ${error instanceof Error ? error.message : String(error)}`,
+          );
+        }
+        if (
+          !params.retainFailed &&
+          resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
+        ) {
           params.queue.deadLetter(item.id);
           params.log(
             `[console-write-queue] id=${item.id} method=${item.method} moved to dead letter after ${resendAttempts} attempts`,
@@ -761,7 +773,10 @@ export const resendQueuedRateLimitWrites = async (params: {
         params.queue.update({ ...item, rateLimitResetAt: waitingUntil });
         break;
       }
-      if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
+      if (
+        !params.retainFailed &&
+        resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
+      ) {
         params.queue.deadLetter(item.id);
         params.log(
           `[console-write-queue] id=${item.id} method=${item.method} moved to dead letter after ${resendAttempts} attempts`,
