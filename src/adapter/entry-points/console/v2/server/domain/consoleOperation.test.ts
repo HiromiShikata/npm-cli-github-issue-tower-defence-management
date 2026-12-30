@@ -270,7 +270,7 @@ describe('consoleOperationValueFieldNames', () => {
         'referenceUrl',
       ],
       CreateWorkflowIssue: ['nameWithOwner', 'title', 'body'],
-      CreateTaskStatus: ['nameWithOwner', 'title'],
+      CreateTaskStatus: ['nameWithOwner', 'title', 'commentBody', 'itemUrl'],
       ClientDiagnosticsBatch: ['events'],
       Timer: ['durationSeconds'],
       TimerSettings: ['timerMode', 'projectMinutes'],
