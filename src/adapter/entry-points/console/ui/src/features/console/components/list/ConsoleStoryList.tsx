@@ -723,6 +723,9 @@ const ConsoleStoryRows = ({
   onOpenDeleteConfirm,
 }: ConsoleStoryRowsProps) => {
   const renderedStories = useConsoleProgressiveListRows(visibleStories);
+  const visibleStoryIndexes = new Map(
+    visibleStories.map((story, index) => [story, index]),
+  );
   const latestPropsRef = useRef({
     visibleStories,
     onOpenItem,
@@ -805,7 +808,7 @@ const ConsoleStoryRows = ({
   return (
     <ul className="console-story-list">
       {renderedStories.map((renderEntry) => {
-        const index = visibleStories.indexOf(renderEntry);
+        const index = visibleStoryIndexes.get(renderEntry);
         const { entry, visibleItems, badgeCount, expandedBySearch } =
           renderEntry;
         const displayColor =
