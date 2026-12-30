@@ -33,7 +33,17 @@ const makeFieldsForbiddenError = (
   const normalizedOptions: ConstructorParameters<typeof HTTPError>[2] = {
     method: 'get',
     headers: new Headers(),
-    retry: {},
+    retry: {
+      limit: 0,
+      methods: [],
+      statusCodes: [],
+      afterStatusCodes: [],
+      maxRetryAfter: Number.POSITIVE_INFINITY,
+      backoffLimit: Number.POSITIVE_INFINITY,
+      delay: () => 0,
+      jitter: false,
+      retryOnTimeout: false,
+    },
     prefix: '',
     context: {},
   };
