@@ -1920,17 +1920,11 @@ const dispatchOperation = (
     case '/api/reorderstory':
       return handleReorderStory(context, body);
     case '/api/sortstoriesbycolor':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleSortStoriesByColor(context, body),
-      );
+      return handleSortStoriesByColor(context, body);
     case '/api/addstory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryAdd(context, body),
-      );
+      return handleStoryAdd(context, body);
     case '/api/storycolor':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryColor(context, body),
-      );
+      return handleStoryColor(context, body);
     case '/api/renameissue':
       return queueConsoleItemOperation(context, requestPath, body, () =>
         handleIssueRename(context, body),
@@ -1948,17 +1942,11 @@ const dispatchOperation = (
         handleSetDependedIssueUrl(context, body),
       );
     case '/api/deletestory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleDeleteStory(context, body),
-      );
+      return handleDeleteStory(context, body);
     case '/api/renamestory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryRename(context, body),
-      );
+      return handleStoryRename(context, body);
     case '/api/storydescription':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryUpdateDescription(context, body),
-      );
+      return handleStoryUpdateDescription(context, body);
     case '/api/timer':
       return Promise.resolve(handleTimer(context, body));
     case '/api/projectsettings':
@@ -2222,6 +2210,11 @@ const handleOperationApi = async (
         );
         if (validationFailure !== null) return validationFailure;
       }
+      const operationPromise =
+        requestPath.includes('story') ||
+        requestPath === '/api/sortstoriesbycolor'
+          ? executeOperation()
+          : null;
       const current = await handleActionStatus(context, {
         actionId: body.actionId,
       });
@@ -2241,7 +2234,7 @@ const handleOperationApi = async (
           body: current.body.result,
         };
       }
-      void executeOperation().then((result) => {
+      void (operationPromise ?? executeOperation()).then((result) => {
         if (result === null) return;
         const writeCompletion = async (): Promise<void> => {
           try {
