@@ -22444,6 +22444,31 @@ describe('CI gate for pull requests in repositories without CI', () => {
     );
   });
 
+  it('rejects when the head copy changes a nonmatching pull_request_target workflow into a matching pull_request workflow', async () => {
+    const requestedUrls = mockGateRest({
+      workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
+      workflowDirectory: () => [{ path: '.github/workflows/ci.yml', type: 'file' }],
+      workflowFileRead: (url) => ({
+        path: '.github/workflows/ci.yml',
+        content: Buffer.from(
+          url.includes('ref=main')
+            ? 'on:\n  pull_request_target:\n    paths: [docs/**]\n'
+            : 'on:\n  pull_request:\n    paths: [src/**]\n',
+        ).toString('base64'),
+        encoding: 'base64',
+      }),
+      changedFiles: [{ filename: 'src/index.ts' }],
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+    expect(
+      requestedUrls.some((url) => url.includes('ci.yml?ref=main')),
+    ).toBe(true);
+  });
+
   it('evaluates pull_request_target from base content', async () => {
     const requestedUrls = mockGateRest({
       workflowList: [{ path: '.github/workflows/target.yml', state: 'active' }],
@@ -22503,7 +22528,7 @@ describe('CI gate for pull requests in repositories without CI', () => {
         },
         expected: false,
       })),
-      ...[403, 500].map((statusCode) => ({
+      ...[403, 404, 500].map((statusCode) => ({
         name: `branch rules ${statusCode}`,
         options: { branchRules: jsonResponse({}, statusCode) },
         expected: false,
