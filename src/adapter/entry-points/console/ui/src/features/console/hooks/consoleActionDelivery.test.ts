@@ -265,9 +265,6 @@ describe('consoleActionDelivery persisted flush', () => {
       await waitUntilCalled(fetchMock);
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
       // The timed-out submit is probed; the probe gets no answer either, so the
-      // console is offline once the probe's own timeout passes. A held submit is
-      // hedged after two seconds, so wait for the probe request itself rather
-      // than for the second fetch call.
       while (
         !fetchMock.mock.calls.some(
           ([url]) => url === CONSOLE_CONNECTIVITY_PROBE_PATH,

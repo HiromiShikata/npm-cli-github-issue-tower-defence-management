@@ -48,9 +48,6 @@ const settle = async (): Promise<void> => {
   for (let turn = 0; turn < 8; turn += 1) await Promise.resolve();
 };
 
-// A send attempt owns one AbortSignal. A hedged re-send of the same attempt
-// reuses that signal, so the number of distinct signals is the number of
-// attempts, and the number of POSTs is the attempts plus their hedges.
 const attemptCount = (triageSignals: unknown[]): number =>
   new Set(triageSignals).size;
 

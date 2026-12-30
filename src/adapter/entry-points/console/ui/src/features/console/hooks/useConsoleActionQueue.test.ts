@@ -2929,9 +2929,6 @@ describe('useConsoleActionQueue waiting submits', () => {
         return { ok: true, status: 200, json: async () => ({}) };
       }
       if (!consoleReachable) throw new TypeError('Failed to fetch');
-      // A held send is hedged after two seconds with the same actionId, so the
-      // same URL can arrive twice; the server runs one execution per action.
-      // Both the held send and its hedge stay unanswered until the release.
       if (!delivered.includes(url)) delivered.push(url);
       if (url === '/api/first') await firstDeliveryReleased;
       return { ok: true, status: 200, json: async () => ({}) };

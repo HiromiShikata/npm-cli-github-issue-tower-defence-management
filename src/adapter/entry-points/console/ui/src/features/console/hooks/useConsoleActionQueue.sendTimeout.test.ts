@@ -176,7 +176,6 @@ describe('useConsoleActionQueue direct send timeout', () => {
       });
       await settle();
       await act(async () => {
-        // The async advance lets the hedge fetch run at its own time.
         await jest.advanceTimersByTimeAsync(
           SUBMIT_HEDGE_DELAY_MS + responseDelayMs,
         );

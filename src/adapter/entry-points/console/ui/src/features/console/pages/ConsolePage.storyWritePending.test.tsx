@@ -236,8 +236,6 @@ const rename = (container: HTMLElement, from: string, to: string): void => {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
 };
 
-// One execution per action: a hedged re-send carries the same actionId and is
-// answered by the same execution, so only the first POST for an id counts.
 const postExecutionBodies = (
   fetchMock: jest.Mock,
 ): Record<string, unknown>[] => {

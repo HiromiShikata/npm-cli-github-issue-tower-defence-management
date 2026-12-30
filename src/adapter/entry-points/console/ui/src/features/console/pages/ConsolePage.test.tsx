@@ -17105,8 +17105,6 @@ describe('ConsolePage story task row story pulldown', () => {
     return fetchMock;
   };
 
-  // Counts executions, not requests: a hedged re-send carries the same actionId
-  // and the server runs one execution for it.
   const allPostCount = (fetchMock: jest.Mock): number => {
     const executions = new Set<string>();
     fetchMock.mock.calls.forEach(([, init], index) => {
@@ -17633,7 +17631,6 @@ describe('ConsolePage story task row story pulldown', () => {
     async ({ resolutionOrder }) => {
       const resolvers: Array<() => void> = [];
       const responseByActionId = new Map<string, Promise<unknown>>();
-      // A hedged re-send carries the same actionId and waits for the same answer.
       const respondWhenResolved: TriageResponder = (_url, init) => {
         const actionId = (
           JSON.parse(String(init.body)) as { actionId?: unknown }
