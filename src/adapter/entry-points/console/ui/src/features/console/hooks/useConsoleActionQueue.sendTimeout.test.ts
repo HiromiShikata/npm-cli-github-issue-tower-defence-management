@@ -177,12 +177,14 @@ describe('useConsoleActionQueue direct send timeout', () => {
       });
       await settle();
       await act(async () => {
-        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 5_000);
+        await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 5_000);
       });
       await settle();
       await act(async () => {
-        // The hedge is sent 2000 ms after the first send.
-        jest.advanceTimersByTime(SUBMIT_HEDGE_DELAY_MS + responseDelayMs);
+        // The async advance lets the hedge fetch run at its own time.
+        await jest.advanceTimersByTimeAsync(
+          SUBMIT_HEDGE_DELAY_MS + responseDelayMs,
+        );
       });
       await settle();
 
