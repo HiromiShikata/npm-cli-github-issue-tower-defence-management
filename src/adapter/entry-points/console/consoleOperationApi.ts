@@ -5006,24 +5006,6 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
           );
         }
       }
-      if (entry.kind === 'add' && result.ok) {
-        const owner = extractProjectOwner(binding.project.url);
-        if (owner !== null && isNonEmptyString(entry.body.storyName)) {
-          const issueRepository = group.context.resolveIssueRepository(
-            `https://github.com/${owner}/${owner}/issues/0`,
-          );
-          await issueRepository.createNewIssue(
-            owner,
-            owner,
-            entry.body.storyName,
-            '',
-            [],
-            [],
-            binding.project.id,
-            entry.body.storyName,
-          );
-        }
-      }
       entry.resolve(
         entry.kind === 'add'
           ? {

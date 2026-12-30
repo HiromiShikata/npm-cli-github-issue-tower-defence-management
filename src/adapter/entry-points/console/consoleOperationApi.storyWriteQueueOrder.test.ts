@@ -252,7 +252,7 @@ describe('story write queue order', () => {
     return address.port;
   };
 
-  it('creates the issue for a grouped add only after its option write completes', async () => {
+  it('does not create an issue for a grouped add after its option write completes', async () => {
     const blockWrite = createBlockWrite();
     let release: (() => void) | undefined;
     let writes = 0;
@@ -266,10 +266,6 @@ describe('story write queue order', () => {
       }));
       if (writes === 2) order.push('option-write-completed');
       return currentStories;
-    });
-    issueRepository.createNewIssue.mockImplementation(async () => {
-      order.push('issue-created');
-      return 1;
     });
     const blocker = post(
       port(),
@@ -304,7 +300,8 @@ describe('story write queue order', () => {
     await blocker;
     const result = await waitForResult(port(), 'group-add');
     expect(result.body.state).toBe('completed');
-    expect(order).toEqual(['option-write-completed', 'issue-created']);
+    expect(order).toEqual(['option-write-completed']);
+    expect(issueRepository.createNewIssue).not.toHaveBeenCalled();
   });
 
   it('applies move, add, rename and delete as one pending write in arrival order', async () => {
