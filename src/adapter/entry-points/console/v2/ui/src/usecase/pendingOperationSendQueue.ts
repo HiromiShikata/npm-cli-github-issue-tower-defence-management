@@ -19,6 +19,7 @@ export type PendingOperationSendQueueResult = {
   appliedOperationIds: string[];
   rejectedOperationIds: string[];
   unreachedOperationId: string | null;
+  createdIssueUrl?: string;
 };
 const requireTransitioned = (
   result: ReturnType<typeof transitionPendingOperation>,
@@ -64,6 +65,7 @@ export const pendingOperationSendQueue = (
     const submissionErrors: unknown[] = [];
     const failedProjectItemIds = new Set<string | null>();
     let unreachedOperationId: string | null = null;
+    let createdIssueUrl: string | undefined;
     for (const operation of operationsToSend) {
       if (
         operation.state !== 'Queued' &&
@@ -123,6 +125,8 @@ export const pendingOperationSendQueue = (
           applied.operationId,
         );
         appliedOperationIds.push(applied.operationId);
+        if (result.createdIssueUrl !== undefined)
+          createdIssueUrl = result.createdIssueUrl;
       } else if (result.kind === 'rejected') {
         const rejected = requireTransitioned(
           transitionPendingOperation(sending, {
@@ -149,6 +153,7 @@ export const pendingOperationSendQueue = (
       appliedOperationIds,
       rejectedOperationIds,
       unreachedOperationId,
+      ...(createdIssueUrl === undefined ? {} : { createdIssueUrl }),
     };
   };
 };

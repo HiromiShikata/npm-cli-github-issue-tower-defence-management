@@ -823,9 +823,10 @@ export const ProjectItemDetailView = ({
             </label>
             <button
               type="button"
+              disabled={taskTitle.trim() === ''}
               onClick={() => {
                 setTaskComment(null);
-                void announce({
+                const action = {
                   type: 'CreateTaskStatus',
                   nameWithOwner:
                     screen.defaultNameWithOwner ??
@@ -835,7 +836,14 @@ export const ProjectItemDetailView = ({
                     )?.[1] ??
                     '',
                   title: taskTitle,
-                });
+                } as ProjectItemDetailSubmitAction;
+                if (taskComment !== null) {
+                  Object.defineProperties(action, {
+                    commentBody: { value: taskComment.body },
+                    itemUrl: { value: detail.url },
+                  });
+                }
+                void announce(action);
               }}
             >
               Create task

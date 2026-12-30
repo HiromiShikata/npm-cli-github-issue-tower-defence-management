@@ -381,6 +381,7 @@ const applyCreateTaskStatus = async (
   );
   const creator = await repository.getAuthenticatedUserLogin();
   const title = value.title.trim().slice(0, 256);
+  if (title === '') throw new OperationNotApplicableError();
   const matches = await repository.listIssuesCreatedSince({
     owner: parts[0],
     repositoryName: parts[1],
@@ -396,7 +397,13 @@ const applyCreateTaskStatus = async (
     parts[0],
     parts[1],
     title,
-    marked(value.title, operation),
+    marked(
+      [
+        value.commentBody === undefined ? '' : `> ${value.commentBody}`,
+        value.itemUrl === undefined ? '' : `Related: ${value.itemUrl}`,
+      ].filter((line) => line !== '').join('\n\n'),
+      operation,
+    ),
     [],
     [],
   );
@@ -788,8 +795,9 @@ const readState = async (
       actionId: operation.operationId,
       createdNotBeforeMs: 0,
     });
-    return matches.some((item) => item.body.includes(markerOf(operation)))
-      ? { kind: 'applied' }
+    const existing = matches.find((item) => item.body.includes(markerOf(operation)));
+    return existing !== undefined
+      ? { kind: 'applied', createdIssueUrl: existing.url }
       : { kind: 'notApplied' };
   }
   if (
@@ -998,6 +1006,7 @@ export const createGitHubConsoleIssueOperationKindApplier: ConsoleOperationKindA
         if (error instanceof OperationNotApplicableError)
           return rejected('operationNotApplicable');
         context.logError(error);
+        if (operation.kind === 'CreateTaskStatus') throw error;
         return { kind: 'retryable', reason: 'githubRequestFailed' };
       }
     },

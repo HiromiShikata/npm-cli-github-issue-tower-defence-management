@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { dexieOpenLocalStore } from '../../../../adapter/repository/dexieLocalStore';
+import { createHttpServerGateway } from '../../../../adapter/repository/httpServerGateway';
 import { createHttpServerProjectItemDetailGateway } from '../../../../adapter/repository/httpServerProjectItemDetailGateway';
 import type { ProjectItem } from '../../../../domain/ProjectItem';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
@@ -13,6 +14,10 @@ import {
   type PendingOperationDraft,
   pendingOperationCreate,
 } from '../../../../usecase/pendingOperationCreate';
+import {
+  type PendingOperationSendQueueResult,
+  pendingOperationSendQueue,
+} from '../../../../usecase/pendingOperationSendQueue';
 import { projectItemDetailSync } from '../../../../usecase/projectItemDetailSync';
 import type { ScreenData } from '../../../../usecase/screenData';
 import { screenSnapshotReload } from '../../../../usecase/screenSnapshotReload';
@@ -105,7 +110,14 @@ const createActionDraft = (
       operationId,
       projectItemId,
       kind: 'CreateTaskStatus',
-      value: { nameWithOwner: action.nameWithOwner, title: action.title },
+      value: {
+        nameWithOwner: action.nameWithOwner,
+        title: action.title,
+        ...(action.commentBody === undefined
+          ? {}
+          : { commentBody: action.commentBody }),
+        ...(action.itemUrl === undefined ? {} : { itemUrl: action.itemUrl }),
+      },
     };
   if (action.type === 'Comment')
     return {
@@ -191,6 +203,11 @@ export type ProjectItemDetailScreenState = {
 export const useProjectItemDetailScreen = (
   pjcode: string,
   projectItemId: string,
+  dependencies: {
+    sendQueue?: (
+      repositories: LocalStoreRepositories,
+    ) => Promise<PendingOperationSendQueueResult>;
+  } = {},
 ): ProjectItemDetailScreenState => {
   const [screen, setScreen] = useState<ScreenData | null>(null);
   const [pendingReviewComments, setPendingReviewComments] = useState<
@@ -199,6 +216,7 @@ export const useProjectItemDetailScreen = (
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [notReached, setNotReached] = useState(false);
+  const [notice, setNotice] = useState<string | null>(null);
   const [repositories, setRepositories] =
     useState<LocalStoreRepositories | null>(null);
   const mountedRef = useRef(true);
@@ -389,6 +407,20 @@ export const useProjectItemDetailScreen = (
           projectItemId,
         ),
       );
+      if (action.type === 'CreateTaskStatus') {
+        const sendQueue =
+          dependencies.sendQueue ??
+          ((localStore: LocalStoreRepositories) =>
+            pendingOperationSendQueue({
+              localStore,
+              serverGateway: createHttpServerGateway({
+                baseUrl: window.location.origin,
+                fetch,
+              }),
+            })(pjcode));
+        const sent = await sendQueue(repositories);
+        if (sent.createdIssueUrl !== undefined) setNotice(sent.createdIssueUrl);
+      }
       const commentOperationIds = new Set(
         drafts
           .filter((draft) => draft.kind === 'Comment')
@@ -423,7 +455,7 @@ export const useProjectItemDetailScreen = (
     error,
     notFound,
     notReached,
-    notice: null,
+    notice,
     submit,
   };
 };

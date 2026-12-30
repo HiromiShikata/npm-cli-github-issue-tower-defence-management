@@ -92,7 +92,7 @@ export const PENDING_OPERATION_VALUE_FIELD_NAMES = {
     'referenceUrl',
   ],
   CreateWorkflowIssue: ['nameWithOwner', 'title', 'body'],
-  CreateTaskStatus: ['nameWithOwner', 'title'],
+  CreateTaskStatus: ['nameWithOwner', 'title', 'commentBody', 'itemUrl'],
   Timer: ['durationSeconds'],
   TimerSettings: ['timerMode', 'projectMinutes'],
   ProjectMaximumPreparingIssues: ['maximumPreparingIssuesCount'],
@@ -166,7 +166,12 @@ type PendingOperationValueShapeMap = {
     referenceUrl: string | null;
   };
   CreateWorkflowIssue: { nameWithOwner: string; title: string; body: string };
-  CreateTaskStatus: { nameWithOwner: string; title: string };
+  CreateTaskStatus: {
+    nameWithOwner: string;
+    title: string;
+    commentBody?: string;
+    itemUrl?: string;
+  };
   Timer: { durationSeconds: number | null };
   TimerSettings: { timerMode: boolean; projectMinutes: Record<string, number> };
   ProjectMaximumPreparingIssues: { maximumPreparingIssuesCount: number };

@@ -83,6 +83,9 @@ export const consoleOperationApply = (
       if (state.kind === 'applied')
         return settleAppliedOperation(projectCode, operation, {
           kind: 'applied',
+          ...(state.createdIssueUrl === undefined
+            ? {}
+            : { createdIssueUrl: state.createdIssueUrl }),
         });
     }
 

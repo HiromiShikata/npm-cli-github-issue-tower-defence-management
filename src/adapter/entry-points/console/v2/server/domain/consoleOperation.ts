@@ -178,7 +178,7 @@ type CanonicalConsoleOperationValue =
       title: string;
       body: string;
     }
-  | { kind: 'CreateTaskStatus'; nameWithOwner: string; title: string }
+  | { kind: 'CreateTaskStatus'; nameWithOwner: string; title: string; commentBody?: string; itemUrl?: string }
   | { kind: 'Timer'; durationSeconds: number | null }
   | {
       kind: 'TimerSettings';
@@ -269,7 +269,7 @@ export const consoleOperationValueFieldNames: Record<
     'referenceUrl',
   ],
   CreateWorkflowIssue: ['nameWithOwner', 'title', 'body'],
-  CreateTaskStatus: ['nameWithOwner', 'title'],
+  CreateTaskStatus: ['nameWithOwner', 'title', 'commentBody', 'itemUrl'],
   Timer: ['durationSeconds'],
   TimerSettings: ['timerMode', 'projectMinutes'],
   ProjectMaximumPreparingIssues: ['maximumPreparingIssuesCount'],
@@ -696,13 +696,17 @@ export const consoleOperationValueParse = (
           }
         : { kind: 'invalid' };
     case 'CreateTaskStatus':
-      return isString(raw.nameWithOwner) && isString(raw.title)
+      return isString(raw.nameWithOwner) && isString(raw.title) &&
+        (raw.commentBody === undefined || isString(raw.commentBody)) &&
+        (raw.itemUrl === undefined || isString(raw.itemUrl))
         ? {
             kind: 'parsed',
             value: {
               kind: 'CreateTaskStatus',
               nameWithOwner: raw.nameWithOwner,
               title: raw.title,
+              ...(raw.commentBody === undefined ? {} : { commentBody: raw.commentBody }),
+              ...(raw.itemUrl === undefined ? {} : { itemUrl: raw.itemUrl }),
             },
           }
         : { kind: 'invalid' };
