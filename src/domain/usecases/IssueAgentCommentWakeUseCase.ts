@@ -117,7 +117,14 @@ export class IssueAgentCommentWakeUseCase {
           comments,
           isTrustedAuthor,
         });
-        if (decision.kind === 'skip') continue;
+        if (decision.kind === 'skip') {
+          if (decision.reason === 'statusEnteredAtUnknown') {
+            console.warn(
+              `IssueAgentCommentWakeUseCase: skipped ${issue.url} because the time its Status was entered is unknown, so no agent comment wake was checked.`,
+            );
+          }
+          continue;
+        }
 
         const staleness = await issueSnapshotStalenessCheck({
           issueRepository: this.dependencies.issueRepository,

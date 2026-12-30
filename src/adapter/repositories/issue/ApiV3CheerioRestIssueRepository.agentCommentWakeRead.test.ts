@@ -40,8 +40,6 @@ const mockJsonResponse = <T>(data: T) => ({
   json: jest.fn().mockResolvedValue(data),
 });
 
-// The response is shaped as GitHub returns the single-issue read: the Status
-// single-select value carries `updatedAt` only when the query requests it.
 const singleIssueResponse = () => ({
   data: {
     repository: {
@@ -83,8 +81,6 @@ const singleIssueResponse = () => ({
   },
 });
 
-// Returns the selection blocks of every inline fragment on `typeName` in the
-// query text, so the test can check that each one requests `updatedAt`.
 const selectionBlocksOf = (query: string, typeName: string): string[] => {
   const marker = `... on ${typeName} {`;
   const blocks: string[] = [];
@@ -107,6 +103,27 @@ const selectionBlocksOf = (query: string, typeName: string): string[] => {
     from = query.indexOf(marker, close + 1);
   }
   return blocks;
+};
+
+const queryOfFirstGraphqlRequest = (): string => {
+  const firstCall: unknown = mockPost.mock.calls[0];
+  if (!Array.isArray(firstCall)) {
+    throw new Error('the GraphQL endpoint was not called');
+  }
+  const request: unknown = firstCall[1];
+  if (typeof request !== 'object' || request === null || !('json' in request)) {
+    throw new Error('the GraphQL request has no JSON body');
+  }
+  const body: unknown = request.json;
+  if (
+    typeof body !== 'object' ||
+    body === null ||
+    !('query' in body) ||
+    typeof body.query !== 'string'
+  ) {
+    throw new Error('the GraphQL JSON body has no query text');
+  }
+  return body.query;
 };
 
 const createRepository = () => {
@@ -149,11 +166,8 @@ describe('single-issue read feeding the agent comment wake decision', () => {
 
     await repository.getIssueByUrl(ISSUE_URL, { bypassCache: true });
 
-    const sentBody = mockPost.mock.calls[0][1] as {
-      json: { query: string };
-    };
     const blocks = selectionBlocksOf(
-      sentBody.json.query,
+      queryOfFirstGraphqlRequest(),
       'ProjectV2ItemFieldSingleSelectValue',
     );
     expect(blocks.length).toBeGreaterThan(0);
