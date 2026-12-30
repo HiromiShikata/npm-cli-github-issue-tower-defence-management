@@ -15,7 +15,7 @@ import { startWebServer, stopWebServer } from './webServer';
 
 const project = (): Project => ({
   id: 'project-id',
-  url: 'https://github.com/acme/projects/1',
+  url: 'https://github.com/orgs/acme/projects/1',
   databaseId: 1,
   name: 'Acme',
   status: {
