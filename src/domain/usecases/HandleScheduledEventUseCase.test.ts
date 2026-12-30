@@ -2425,6 +2425,134 @@ describe('HandleScheduledEventUseCase', () => {
         });
       });
 
+      describe('Story value of an open story issue restored to its title-matched option', () => {
+        const titledStoryIssue = (overrides: {
+          url: string;
+          title: string;
+          itemId: string;
+          storyOptionId: string | null;
+          story: string;
+        }): Issue =>
+          ({
+            url: overrides.url,
+            title: overrides.title,
+            itemId: overrides.itemId,
+            storyOptionId: overrides.storyOptionId,
+            story: overrides.story,
+            labels: ['story'],
+            isClosed: false,
+            isPr: false,
+          }) as unknown as Issue;
+
+        const twoStoryProject: Project = {
+          ...storyProject,
+          story: {
+            ...(storyProject.story as NonNullable<Project['story']>),
+            stories: [
+              {
+                id: 'story-1',
+                name: 'feature / StoryOne',
+                color: 'BLUE',
+                description: 'story desc',
+              },
+              {
+                id: 'story-2',
+                name: 'feature / StoryTwo',
+                color: 'BLUE',
+                description: 'story desc',
+              },
+            ],
+          },
+        };
+
+        it('writes the title-matched option id when the issue Story value differs', async () => {
+          mockProjectRepository.getProject.mockResolvedValue(twoStoryProject);
+          mockIssueRepository.getAllIssues.mockResolvedValue({
+            issues: [
+              titledStoryIssue({
+                url: 'https://github.com/test-org/test-repo/issues/10',
+                title: 'feature / StoryOne',
+                itemId: 'item-10',
+                storyOptionId: 'story-2',
+                story: 'feature / StoryTwo',
+              }),
+            ],
+            project: twoStoryProject,
+            cacheUsed: false,
+          });
+
+          const runPromise = useCase.run(storyInput);
+          await jest.runAllTimersAsync();
+          await runPromise;
+
+          expect(
+            mockIssueRepository.updateStoryByProjectItemId,
+          ).toHaveBeenCalledWith(expect.anything(), 'item-10', 'story-1');
+          expect(
+            mockIssueRepository.updateStoryByProjectItemId,
+          ).toHaveBeenCalledTimes(1);
+        });
+
+        it('makes no Story write when the issue Story value already equals its title-matched option', async () => {
+          mockIssueRepository.getAllIssues.mockResolvedValue({
+            issues: [
+              titledStoryIssue({
+                url: 'https://github.com/test-org/test-repo/issues/10',
+                title: 'feature / StoryOne',
+                itemId: 'item-10',
+                storyOptionId: 'story-1',
+                story: 'feature / StoryOne',
+              }),
+            ],
+            project: storyProject,
+            cacheUsed: false,
+          });
+
+          const runPromise = useCase.run(storyInput);
+          await jest.runAllTimersAsync();
+          await runPromise;
+
+          expect(
+            mockIssueRepository.updateStoryByProjectItemId,
+          ).not.toHaveBeenCalled();
+        });
+
+        it('keeps restoring the other stories when one Story write fails', async () => {
+          mockProjectRepository.getProject.mockResolvedValue(twoStoryProject);
+          mockIssueRepository.getAllIssues.mockResolvedValue({
+            issues: [
+              titledStoryIssue({
+                url: 'https://github.com/test-org/test-repo/issues/10',
+                title: 'feature / StoryOne',
+                itemId: 'item-10',
+                storyOptionId: 'story-2',
+                story: 'feature / StoryTwo',
+              }),
+              titledStoryIssue({
+                url: 'https://github.com/test-org/test-repo/issues/11',
+                title: 'feature / StoryTwo',
+                itemId: 'item-11',
+                storyOptionId: 'story-1',
+                story: 'feature / StoryOne',
+              }),
+            ],
+            project: twoStoryProject,
+            cacheUsed: false,
+          });
+          mockIssueRepository.updateStoryByProjectItemId.mockRejectedValueOnce(
+            new Error('temporary GraphQL failure'),
+          );
+
+          const runPromise = useCase.run(storyInput);
+          await jest.runAllTimersAsync();
+          await runPromise.catch(() => undefined);
+
+          expect(
+            mockIssueRepository.updateStoryByProjectItemId,
+          ).toHaveBeenCalledWith(expect.anything(), 'item-11', 'story-2');
+        });
+      });
+
       describe('storyOptionWriteFailures collection on unexpected write error (issue #2781)', () => {
         it('resolves run() without throwing and records a failure entry when the Story field write rejects unexpectedly', async () => {
           const distinctiveWriteError = new Error(
