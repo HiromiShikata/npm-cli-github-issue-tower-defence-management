@@ -44,7 +44,11 @@ const request = (server: http.Server, method: string, requestPath: string, body?
   });
   req.on('error', reject); if (payload !== undefined) req.write(payload); req.end();
 });
-const revision = (body: string): number => (JSON.parse(body) as { revision: number }).revision;
+const revision = (body: string): number => {
+  const parsed: unknown = JSON.parse(body);
+  if (typeof parsed !== 'object' || parsed === null || !('revision' in parsed) || typeof parsed.revision !== 'number') throw new Error(`response has no numeric revision: ${body}`);
+  return parsed.revision;
+};
 
 test('publishes status changes to an open stream and replays them for an offline client', async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'console-status-stream-'));
@@ -66,7 +70,7 @@ test('publishes status changes to an open stream and replays them for an offline
     const streamPromise = new Promise<string>((resolve, reject) => {
       const address = server.address(); if (address === null || typeof address === 'string') throw new Error('not listening');
       streamRequest = http.request({ host: '127.0.0.1', port: address.port, path: `/projects/acme/lists/stream?since=${initialRevision}`, headers: { 'x-pv-token': 'auth' } }, (response) => { let body = ''; response.setEncoding('utf8'); response.on('data', (chunk: string) => { body += chunk; if (body.split('\n\n').some((frame) => frame.includes('event: patch'))) resolve(body); }); });
-      streamRequest.on('error', (error) => { if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error); }); streamRequest.end();
+      streamRequest.on('error', (error) => { if (!(error instanceof Error) || !('code' in error) || error.code !== 'ECONNRESET') reject(error); }); streamRequest.end();
       streamTimer = setTimeout(() => reject(new Error('stream timeout')), 5_000);
     });
     await request(server, 'POST', '/api/statuschange', { urls: [oldIssue.url] });
