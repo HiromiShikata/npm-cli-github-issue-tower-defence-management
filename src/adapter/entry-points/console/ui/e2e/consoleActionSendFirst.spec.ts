@@ -180,12 +180,26 @@ test('sends an action before eight slow videos', async ({ page }) => {
     },
     mediaResponseDelayMs: 9_000,
     mediaTcpProxy: { bytesPerSecond: 16_000 },
+    commentBody: `https://github.com/user-attachments/assets/priority-video-1
+
+https://github.com/user-attachments/assets/priority-video-2
+
+https://github.com/user-attachments/assets/priority-video-3
+
+https://github.com/user-attachments/assets/priority-video-4
+
+https://github.com/user-attachments/assets/priority-video-5
+
+https://github.com/user-attachments/assets/priority-video-6
+
+https://github.com/user-attachments/assets/priority-video-7
+
+https://github.com/user-attachments/assets/priority-video-8`,
     openedItemPriorityLoad: {
       itemCount: 76,
       commentDelayMs: 100,
       bodyDelayMs: 100,
       imagesPerItem: 0,
-      videosPerItem: 8,
       imageDelayMs: 9_000,
       imageBytes: 200 * 1024,
     },
