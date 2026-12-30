@@ -881,9 +881,9 @@ describe('consolePressedOperationQueue', () => {
     });
 
     await expect(queue.run('/api/comment', {
-        actionId: 'server-error-operation',
-        acceptsInProgress: true,
-      })).resolves.toEqual({ statusCode: 503, body: { ok: false } });
+      actionId: 'server-error-operation',
+      acceptsInProgress: true,
+    })).resolves.toEqual({ statusCode: 503, body: { ok: false } });
     expect(pressedQueue.list()).toEqual([]);
   });
 
@@ -899,10 +899,11 @@ describe('consolePressedOperationQueue', () => {
         backgroundTask: Promise.reject(new Error('background failure')),
       }),
     });
-    await expect(queue.run('/api/comment', {
+    const response = await queue.run('/api/comment', {
       actionId: 'background-rejection',
       acceptsInProgress: true,
-    })).rejects.toThrow('background failure');
+    });
+    await expect(response.backgroundTask).rejects.toThrow('background failure');
     expect(pressedQueue.list()).toEqual([]);
   });
 
