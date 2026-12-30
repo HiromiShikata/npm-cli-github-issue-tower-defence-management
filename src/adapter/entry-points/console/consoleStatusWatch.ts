@@ -28,6 +28,9 @@ export type ConsoleStatusWatchDeps = {
   log: (message: string) => void;
   now: () => number;
 };
+const OPEN_PAGE_WATCH_INTERVAL_MS = 3_000;
+const CLOSED_PAGE_WATCH_INTERVAL_MS = 60_000;
+const TIMER_JITTER_TOLERANCE_MS = 500;
 const statuses = [
   AWAITING_OWNER_STATUS_NAME,
   FAILED_PREPARATION_STATUS_NAME,
@@ -259,12 +262,15 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
     }
   };
   return {
-    tick: async (): Promise<void> => {
+    tick: async (timerJitterToleranceMs = 0): Promise<void> => {
       const now = deps.now();
       await Promise.all(
         deps.listPjcodes().map((pjcode) => {
-          const interval = deps.hasOpenPage(pjcode) ? 5_000 : 60_000;
-          return now - (lastRun.get(pjcode) ?? -Infinity) >= interval
+          const interval = deps.hasOpenPage(pjcode)
+            ? OPEN_PAGE_WATCH_INTERVAL_MS
+            : CLOSED_PAGE_WATCH_INTERVAL_MS;
+          const elapsed = now - (lastRun.get(pjcode) ?? -Infinity);
+          return elapsed >= interval - timerJitterToleranceMs
             ? run(pjcode)
             : Promise.resolve();
         }),
@@ -277,8 +283,8 @@ export const startConsoleStatusWatch = (
 ): (() => void) => {
   const watch = createConsoleStatusWatch(deps);
   const timer = setInterval(() => {
-    void watch.tick();
-  }, 5_000);
+    void watch.tick(TIMER_JITTER_TOLERANCE_MS);
+  }, OPEN_PAGE_WATCH_INTERVAL_MS);
   timer.unref();
   return () => clearInterval(timer);
 };

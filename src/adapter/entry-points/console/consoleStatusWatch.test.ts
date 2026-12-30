@@ -420,7 +420,7 @@ describe('console status watch', () => {
     }
     expect(jest.mocked(deps.log).mock.calls).toEqual([
       ['status watch 304 project=acme count=1'],
-      ['status watch 304 project=acme count=21'],
+      ['status watch 304 project=acme count=20'],
     ]);
   });
 
