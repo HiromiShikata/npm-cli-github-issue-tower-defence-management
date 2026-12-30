@@ -299,8 +299,9 @@ export type ProcessInboundMessagesDependencies = {
     config: InboundWorkNeedGateConfig;
     readDutiesText: () => string;
     decisionLog: InboundWorkNeedGateDecisionLog;
+    [key: string]: unknown;
   };
-  skippedMessageLog: InboundWorkNeedGateSkippedMessageLog;
+  skippedMessageLog?: InboundWorkNeedGateSkippedMessageLog;
 };
 
 const errorReasonOf = (error: unknown): string =>
@@ -942,7 +943,10 @@ export class ProcessInboundMessagesUseCase {
               }
               if (counterpartyTaskUrls.length === 0) {
                 try {
-                  await this.dependencies.skippedMessageLog.append({
+                  const skippedMessageLog = this.dependencies.skippedMessageLog;
+                  if (skippedMessageLog === undefined)
+                    throw new Error('skippedMessageLog is not configured');
+                  await skippedMessageLog.append({
                     messageId: message.messageId,
                     sender: message.senderAddress,
                     subject: message.subject,
@@ -4039,7 +4043,10 @@ export class ProcessInboundMessagesUseCase {
         judgement.destination.kind === 'withoutDestination'
       ) {
         try {
-          await this.dependencies.skippedMessageLog.append({
+          const skippedMessageLog = this.dependencies.skippedMessageLog;
+          if (skippedMessageLog === undefined)
+            throw new Error('skippedMessageLog is not configured');
+          await skippedMessageLog.append({
             messageId: message.messageId,
             sender: message.senderAddress,
             subject: message.subject,
