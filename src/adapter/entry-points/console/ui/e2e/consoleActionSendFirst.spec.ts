@@ -377,11 +377,17 @@ test('keeps a pressed action hidden after reopening the page while its first sen
       .click();
     await page.waitForTimeout(UNDO_WINDOW_SECONDS * 1_000);
     await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(1);
-    await expect.poll(() => requests.length, { timeout: 5_000 }).toBeGreaterThanOrEqual(2);
+    await expect
+      .poll(() => requests.length, { timeout: 5_000 })
+      .toBeGreaterThanOrEqual(2);
 
     await page.goto(harness.appUrl);
-    await page.waitForFunction(() => navigator.serviceWorker.controller !== null);
-    await expect(page.locator('.console-item-row', { hasText: NEXT_ITEM_TITLE })).toBeVisible();
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller !== null,
+    );
+    await expect(
+      page.locator('.console-item-row', { hasText: NEXT_ITEM_TITLE }),
+    ).toBeVisible();
     await expect(
       page.locator('.console-item-row', { hasText: ITEM_TITLE }),
     ).toHaveCount(0);
