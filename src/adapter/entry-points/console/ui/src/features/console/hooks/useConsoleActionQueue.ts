@@ -1223,7 +1223,10 @@ export const useConsoleActionQueue = (
     };
     const onWindowOnline = (): void => {
       abortInFlightConsoleOperations();
-      if (!connectivityRef.current.isOnline) return;
+      if (!connectivityRef.current.isOnline) {
+        connectivityRef.current.checkNow();
+        return;
+      }
       replayRef.current();
       setTimeout(() => replayRef.current(), 0);
       resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());

@@ -1099,6 +1099,7 @@ const postConsoleOperationPayload = async (
   if (actionId !== undefined && controller !== undefined)
     inFlightConsoleOperationControllers.set(actionId, controller);
   let response: Response;
+  let responseReceived = false;
   try {
     response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
       fetch(apiPath, {
@@ -1108,6 +1109,7 @@ const postConsoleOperationPayload = async (
         ...(controller === undefined ? {} : { signal: controller.signal }),
       }),
     );
+    responseReceived = true;
     const raw = await readOperationRawBody(response);
     const payload = parseJsonRecord(raw);
     if (!response.ok || payload === null || payload.ok === false) {
@@ -1125,7 +1127,7 @@ const postConsoleOperationPayload = async (
     }
     return payload;
   } catch (cause: unknown) {
-    if (controller?.signal.aborted)
+    if (controller?.signal.aborted && !responseReceived)
       throw new ConsoleOperationTimeoutError(
         controller.signal.reason === 'foreground',
       );
