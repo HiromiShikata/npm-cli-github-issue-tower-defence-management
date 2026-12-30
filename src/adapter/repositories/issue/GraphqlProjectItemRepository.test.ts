@@ -5758,3 +5758,56 @@ describe('GraphqlProjectItemRepository', () => {
     });
   });
 });
+
+describe('GraphqlProjectItemRepository request callbacks', () => {
+  it('calls onRequest once for each HTTP request', async () => {
+    const repository = new GraphqlProjectItemRepository(
+      new LocalStorageRepository(),
+      'dummy-token',
+    );
+    mockPost.mockReturnValue(
+      mockJsonResponse({
+        data: {
+          repository: {
+            issue: {
+              number: 7,
+              title: 'Issue',
+              state: 'OPEN',
+              url: 'https://github.com/example/repo/issues/7',
+              body: 'body',
+              createdAt: '2024-01-01T00:00:00Z',
+              updatedAt: '2024-01-01T00:00:00Z',
+              author: { login: 'author' },
+              labels: { nodes: [] },
+              assignees: { nodes: [] },
+              repository: {
+                nameWithOwner: 'example/repo',
+                isArchived: false,
+              },
+              projectItems: {
+                nodes: [
+                  {
+                    id: 'item-7',
+                    isArchived: false,
+                    project: { id: 'project-id' },
+                    fieldValues: { nodes: [] },
+                  },
+                ],
+              },
+            },
+            pullRequest: null,
+          },
+        },
+      }),
+    );
+    const onRequest = jest.fn();
+
+    await repository.fetchProjectItemByUrl(
+      'https://github.com/example/repo/issues/7',
+      'project-id',
+      onRequest,
+    );
+
+    expect(onRequest).toHaveBeenCalledTimes(1);
+  });
+});

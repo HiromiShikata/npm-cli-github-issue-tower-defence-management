@@ -27,7 +27,6 @@ export const createConsoleStatusChangeProcessor = (
     string,
     { operation: Promise<boolean>; repeat: boolean }
   >();
-  const projectRewrites = new Map<string, Promise<'wrote' | 'skipped'>>();
   const process = async (
     url: string,
     trigger: ConsoleStatusChangeTrigger,
@@ -72,16 +71,7 @@ export const createConsoleStatusChangeProcessor = (
           });
           if (issue === null) await deps.writeIssue(pjcode, url, null);
           else await deps.writeIssue(pjcode, url, issue);
-          const previousRewrite =
-            projectRewrites.get(pjcode) ??
-            Promise.resolve<'wrote' | 'skipped'>('skipped');
-          const rewrite = previousRewrite
-            .catch(() => 'skipped' as const)
-            .then(() => deps.rewriteLists(pjcode));
-          projectRewrites.set(pjcode, rewrite);
-          const result = await rewrite;
-          if (projectRewrites.get(pjcode) === rewrite)
-            projectRewrites.delete(pjcode);
+          const result = await deps.rewriteLists(pjcode);
           deps.log(
             `status change project=${pjcode} trigger=${trigger} durationMs=${deps.now() - started} ${result} requests=${requests}`,
           );

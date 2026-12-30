@@ -955,4 +955,73 @@ describe('restoreIssueDateFields', () => {
       restoreIssueDateFields({ statusEnteredAt: 'not-a-date' }).statusEnteredAt,
     ).toBeNull();
   });
+
+  describe('ProjectIssuesCacheRepository.replaceIssue', () => {
+    it('merges an existing issue, appends a new issue, and serializes Date fields', async () => {
+      const stored: Record<string, unknown> = {
+        lastFetchedAt: '2026-01-01T00:00:00.000Z',
+        lastFullFetchAt: '2026-01-01T00:00:00.000Z',
+        project: cachedProject,
+        issues: [
+          {
+            itemId: 'item-1',
+            url: 'https://github.com/example/repo/issues/1',
+            title: 'old',
+            createdAt: '2026-01-01T00:00:00.000Z',
+          },
+        ],
+        storyIssueUrlByOptionName: {},
+        storyOptions: [],
+        itemUpdatedAtByItemId: {},
+      };
+      const dependencies = withInMemoryPendingPatches({
+        getSingle: async () => stored,
+        setSingle: async (_key, value) => {
+          if (typeof value === 'object') Object.assign(stored, value);
+        },
+        withLock: async (_key, fn) => fn(),
+      });
+      const appendPendingPatch = jest.spyOn(dependencies, 'appendPendingPatch');
+      const repository = new ProjectIssuesCacheRepository(dependencies);
+      const buildIssue = (itemId: string, title: string): Issue => ({
+        nameWithOwner: 'example/repo',
+        number: Number(itemId.slice(-1)),
+        title,
+        state: 'OPEN',
+        status: 'Todo',
+        story: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        estimationMinutes: null,
+        dependedIssueUrls: [],
+        completionDate50PercentConfidence: null,
+        url: `https://github.com/example/repo/issues/${itemId.slice(-1)}`,
+        assignees: [],
+        labels: [],
+        org: 'example',
+        repo: 'repo',
+        body: '',
+        itemId,
+        isPr: false,
+        isInProgress: false,
+        isClosed: false,
+        createdAt: new Date('2026-02-01T00:00:00.000Z'),
+        author: 'author',
+        closingIssueReferenceUrls: [],
+        plainCrossRepoIssueReferenceUrls: [],
+        agent: null,
+        stateReason: null,
+      });
+      await repository.replaceIssue(projectId, buildIssue('item-1', 'new'));
+      await repository.replaceIssue(projectId, buildIssue('item-2', 'added'));
+      expect(stored.issues).toEqual([
+        expect.objectContaining({ itemId: 'item-1', title: 'new' }),
+        expect.objectContaining({ itemId: 'item-2', title: 'added' }),
+      ]);
+      expect(appendPendingPatch.mock.calls[0]?.[1]).toHaveProperty(
+        'issue.createdAt',
+        '2026-02-01T00:00:00.000Z',
+      );
+    });
+  });
 });
