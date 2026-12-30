@@ -2431,7 +2431,7 @@ describe('HandleScheduledEventUseCase', () => {
           title: string;
           itemId: string;
           storyOptionId: string | null;
-          story: string;
+          story: string | null;
         }): Issue =>
           mock<Issue>({
             url: overrides.url,
@@ -2518,6 +2518,60 @@ describe('HandleScheduledEventUseCase', () => {
             mockIssueRepository.updateStoryByProjectItemId,
           ).not.toHaveBeenCalled();
         });
+
+        it.each([
+          {
+            name: 'writes the title-matched option id when the Story value is empty',
+            story: null,
+            storyOptionId: null,
+          },
+          {
+            name: 'writes the title-matched option id for a prefix-only title',
+            title: 'feature / Story',
+            story: 'feature / StoryTwo',
+            storyOptionId: 'story-2',
+          },
+          {
+            name: 'does not write when the Story value already matches',
+            story: 'feature / StoryOne',
+            storyOptionId: 'story-1',
+            expectedWriteCount: 0,
+          },
+        ])(
+          '$name',
+          async ({
+            title = 'feature / StoryOne',
+            story,
+            storyOptionId,
+            expectedWriteCount = 1,
+          }) => {
+            const issue = titledStoryIssue({
+              url: 'https://github.com/test-org/test-repo/issues/12',
+              title,
+              itemId: 'item-12',
+              storyOptionId,
+              story,
+            });
+            mockIssueRepository.getAllIssues.mockResolvedValue({
+              issues: [issue],
+              project: storyProject,
+              cacheUsed: false,
+            });
+
+            const runPromise = useCase.run(storyInput);
+            await jest.runAllTimersAsync();
+            await runPromise;
+
+            expect(
+              mockIssueRepository.updateStoryByProjectItemId,
+            ).toHaveBeenCalledTimes(expectedWriteCount);
+            if (expectedWriteCount === 1) {
+              expect(
+                mockIssueRepository.updateStoryByProjectItemId,
+              ).toHaveBeenCalledWith(expect.anything(), 'item-12', 'story-1');
+            }
+          },
+        );
 
         it('keeps restoring the other stories when one Story write fails', async () => {
           mockProjectRepository.getProject.mockResolvedValue(twoStoryProject);
@@ -2871,6 +2925,85 @@ describe('HandleScheduledEventUseCase', () => {
           expect(
             results.map((result) => adoptedIssueUrlOf(result, 'story-1')),
           ).toEqual([issueUrlOfNumber(77), issueUrlOfNumber(77)]);
+        });
+
+        it('adds a judged open issue to the project before writing its Story value when it is not on the board', async () => {
+          const world: StoryIssueWorld = {
+            remoteIssues: [
+              buildStoryIssue({ number: 77, storyOptionId: null, story: null }),
+            ],
+            projectCache: [],
+          };
+          installStoryIssueWorld(
+            buildProjectWithStories(blueStoryOptions([storyOneName])),
+            world,
+          );
+          mockIssueRepository.addIssueToProject.mockResolvedValue(
+            'added-project-item-77',
+          );
+
+          await runCycle(buildUseCaseWithRealClosedStoryIssueReopen());
+
+          expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 'proj-1' }),
+            issueUrlOfNumber(77),
+          );
+          expect(
+            mockIssueRepository.updateStoryByProjectItemId,
+          ).toHaveBeenCalledWith(
+            expect.anything(),
+            'added-project-item-77',
+            'story-1',
+          );
+          expect(
+            mockIssueRepository.addIssueToProject.mock.invocationCallOrder[0],
+          ).toBeLessThan(
+            mockIssueRepository.updateStoryByProjectItemId.mock
+              .invocationCallOrder[0],
+          );
+        });
+
+        it('does not add anything to the project when no judged open issue exists', async () => {
+          const world: StoryIssueWorld = {
+            remoteIssues: [buildClosedStoryIssue({ number: 77 })],
+            projectCache: [],
+          };
+          const { reopenedIssueUrls } = installStoryIssueWorld(
+            buildProjectWithStories(blueStoryOptions([storyOneName])),
+            world,
+          );
+
+          await runCycle(buildUseCaseWithRealClosedStoryIssueReopen());
+
+          expect(reopenedIssueUrls).toEqual([issueUrlOfNumber(77)]);
+          expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
+          expect(
+            mockIssueRepository.updateStoryByProjectItemId,
+          ).not.toHaveBeenCalled();
+        });
+
+        it('does not treat an issue linked only by its Story value as the Story issue', async () => {
+          const valueOnlyIssue = buildStoryIssue({
+            number: 77,
+            title: 'unrelated task title',
+            story: storyOneName,
+            storyOptionId: 'story-1',
+          });
+          const world: StoryIssueWorld = {
+            remoteIssues: [valueOnlyIssue],
+            projectCache: [valueOnlyIssue],
+          };
+          const { createdIssueTitles } = installStoryIssueWorld(
+            buildProjectWithStories(blueStoryOptions([storyOneName])),
+            world,
+          );
+
+          await runCycle(buildUseCaseWithRealClosedStoryIssueReopen());
+
+          expect(
+            mockIssueRepository.updateStoryByProjectItemId,
+          ).not.toHaveBeenCalled();
+          expect(createdIssueTitles).toEqual([storyOneName]);
         });
 
         it('creates exactly one story issue when none exists and creates none in the following cycle', async () => {

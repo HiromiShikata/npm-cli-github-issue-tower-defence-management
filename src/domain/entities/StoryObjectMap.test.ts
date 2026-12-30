@@ -199,6 +199,56 @@ describe('buildStoryObjectMap', () => {
     },
   );
 
+  it.each([
+    {
+      name: 'chooses an exact title over a story-labelled prefix title',
+      issues: [
+        createBasicIssue({
+          number: 1,
+          title: 'Story A',
+          labels: ['story'],
+        }),
+        createBasicIssue({
+          number: 2,
+          title: 'Story A: implement feature',
+          labels: ['story'],
+        }),
+      ],
+      expectedIssueNumber: 2,
+    },
+    {
+      name: 'does not choose a closed exact-title issue',
+      issues: [
+        createBasicIssue({
+          title: 'Story A: implement feature',
+          labels: ['story'],
+          isClosed: true,
+          state: 'CLOSED',
+        }),
+      ],
+      expectedIssueNumber: null,
+    },
+    {
+      name: 'does not choose an exact-title issue without the story label',
+      issues: [
+        createBasicIssue({
+          title: 'Story A: implement feature',
+          labels: ['bug'],
+        }),
+      ],
+      expectedIssueNumber: null,
+    },
+  ])('$name', ({ issues, expectedIssueNumber }) => {
+    const result = buildStoryObjectMap({
+      project: basicProject,
+      issues,
+    });
+
+    expect(result.get('story-1')?.storyIssue?.number ?? null).toBe(
+      expectedIssueNumber,
+    );
+  });
+
   const storyIssuePrefixResolutionCases: {
     name: string;
     storyOptionNames: string[];
