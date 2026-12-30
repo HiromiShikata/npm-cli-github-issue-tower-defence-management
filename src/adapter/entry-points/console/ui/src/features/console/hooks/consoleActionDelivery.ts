@@ -591,12 +591,7 @@ const updateUnansweredSendCount = (
 
 const recordConsoleActionSend = (id: string): Promise<void> | undefined => {
   const action = persistedActions.find((entry) => entry.id === id);
-  if (
-    action === undefined ||
-    (!CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath) &&
-      action.apiPath !== '/api/issuebody')
-  )
-    return undefined;
+  if (action === undefined) return undefined;
   return updateUnansweredSendCount(action, unansweredSendCountOf(action) + 1);
 };
 
@@ -1047,12 +1042,7 @@ const deliverConsoleActionRequest = async (
     );
   } catch (cause: unknown) {
     const message = cause instanceof Error ? cause.message : String(cause);
-    if (
-      CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath) ||
-      action.apiPath === '/api/issuebody'
-    )
-      throw new ConsoleSubmitConnectionCutError(message);
-    throw new ConsoleNetworkError(message);
+    throw new ConsoleSubmitConnectionCutError(message);
   }
   onResponse(response.status);
   announceServerReachable(requestStartedAt);
@@ -1394,9 +1384,6 @@ const deliverUntilAnsweredOrOffline = async (
 ): Promise<unknown> => {
   const current =
     persistedActions.find((entry) => entry.id === action.id) ?? action;
-  const tracksUnansweredSends =
-    CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath) ||
-    action.apiPath === '/api/issuebody';
   let unansweredSends = unansweredSendCountOf(current);
   let inProgressWaitedMs = 0;
   let statusTransportFailures = 0;
@@ -1409,7 +1396,7 @@ const deliverUntilAnsweredOrOffline = async (
       return undefined;
     if (sendNeeded) {
       try {
-        if (tracksUnansweredSends) unansweredSends += 1;
+        unansweredSends += 1;
         const result = await deliverConsoleAction(action, submitKeepalive);
         if (isAcceptedActionResponse(result)) {
           await acceptPersistedConsoleAction(action.id);
@@ -1446,7 +1433,6 @@ const deliverUntilAnsweredOrOffline = async (
     } catch (statusCause: unknown) {
       if (
         statusCause instanceof ConsoleActionStatusTransportError &&
-        tracksUnansweredSends &&
         !acceptedActions.has(action.id)
       ) {
         try {
@@ -1497,7 +1483,6 @@ const deliverUntilAnsweredOrOffline = async (
           probeCause instanceof Error ? probeCause.message : String(probeCause),
         );
       }
-      if (!tracksUnansweredSends) unansweredSends += 1;
       if (unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
         throw new ConsoleSubmitManualRetryError(
           statusCause instanceof Error
@@ -1607,7 +1592,6 @@ const deliverUntilAnsweredOrOffline = async (
         409,
       );
     sendNeeded = true;
-    if (!tracksUnansweredSends && sendError !== undefined) unansweredSends += 1;
     if (unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
       throw new ConsoleSubmitManualRetryError(
         sendError instanceof ConsoleSubmitTimeoutError

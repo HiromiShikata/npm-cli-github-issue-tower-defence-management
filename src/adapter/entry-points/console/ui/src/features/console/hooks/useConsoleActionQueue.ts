@@ -748,8 +748,7 @@ export const useConsoleActionQueue = (
         payload?.id !== undefined &&
         payload.apiPath !== CREATE_ISSUE_OPERATION_PATH &&
         !requestBodyHasHeldAttachments(payload.requestBody) &&
-        (CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(payload.apiPath) ||
-          payload.apiPath === '/api/issuebody')
+        typeof payload.requestBody.actionId === 'string'
           ? preparePersistedConsoleActionSend(payload.id)
           : undefined;
       (preparedSend === undefined
