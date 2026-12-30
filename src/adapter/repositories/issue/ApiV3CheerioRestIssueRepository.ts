@@ -5637,6 +5637,7 @@ export class ApiV3CheerioRestIssueRepository
   approvePullRequest = async (
     prUrl: string,
     ownerSeenHeadSha?: string | null,
+    reviewBody?: string | null,
   ): Promise<void> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     const approveUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/reviews`;
@@ -5651,6 +5652,7 @@ export class ApiV3CheerioRestIssueRepository
           },
           body: JSON.stringify({
             event: 'APPROVE',
+            ...(reviewBody == null ? {} : { body: reviewBody }),
             ...(ownerSeenHeadSha === undefined || ownerSeenHeadSha === null
               ? {}
               : { commit_id: ownerSeenHeadSha }),

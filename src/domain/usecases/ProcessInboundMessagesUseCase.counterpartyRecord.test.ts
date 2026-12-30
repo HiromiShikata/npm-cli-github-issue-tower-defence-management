@@ -173,6 +173,7 @@ const executeWith = async (options: {
     processedStateRepository: makeProcessedStateRepository(),
     threadIdOfRfcMessageId: jest.fn(async () => null),
     sentMessagesOfThread: jest.fn(async () => options.sentMessages ?? []),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
     nextActionRepository,
   }).execute({
     project,
@@ -681,7 +682,7 @@ describe('counterparty-record use case routing', () => {
       recipientAddress: 'contact@manufacturer.example',
       expectedTaskUrl: null,
       expectedTriageCalls: 1,
-      expectedCreateCalls: 1,
+      expectedCreateCalls: 0,
     },
   ])(
     '$name',
@@ -762,7 +763,7 @@ describe('counterparty-record use case routing', () => {
       taskA.issueUrl,
       expect.anything(),
     );
-    expect(actual.createTask).toHaveBeenCalledTimes(1);
+    expect(actual.createTask).not.toHaveBeenCalled();
     expect(actual.triageRun).toHaveBeenCalledTimes(1);
   });
 

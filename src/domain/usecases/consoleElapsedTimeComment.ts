@@ -1,3 +1,5 @@
+import { stripConsoleOperationMarker } from './consoleOperationMarker';
+
 export const CONSOLE_ELAPSED_TIME_MARKER = '<!-- tdpm-console-elapsed-time -->';
 
 export type ConsoleElapsedTimeRecord = {
@@ -29,6 +31,7 @@ export const isConsoleElapsedTimeCommentBody = (body: string): boolean =>
   body.includes(CONSOLE_ELAPSED_TIME_MARKER);
 
 export const stripConsoleElapsedTimeLine = (body: string): string => {
+  body = stripConsoleOperationMarker(body);
   const markerIndex = body.lastIndexOf(CONSOLE_ELAPSED_TIME_MARKER);
   if (markerIndex < 0 || body.slice(markerIndex).includes('\n')) {
     return body;
@@ -49,4 +52,4 @@ export const shouldRecordConsoleElapsedTime = (itemUrl: string): boolean => {
 export const isEmptyElapsedTimeCommentBody = (body: string): boolean =>
   (isConsoleElapsedTimeCommentBody(body) &&
     stripConsoleElapsedTimeLine(body).trim() === '') ||
-  /^\[Elapsed time\].*$/.test(body.trim());
+  /^\[Elapsed time\].*$/.test(stripConsoleOperationMarker(body).trim());

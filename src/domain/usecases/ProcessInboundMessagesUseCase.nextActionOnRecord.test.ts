@@ -104,6 +104,7 @@ const useCaseWith = (fakes: Fakes, configureNextAction = true) => {
     threadIdOfRfcMessageId: jest.fn(async () => null),
     triageRepository,
     errorSink: fakes.errorSink,
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
     ...(configureNextAction ? { nextActionRepository } : {}),
   });
 };
@@ -221,7 +222,7 @@ describe('ProcessInboundMessagesUseCase next action clearing', () => {
 
   it.each([
     [
-      'recordedToDigest',
+      'ignored',
       { category: 'record', destination: { kind: 'withoutDestination' } },
     ],
     ['taskCreated', { category: 'action', destination: { kind: 'newTask' } }],

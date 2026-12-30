@@ -156,6 +156,7 @@ describe('ServeInboundMessagesUseCase permanent chat lookup failure', () => {
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
         new ProcessInboundMessagesUseCase({
+          skippedMessageLog: { append: jest.fn(async () => undefined) },
           triageRepository,
           taskRepository,
           processedStateRepository,

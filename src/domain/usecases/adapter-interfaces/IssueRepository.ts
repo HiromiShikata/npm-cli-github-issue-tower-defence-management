@@ -284,6 +284,7 @@ export interface IssueRepository {
   approvePullRequest: (
     prUrl: string,
     ownerSeenHeadSha?: string | null,
+    reviewBody?: string | null,
   ) => Promise<void>;
   mergePullRequest: (
     prUrl: string,

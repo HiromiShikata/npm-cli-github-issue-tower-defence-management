@@ -128,6 +128,7 @@ const runWithTriageCategory = async (
     processedStateRepository,
     sentMessagesOfThread: jest.fn(async () => []),
     threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
   }).execute({
     project,
     triageModel: 'claude-haiku-5-5',
@@ -140,7 +141,7 @@ const runWithTriageCategory = async (
 
 describe('ProcessInboundMessagesUseCase HTML stylesheet identifiers', () => {
   it.each([
-    ['record with no destination', 'record', 'recordedToDigest'],
+    ['record with no destination', 'record', 'ignored'],
     ['ignore', 'ignore', 'ignored'],
   ] as const)(
     'does not record a stylesheet colour for triage %s',
@@ -170,7 +171,7 @@ describe('ProcessInboundMessagesUseCase HTML stylesheet identifiers', () => {
       unrelatedColourTask.issueUrl,
       expect.any(String),
     );
-    expect(result.outcomes[0]?.outcome).toBe('recordedToDigest');
+    expect(result.outcomes[0]?.outcome).toBe('ignored');
   });
 
   it('routes a real labelled transaction number to the task holding it', async () => {

@@ -2,6 +2,7 @@ import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimi
 import {
   consoleOperationIssueUrlOf,
   createPressedOperationRuntime,
+  withConsoleOperationMarkers,
 } from './consolePressedOperationQueue';
 import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
@@ -2037,8 +2038,10 @@ const operationContextOf = (
   ) {
     return null;
   }
-  const resolveIssueRepository =
+  const resolveRawIssueRepository =
     options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
+  const resolveIssueRepository = (url: string): IssueRepository =>
+    withConsoleOperationMarkers(resolveRawIssueRepository(url));
   const consoleDataOutputDir = options.consoleDataOutputDir;
   const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
   const workflowOwningPjcode = resolveWorkflowOwningPjcode(
@@ -2135,7 +2138,7 @@ const dispatchWorkflowIssue = (
         ) ?? options.issueRepository)
       : options.issueRepository;
   return handleCreateWorkflowIssue(
-    repository,
+    withConsoleOperationMarkers(repository),
     body,
     options.isRepositoryConfigured ?? null,
   );
@@ -2177,6 +2180,11 @@ const pressedOperationPaths = new Set([
   '/api/issuecommentbody',
   '/api/projectsettings',
 ]);
+
+type DrainOperation = { done: Promise<void> };
+type DrainState = { draining: boolean; operations: Set<DrainOperation> };
+const drainStates = new WeakMap<WebServerOptions, DrainState>();
+const serverDrainStates = new WeakMap<http.Server, DrainState>();
 
 const handleOperationApi = async (
   options: WebServerOptions,
@@ -2255,6 +2263,13 @@ const handleOperationApi = async (
       statusCode = result.statusCode;
       return result;
     }
+    const drainState = drainStates.get(options);
+    if (drainState?.draining === true)
+      return {
+        statusCode: 503,
+        body: { ok: false, error: 'The console server is stopping.' },
+      };
+    let accepted: ReturnType<NonNullable<typeof pressed>['accept']> | undefined;
     const executeOperation = (): Promise<ConsoleOperationResponse | null> =>
       runConsoleOperationOnce(context, body.actionId, (attemptContext) => {
         const dispatch = () =>
@@ -2267,12 +2282,17 @@ const handleOperationApi = async (
         const dispatched = pressedOperationPaths.has(requestPath)
           ? pressed === undefined
             ? runWithoutRateLimitWait(dispatch)
-            : pressed.run(requestPath, body, async () => {
-                const pending = dispatch();
-                if (pending === null)
-                  throw new Error('Pressed operation is unavailable');
-                return pending;
-              })
+            : pressed.run(
+                requestPath,
+                body,
+                async () => {
+                  const pending = dispatch();
+                  if (pending === null)
+                    throw new Error('Pressed operation is unavailable');
+                  return pending;
+                },
+                accepted,
+              )
           : dispatch();
         return (
           dispatched
@@ -2340,6 +2360,12 @@ const handleOperationApi = async (
           body: current.body.result,
         };
       }
+      if (drainStates.get(options)?.draining === true)
+        return {
+          statusCode: 503,
+          body: { ok: false, error: 'The console server is stopping.' },
+        };
+      accepted = pressed?.accept(requestPath, body);
       const acceptedId = actionIdOfRequestBody(body);
       if (acceptedId !== null) {
         pressed?.running.set(acceptedId, {
@@ -2348,7 +2374,7 @@ const handleOperationApi = async (
           acceptedAt: new Date(Date.now()).toISOString(),
         });
       }
-      void (operationPromise ?? executeOperation())
+      const operation = (operationPromise ?? executeOperation())
         .then(async (result) => {
           if (result === null) return;
           const writeCompletion = async (): Promise<void> => {
@@ -2379,13 +2405,30 @@ const handleOperationApi = async (
         .finally(() => {
           if (acceptedId !== null) pressed?.running.delete(acceptedId);
         });
+      if (drainState !== undefined) {
+        const entry: DrainOperation = { done: operation };
+        drainState.operations.add(entry);
+        void operation.finally(() => drainState.operations.delete(entry));
+      }
       return {
         statusCode: 200,
         body: { ok: true, state: 'in_progress', actionId: body.actionId },
       };
     }
     try {
-      const dispatched = await executeOperation();
+      const pending = executeOperation();
+      if (drainState !== undefined) {
+        const entry: DrainOperation = {
+          done: pending
+            .then(async (result) => {
+              await result?.backgroundTask;
+            })
+            .catch(() => undefined),
+        };
+        drainState.operations.add(entry);
+        void entry.done.finally(() => drainState.operations.delete(entry));
+      }
+      const dispatched = await pending;
       if (dispatched === null) {
         return null;
       }
@@ -3541,10 +3584,13 @@ export const createWebServer = (
     mutableTtlMs: 5 * 60 * 1000,
   });
   resolveDuplicateSweeper(options);
+  const drainState: DrainState = { draining: false, operations: new Set() };
+  drainStates.set(options, drainState);
   const server: ConsoleWebServer = Object.assign(
     http.createServer(createRequestHandler(options, false)),
     { consoleSyncService },
   );
+  serverDrainStates.set(server, drainState);
   if (syncStateParent !== null) {
     const pressed = createPressedOperationRuntime(
       syncStateParent,
@@ -3925,6 +3971,7 @@ export const startWebServer = async (
       console.error('Failed to resume elapsed comment retries:', error);
     }
   }
+  await pressedOperationsByServerOptions.get(options)?.resend();
   await new Promise<void>((resolve, reject) => {
     server.once('error', reject);
     const onListening = (): void => {
@@ -4027,7 +4074,11 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   resources?.stopConsoleStatusWatch?.();
   const closeServer = (target: http.Server | https.Server): Promise<void> =>
     new Promise((resolve, reject) => {
-      target.close((error) => (error ? reject(error) : resolve()));
+      target.close((error) =>
+        error && (!('code' in error) || error.code !== 'ERR_SERVER_NOT_RUNNING')
+          ? reject(error)
+          : resolve(),
+      );
       target.closeAllConnections();
     });
   await Promise.all([
@@ -4037,4 +4088,27 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
       : [closeServer(resources.httpsServer)]),
   ]);
   await resources?.consoleSyncService.flush();
+};
+
+export const drainWebServer = async (
+  server: http.Server,
+  options: { timeoutMs: number },
+): Promise<void> => {
+  const state = serverDrainStates.get(server);
+  if (state !== undefined) state.draining = true;
+  server.close();
+  webServerResources.get(server)?.httpsServer?.close();
+  const deadline = Date.now() + Math.max(0, options.timeoutMs);
+  let timer: NodeJS.Timeout | undefined;
+  const timeout = new Promise<void>((resolve) => {
+    timer = setTimeout(resolve, Math.max(0, deadline - Date.now()));
+  });
+  if (state !== undefined) {
+    await Promise.race([
+      Promise.all(Array.from(state.operations, (entry) => entry.done)),
+      timeout,
+    ]);
+  }
+  await Promise.race([stopWebServer(server), timeout]);
+  if (timer !== undefined) clearTimeout(timer);
 };
