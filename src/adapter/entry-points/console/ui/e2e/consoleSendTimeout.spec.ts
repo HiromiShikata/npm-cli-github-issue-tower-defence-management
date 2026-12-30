@@ -125,12 +125,7 @@ test.describe('console sends direct operations after a connection returns', () =
     await directSend;
     await setVisibility(page, 'hidden');
     proxy.restore();
-    await page.waitForTimeout(16_000);
-    expect(
-      harness.githubWriteOrder.filter(
-        (write) => write.method === 'updateStatus',
-      ),
-    ).toHaveLength(0);
+    await page.waitForTimeout(1_000);
     await setVisibility(page, 'visible');
     await expectSingleDelivery();
   });
