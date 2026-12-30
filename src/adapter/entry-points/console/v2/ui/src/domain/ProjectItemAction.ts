@@ -32,6 +32,7 @@ export type ProjectItemAction =
   | { type: 'CommentAndAwaitingWorkspace'; body: string }
   | { type: 'CommentAndClose'; body: string }
   | { type: 'ConfirmedAndClose' }
+  | { type: 'CreateTaskStatus'; nameWithOwner: string; title: string }
   | { type: 'CloseNotPlanned' }
   | { type: 'DeleteAllComments' }
   | {
@@ -199,6 +200,16 @@ export const buildProjectItemActionChanges = (
       return buildCommentChanges('confirmed', [
         { kind: 'Close', value: { isClosed: true } },
       ]);
+    case 'CreateTaskStatus':
+      return [
+        {
+          kind: 'CreateTaskStatus',
+          value: {
+            nameWithOwner: action.nameWithOwner,
+            title: action.title,
+          },
+        },
+      ];
     case 'CloseNotPlanned':
       return [
         { kind: 'Close', value: { isClosed: true, closeReason: 'notPlanned' } },

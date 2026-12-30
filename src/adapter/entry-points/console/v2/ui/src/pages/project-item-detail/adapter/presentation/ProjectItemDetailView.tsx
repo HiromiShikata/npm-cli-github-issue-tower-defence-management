@@ -13,6 +13,7 @@ import {
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
 import { ProjectItemChangedFileDiff } from './ProjectItemChangedFileDiff';
+import { ProjectItemCreatedTaskNotice } from './ProjectItemCreatedTaskNotice';
 import './ProjectItemDetailView.css';
 
 export type ProjectItemDetailViewProps = {
@@ -398,10 +399,12 @@ const CommentPanel = ({
   comments,
   pendingComments,
   foldSettings,
+  onCreateTask,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
+  onCreateTask: (comment: Comment) => void;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -434,6 +437,13 @@ const CommentPanel = ({
             {relativeTime(comment.createdAt)}
           </time>
           <p>{markdown(comment.body)}</p>
+          <button
+            data-action="CreateTaskStatus"
+            type="button"
+            onClick={() => onCreateTask(comment)}
+          >
+            Task
+          </button>
         </article>
       ))}
       {!expanded && folded.isFolded
@@ -479,6 +489,8 @@ export const ProjectItemDetailView = ({
   const [comment, setComment] = useState('');
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [pendingComments, setPendingComments] = useState<Comment[]>([]);
+  const [taskComment, setTaskComment] = useState<Comment | null>(null);
+  const [taskTitle, setTaskTitle] = useState('');
   const comments = screen.itemDetail?.comments ?? [];
   const [descriptionExpanded, setDescriptionExpanded] = useState(
     comments.length === 0,
@@ -754,6 +766,10 @@ export const ProjectItemDetailView = ({
           comments={comments}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
+          onCreateTask={(selectedComment) => {
+            setTaskComment(selectedComment);
+            setTaskTitle('');
+          }}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>
@@ -786,8 +802,39 @@ export const ProjectItemDetailView = ({
         ))}
       </div>
       <div className="console-detail-dock">
-        {(notice ?? localNotice) ? (
+        {notice?.startsWith('http') ? (
+          <ProjectItemCreatedTaskNotice url={notice} />
+        ) : (notice ?? localNotice) ? (
           <span role="status">{notice ?? localNotice}</span>
+        ) : null}
+        {taskComment !== null ? (
+          <div role="dialog">
+            <label>
+              Task title
+              <input
+                aria-label="Task title"
+                value={taskTitle}
+                onChange={(event) => setTaskTitle(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              onClick={() => {
+                setTaskComment(null);
+                void announce({
+                  type: 'CreateTaskStatus',
+                  nameWithOwner:
+                    item.repositoryNameWithOwner ??
+                    screen.itemDetail?.detail?.url
+                      ?.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)/)?.[1] ??
+                    '',
+                  title: taskTitle,
+                });
+              }}
+            >
+              Create task
+            </button>
+          </div>
         ) : null}
         <textarea
           placeholder="Leave a comment…"

@@ -81,7 +81,7 @@ export const consoleOperationApply = (
       if (state.kind === 'unreadable')
         return { kind: 'retryable', reason: 'githubRequestFailed' };
       if (state.kind === 'applied')
-        return settleAppliedOperation(projectCode, operation);
+        return settleAppliedOperation(projectCode, operation, { kind: 'applied' });
     }
 
     const outcome = await dependencies.operationApplier.apply(
@@ -94,7 +94,7 @@ export const consoleOperationApply = (
       await settleLedger(projectCode, operation, outcome);
       return outcome;
     }
-    return settleAppliedOperation(projectCode, operation);
+    return settleAppliedOperation(projectCode, operation, outcome);
   };
 
   const settleLedger = async (
@@ -119,6 +119,7 @@ export const consoleOperationApply = (
   const settleAppliedOperation = async (
     projectCode: string,
     operation: ConsoleOperation,
+    outcome: Extract<ConsoleOperationOutcome, { kind: 'applied' }>,
   ): Promise<ConsoleOperationApplyResult> => {
     if (operation.projectItemId !== null) {
       const projectItemId = operation.projectItemId;
@@ -144,8 +145,8 @@ export const consoleOperationApply = (
         );
       });
     }
-    await settleLedger(projectCode, operation, { kind: 'applied' });
-    return { kind: 'applied' };
+    await settleLedger(projectCode, operation, outcome);
+    return outcome;
   };
 
   return (projectCode: string, operation: ConsoleOperation) => {

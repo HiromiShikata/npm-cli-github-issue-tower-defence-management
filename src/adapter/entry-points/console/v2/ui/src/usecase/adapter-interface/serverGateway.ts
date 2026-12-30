@@ -49,7 +49,7 @@ export class ServerOperationUnsupportedKindError extends ServerGatewayContractEr
 }
 
 export type ServerOperationSubmitResult =
-  | { kind: 'applied' }
+  | { kind: 'applied'; createdIssueUrl?: string }
   | { kind: 'rejected'; reason: string }
   | { kind: 'notReached' };
 export type ServerOperationSubmitInput = {

@@ -4,6 +4,7 @@ import type { ProjectItemDetailAction } from './projectItemDetailActionView';
 export type ProjectItemDetailSubmitAction =
   | ProjectItemDetailAction
   | { type: 'SetAgent'; agentOptionId: string }
+  | { type: 'CreateTaskStatus'; nameWithOwner: string; title: string }
   | {
       type: 'AddReviewComment';
       path: string;
@@ -18,6 +19,7 @@ export const buildProjectItemDetailSubmitNotice = (
   isManualTriage = false,
 ): string | null => {
   if (action.type === 'SetAgent') return `Agent → ${action.agentOptionId}`;
+  if (action.type === 'CreateTaskStatus') return null;
   if (action.type === 'AddReviewComment') return null;
   if (action.type === 'SubmitPullRequestReview') {
     if (action.action === 'approved & merged') return 'Approved & Merged';

@@ -100,6 +100,13 @@ const createActionDraft = (
   projectItemId: string,
   operationId: string,
 ): PendingOperationDraft => {
+  if (action.type === 'CreateTaskStatus')
+    return {
+      operationId,
+      projectItemId,
+      kind: 'CreateTaskStatus',
+      value: { nameWithOwner: action.nameWithOwner, title: action.title },
+    };
   if (action.type === 'Comment')
     return {
       operationId,

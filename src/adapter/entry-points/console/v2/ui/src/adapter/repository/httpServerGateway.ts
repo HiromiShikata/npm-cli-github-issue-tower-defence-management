@@ -231,7 +231,13 @@ export const createHttpServerGateway = ({
         'kind' in body &&
         body.kind === 'applied'
       )
-        return { kind: 'applied' };
+        return {
+          kind: 'applied',
+          ...('createdIssueUrl' in body &&
+          typeof body.createdIssueUrl === 'string'
+            ? { createdIssueUrl: body.createdIssueUrl }
+            : {}),
+        };
       if (
         typeof body === 'object' &&
         body !== null &&

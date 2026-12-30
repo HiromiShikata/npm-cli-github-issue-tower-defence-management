@@ -303,7 +303,7 @@ export type ConsoleOperationRejectionReason =
   (typeof consoleOperationRejectionReasons)[number];
 
 export type ConsoleOperationOutcome =
-  | { kind: 'applied' }
+  | { kind: 'applied'; createdIssueUrl?: string }
   | { kind: 'rejected'; reason: ConsoleOperationRejectionReason }
   | { kind: 'retryable'; reason: 'githubRequestFailed' }
   | { kind: 'unsupportedKind'; operationKind: ConsoleOperationKindName };
