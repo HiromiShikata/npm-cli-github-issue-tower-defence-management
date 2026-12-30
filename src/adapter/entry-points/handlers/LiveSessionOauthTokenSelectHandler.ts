@@ -81,7 +81,10 @@ export class LiveSessionOauthTokenSelectHandler {
       entries,
       cacheDirectory,
       input.nowEpochSeconds,
-    );
+    ).map((candidate) => ({
+      ...candidate,
+      rateLimitBlockedUntilEpoch: undefined,
+    }));
 
     const liveSessions = this.liveSessionRepository.listLiveSessions();
 

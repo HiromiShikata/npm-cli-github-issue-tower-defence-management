@@ -84,7 +84,12 @@ const writeJsonFileAtomically = (
   } catch (error) {
     try {
       fs.unlinkSync(temporaryPath);
-    } catch {}
+    } catch (cleanupError) {
+      console.error(
+        `Failed to remove temporary file ${temporaryPath} after atomic write failure:`,
+        cleanupError,
+      );
+    }
     throw error;
   }
 };

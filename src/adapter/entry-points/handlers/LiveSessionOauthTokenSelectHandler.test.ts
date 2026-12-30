@@ -227,6 +227,35 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     );
   });
 
+  it('selects the only fallback candidate despite a future rate-limit block', () => {
+    writeTokenList([
+      { name: 'rate-limited', token: 'fake-rate-limited' },
+      { name: 'seven-day-rejected', token: 'fake-seven-day-rejected' },
+    ]);
+    fs.writeFileSync(
+      path.join(cacheDirectory, `${hashToken('fake-rate-limited')}.json`),
+      JSON.stringify({
+        ts: NOW,
+        blockedUntilEpoch: NOW + HOUR,
+        headers: {
+          'anthropic-ratelimit-unified-status': 'allowed',
+          'anthropic-ratelimit-unified-5h-status': 'allowed',
+          'anthropic-ratelimit-unified-5h-reset': String(NOW + HOUR),
+          'anthropic-ratelimit-unified-5h-utilization': '0.1',
+          'anthropic-ratelimit-unified-7d-status': 'allowed',
+          'anthropic-ratelimit-unified-7d-reset': String(NOW + DAY),
+          'anthropic-ratelimit-unified-7d-utilization': '0.1',
+        },
+        modelWeeklyLimits: {},
+      }),
+    );
+    writeSevenDayRejectionCache('fake-seven-day-rejected', NOW + HOUR);
+
+    const output = runSelection(null);
+
+    expect(output.selectedName).toBe('rate-limited');
+  });
+
   it.each([
     {
       description: 'while the seven-day rejection is active',
