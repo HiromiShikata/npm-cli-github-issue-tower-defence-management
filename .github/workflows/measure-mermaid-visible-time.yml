@@ -1,0 +1,162 @@
+name: Measure Mermaid visible time
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/measure-mermaid-visible-time.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-mermaid-visible-time-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  BASE_SHA: 48ee69ad5fe47771154fb9a08190cd2cd0ada033
+  CHANGE_SHA: ff04e722f75d7548af8a26cb804999861819930f
+  # smoke-test values
+  CPU_CYCLES: 1
+  CPU_REPEAT: 1
+  OPEN_PAIRS: 1
+
+jobs:
+  build:
+    name: build (${{ matrix.side }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        side: [before, after]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Export the source tree
+        env:
+          SIDE: ${{ matrix.side }}
+        run: |
+          git fetch origin "$CHANGE_SHA"
+          base=$(git rev-parse "$BASE_SHA^{commit}")
+          tree=$base
+          if [ "$SIDE" = after ]; then tree=$(git merge-tree --write-tree "$base" "$CHANGE_SHA"); fi
+          echo "base=$base tree=$tree"
+          git diff --stat "$base" "$tree"
+          mkdir "$RUNNER_TEMP/tree"
+          git archive "$tree" | tar -x -C "$RUNNER_TEMP/tree"
+      - name: Build console UI
+        working-directory: ${{ runner.temp }}/tree
+        run: |
+          npm ci
+          npm run build:console-ui
+          node scripts/copyConsoleUiDist.mjs
+          node scripts/verifyConsoleUiDist.mjs
+          sha256sum src/adapter/entry-points/console/ui-dist/assets/mermaid-frame* src/adapter/entry-points/console/ui-dist/mermaid-frame*
+      - name: Pack
+        run: tar -czf "$RUNNER_TEMP/$SIDE.tar.gz" --exclude=node_modules -C "$RUNNER_TEMP/tree" .
+        env:
+          SIDE: ${{ matrix.side }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tree-${{ matrix.side }}
+          path: ${{ runner.temp }}/${{ matrix.side }}.tar.gz
+
+  cpu:
+    name: cpu (${{ matrix.shard }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0]
+    steps: &measure-steps
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: tree-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/packed
+      - name: Prepare both trees
+        run: |
+          for side in before after; do
+            mkdir -p "$RUNNER_TEMP/trees/$side"
+            tar -xzf "$RUNNER_TEMP/packed/$side.tar.gz" -C "$RUNNER_TEMP/trees/$side"
+            cp measure/zzMeasure*.spec.ts "$RUNNER_TEMP/trees/$side/src/adapter/entry-points/console/ui/e2e/"
+          done
+          cmp "$RUNNER_TEMP/trees/before/package-lock.json" "$RUNNER_TEMP/trees/after/package-lock.json"
+          (cd "$RUNNER_TEMP/trees/before" && npm ci)
+          ln -s "$RUNNER_TEMP/trees/before/node_modules" "$RUNNER_TEMP/trees/after/node_modules"
+          mkdir -p "$RUNNER_TEMP/out"
+      - name: Cache Playwright Chromium
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('package-lock.json') }}
+      - name: Install Playwright browsers
+        if: steps.playwright-cache.outputs.cache-hit != 'true'
+        working-directory: ${{ runner.temp }}/trees/before
+        run: npx playwright install --with-deps chromium
+      - name: Install Playwright OS dependencies
+        if: steps.playwright-cache.outputs.cache-hit == 'true'
+        working-directory: ${{ runner.temp }}/trees/before
+        run: |
+          missing=0
+          found=0
+          while IFS= read -r binary; do
+            found=1
+            if ldd "$binary" | grep -q 'not found'; then missing=1; fi
+          done < <(find "$HOME/.cache/ms-playwright" -type f \( -name chrome -o -name headless_shell -o -name chrome-headless-shell \))
+          if [ "$found" = 1 ] && [ "$missing" = 0 ]; then
+            echo "Playwright browser libraries already resolve; skipping apt"
+            exit 0
+          fi
+          npx playwright install-deps chromium
+      - name: Measure under CPU throttling
+        if: github.job == 'cpu'
+        run: measure/run-cpu.sh "$RUNNER_TEMP/trees" "$RUNNER_TEMP/out" "${{ matrix.shard }}" "$CPU_CYCLES" "$CPU_REPEAT"
+      - name: Slow down the loopback network
+        if: github.job == 'open'
+        run: |
+          sudo ip link set dev lo mtu 1500
+          sudo ethtool -K lo tso off gso off gro off
+          sudo tc qdisc add dev lo root netem delay 75ms rate 1.6mbit limit 1000 ||
+            { sudo apt-get update && sudo apt-get install -y "linux-modules-extra-$(uname -r)" && sudo tc qdisc add dev lo root netem delay 75ms rate 1.6mbit limit 1000; }
+          tc qdisc show dev lo | tee "$RUNNER_TEMP/out/netem-${{ matrix.shard }}.txt"
+          ping -c 3 127.0.0.1 | tail -n 2 | tee -a "$RUNNER_TEMP/out/netem-${{ matrix.shard }}.txt"
+      - name: Measure opening on a phone sized screen
+        if: github.job == 'open'
+        run: measure/run-open.sh "$RUNNER_TEMP/trees" "$RUNNER_TEMP/out" "${{ matrix.shard }}" "$OPEN_PAIRS"
+      - name: Restore the loopback network
+        if: always() && github.job == 'open'
+        run: sudo tc qdisc del dev lo root || true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: results-${{ github.job }}-${{ matrix.shard }}
+          path: ${{ runner.temp }}/out
+
+  open:
+    name: open (${{ matrix.shard }})
+    needs: [build, cpu]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 7
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [0]
+    steps: *measure-steps
