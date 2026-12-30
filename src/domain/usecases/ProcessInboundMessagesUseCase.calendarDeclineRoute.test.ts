@@ -168,6 +168,7 @@ const runBatch = async (
       decisionLog: { append: async () => undefined },
       skippedMessageLog: { append: async () => undefined },
     },
+    skippedMessageLog: { append: async () => undefined },
   });
   const result = await useCase.execute({
     project,
@@ -282,9 +283,11 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
     expect(besideDecline.triage).toHaveBeenCalledWith(
       alone.triage.mock.calls[0][0],
     );
-    expect(besideDecline.commentOnTask).toHaveBeenCalledWith(
-      digestTask.issueUrl,
-      expect.any(String),
+    expect(besideDecline.result.outcomes).toContainEqual(
+      alone.result.outcomes[0],
+    );
+    expect(besideDecline.commentOnTask.mock.calls).toEqual(
+      alone.commentOnTask.mock.calls,
     );
     expect(besideDecline.createTask).toHaveBeenCalledTimes(1);
   });
