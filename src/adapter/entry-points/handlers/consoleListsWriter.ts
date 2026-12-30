@@ -42,7 +42,7 @@ export type ConsoleListsWriterParams = {
 };
 
 export const formatConsoleGeneratedAt = (date: Date): string =>
-  date.toISOString().replace(/\.\d{3}Z$/, 'Z');
+  date.toISOString();
 
 const errorCode = (err: unknown): string | null => {
   if (!isRecord(err)) return null;
@@ -98,8 +98,7 @@ export const withConsoleListsWriteLock = (
   const lockPath = path.join(lockDir, '.console-list-write.lock');
   const lockAcquired = acquireLock(lockPath);
   if (!lockAcquired) {
-    apply();
-    return;
+    throw new Error(`Could not acquire console list write lock: ${lockPath}`);
   }
   try {
     apply();
@@ -108,25 +107,8 @@ export const withConsoleListsWriteLock = (
   }
 };
 
-const writeJsonAtomic = (filePath: string, data: unknown): void => {
-  const dir = path.dirname(filePath);
-  fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${filePath}.tmp.${process.pid}`;
-  try {
-    fs.writeFileSync(tmpPath, JSON.stringify(data));
-    fs.renameSync(tmpPath, filePath);
-  } catch (error) {
-    try {
-      fs.unlinkSync(tmpPath);
-    } catch (cleanupError) {
-      if (errorCode(cleanupError) !== 'ENOENT') throw cleanupError;
-    }
-    throw error;
-  }
-};
-
 const readItemIdsFromTabList = (listPath: string): string[] => {
-  const parsed = readConsoleTabListJson(listPath);
+  const parsed = readTabListJson(listPath);
   if (parsed === null || !Array.isArray(parsed.items)) {
     return [];
   }
@@ -140,7 +122,22 @@ const readItemIdsFromTabList = (listPath: string): string[] => {
 };
 
 const readTabListJson = (listPath: string): Record<string, unknown> | null => {
-  return readConsoleTabListJson(listPath);
+  const parsedByRepository = readConsoleTabListJson(listPath);
+  if (parsedByRepository !== null) return parsedByRepository;
+  let raw: string;
+  try {
+    raw = fs.readFileSync(listPath, 'utf8');
+  } catch (error) {
+    if (errorCode(error) === 'ENOENT') return null;
+    throw error;
+  }
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : null;
+  } catch (error) {
+    console.error(`Failed to parse console tab list: ${listPath}`, error);
+    return null;
+  }
 };
 
 const preserveNewerIssueUpdates = (
@@ -223,8 +220,7 @@ const recordNewlyClosedItems = (
   consoleDataOutputDir: string,
   pjcode: string,
   issues: Issue[],
-  nowMs: number,
-): void => {
+): number => {
   const closedItemIds = new Set(
     issues.filter((issue) => issue.isClosed).map((issue) => issue.itemId),
   );
@@ -251,7 +247,7 @@ const recordNewlyClosedItems = (
       newlyClosedCount++;
     }
   }
-  appendCloseEventCount(consoleDataOutputDir, pjcode, newlyClosedCount, nowMs);
+  return newlyClosedCount;
 };
 
 const writeLists = (
@@ -265,14 +261,69 @@ const writeLists = (
     lists,
   );
 
-  for (const tab of CONSOLE_LIST_TAB_NAMES) {
-    writeJsonAtomic(
-      path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
-      listsWithPreservedUpdates[tab],
-    );
+  const staged: Array<{
+    filePath: string;
+    temporaryPath: string;
+    backupPath: string;
+    hadOriginal: boolean;
+  }> = [];
+  const renamed: Array<{
+    filePath: string;
+    backupPath: string;
+    hadOriginal: boolean;
+  }> = [];
+  try {
+    for (const tab of CONSOLE_LIST_TAB_NAMES) {
+      const filePath = path.join(
+        consoleDataOutputDir,
+        pjcode,
+        tab,
+        'list.json',
+      );
+      const temporaryPath = `${filePath}.tmp.${process.pid}`;
+      const backupPath = `${filePath}.bak.${process.pid}`;
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      let hadOriginal = true;
+      try {
+        fs.copyFileSync(filePath, backupPath);
+      } catch (error) {
+        if (errorCode(error) !== 'ENOENT') throw error;
+        hadOriginal = false;
+      }
+      staged.push({ filePath, temporaryPath, backupPath, hadOriginal });
+      fs.writeFileSync(
+        temporaryPath,
+        JSON.stringify(listsWithPreservedUpdates[tab]),
+      );
+    }
+    for (const entry of staged) {
+      fs.renameSync(entry.temporaryPath, entry.filePath);
+      renamed.push(entry);
+    }
+  } catch (error) {
+    for (const entry of renamed.reverse()) {
+      if (entry.hadOriginal) {
+        fs.copyFileSync(entry.backupPath, entry.filePath);
+      } else {
+        try {
+          fs.unlinkSync(entry.filePath);
+        } catch (cleanupError) {
+          if (errorCode(cleanupError) !== 'ENOENT') throw cleanupError;
+        }
+      }
+    }
+    throw error;
+  } finally {
+    for (const entry of staged) {
+      for (const filePath of [entry.temporaryPath, entry.backupPath]) {
+        try {
+          fs.unlinkSync(filePath);
+        } catch (cleanupError) {
+          if (errorCode(cleanupError) !== 'ENOENT') throw cleanupError;
+        }
+      }
+    }
   }
-
-  resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
 };
 
 const generatedAtMsOf = (generatedAt: string): number =>
@@ -411,8 +462,19 @@ export const writeConsoleLists = (
       listConsoleOwnerMoves(consoleDataOutputDir, pjcode),
       generatedAt,
     );
-    recordNewlyClosedItems(consoleDataOutputDir, pjcode, params.issues, nowMs);
+    const newlyClosedCount = recordNewlyClosedItems(
+      consoleDataOutputDir,
+      pjcode,
+      params.issues,
+    );
     writeLists(consoleDataOutputDir, pjcode, listsWithOwnerMoves);
+    appendCloseEventCount(
+      consoleDataOutputDir,
+      pjcode,
+      newlyClosedCount,
+      nowMs,
+    );
+    resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
     return true;
   } finally {
     fs.unlinkSync(lockPath);

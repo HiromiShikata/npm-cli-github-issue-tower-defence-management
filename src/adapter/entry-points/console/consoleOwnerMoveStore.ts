@@ -49,7 +49,7 @@ export const listConsoleOwnerMoves = (
   } catch (error) {
     if (isRecord(error) && error.code === 'ENOENT') return [];
     console.error(`Failed to read console owner moves: ${filePath}`, error);
-    return [];
+    throw error;
   }
   const cutoffMs = Date.now() - OWNER_MOVE_RETENTION_MS;
   const moves: ConsoleOwnerMove[] = [];

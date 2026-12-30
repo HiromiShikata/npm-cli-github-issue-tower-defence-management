@@ -4946,6 +4946,7 @@ const handleDeletedStoryItemsInBackground = async (
   issueRepository: IssueRepository,
   storyObjectMap: StoryObjectMap,
 ): Promise<void> => {
+  const errors: unknown[] = [];
   const storyIssue = storyObjectMap.get(storyOption.id)?.storyIssue ?? null;
   if (storyIssue !== null) {
     try {
@@ -4953,7 +4954,11 @@ const handleDeletedStoryItemsInBackground = async (
     } catch (e) {
       console.error('Failed to close story issue after story deletion:', e);
     }
-    removeFromConsoleLists(context, pjcode, storyIssue.itemId);
+    try {
+      removeFromConsoleLists(context, pjcode, storyIssue.itemId);
+    } catch (error) {
+      errors.push(error);
+    }
   }
   const storyTasks = storyObjectMap.get(storyOption.id)?.issues ?? [];
   for (const task of storyTasks) {
@@ -4966,8 +4971,18 @@ const handleDeletedStoryItemsInBackground = async (
           e,
         );
       }
-      removeFromConsoleLists(context, pjcode, task.itemId);
+      try {
+        removeFromConsoleLists(context, pjcode, task.itemId);
+      } catch (error) {
+        errors.push(error);
+      }
     }
+  }
+  if (errors.length > 0) {
+    throw new AggregateError(
+      errors,
+      'Failed to remove deleted story items from console lists',
+    );
   }
 };
 
