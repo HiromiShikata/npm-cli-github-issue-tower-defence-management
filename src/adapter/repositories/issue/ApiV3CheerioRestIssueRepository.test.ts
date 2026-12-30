@@ -10854,7 +10854,8 @@ describe('ApiV3CheerioRestIssueRepository', () => {
               url.includes(entry.path),
             );
             if (/\/contents\/.github\/workflows\/[^?]+/.test(url)) {
-              if (!workflowFile) return new Response('Not Found', { status: 404 });
+              if (!workflowFile)
+                return new Response('Not Found', { status: 404 });
               return jsonResponse({
                 path: workflowFile.path,
                 content: Buffer.from(workflowFile.content).toString('base64'),
@@ -22735,7 +22736,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
       });
       const { repository } = createRepository();
 
-      await expect(repository.getOpenPullRequestCiStatus(prUrl)).resolves.toMatchObject({
+      await expect(
+        repository.getOpenPullRequestCiStatus(prUrl),
+      ).resolves.toMatchObject({
         isPassedAllCiJob: false,
       });
     },
