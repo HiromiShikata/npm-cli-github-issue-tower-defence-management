@@ -12,6 +12,7 @@ import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRe
 import {
   createConsolePressedOperationQueue,
   listConsoleUnwrittenOperations,
+  resendConsoleQueuedWrites,
   type ConsoleOperationResponse,
 } from './consolePressedOperationQueue';
 
@@ -212,6 +213,97 @@ describe('consolePressedOperationQueue', () => {
     expect(successfulReads).toBe(1);
     expect(lost).toBe(0);
     expect(createFileRateLimitWriteQueue(queuePath).list()).toEqual([]);
+  });
+  it('lists an aged pending write as unwritten and not failed', () => {
+    const acceptedAt = new Date(now.getTime() - 60_000).toISOString();
+    writeQueue.append({
+      id: 'pending-write',
+      tokenKey: 'https://github.com/example/repository/issues/1',
+      method: 'postComment',
+      args: [{ url: 'https://github.com/example/repository/issues/1' }],
+      enqueuedAt: acceptedAt,
+      acceptedAt,
+      rateLimitResetAt: null,
+      resendAttempts: 0,
+    });
+
+    expect(
+      listConsoleUnwrittenOperations({
+        pressed: createFileRateLimitWriteQueue(
+          join(directory, 'pressed-operation-queue.json'),
+        ),
+        writes: writeQueue,
+        running: [],
+        nowMs: now.getTime(),
+      }),
+    ).toEqual([
+      {
+        id: 'pending-write',
+        issueUrl: 'https://github.com/example/repository/issues/1',
+        acceptedAt,
+        failed: false,
+      },
+    ]);
+  });
+  it('retains a permanently failed write and lists it as failed after five attempts', async () => {
+    const acceptedAt = new Date(now.getTime() - 60_000).toISOString();
+    const writeId = 'permanently-failed-write';
+    const issueUrl = 'https://github.com/example/repository/issues/1';
+    let attempts = 0;
+    const target = {
+      postComment: async (): Promise<unknown> => {
+        attempts += 1;
+        throw new Error('permanent failure');
+      },
+    };
+    writeQueue.append({
+      id: writeId,
+      tokenKey: issueUrl,
+      method: 'postComment',
+      args: [{ url: issueUrl }],
+      enqueuedAt: acceptedAt,
+      acceptedAt,
+      rateLimitResetAt: null,
+      resendAttempts: 0,
+    });
+
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt += 1
+    ) {
+      await resendConsoleQueuedWrites({
+        queue: writeQueue,
+        resolveTarget: () => target,
+        now: () => now,
+        log: () => undefined,
+      });
+    }
+
+    expect(attempts).toBe(RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS);
+    expect(writeQueue.list()).toEqual([
+      expect.objectContaining({
+        id: writeId,
+        resendAttempts: RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
+      }),
+    ]);
+    expect(
+      listConsoleUnwrittenOperations({
+        pressed: createFileRateLimitWriteQueue(
+          join(directory, 'pressed-operation-queue.json'),
+        ),
+        writes: writeQueue,
+        running: [],
+        nowMs: now.getTime(),
+      }),
+    ).toEqual([
+      {
+        id: writeId,
+        issueUrl,
+        acceptedAt,
+        failed: true,
+      },
+    ]);
   });
   it('stops replaying a permanently failed reply and lists it as failed alongside a waiting reply', async () => {
     const queuePath = join(directory, 'pressed-operation-queue.json');
