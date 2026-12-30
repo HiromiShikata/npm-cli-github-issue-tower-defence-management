@@ -32,6 +32,7 @@ export type ServerFullSnapshotResult =
       project: Project;
       stories: Story[];
       projectItems: ProjectItem[];
+      defaultNameWithOwner?: string | null;
     }
   | { kind: 'unknownProject' };
 export class ServerGatewayContractError extends Error {

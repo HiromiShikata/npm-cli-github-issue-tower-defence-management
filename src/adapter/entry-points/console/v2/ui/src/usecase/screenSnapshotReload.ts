@@ -54,6 +54,7 @@ export const screenSnapshotReload =
       items,
       pendingOperations,
       itemDetail,
+      project.defaultNameWithOwner,
     );
     await localStore.screenSnapshotRepository.save(screen);
     return { kind: 'reloaded', screen };

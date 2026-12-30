@@ -182,6 +182,7 @@ export const createHttpServerGateway = ({
       project: mapHttpServerProjectDto(snapshot.project),
       stories: snapshot.stories.map(mapHttpServerStoryDto),
       projectItems: snapshot.projectItems.map(mapHttpServerProjectItemDto),
+      defaultNameWithOwner: snapshot.defaultNameWithOwner ?? null,
     };
   },
   submitOperation: async (pjcode, operation: ServerOperationSubmitInput) => {

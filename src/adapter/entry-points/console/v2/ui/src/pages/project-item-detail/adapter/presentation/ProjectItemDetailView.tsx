@@ -400,11 +400,13 @@ const CommentPanel = ({
   pendingComments,
   foldSettings,
   onCreateTask,
+  canCreateTask,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
   onCreateTask: (comment: Comment) => void;
+  canCreateTask: boolean;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -440,6 +442,7 @@ const CommentPanel = ({
           <button
             data-action="CreateTaskStatus"
             type="button"
+            disabled={!canCreateTask}
             onClick={() => onCreateTask(comment)}
           >
             Task
@@ -770,6 +773,7 @@ export const ProjectItemDetailView = ({
             setTaskComment(selectedComment);
             setTaskTitle('');
           }}
+          canCreateTask={screen.defaultNameWithOwner !== null}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>
@@ -824,9 +828,11 @@ export const ProjectItemDetailView = ({
                 void announce({
                   type: 'CreateTaskStatus',
                   nameWithOwner:
+                    screen.defaultNameWithOwner ??
                     item.repositoryNameWithOwner ??
-                    screen.itemDetail?.detail?.url
-                      ?.match(/^https:\/\/github\.com\/([^/]+\/[^/]+)/)?.[1] ??
+                    screen.itemDetail?.detail?.url?.match(
+                      /^https:\/\/github\.com\/([^/]+\/[^/]+)/,
+                    )?.[1] ??
                     '',
                   title: taskTitle,
                 });

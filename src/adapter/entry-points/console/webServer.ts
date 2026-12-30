@@ -3608,6 +3608,7 @@ const createRequestHandler = (
         options.consoleDataOutputDir === null
           ? null
           : path.join(options.consoleDataOutputDir, 'console-v2'),
+      consoleDataOutputDir: options.consoleDataOutputDir,
       uiDistDir:
         options.v2UiDistDir ??
         path.join(path.dirname(options.uiDistDir), 'v2-ui-dist'),

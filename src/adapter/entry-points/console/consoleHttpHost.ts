@@ -1,4 +1,6 @@
 import * as http from 'node:http';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   handleConsoleV2NodeHttpRequest,
   consoleV2WaitMilliseconds,
@@ -50,6 +52,7 @@ type ConsoleV2HostInput = {
   v2: {
     accessToken: string;
     changeLogBaseDirectory: string | null;
+    consoleDataOutputDir?: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
@@ -225,10 +228,33 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     appendDependencies === null
       ? async () => ({ kind: 'unknownProject' as const })
       : consoleChangeLogReadFullSnapshot(appendDependencies, 1000);
+  const readDefaultNameWithOwner = (projectCode: string): string | null => {
+    if (input.v2.consoleDataOutputDir === undefined || input.v2.consoleDataOutputDir === null)
+      return null;
+    try {
+      const raw = JSON.parse(
+        fs.readFileSync(
+          path.join(input.v2.consoleDataOutputDir, projectCode, 'stories', 'list.json'),
+          'utf-8',
+        ),
+      ) as { defaultNameWithOwner?: unknown };
+      return typeof raw.defaultNameWithOwner === 'string' && raw.defaultNameWithOwner.length > 0
+        ? raw.defaultNameWithOwner
+        : null;
+    } catch {
+      return null;
+    }
+  };
+  const readFullSnapshotWithDefault = async (projectCode: string) => {
+    const result = await readFullSnapshot(projectCode);
+    return result.kind === 'snapshot'
+      ? { ...result, defaultNameWithOwner: readDefaultNameWithOwner(projectCode) }
+      : result;
+  };
   const v2Handler = createHandler({
     accessToken: input.v2.accessToken,
     readChangesAfter,
-    readFullSnapshot,
+    readFullSnapshot: readFullSnapshotWithDefault,
     streamPollIntervalMilliseconds: 1000,
     waitMilliseconds: consoleV2WaitMilliseconds,
     logError: input.v2.logError,
@@ -314,6 +340,7 @@ export const createConsoleHttpRequestListener = (input: {
   v2: {
     accessToken: string;
     changeLogBaseDirectory: string | null;
+    consoleDataOutputDir?: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
     projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;

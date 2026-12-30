@@ -14,6 +14,7 @@ export type ScreenData = {
   stories: Story[];
   items: ProjectItem[];
   rejectedOperationCount: number;
+  defaultNameWithOwner?: string | null;
   itemDetail?: ScreenItemDetail;
 };
 
@@ -30,6 +31,7 @@ export const screenDataBuild = (
   items: ProjectItem[],
   pendingOperations: ProjectOrItemPendingOperation[],
   itemDetail?: ScreenItemDetail,
+  defaultNameWithOwner?: string | null,
 ): ScreenData => {
   const screen: ScreenData = {
     snapshot,
@@ -39,6 +41,7 @@ export const screenDataBuild = (
     rejectedOperationCount: pendingOperations.filter(
       (operation) => operation.state === 'Rejected',
     ).length,
+    defaultNameWithOwner,
   };
   if (itemDetail)
     screen.itemDetail = {
