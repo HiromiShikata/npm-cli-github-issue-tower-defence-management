@@ -62,11 +62,6 @@ const dispatchWithJournal = (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const isAcceptedOperation = (body: Record<string, unknown>): boolean =>
-  body.acceptsInProgress === true &&
-  typeof body.actionId === 'string' &&
-  body.actionId.length > 0;
-
 const isCompletedWrite = (value: unknown): value is ConsoleCompletedWrite =>
   isRecord(value) &&
   typeof value.method === 'string' &&
@@ -134,9 +129,7 @@ export const createConsolePressedOperationQueue = (params: {
       attemptedWrites: [],
     };
     const enqueueFailure = (error: unknown): void => {
-      if (!isGitHubRateLimitError(error) && !isAcceptedOperation(body)) {
-        throw error;
-      }
+      if (!isGitHubRateLimitError(error)) throw error;
       const id = randomUUID();
       params.queue.append({
         id,
@@ -144,10 +137,8 @@ export const createConsolePressedOperationQueue = (params: {
         tokenKey: requestPath,
         args: [operation],
         enqueuedAt: operation.acceptedAt,
-        rateLimitResetAt: isGitHubRateLimitError(error)
-          ? githubRateLimitResetAt(error, params.now().getTime())
-          : null,
-        resendAttempts: isGitHubRateLimitError(error) ? 0 : 1,
+        rateLimitResetAt: githubRateLimitResetAt(error, params.now().getTime()),
+        resendAttempts: 0,
       });
       params.log(
         `[console-pressed-operation-queue] enqueued id=${id} route=${requestPath}`,
@@ -160,12 +151,6 @@ export const createConsolePressedOperationQueue = (params: {
         () => Promise.resolve(),
         params.now,
       );
-      if (response.statusCode >= 500 && isAcceptedOperation(body)) {
-        enqueueFailure(
-          new Error(`Pressed operation failed (HTTP ${response.statusCode})`),
-        );
-        return { statusCode: 200, body: { ok: true, queued: true } };
-      }
       if (response.backgroundTask === undefined) return response;
       return {
         ...response,
