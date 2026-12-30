@@ -300,7 +300,7 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
       } catch (error) {
         if (isRecord(error) && error.code === 'ENOENT') continue;
         console.error(`Unable to read worker log file ${filePath}.`, error);
-        if (isWithinFiveHours) nextIndex[filePath] = entry;
+        nextIndex[filePath] = entry;
         continue;
       } finally {
         if (verificationFileDescriptor !== null)
@@ -312,11 +312,11 @@ export const ingestFiveHourRejectionsFromWorkerLogs = (input: {
       scanWorkerLog(filePath, entry, stat.size);
     } catch (error) {
       if (isRecord(error) && error.code === 'ENOENT') continue;
-      if (isWithinFiveHours) nextIndex[filePath] = entry;
+      nextIndex[filePath] = entry;
       console.error(`Unable to read worker log file ${filePath}.`, error);
       continue;
     }
-    if (isWithinFiveHours) nextIndex[filePath] = entry;
+    nextIndex[filePath] = entry;
     if (
       isWithinFiveHours &&
       entry.fingerprintPrefix !== null &&

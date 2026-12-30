@@ -34,6 +34,8 @@ export type ConfigFile = {
   workerHostsPath?: string;
   localHostName?: string;
   consoleAccessToken?: string;
+  inTmuxConsoleBaseUrl?: string;
+  inTmuxConsoleToken?: string;
   consoleWebPushEnabled?: boolean;
   consoleWebPushVapidPublicKey?: string;
   consoleWebPushVapidPrivateKey?: string;
@@ -361,6 +363,8 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
       workerHostsPath: getStringValue(parsed, 'workerHostsPath'),
       localHostName: getStringValue(parsed, 'localHostName'),
       consoleAccessToken: getStringValue(parsed, 'consoleAccessToken'),
+      inTmuxConsoleBaseUrl: getStringValue(parsed, 'inTmuxConsoleBaseUrl'),
+      inTmuxConsoleToken: getStringValue(parsed, 'inTmuxConsoleToken'),
       consoleWebPushEnabled: getBooleanValue(parsed, 'consoleWebPushEnabled'),
       consoleWebPushVapidPublicKey: getStringValue(
         parsed,
@@ -579,6 +583,10 @@ export const mergeConfigs = (
   localHostName: cliOverrides.localHostName ?? configFile.localHostName,
   consoleAccessToken:
     cliOverrides.consoleAccessToken ?? configFile.consoleAccessToken,
+  inTmuxConsoleBaseUrl:
+    cliOverrides.inTmuxConsoleBaseUrl ?? configFile.inTmuxConsoleBaseUrl,
+  inTmuxConsoleToken:
+    cliOverrides.inTmuxConsoleToken ?? configFile.inTmuxConsoleToken,
   consoleWebPushEnabled:
     cliOverrides.consoleWebPushEnabled ?? configFile.consoleWebPushEnabled,
   consoleWebPushVapidPublicKey:

@@ -1773,6 +1773,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
               ... on ProjectV2ItemFieldSingleSelectValue {
                 name
                 optionId
+                updatedAt
                 field {
                   ... on ProjectV2SingleSelectField {
                     name
@@ -1859,6 +1860,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
               ... on ProjectV2ItemFieldSingleSelectValue {
                 name
                 optionId
+                updatedAt
                 field {
                   ... on ProjectV2SingleSelectField {
                     name
@@ -1914,6 +1916,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
               date: string;
               name: string;
               optionId?: string;
+              updatedAt?: string | null;
               field: {
                 name: string;
               };
@@ -1959,6 +1962,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       itemId: string,
       customFields: ProjectItem['customFields'],
       isArchivedFromProject: boolean,
+      statusUpdatedAt?: string,
     ): ProjectItem => ({
       id: itemId,
       nameWithOwner: content.repository.nameWithOwner,
@@ -1990,6 +1994,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       isArchivedFromProject,
       stateReason: toStateReason(content.stateReason),
       customFields,
+      statusUpdatedAt,
     });
     const projectItems = content.projectItems.nodes;
     const item = projectId
@@ -2034,6 +2039,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
           optionId: field.optionId,
         })),
       item.isArchived ?? false,
+      statusFieldUpdatedAtOf(item.fieldValues.nodes),
     );
   };
   convertStrToState = (state: string): 'OPEN' | 'CLOSED' | 'MERGED' => {
