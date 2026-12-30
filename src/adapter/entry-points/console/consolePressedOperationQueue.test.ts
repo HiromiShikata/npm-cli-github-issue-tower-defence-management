@@ -42,6 +42,7 @@ describe('consolePressedOperationQueue', () => {
     const body = 'accepted comment';
     const comments: Array<{ url: string; body: string; createdAt: Date }> = [];
     let createCommentCalls = 0;
+    let dispatchCalls = 0;
     const target = {
       createComment: async (receivedIssueUrl: string, commentBody: string) => {
         expect(receivedIssueUrl).toBe(issueUrl);
@@ -72,13 +73,19 @@ describe('consolePressedOperationQueue', () => {
       queue: pressedQueue,
       now: () => now,
       log: () => undefined,
-      dispatch: async (_requestPath, requestBody) => ({
-        statusCode: 200,
-        body: await wrapped.createComment(
-          String(requestBody.issueUrl),
-          String(requestBody.text),
-        ),
-      }),
+      dispatch: async (_requestPath, requestBody) => {
+        dispatchCalls += 1;
+        if (dispatchCalls === 1) {
+          throw new GitHubRateLimitError('exhausted', resetAt);
+        }
+        return {
+          statusCode: 200,
+          body: await wrapped.createComment(
+            String(requestBody.issueUrl),
+            String(requestBody.text),
+          ),
+        };
+      },
     });
 
     await queue.run('/api/comment', {
@@ -87,6 +94,8 @@ describe('consolePressedOperationQueue', () => {
       issueUrl,
       text: body,
     });
+    now = new Date(resetAt);
+    await queue.resend();
     await queue.resend();
 
     expect(comments.map((comment) => comment.body)).toEqual([body]);
@@ -98,6 +107,7 @@ describe('consolePressedOperationQueue', () => {
     const body = 'retry comment';
     const comments: Array<{ url: string; body: string; createdAt: Date }> = [];
     let createCommentCalls = 0;
+    let dispatchCalls = 0;
     const target = {
       createComment: async (receivedIssueUrl: string, commentBody: string) => {
         expect(receivedIssueUrl).toBe(issueUrl);
@@ -128,13 +138,19 @@ describe('consolePressedOperationQueue', () => {
       queue: pressedQueue,
       now: () => now,
       log: () => undefined,
-      dispatch: async (_requestPath, requestBody) => ({
-        statusCode: 200,
-        body: await wrapped.createComment(
-          String(requestBody.issueUrl),
-          String(requestBody.text),
-        ),
-      }),
+      dispatch: async (_requestPath, requestBody) => {
+        dispatchCalls += 1;
+        if (dispatchCalls === 1) {
+          throw new GitHubRateLimitError('exhausted', resetAt);
+        }
+        return {
+          statusCode: 200,
+          body: await wrapped.createComment(
+            String(requestBody.issueUrl),
+            String(requestBody.text),
+          ),
+        };
+      },
     });
 
     await queue.run('/api/comment', {
@@ -143,6 +159,8 @@ describe('consolePressedOperationQueue', () => {
       issueUrl,
       text: body,
     });
+    now = new Date(resetAt);
+    await queue.resend();
     await queue.resend();
 
     expect(comments.map((comment) => comment.body)).toEqual([body]);
@@ -248,6 +266,7 @@ describe('consolePressedOperationQueue', () => {
       now: () => now,
       log: () => undefined,
     });
+    let dispatchAttempts = 0;
     const createQueue = () =>
       createConsolePressedOperationQueue({
         queue: createFileRateLimitWriteQueue(
@@ -256,6 +275,10 @@ describe('consolePressedOperationQueue', () => {
         now: () => now,
         log: () => undefined,
         dispatch: async (_path, requestBody) => {
+          dispatchAttempts += 1;
+          if (dispatchAttempts === 1) {
+            throw new GitHubRateLimitError('exhausted', resetAt);
+          }
           const result = await wrapped.createCommentByUrl(
             String(requestBody.issueUrl),
             String(requestBody.text),
@@ -271,6 +294,8 @@ describe('consolePressedOperationQueue', () => {
       text: body,
     });
 
+    now = new Date(resetAt);
+    await createQueue().resend();
     await createQueue().resend();
 
     expect(receivedBodies).toEqual([body]);
@@ -479,7 +504,7 @@ describe('consolePressedOperationQueue', () => {
         line: 12,
         side: 'RIGHT',
         body: 'Review reply',
-        createdAt: new Date('2026-12-29T00:00:00.000Z'),
+        createdAt: new Date(resetAt),
       },
     ]);
   });
@@ -623,18 +648,25 @@ describe('consolePressedOperationQueue', () => {
       log: () => undefined,
     });
     const queuePath = join(directory, 'identical-replies.json');
+    let dispatchAttempts = 0;
     const createQueue = () =>
       createConsolePressedOperationQueue({
         queue: createFileRateLimitWriteQueue(queuePath),
         now: () => now,
         log: () => undefined,
-        dispatch: async (_path, requestBody) => ({
-          statusCode: 200,
-          body: await wrapped.createCommentByUrl(
-            String(requestBody.issueUrl),
-            String(requestBody.text),
-          ),
-        }),
+        dispatch: async (_path, requestBody) => {
+          dispatchAttempts += 1;
+          if (dispatchAttempts === 2) {
+            throw new GitHubRateLimitError('exhausted', resetAt);
+          }
+          return {
+            statusCode: 200,
+            body: await wrapped.createCommentByUrl(
+              String(requestBody.issueUrl),
+              String(requestBody.text),
+            ),
+          };
+        },
       });
     const queue = createQueue();
     await queue.run('/api/comment', {
@@ -651,6 +683,8 @@ describe('consolePressedOperationQueue', () => {
       text: 'same reply',
     });
 
+    now = new Date(resetAt);
+    await createQueue().resend();
     await createQueue().resend();
 
     expect(comments.map((comment) => comment.body)).toEqual([
@@ -859,7 +893,9 @@ describe('consolePressedOperationQueue', () => {
       issueUrl: 'https://github.com/example/repository/issues/1',
     };
 
-    await expect(queue.run('/api/comment', body)).rejects.toThrow('temporary failure');
+    await expect(queue.run('/api/comment', body)).rejects.toThrow(
+      'temporary failure',
+    );
     expect(dispatch).toHaveBeenCalledTimes(1);
     expect(pressedQueue.list()).toEqual([]);
   });
@@ -880,15 +916,19 @@ describe('consolePressedOperationQueue', () => {
       dispatch,
     });
 
-    await expect(queue.run('/api/comment', {
-      actionId: 'server-error-operation',
-      acceptsInProgress: true,
-    })).resolves.toEqual({ statusCode: 503, body: { ok: false } });
+    await expect(
+      queue.run('/api/comment', {
+        actionId: 'server-error-operation',
+        acceptsInProgress: true,
+      }),
+    ).resolves.toEqual({ statusCode: 503, body: { ok: false } });
     expect(pressedQueue.list()).toEqual([]);
   });
 
   it('returns a background task rejection on the first accepted press without queueing it', async () => {
-    const pressedQueue = createFileRateLimitWriteQueue(join(directory, 'background-rejection.json'));
+    const pressedQueue = createFileRateLimitWriteQueue(
+      join(directory, 'background-rejection.json'),
+    );
     const queue = createConsolePressedOperationQueue({
       queue: pressedQueue,
       now: () => now,
