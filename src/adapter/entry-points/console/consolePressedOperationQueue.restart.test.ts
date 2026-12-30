@@ -596,6 +596,39 @@ describe('accepted operation restart recovery', () => {
     })));
   });
 
+  it.each([
+    { method: 'updateIssueBody', readMethod: 'getIssueBodyByUrl', value: issue.body, state: issue.body, scenario: 'applied', expectedWrites: 0 },
+    { method: 'updateIssueBody', readMethod: 'getIssueBodyByUrl', value: issue.body, state: oldIssue.body, scenario: 'absent', expectedWrites: 1 },
+    { method: 'updateAssigneeList', readMethod: 'getIssueByUrl', value: issue.assignees, state: issue, scenario: 'applied', expectedWrites: 0 },
+    { method: 'updateAssigneeList', readMethod: 'getIssueByUrl', value: issue.assignees, state: oldIssue, scenario: 'absent', expectedWrites: 1 },
+  ])('reconciles interrupted $method with org-repo-number only when $scenario', async (testCase) => {
+    const queue = createFileRateLimitWriteQueue(join(directory, 'pressed.json'));
+    const args = [{ org: 'owner', repo: 'repo', number: 1 }, testCase.value];
+    queue.append({
+      id: 'accepted', method: 'dispatch',
+      args: [{ requestPath: '/api/state', body, acceptedAt: now.toISOString(), completedWrites: [],
+        attemptedWrites: [{ method: testCase.method, argsJson: JSON.stringify(args), attemptedAt: now.toISOString() }] }],
+      tokenKey: '/api/state', enqueuedAt: now.toISOString(), rateLimitResetAt: null, resendAttempts: 0,
+    });
+    const write = jest.fn(async (..._args: unknown[]) => {});
+    const read = jest.fn(async (..._args: unknown[]) => testCase.state);
+    const github: Record<string, (...args: unknown[]) => Promise<unknown>> = {
+      [testCase.method]: write, [testCase.readMethod]: read,
+    };
+    const wrapped = wrapWithRateLimitWriteQueue({
+      target: github, methodNames: [testCase.method], tokenKey: issueUrl,
+      queue: createFileRateLimitWriteQueue(join(directory, 'writes.json')), now: () => now, log: () => {},
+    });
+    const restarted = createConsolePressedOperationQueue({
+      queue, now: () => new Date(now.getTime() + 120000), log: () => {},
+      dispatch: async () => ({ statusCode: 200, body: await wrapped[testCase.method](...args) }),
+    });
+    await restarted.resend();
+    expect(read).toHaveBeenCalledWith(issueUrl);
+    expect(write).toHaveBeenCalledTimes(testCase.expectedWrites);
+    expect(queue.list()).toEqual([]);
+  });
+
   const project = {
     id: 'project-id', url: 'https://github.com/orgs/owner/projects/1',
     status: { fieldId: 'status-field', statuses: [{ id: 'status-new', name: 'Ready' }] },
