@@ -1,5 +1,9 @@
+import fs from 'node:fs';
 import * as http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
 import { type MockProxy, mock } from 'jest-mock-extended';
+import type { Issue } from '../../../domain/entities/Issue';
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
@@ -142,8 +146,30 @@ describe('story option change groups', () => {
   let issueRepository: MockProxy<IssueRepository>;
   let currentStories: FieldOption[];
   let server: http.Server;
+  let temporaryConsoleDataOutputDir: string | null;
+  let temporaryProjectConfigDirectory: string | null;
 
   beforeEach(async () => {
+    temporaryConsoleDataOutputDir = null;
+    temporaryProjectConfigDirectory = null;
+    if (
+      expect
+        .getState()
+        .currentTestName?.endsWith(
+          'fails a resend after the post-write list rebuild fails',
+        )
+    ) {
+      temporaryConsoleDataOutputDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-story-change-data-'),
+      );
+      temporaryProjectConfigDirectory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-story-change-config-'),
+      );
+      fs.writeFileSync(
+        path.join(temporaryProjectConfigDirectory, 'demo.config.yaml'),
+        'manager: synthetic-manager\n',
+      );
+    }
     currentStories = options();
     repository = mock<ProjectRepository>();
     issueRepository = mock<IssueRepository>();
@@ -159,15 +185,20 @@ describe('story option change groups', () => {
       project: project(currentStories),
       cacheUsed: true,
     });
+    issueRepository.getLastIssuesFetchedAt.mockReturnValue(
+      temporaryConsoleDataOutputDir === null
+        ? null
+        : '2026-12-30T00:00:00.000Z',
+    );
     server = await startWebServer({
       accessToken: 'synthetic-token',
       uiDistDir: process.cwd(),
-      consoleDataOutputDir: null,
+      consoleDataOutputDir: temporaryConsoleDataOutputDir,
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
       dashboardProjectNames: [],
-      dashboardProjectConfigDirectory: null,
+      dashboardProjectConfigDirectory: temporaryProjectConfigDirectory,
       issueRepository,
       resolveProject: async (pjcode) =>
         pjcode === 'demo' ? { pjcode, project: project(currentStories) } : null,
@@ -181,6 +212,16 @@ describe('story option change groups', () => {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );
+    if (temporaryConsoleDataOutputDir !== null)
+      fs.rmSync(temporaryConsoleDataOutputDir, {
+        recursive: true,
+        force: true,
+      });
+    if (temporaryProjectConfigDirectory !== null)
+      fs.rmSync(temporaryProjectConfigDirectory, {
+        recursive: true,
+        force: true,
+      });
   });
 
   const port = (): number => {
@@ -326,7 +367,7 @@ describe('story option change groups', () => {
     );
   });
 
-  it('applies a resent action once after a successful write even when rebuilding fails', async () => {
+  it('fails a resend after the post-write list rebuild fails', async () => {
     let release: (() => void) | undefined;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       if (release === undefined)
@@ -340,7 +381,14 @@ describe('story option change groups', () => {
     expect(resent.body.state).toBe('in_progress');
     release?.();
     await first;
-    await waitForResult(port(), 'resend-group');
+    expect((await waitForResult(port(), 'resend-group')).body.state).toBe(
+      'failed',
+    );
+    const resentAfterFailure = await post(
+      port(),
+      move('resend-group', 'option-a', 'down'),
+    );
+    expect(resentAfterFailure.body.state).toBe('failed');
     expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
     expect(currentStories.map((story) => story.id)).toEqual([
       'option-b',
@@ -348,5 +396,197 @@ describe('story option change groups', () => {
       'option-c',
       'option-d',
     ]);
+  });
+
+  it('combines description and color changes with a waiting sort in arrival order', async () => {
+    let release: (() => void) | undefined;
+    let writes = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writes += 1;
+      if (release === undefined)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+
+    const first = post(port(), move('sort-group-first', 'option-a', 'down'));
+    await waitFor(() => writes === 1);
+    await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-c',
+        description: 'Updated description',
+        actionId: 'sort-group-description',
+        acceptsInProgress: true,
+      },
+      '/api/storydescription',
+    );
+    await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-d',
+        newColor: 'PINK',
+        actionId: 'sort-group-color',
+        acceptsInProgress: true,
+      },
+      '/api/storycolor',
+    );
+    await post(
+      port(),
+      {
+        pjcode: 'demo',
+        actionId: 'sort-group-sort',
+        acceptsInProgress: true,
+      },
+      '/api/sortstoriesbycolor',
+    );
+    release?.();
+    await first;
+
+    await Promise.all(
+      ['sort-group-description', 'sort-group-color', 'sort-group-sort'].map(
+        (actionId) => waitForResult(port(), actionId),
+      ),
+    );
+    expect(writes).toBe(2);
+    expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
+      { id: 'option-b', name: 'Story B', color: 'GRAY', description: '' },
+      { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
+      {
+        id: 'option-c',
+        name: 'Story C',
+        color: 'GREEN',
+        description: 'Updated description',
+      },
+      { id: 'option-d', name: 'Story D', color: 'PINK', description: '' },
+    ]);
+  });
+
+  it('reports every waiting change when the combined write fails', async () => {
+    let release: (() => void) | undefined;
+    let writes = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writes += 1;
+      if (release === undefined) {
+        await new Promise<void>((resolve) => (release = resolve));
+        currentStories = cloneStories(stories);
+        return currentStories;
+      }
+      throw new Error('combined story write failed');
+    });
+
+    const first = post(port(), move('failure-group-first', 'option-a', 'down'));
+    await waitFor(() => writes === 1);
+    await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-c',
+        newColor: 'PINK',
+        actionId: 'failure-group-color',
+        acceptsInProgress: true,
+      },
+      '/api/storycolor',
+    );
+    await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-d',
+        description: 'Rejected description',
+        actionId: 'failure-group-description',
+        acceptsInProgress: true,
+      },
+      '/api/storydescription',
+    );
+    release?.();
+    await first;
+
+    const results = await Promise.all(
+      ['failure-group-color', 'failure-group-description'].map((actionId) =>
+        waitForResult(port(), actionId),
+      ),
+    );
+    expect(results.map((result) => result.body.state)).toEqual([
+      'failed',
+      'failed',
+    ]);
+    expect(writes).toBe(2);
+    expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
+      { id: 'option-b', name: 'Story B', color: 'GRAY', description: '' },
+      { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
+      { id: 'option-c', name: 'Story C', color: 'PINK', description: '' },
+      {
+        id: 'option-d',
+        name: 'Story D',
+        color: 'RED',
+        description: 'Rejected description',
+      },
+    ]);
+  });
+
+  it('does not close or clear a deleted story until its combined write succeeds', async () => {
+    let releaseFirst: (() => void) | undefined;
+    let writes = 0;
+    const storyIssue = mock<Issue>();
+    storyIssue.url = 'https://github.com/example-org/example-repo/issues/1';
+    storyIssue.itemId = 'story-item';
+    const taskIssue = mock<Issue>();
+    taskIssue.url = 'https://github.com/example-org/example-repo/issues/2';
+    taskIssue.itemId = 'task-item';
+    taskIssue.isClosed = false;
+    taskIssue.isPr = false;
+    taskIssue.storyOptionId = 'option-d';
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [taskIssue],
+      project: project(currentStories),
+      cacheUsed: true,
+    });
+    issueRepository.getStoryObjectMap.mockResolvedValue(
+      new Map([
+        [
+          'option-d',
+          {
+            story: options()[3],
+            storyIssue,
+            issues: [taskIssue],
+          },
+        ],
+      ]),
+    );
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writes += 1;
+      if (writes === 1)
+        await new Promise<void>((resolve) => (releaseFirst = resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+
+    const first = post(port(), move('delete-group-first', 'option-a', 'down'));
+    await waitFor(() => writes === 1);
+    const pendingDelete = post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-d',
+        actionId: 'delete-group-delete',
+        acceptsInProgress: true,
+      },
+      '/api/deletestory',
+    );
+    expect(issueRepository.closeIssueByUrl).not.toHaveBeenCalled();
+    expect(issueRepository.clearProjectField).not.toHaveBeenCalled();
+    releaseFirst?.();
+    await first;
+    await pendingDelete;
+    expect(writes).toBe(2);
+    await waitForResult(port(), 'delete-group-delete');
+    expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+      storyIssue.url,
+      'completed',
+    );
+    expect(issueRepository.clearProjectField).toHaveBeenCalledTimes(1);
   });
 });
