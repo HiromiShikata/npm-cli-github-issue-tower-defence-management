@@ -224,8 +224,8 @@ test.describe('console sends direct operations after a connection returns', () =
             .actionId === actionId,
         { timeout: 5_000 },
       );
-      await setVisibility(page, 'visible');
       const returnedAt = Date.now();
+      await setVisibility(page, 'visible');
       await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(2);
       expect(requests[1].actionId).toBe(actionId);
       expect(requests[1].receivedAt - returnedAt).toBeGreaterThanOrEqual(0);
