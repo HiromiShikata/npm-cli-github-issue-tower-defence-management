@@ -902,6 +902,8 @@ export class ConsoleSubmitUnansweredError extends Error {
   }
 }
 
+class ConsoleActionStatusTransportError extends ConsoleNetworkError {}
+
 export const SUBMIT_STATUS_POLL_INTERVAL_MS = 2_000;
 export const SUBMIT_IN_PROGRESS_MAX_WAIT_MS = 300_000;
 
@@ -971,9 +973,10 @@ const askServerActionState = async (
     if (signal?.aborted) abort();
     ({ response, payload } = await Promise.race([cancelled, readStatus()]));
   } catch (cause: unknown) {
-    throw new ConsoleNetworkError(
-      cause instanceof Error ? cause.message : String(cause),
-    );
+    const message = cause instanceof Error ? cause.message : String(cause);
+    throw cause instanceof TypeError
+      ? new ConsoleActionStatusTransportError(message)
+      : new ConsoleNetworkError(message);
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
@@ -1427,7 +1430,35 @@ const deliverUntilAnsweredOrOffline = async (
         );
       }
     }
-    const status = await askServerActionState(action.id, signal);
+    let status: ConsoleActionStateResponse;
+    try {
+      status = await askServerActionState(action.id, signal);
+    } catch (statusCause: unknown) {
+      if (acceptedActions.has(action.id)) throw statusCause;
+      if (statusCause instanceof ConsoleActionStatusTransportError)
+        throw statusCause;
+      try {
+        await probeConsoleOnline();
+      } catch (probeCause: unknown) {
+        throw new ConsoleNetworkError(
+          probeCause instanceof Error
+            ? probeCause.message
+            : String(probeCause),
+        );
+      }
+      if (unansweredSends >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
+        throw new ConsoleSubmitManualRetryError(
+          statusCause instanceof Error
+            ? statusCause.message
+            : new ConsoleSubmitUnansweredError().message,
+        );
+      sendError =
+        statusCause instanceof ConsoleNetworkError
+          ? statusCause
+          : new ConsoleNetworkError(String(statusCause));
+      sendNeeded = true;
+      continue;
+    }
     if (status.state === 'in_progress') {
       if (
         returnWhenAccepted &&
