@@ -935,17 +935,8 @@ export class ServeInboundMessagesUseCase {
             continue;
           }
           try {
-            const persistedRecord = record.outcomes.every(
-              (outcome) => outcome.outcome === 'recordedWithoutDestination',
-            )
-              ? {
-                  outcomes: record.outcomes,
-                  messages: record.messages,
-                  nowIso: record.nowIso,
-                }
-              : record;
             await this.persistIngestRecord(
-              persistedRecord,
+              record,
               record.markedMessageKey === undefined
                 ? {}
                 : { mayAlreadyBeRecorded: true },
