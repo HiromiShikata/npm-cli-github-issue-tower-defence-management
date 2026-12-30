@@ -887,11 +887,19 @@ program
         token,
         localStorageCacheRepository,
       );
+      const revertConsoleDataOutputDir = config.consoleDataOutputDir ?? null;
       const revertUseCase = new RevertOrphanedPreparationUseCase(
         projectRepository,
         issueRepository,
         revertIssueCommentRepository,
         localCommandRunner,
+        undefined,
+        revertConsoleDataOutputDir !== null
+          ? new FileSystemConsoleTabsRepository(
+              revertConsoleDataOutputDir,
+              projectName,
+            )
+          : null,
       );
       await revertUseCase.run({
         projectUrl,

@@ -133,6 +133,7 @@ import {
   clearWorkerHostCredentialAlert,
   writeWorkerHostCredentialAlert,
 } from './workerHostCredentialAlertFile';
+import { FileSystemConsoleTabsRepository } from './FileSystemConsoleTabsRepository';
 
 export class ScheduledEventHandlerInputValidationError extends Error {
   constructor(message: string) {
@@ -687,12 +688,20 @@ export class HandleScheduledEventUseCaseHandler {
     const updateRateLimitCacheUseCase = mergedInput.startPreparation
       ? new UpdateRateLimitCacheUseCase(proxyRateLimitCacheRepository)
       : null;
+    const revertConsoleDataOutputDir = mergedInput.consoleDataOutputDir ?? null;
     const revertOrphanedPreparationUseCase =
       new RevertOrphanedPreparationUseCase(
         projectRepository,
         issueRepository,
         issueCommentRepository,
         nodeLocalCommandRunner,
+        undefined,
+        revertConsoleDataOutputDir !== null
+          ? new FileSystemConsoleTabsRepository(
+              revertConsoleDataOutputDir,
+              mergedInput.projectName,
+            )
+          : null,
       );
     const nonPreparationWorkerScopeStopUseCase =
       new NonPreparationWorkerScopeStopUseCase(
