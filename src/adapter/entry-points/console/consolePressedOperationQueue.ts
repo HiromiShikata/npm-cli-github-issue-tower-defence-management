@@ -74,7 +74,8 @@ export const withConsoleOperationMarkers = <T extends object>(
           );
           if (property === 'approvePullRequest') {
             args[1] ??= null;
-            args[2] = marker;
+            args[2] =
+              typeof args[2] === 'string' ? `${args[2]}\n${marker}` : marker;
           } else if (typeof args[bodyIndex] === 'string') {
             args[bodyIndex] = `${args[bodyIndex]}\n${marker}`;
           }

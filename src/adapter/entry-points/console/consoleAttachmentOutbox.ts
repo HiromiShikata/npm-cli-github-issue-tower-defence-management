@@ -565,17 +565,10 @@ export class ConsoleAttachmentOutbox {
     pathName: DeferredWrite['path'],
     body: Record<string, unknown>,
     attachmentIds: string[],
-    writeId?: string,
   ): Promise<void> {
-    const id = writeId ?? randomUUID();
-    if (!/^[0-9a-f-]+$/i.test(id)) throw new Error('Invalid deferred write id');
-    if (await this.hasDeferredWrite(id)) return;
+    const id = randomUUID();
     const storedBody = { ...body };
     delete storedBody.actionId;
-    if (writeId !== undefined) {
-      storedBody.actionId = `attachment-${id}`;
-      storedBody.acceptsInProgress = true;
-    }
     await this.atomicWrite(this.writePath(id), {
       id,
       path: pathName,
@@ -591,13 +584,6 @@ export class ConsoleAttachmentOutbox {
           error,
         ),
       );
-  }
-  public async hasDeferredWrite(id: string): Promise<boolean> {
-    return (
-      (await this.readEntry(this.writePath(id), isDeferredWrite)) !== null ||
-      (await this.readEntry(this.completedWritePath(id), isCompletedWrite)) !==
-        null
-    );
   }
   public async markdownFor(id: string): Promise<string | null> {
     return (

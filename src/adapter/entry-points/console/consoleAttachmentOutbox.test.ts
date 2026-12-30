@@ -1113,38 +1113,6 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('stores a write id once before and after completion', async () => {
-    const directory = await mkdtemp(
-      join(tmpdir(), 'console-attachment-outbox-'),
-    );
-    try {
-      const outbox = new ConsoleAttachmentOutbox({ directory });
-      const write = executeWrite();
-      const dependencies = {
-        uploadAttachment: uploadMock(),
-        executeWrite: write,
-      };
-      await outbox.deferWrite('/api/comment', { body: 'first' }, [], 'abc-123');
-      await outbox.deferWrite(
-        '/api/comment',
-        { body: 'second' },
-        [],
-        'abc-123',
-      );
-      await outbox.processDue(dependencies);
-      expect(write).toHaveBeenCalledTimes(1);
-      expect(write).toHaveBeenCalledWith(
-        '/api/comment',
-        expect.objectContaining({ body: 'first' }),
-      );
-      await outbox.deferWrite('/api/comment', { body: 'third' }, [], 'abc-123');
-      await outbox.processDue(dependencies);
-      expect(write).toHaveBeenCalledTimes(1);
-    } finally {
-      await rm(directory, { recursive: true, force: true });
-    }
-  });
-
   test('does not execute a write again after its successful removal fails', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),

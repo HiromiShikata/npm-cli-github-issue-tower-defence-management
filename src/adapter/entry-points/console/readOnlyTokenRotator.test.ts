@@ -827,10 +827,9 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
       expect(repo2.getLatestReopenedEventAt).toHaveBeenCalledWith(issue);
     });
 
-    it('forwards viewer approval and all write arguments to the write repository', async () => {
+    it('forwards all write arguments to the write repository', async () => {
       const readRepo = mock<IssueRepository>();
       const writeRepo = mock<IssueRepository>();
-      writeRepo.getPullRequestViewerApproved.mockResolvedValue(true);
       writeRepo.approvePullRequest.mockResolvedValue(undefined);
       writeRepo.mergePullRequest.mockResolvedValue(undefined);
       writeRepo.deleteAllCommentsByUrl.mockResolvedValue(undefined);
@@ -841,16 +840,10 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
       const prUrl = 'https://github.com/o/r/pull/42';
       const ids = [1, '2'];
 
-      await expect(rotating.getPullRequestViewerApproved(prUrl)).resolves.toBe(
-        true,
-      );
       await rotating.approvePullRequest(prUrl, 'head', 'review body');
       await rotating.mergePullRequest(prUrl, 'head');
       await rotating.deleteAllCommentsByUrl(prUrl, ids);
 
-      expect(writeRepo.getPullRequestViewerApproved).toHaveBeenCalledWith(
-        prUrl,
-      );
       expect(writeRepo.approvePullRequest).toHaveBeenCalledWith(
         prUrl,
         'head',
@@ -858,7 +851,6 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
       );
       expect(writeRepo.mergePullRequest).toHaveBeenCalledWith(prUrl, 'head');
       expect(writeRepo.deleteAllCommentsByUrl).toHaveBeenCalledWith(prUrl, ids);
-      expect(readRepo.getPullRequestViewerApproved).not.toHaveBeenCalled();
       expect(readRepo.approvePullRequest).not.toHaveBeenCalled();
       expect(readRepo.mergePullRequest).not.toHaveBeenCalled();
       expect(readRepo.deleteAllCommentsByUrl).not.toHaveBeenCalled();

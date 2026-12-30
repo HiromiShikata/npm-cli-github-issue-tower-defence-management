@@ -366,8 +366,6 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
       writeRepository.getStoryObjectMap(project),
     getAuthenticatedUserLogin: () =>
       writeRepository.getAuthenticatedUserLogin(),
-    getPullRequestViewerApproved: (prUrl: string) =>
-      writeRepository.getPullRequestViewerApproved(prUrl),
     findRelatedOpenPRs: (
       issueUrl: string,
       options?: { bypassCache?: boolean },
