@@ -223,14 +223,14 @@ describe('useConsoleActionQueue action state recovery', () => {
     });
   });
 
-  it('does not resend after a failed action status request until a successful unknown answer', async () => {
+  it('retries a failed status request every second and stops after three failures without resending', async () => {
     let actionStatusAnswerCount = 0;
     const { submitSends, actionStatusRequests, requestLog } = installFetch({
       probeAnswers: true,
       submitAnswer: resetOnFirstSendThenDeliver,
       actionStatusAnswer: () => {
         actionStatusAnswerCount += 1;
-        if (actionStatusAnswerCount === 1) {
+        if (actionStatusAnswerCount <= 3) {
           requestLog.push('actionstatus_failed');
           return Promise.reject(new TypeError(CONNECTION_RESET_MESSAGE));
         }
@@ -240,39 +240,17 @@ describe('useConsoleActionQueue action state recovery', () => {
         );
       },
     });
-    const firstMount = mountQueue();
-    await settle();
-    enqueueTriageSubmit(firstMount.queue);
-    await settle();
-    await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + SECOND_MS, 100);
-
-    expect({
-      requestLog,
-      submitActionIds: submitSends.map((send) => send.actionId),
-    }).toEqual({
-      requestLog: ['submit', 'actionstatus', 'actionstatus_failed'],
-      submitActionIds: [ACTION_ID],
-    });
-
-    firstMount.unmount();
     const { queue } = mountQueue();
     await settle();
-    await advanceByMs(SECOND_MS, 100);
+    enqueueTriageSubmit(queue);
+    await settle();
+    await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 3 * SECOND_MS, 100);
 
-    const failedStatusIndex = requestLog.indexOf('actionstatus_failed');
-    const successfulStatusIndex = requestLog.indexOf('actionstatus_success');
-    expect(failedStatusIndex).toBeGreaterThanOrEqual(0);
-    expect(successfulStatusIndex).toBeGreaterThan(failedStatusIndex);
-    expect(
-      requestLog.slice(failedStatusIndex + 1, successfulStatusIndex),
-    ).not.toContain('submit');
-    expect(requestLog.slice(successfulStatusIndex + 1)).toContain('submit');
-    expect(actionStatusRequests.length).toBeGreaterThanOrEqual(2);
-    expect(submitSends.map((send) => send.actionId)).toEqual([
-      ACTION_ID,
+    expect(actionStatusRequests).toEqual([ACTION_ID, ACTION_ID, ACTION_ID]);
+    expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID]);
+    expect(queue().consoleFailedSubmits.map((submit) => submit.id)).toEqual([
       ACTION_ID,
     ]);
-    expect(queue().consoleFailedSubmits).toEqual([]);
   });
 
   it('checks a persisted unanswered action before sending after reload and keeps a succeeded action unsent', async () => {

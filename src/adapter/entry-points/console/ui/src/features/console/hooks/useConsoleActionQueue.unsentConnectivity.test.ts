@@ -241,6 +241,25 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     ).toBe(true);
   });
 
+  it('sends an unsent queued action without a growing delay while the server is reachable', async () => {
+    const { submits } = installFetch(() => true);
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    const payload = makePayload('reachable-unsent', 'Reachable unsent');
+    const commit = async (): Promise<void> => {
+      const responseValue = await fetch(OPERATION_PATH, {
+        body: JSON.stringify(payload.requestBody),
+      });
+      if (!responseValue.ok) throw new Error('submit failed');
+    };
+
+    enqueue(result.current, payload, commit);
+    await passUndoWindow();
+
+    expect(submits.map(({ actionId }) => actionId)).toEqual([payload.actionId]);
+    expect(result.current.consoleFailedSubmits).toEqual([]);
+  });
+
   it('replays unsent operations in press order after reconnecting without a reload', async () => {
     let reachable = false;
     const { submits } = installFetch(() => reachable);
