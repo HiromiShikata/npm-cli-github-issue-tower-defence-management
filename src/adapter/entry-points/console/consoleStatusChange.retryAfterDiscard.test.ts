@@ -9,8 +9,8 @@ import type { ProjectRepository } from '../../../domain/usecases/adapter-interfa
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
-import { appendConsoleOwnerMove } from './consoleOwnerMoveStore';
 import { createConsoleStatusChangeWiring } from './consoleStatusChangeWiring';
+import * as listsWriter from '../handlers/consoleListsWriter';
 import { writeConsoleLists } from '../handlers/consoleListsWriter';
 
 const makeProject = (): Project => ({
@@ -141,15 +141,8 @@ const readTab = (dataDir: string, tab: string): string =>
   fs.readFileSync(path.join(dataDir, 'acme', tab, 'list.json'), 'utf8');
 
 test('retries a discarded list rewrite without another status change', async () => {
-  jest.useFakeTimers();
   const state = await setup();
   try {
-    state.project.url = 'https://github.com/orgs/acme/projects/1';
-    await state.cache.withLock(state.project.id, async (session) => {
-      const cached = await session.read();
-      if (cached === null) throw new Error('Expected cached project');
-      await session.write({ ...cached, project: state.project });
-    });
     writeConsoleLists({
       consoleDataOutputDir: state.dataDir,
       pjcode: 'acme',
@@ -158,52 +151,43 @@ test('retries a discarded list rewrite without another status change', async () 
       issues: [state.oldChanged, state.moved],
       generatedAt: new Date(state.t0).toISOString(),
     });
-    // This scheduled snapshot was read before item B was moved.
-    const scheduledIssues = [state.oldChanged, state.moved];
-    appendConsoleOwnerMove(state.dataDir, 'acme', {
-      projectItemId: 'item-2',
-      tabs: ['todo-by-human'],
-      movedAtMs: state.t1,
-    });
-    const changedAt = Date.now();
+    const writer = jest.spyOn(listsWriter, 'writeConsoleLists');
+    const lockPath = path.join(
+      state.dataDir,
+      'acme',
+      '.console-list-write.lock',
+    );
+    fs.writeFileSync(lockPath, 'held');
+    const started = Date.now();
+    await state.makeWiring().processor.submit([state.changedUrl], 'api');
+    while (
+      !writer.mock.results.some((result) => result.value === false) &&
+      Date.now() - started < 4500
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
     expect(
-      await state.makeWiring().processor.submit([state.changedUrl], 'api'),
-    ).toBe(true);
-    await jest.advanceTimersByTimeAsync(1);
-    expect(
-      writeConsoleLists({
-        consoleDataOutputDir: state.dataDir,
-        pjcode: 'acme',
-        assigneeLogin: 'alice',
-        project: state.project,
-        issues: [
-          state.oldChanged,
-          makeIssue(state.movedUrl, 'item-2', 'Awaiting Owner'),
-        ],
-        generatedAt: new Date().toISOString(),
-      }),
-    ).toBe(true);
-    const wrote = writeConsoleLists({
-      consoleDataOutputDir: state.dataDir,
-      pjcode: 'acme',
-      assigneeLogin: 'alice',
-      project: state.project,
-      issues: scheduledIssues,
-      generatedAt: new Date(state.t1).toISOString(),
-    });
-    expect(wrote).toBe(false);
+      writer.mock.results.filter((result) => result.value === false),
+    ).toHaveLength(1);
     expect(readTab(state.dataDir, 'prs')).not.toContain(state.changedUrl);
-    await jest.advanceTimersByTimeAsync(4999);
+    fs.unlinkSync(lockPath);
+    while (
+      !readTab(state.dataDir, 'prs').includes(state.changedUrl) &&
+      Date.now() - started < 5000
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    expect(Date.now() - started).toBeLessThanOrEqual(5000);
     expect(readTab(state.dataDir, 'prs')).toContain(state.changedUrl);
     expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(
       state.changedUrl,
     );
-    expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(
-      state.movedUrl,
-    );
-    expect(Date.now() - changedAt).toBeLessThanOrEqual(5000);
+    await new Promise((resolve) => setTimeout(resolve, 10000));
+    expect(
+      writer.mock.results.filter((result) => result.value === true),
+    ).toHaveLength(1);
   } finally {
+    jest.restoreAllMocks();
     state.cleanup();
-    jest.useRealTimers();
   }
-});
+}, 20000);
