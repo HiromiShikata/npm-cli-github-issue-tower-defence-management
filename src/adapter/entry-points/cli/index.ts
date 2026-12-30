@@ -37,7 +37,11 @@ import {
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import {
   persistInboundIngestRecords,
+  askWrittenByPersonFnOf,
+  inboundStatusWakeUseCaseOf,
+  projectOf,
   readInboundOperationsConfig,
+  readInboundOwnMailboxDomains,
   runInboundTriageCheck,
   runIngestSlackInboundMessages,
   runInboundInterimReplyTimer,
@@ -45,6 +49,7 @@ import {
   inboundGithubRepositories,
   inboundReadTokenSourceOf,
 } from './inboundOperations';
+import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
 import { runScheduleInboundInterimReply } from './inboundInterimReply';
 import {
   backfillStatusTransitionsOfIssues,
@@ -2866,13 +2871,28 @@ program
     'optional TDPM project config YAML file containing claudeCodeOauthTokenListJsonPath; otherwise CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH is used',
   )
   .action(async (options: IngestInboundMessagesCliOptions) => {
-    const ingestConfig = readInboundOperationsConfig(
+    const operationsConfig = readInboundOperationsConfig(
       options.configFilePath,
-    ).ingest;
+    );
+    const ingestConfig = operationsConfig.ingest;
     const deferredProcessedStateRepository =
       new DeferredInboundProcessedStateRepository(
         new NodeFileInboundProcessedStateRepository(ingestConfig.stateFilePath),
       );
+    const commandRunner = new NodeLocalCommandRunner();
+    const inboundStatusWake = inboundStatusWakeUseCaseOf({
+      projectUrl: projectOf(operationsConfig, options.projectCode).operations
+        .projectUrl,
+      ownerSenderIds: operationsConfig.ownerSenderIds,
+      ownMailboxDomains: readInboundOwnMailboxDomains(options.configFilePath),
+      stateDirectoryPath: operationsConfig.operations.stateDirectoryPath,
+      askWrittenByPerson: askWrittenByPersonFnOf({
+        ingest: operationsConfig.ingest,
+        projectCode: options.projectCode,
+        runner: commandRunner,
+        tokenListJsonPath: inboundTriageTokenListJsonPathOf(options),
+      }),
+    });
     const result = await ingestInboundMessages(
       {
         configFilePath: options.configFilePath,
@@ -2882,6 +2902,8 @@ program
       },
       new NodeLocalCommandRunner(),
       deferredProcessedStateRepository,
+      undefined,
+      inboundStatusWake,
     );
     process.stdout.write(
       `${JSON.stringify({ outcomes: result.outcomes, triageUsages: result.triageUsages }, null, 2)}\n`,
