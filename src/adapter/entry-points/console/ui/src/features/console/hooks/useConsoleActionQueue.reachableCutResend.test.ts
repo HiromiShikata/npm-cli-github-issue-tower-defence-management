@@ -311,9 +311,12 @@ describe('reachable connection cuts for action-ID paths', () => {
         submitPath: path,
         submitAnswer: (sendNumber) =>
           Promise.resolve(
-            jsonResponse(200, sendNumber === 1
-              ? { ok: true, state: 'in_progress', actionId: ACTION_ID }
-              : { ok: true, state: 'completed', actionId: ACTION_ID }),
+            jsonResponse(
+              200,
+              sendNumber === 1
+                ? { ok: true, state: 'in_progress', actionId: ACTION_ID }
+                : { ok: true, state: 'completed', actionId: ACTION_ID },
+            ),
           ),
       });
       setPersistedConsoleActionsForStory([
