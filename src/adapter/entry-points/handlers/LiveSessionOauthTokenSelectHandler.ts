@@ -8,18 +8,12 @@ import {
   LiveSessionOauthTokenSelectUseCase,
 } from '../../../domain/usecases/LiveSessionOauthTokenSelectUseCase';
 import {
-  DEFAULT_SELECTION_WEIGHT,
-  type OauthTokenCandidate,
   SEVEN_DAY_SPEND_DEADLINE_HOURS,
 } from '../../../domain/usecases/OauthTokenSelectUseCase';
-import {
-  FABLE_LIMIT_TYPE,
-  isFiveHourRejectionActive,
-  readRateLimit,
-} from '../../proxy/RateLimitCache';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
 import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorkerFiveHourRejection';
 import { ProcClaudeLiveSessionRepository } from '../../repositories/ProcClaudeLiveSessionRepository';
+import { buildOauthTokenCandidates } from '../../repositories/buildOauthTokenCandidates';
 import {
   resolveCacheDirectory,
   resolveTokenListJsonPath,
@@ -85,37 +79,10 @@ export class LiveSessionOauthTokenSelectHandler {
       cacheBaseDirectory: cacheDirectory,
     });
 
-    const candidates: OauthTokenCandidate[] = entries.map(
-      ({ name, token, selectionWeight }) => {
-        const snapshot = readRateLimit(token, cacheDirectory);
-        const fableLimit = snapshot?.modelWeeklyLimits[FABLE_LIMIT_TYPE];
-        const fableRejected =
-          fableLimit !== undefined &&
-          fableLimit.rejected &&
-          input.nowEpochSeconds <= fableLimit.resetsAt;
-        return {
-          name,
-          token,
-          snapshot:
-            snapshot === null
-              ? null
-              : {
-                  fiveHourUtilization: snapshot.fiveHourUtilization,
-                  fiveHourReset: snapshot.fiveHourReset,
-                  sevenDayUtilization: snapshot.sevenDayUtilization,
-                  sevenDayReset: snapshot.sevenDayReset,
-                },
-          subscriptionDisabled: snapshot?.subscriptionDisabled ?? false,
-          unifiedRejected: snapshot?.unifiedRejected ?? false,
-          fiveHourRejected:
-            snapshot === null
-              ? false
-              : isFiveHourRejectionActive(snapshot, input.nowEpochSeconds),
-          fableRejected,
-          blockedUntilEpoch: snapshot?.blockedUntilEpoch ?? 0,
-          selectionWeight: selectionWeight ?? DEFAULT_SELECTION_WEIGHT,
-        };
-      },
+    const candidates = buildOauthTokenCandidates(
+      entries,
+      cacheDirectory,
+      input.nowEpochSeconds,
     );
 
     const liveSessions = this.liveSessionRepository.listLiveSessions();
