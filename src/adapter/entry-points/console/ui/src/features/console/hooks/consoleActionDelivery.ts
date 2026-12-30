@@ -1070,6 +1070,10 @@ export const deliverConsoleAction = async (
       ).then(
         (requestPayload) => resolveOutcome(requestPayload),
         (cause: unknown) => {
+          if (cause instanceof ConsoleOperationRejectedError) {
+            rejectOutcome(cause);
+            return;
+          }
           failedRequestCount += 1;
           firstRequestError ??= cause;
           if (!secondStarted || failedRequestCount === 2)

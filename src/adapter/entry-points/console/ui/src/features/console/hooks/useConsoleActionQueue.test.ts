@@ -3057,19 +3057,23 @@ describe('useConsoleActionQueue waiting submits', () => {
             };
           }),
       );
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
-    await settleAfterRelease();
-    const progressWhileStillUnreachable = result.current.consoleFlushProgress;
+    try {
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      await settleAfterRelease();
+      const progressWhileStillUnreachable = result.current.consoleFlushProgress;
 
-    firstDeliveryFails = false;
-    await act(async () => {
-      releaseStoreRead?.();
-    });
-    await settleAfterRelease();
+      firstDeliveryFails = false;
+      await act(async () => {
+        releaseStoreRead?.();
+      });
+      await settleAfterRelease();
 
-    expect(progressWhileStillUnreachable).toBeNull();
+      expect(progressWhileStillUnreachable).toBeNull();
+    } finally {
+      listActionsSpy.mockRestore();
+    }
   });
 
   it('shows a neutral progress for actions left from a previous page load that are sent at mount without an observed offline period', async () => {

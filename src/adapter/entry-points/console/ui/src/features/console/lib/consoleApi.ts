@@ -1193,6 +1193,10 @@ const postConsoleOperationPayload = async (
     void sendRequest().then(
       (payload) => resolveOutcome(payload),
       (cause: unknown) => {
+        if (cause instanceof ConsoleOperationRejectedError) {
+          rejectOutcome(cause);
+          return;
+        }
         failedRequestCount += 1;
         firstRequestError ??= cause;
         if (!secondStarted || failedRequestCount === 2)
