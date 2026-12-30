@@ -600,7 +600,9 @@ export const preparePersistedConsoleActionSend = (
   id: string,
 ): Promise<void> | undefined => {
   const action = persistedActions.find((entry) => entry.id === id);
-  return action === undefined || hasUnansweredConsoleActionSend(action)
+  return action === undefined ||
+    action.sentOnce === false ||
+    hasUnansweredConsoleActionSend(action)
     ? undefined
     : recordConsoleActionSend(id);
 };
@@ -892,9 +894,7 @@ export const SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE = 3;
 
 export class ConsoleSubmitUnansweredError extends Error {
   constructor() {
-    super(
-      `Submit got no answer within ${SUBMIT_REQUEST_TIMEOUT_MS} ms on ${SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE} sends while the console server was reachable`,
-    );
+    super(`Submit request timed out after ${SUBMIT_REQUEST_TIMEOUT_MS} ms`);
     this.name = 'ConsoleSubmitUnansweredError';
   }
 }
@@ -1385,10 +1385,7 @@ const deliverUntilAnsweredOrOffline = async (
   let inProgressWaitedMs = 0;
   let sendNeeded = unansweredSends === 0 && !acceptedActions.has(action.id);
   let sendError: ConsoleNetworkError | undefined;
-  if (action.sentOnce === false) {
-    await probeConsoleOnline();
-    sendNeeded = true;
-  }
+  if (sendNeeded && action.sentOnce === false) await probeConsoleOnline();
   for (;;) {
     if (signal?.aborted || (acceptedOnly && !acceptedActions.has(action.id)))
       return undefined;
@@ -1416,12 +1413,6 @@ const deliverUntilAnsweredOrOffline = async (
           !acceptedActions.has(action.id)
         )
           throw error;
-        if (
-          action.sentOnce === false &&
-          unansweredSends === 2 &&
-          error instanceof ConsoleSubmitConnectionCutError
-        )
-          throw error;
       }
       try {
         await probeConsoleOnline();
@@ -1431,20 +1422,7 @@ const deliverUntilAnsweredOrOffline = async (
         );
       }
     }
-    let status: ConsoleActionStateResponse;
-    try {
-      status = await askServerActionState(action.id, signal);
-    } catch (error: unknown) {
-      if (
-        unansweredSends > 0 ||
-        sendError instanceof ConsoleSubmitTimeoutError ||
-        sendError instanceof ConsoleSubmitConnectionCutError
-      ) {
-        status = { state: 'unknown' };
-      } else {
-        throw error;
-      }
-    }
+    const status = await askServerActionState(action.id, signal);
     if (status.state === 'in_progress') {
       if (
         returnWhenAccepted &&
