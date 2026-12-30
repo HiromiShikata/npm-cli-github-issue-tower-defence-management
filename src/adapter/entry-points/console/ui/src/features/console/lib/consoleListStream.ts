@@ -161,7 +161,10 @@ export const runConsoleListStream = async (
         input.signal.removeEventListener('abort', abortFromInput);
         activeFetchController = null;
         if (input.signal.aborted) return;
-        if (fetchController.signal.aborted && input.writeGate.isWritePending()) {
+        if (
+          fetchController.signal.aborted &&
+          input.writeGate.isWritePending()
+        ) {
           intentionalWriteAbort = true;
         }
         if (intentionalWriteAbort) continue;
@@ -204,12 +207,18 @@ export const runConsoleListStream = async (
           try {
             await input.onPatch(event.body);
           } catch (cause: unknown) {
-            console.error('Failed to apply a console list stream patch:', cause);
+            console.error(
+              'Failed to apply a console list stream patch:',
+              cause,
+            );
           }
         });
       } catch (cause: unknown) {
         if (input.signal.aborted) return;
-        if (fetchController.signal.aborted && input.writeGate.isWritePending()) {
+        if (
+          fetchController.signal.aborted &&
+          input.writeGate.isWritePending()
+        ) {
           intentionalWriteAbort = true;
         }
         if (!intentionalWriteAbort) {
