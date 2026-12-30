@@ -50,6 +50,7 @@ import {
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
   hasPendingPersistedConsoleActionsAhead,
+  hedgeUnansweredDirectSends,
   holdPersistedConsoleActions,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
@@ -67,7 +68,6 @@ import {
   subscribeConsoleActionDelivered,
   subscribeConsoleActionQueueChanged,
   whenConsoleActionQueueHydrated,
-  hedgeUnansweredDirectSends,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
 
