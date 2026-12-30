@@ -3242,6 +3242,102 @@ describe('GraphqlProjectItemRepository', () => {
       }
     });
 
+    it('returns the issue item when the pull request alias reports NOT_FOUND', async () => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      const url = 'https://github.com/owner/repo/issues/19849';
+      const data = {
+        repository: {
+          issue: makeContentNode(url, 19849, 'Issue Title'),
+          pullRequest: null,
+        },
+      };
+      try {
+        mockPost.mockReturnValueOnce(mockJsonResponse({ data }));
+        const expected = await repository.fetchProjectItemByUrl(url);
+        expect(expected?.url).toBe(url);
+        mockPost.mockReturnValueOnce(
+          mockJsonResponse({
+            data,
+            errors: [
+              {
+                type: 'NOT_FOUND',
+                path: ['repository', 'pullRequest'],
+                message:
+                  'Could not resolve to a PullRequest with the number of 19849.',
+              },
+            ],
+          }),
+        );
+        await expect(repository.fetchProjectItemByUrl(url)).resolves.toEqual(
+          expected,
+        );
+      } finally {
+        mockPost.mockClear();
+      }
+    });
+
+    it('returns the pull request item when the issue alias reports NOT_FOUND', async () => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      const url = 'https://github.com/owner/repo/pull/9';
+      try {
+        mockPost.mockReturnValueOnce(
+          mockJsonResponse({
+            data: {
+              repository: {
+                issue: null,
+                pullRequest: makeContentNode(url, 9, 'PR Title'),
+              },
+            },
+            errors: [
+              {
+                type: 'NOT_FOUND',
+                path: ['repository', 'issue'],
+                message: 'Could not resolve to an Issue with the number of 9.',
+              },
+            ],
+          }),
+        );
+        const result = await repository.fetchProjectItemByUrl(url);
+        expect(result?.url).toBe(url);
+      } finally {
+        mockPost.mockClear();
+      }
+    });
+
+    it('returns null when both aliases are null and one reports NOT_FOUND', async () => {
+      const repository = new GraphqlProjectItemRepository(
+        new LocalStorageRepository(),
+        'dummy-token',
+      );
+      try {
+        mockPost.mockReturnValueOnce(
+          mockJsonResponse({
+            data: { repository: { issue: null, pullRequest: null } },
+            errors: [
+              {
+                type: 'NOT_FOUND',
+                path: ['repository', 'issue'],
+                message: 'Could not resolve to an Issue with the number of 9.',
+              },
+            ],
+          }),
+        );
+        await expect(
+          repository.fetchProjectItemByUrl(
+            'https://github.com/owner/repo/issues/9',
+          ),
+        ).resolves.toBeNull();
+      } finally {
+        mockPost.mockClear();
+      }
+    });
+
     it('should return project item for an issue URL', async () => {
       const localStorageRepository = new LocalStorageRepository();
       const repository = new GraphqlProjectItemRepository(
