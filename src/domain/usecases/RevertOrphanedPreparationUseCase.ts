@@ -47,7 +47,6 @@ const ORPHANED_PREPARATION_REJECTION_DETAIL = 'ORPHANED_PREPARATION';
 type OrphanedPreparationOutcome =
   | 'advanceToQualityCheck'
   | 'advanceClosedIssueToQualityCheck'
-  | 'advanceClosedIssueToQualityCheckWithoutComments'
   | 'advanceToWorkspace'
   | 'reject'
   | 'returnCiFailingPullRequestToWorkspace'
@@ -270,14 +269,6 @@ export class RevertOrphanedPreparationUseCase {
           ) {
             continue;
           }
-        }
-        if (outcome === 'advanceClosedIssueToQualityCheckWithoutComments') {
-          await this.issueRepository.updateStatus(
-            project,
-            issue,
-            advanceToQualityCheckStatusOptionId,
-          );
-          continue;
         }
         if (outcome === 'advanceClosedIssueToQualityCheck') {
           if (awaitingOwnerStatusOption) {
@@ -581,11 +572,11 @@ export class RevertOrphanedPreparationUseCase {
         };
       } catch (error) {
         console.error(
-          `Failed to fetch comments for closed orphaned preparation issue ${issue.url}, advancing it without evaluating closeIssueAs:`,
+          `Failed to fetch comments for closed orphaned preparation issue ${issue.url}, skipping without evaluating closeIssueAs:`,
           error,
         );
         return {
-          outcome: 'advanceClosedIssueToQualityCheckWithoutComments',
+          outcome: 'skip',
           comments: [],
           latestReopenedAt: null,
         };
