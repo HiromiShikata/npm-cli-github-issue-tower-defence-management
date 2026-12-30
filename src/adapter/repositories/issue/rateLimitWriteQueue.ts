@@ -617,12 +617,6 @@ export const resendQueuedRateLimitWrites = async (params: {
       continue;
     }
     if (
-      params.retainFailed &&
-      item.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
-    ) {
-      continue;
-    }
-    if (
       item.rateLimitResetAt !== null &&
       new Date(item.rateLimitResetAt).getTime() > params.now().getTime()
     ) {
@@ -649,7 +643,7 @@ export const resendQueuedRateLimitWrites = async (params: {
           break;
         }
         const resendAttempts = item.resendAttempts + 1;
-        if (resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
+        if (resendAttempts === RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS) {
           params.queue.deadLetter(item.id);
           params.log(
             `[console-write-queue] id=${item.id} method=${item.method} moved to dead letter after ${resendAttempts} attempts`,
