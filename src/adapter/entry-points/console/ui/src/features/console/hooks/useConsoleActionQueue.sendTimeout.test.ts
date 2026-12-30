@@ -1,9 +1,6 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, renderHook } from '@testing-library/react';
-import {
-  postConsoleOperation,
-  SUBMIT_HEDGE_DELAY_MS,
-} from '../lib/consoleApi';
+import { postConsoleOperation, SUBMIT_HEDGE_DELAY_MS } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import {
@@ -122,9 +119,7 @@ describe('useConsoleActionQueue direct send timeout', () => {
         const requestBody = JSON.parse(String(init?.body)) as {
           actionId: string;
         };
-        sendActionIds.push(
-          requestBody.actionId,
-        );
+        sendActionIds.push(requestBody.actionId);
         if (sendActionIds.length === 1) {
           return new Promise((_resolve, reject) => {
             init?.signal?.addEventListener('abort', () =>

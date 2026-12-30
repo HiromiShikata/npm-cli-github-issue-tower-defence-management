@@ -49,12 +49,13 @@ describe('direct operation send hedge', () => {
       configurable: true,
       value: 'hidden',
     });
-    global.fetch = jest.fn((_url: string, init?: RequestInit) =>
-      new Promise((_resolve, reject) => {
-        init?.signal?.addEventListener('abort', () =>
-          reject(new DOMException('aborted', 'AbortError')),
-        );
-      }),
+    global.fetch = jest.fn(
+      (_url: string, init?: RequestInit) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        }),
     ) as unknown as typeof fetch;
 
     let settled = false;

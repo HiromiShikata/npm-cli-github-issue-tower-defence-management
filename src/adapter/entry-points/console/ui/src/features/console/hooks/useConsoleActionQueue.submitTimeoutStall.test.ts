@@ -211,7 +211,8 @@ describe('useConsoleActionQueue when the head submit times out on every send', (
     expect({
       consoleOnline: result.current.consoleOnline,
       headSendsBounded: headSends >= 1 && headSends <= 3,
-      laterSends: attemptActionIds.filter((id) => id === LATER_ACTION_ID).length,
+      laterSends: attemptActionIds.filter((id) => id === LATER_ACTION_ID)
+        .length,
       storedIds: (await durableSubmitQueueStore.listActions()).map(
         (action) => action.id,
       ),

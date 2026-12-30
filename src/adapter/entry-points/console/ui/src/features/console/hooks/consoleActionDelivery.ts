@@ -1084,7 +1084,10 @@ export const deliverConsoleAction = async (
     };
     registerConsoleOperationHedge(action.id, hedge);
     const hedgeTimer = setTimeout(() => {
-      if (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+      if (
+        typeof document === 'undefined' ||
+        document.visibilityState !== 'hidden'
+      )
         hedge();
     }, SUBMIT_HEDGE_DELAY_MS);
     try {

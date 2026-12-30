@@ -157,82 +157,82 @@ test.describe('console sends direct operations after a connection returns', () =
     test('resends a held direct send within five seconds after its undo window', async ({
       page,
     }) => {
-    const requests: Array<{ actionId: string; receivedAt: number }> = [];
-    await page.route('**/api/triage*', async (route) => {
-      const body = route.request().postDataJSON() as { actionId: string };
-      const requestNumber = requests.length;
-      requests.push({ actionId: body.actionId, receivedAt: Date.now() });
-      await (requestNumber === 0
-        ? new Promise<void>(() => {})
-        : route.continue());
-    });
-    await openItem(page, harness.appUrl);
-    const pressedAt = Date.now();
-    await page
-      .getByRole('button', { name: 'Awaiting Workspace', exact: true })
-      .click();
-    await page.waitForTimeout(5_000);
-    await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(1);
-    const actionId = requests[0].actionId;
-    const firstSentAt = requests[0].receivedAt;
-    const secondResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === '/api/triage' &&
-        (response.request().postDataJSON() as { actionId: string }).actionId ===
-          actionId,
-      { timeout: 5_000 },
-    );
-    await expect
-      .poll(() => requests.length, { timeout: 5_000 })
-      .toBeGreaterThanOrEqual(2);
-    expect(requests[1].actionId).toBe(actionId);
-    expect(firstSentAt - pressedAt).toBeGreaterThanOrEqual(5_000);
-    expect(requests[1].receivedAt - firstSentAt).toBeLessThan(5_000);
-    const response = await secondResponse;
-    expect(response.ok()).toBe(true);
-    await expectSingleDelivery();
+      const requests: Array<{ actionId: string; receivedAt: number }> = [];
+      await page.route('**/api/triage*', async (route) => {
+        const body = route.request().postDataJSON() as { actionId: string };
+        const requestNumber = requests.length;
+        requests.push({ actionId: body.actionId, receivedAt: Date.now() });
+        await (requestNumber === 0
+          ? new Promise<void>(() => {})
+          : route.continue());
+      });
+      await openItem(page, harness.appUrl);
+      const pressedAt = Date.now();
+      await page
+        .getByRole('button', { name: 'Awaiting Workspace', exact: true })
+        .click();
+      await page.waitForTimeout(5_000);
+      await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(1);
+      const actionId = requests[0].actionId;
+      const firstSentAt = requests[0].receivedAt;
+      const secondResponse = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/triage' &&
+          (response.request().postDataJSON() as { actionId: string })
+            .actionId === actionId,
+        { timeout: 5_000 },
+      );
+      await expect
+        .poll(() => requests.length, { timeout: 5_000 })
+        .toBeGreaterThanOrEqual(2);
+      expect(requests[1].actionId).toBe(actionId);
+      expect(firstSentAt - pressedAt).toBeGreaterThanOrEqual(5_000);
+      expect(requests[1].receivedAt - firstSentAt).toBeLessThan(5_000);
+      const response = await secondResponse;
+      expect(response.ok()).toBe(true);
+      await expectSingleDelivery();
     });
 
     test('resends a held direct send within five seconds when the page returns to the foreground', async ({
       page,
     }) => {
-    const requests: Array<{ actionId: string; receivedAt: number }> = [];
-    await page.route('**/api/triage*', async (route) => {
-      const body = route.request().postDataJSON() as { actionId: string };
-      const requestNumber = requests.length;
-      requests.push({ actionId: body.actionId, receivedAt: Date.now() });
-      await (requestNumber === 0
-        ? new Promise<void>(() => {})
-        : route.continue());
-    });
-    await openItem(page, harness.appUrl);
-    await page
-      .getByRole('button', { name: 'Awaiting Workspace', exact: true })
-      .click();
-    await page.waitForTimeout(5_000);
-    await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(1);
-    const actionId = requests[0].actionId;
-    await setVisibility(page, 'hidden');
-    await page.waitForTimeout(1_000);
-    expect(requests).toHaveLength(1);
-    const secondResponse = page.waitForResponse(
-      (response) =>
-        response.request().method() === 'POST' &&
-        new URL(response.url()).pathname === '/api/triage' &&
-        (response.request().postDataJSON() as { actionId: string }).actionId ===
-          actionId,
-      { timeout: 5_000 },
-    );
-    await setVisibility(page, 'visible');
-    const returnedAt = Date.now();
-    await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(2);
-    expect(requests[1].actionId).toBe(actionId);
-    expect(requests[1].receivedAt - returnedAt).toBeGreaterThanOrEqual(0);
-    expect(requests[1].receivedAt - returnedAt).toBeLessThan(5_000);
-    const response = await secondResponse;
-    expect(response.ok()).toBe(true);
-    await expectSingleDelivery();
+      const requests: Array<{ actionId: string; receivedAt: number }> = [];
+      await page.route('**/api/triage*', async (route) => {
+        const body = route.request().postDataJSON() as { actionId: string };
+        const requestNumber = requests.length;
+        requests.push({ actionId: body.actionId, receivedAt: Date.now() });
+        await (requestNumber === 0
+          ? new Promise<void>(() => {})
+          : route.continue());
+      });
+      await openItem(page, harness.appUrl);
+      await page
+        .getByRole('button', { name: 'Awaiting Workspace', exact: true })
+        .click();
+      await page.waitForTimeout(5_000);
+      await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(1);
+      const actionId = requests[0].actionId;
+      await setVisibility(page, 'hidden');
+      await page.waitForTimeout(1_000);
+      expect(requests).toHaveLength(1);
+      const secondResponse = page.waitForResponse(
+        (response) =>
+          response.request().method() === 'POST' &&
+          new URL(response.url()).pathname === '/api/triage' &&
+          (response.request().postDataJSON() as { actionId: string })
+            .actionId === actionId,
+        { timeout: 5_000 },
+      );
+      await setVisibility(page, 'visible');
+      const returnedAt = Date.now();
+      await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(2);
+      expect(requests[1].actionId).toBe(actionId);
+      expect(requests[1].receivedAt - returnedAt).toBeGreaterThanOrEqual(0);
+      expect(requests[1].receivedAt - returnedAt).toBeLessThan(5_000);
+      const response = await secondResponse;
+      expect(response.ok()).toBe(true);
+      await expectSingleDelivery();
     });
   });
 });

@@ -1127,15 +1127,15 @@ const postConsoleOperationPayload = async (
   const sendRequest = async (): Promise<unknown> => {
     let responseReceived = false;
     try {
-      const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
-        () =>
+      const response =
+        await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
           fetch(apiPath, {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(requestBody),
             ...(controller === undefined ? {} : { signal: controller.signal }),
           }),
-      );
+        );
       responseReceived = true;
       const raw = await readOperationRawBody(response);
       const payload = parseJsonRecord(raw);
@@ -1207,7 +1207,10 @@ const postConsoleOperationPayload = async (
   };
   registerConsoleOperationHedge(actionId, hedge);
   const hedgeTimer = setTimeout(() => {
-    if (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+    if (
+      typeof document === 'undefined' ||
+      document.visibilityState !== 'hidden'
+    )
       hedge();
   }, SUBMIT_HEDGE_DELAY_MS);
   try {
