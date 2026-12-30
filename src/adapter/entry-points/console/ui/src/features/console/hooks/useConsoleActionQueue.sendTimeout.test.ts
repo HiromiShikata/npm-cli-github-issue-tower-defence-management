@@ -1,6 +1,9 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
 import { act, renderHook } from '@testing-library/react';
-import { postConsoleOperation } from '../lib/consoleApi';
+import {
+  postConsoleOperation,
+  SUBMIT_HEDGE_DELAY_MS,
+} from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ACTION_TOAST_DELAY_MS } from '../logic/actionToast';
 import {
@@ -178,7 +181,8 @@ describe('useConsoleActionQueue direct send timeout', () => {
       });
       await settle();
       await act(async () => {
-        jest.advanceTimersByTime(responseDelayMs);
+        // The hedge is sent 2000 ms after the first send.
+        jest.advanceTimersByTime(SUBMIT_HEDGE_DELAY_MS + responseDelayMs);
       });
       await settle();
 

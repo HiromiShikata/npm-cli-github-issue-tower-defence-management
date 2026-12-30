@@ -62,6 +62,8 @@ jest.mock('../lib/consoleItemDetailPrefetch', () => ({
 // layer (server unreachable), depending on the scenario.
 const installSlowSubmitFetch = (options: { consoleReachable: boolean }) => {
   const submitBodies: Array<{ actionId: unknown }> = [];
+  const submitAttemptActionIds: unknown[] = [];
+  const openSubmitCounts = new Map<string, number>();
   const executionCountByActionId = new Map<string, number>();
   const probeUrls: string[] = [];
   global.fetch = jest.fn((url: string, init?: RequestInit) => {
@@ -76,23 +78,47 @@ const installSlowSubmitFetch = (options: { consoleReachable: boolean }) => {
         actionId: string;
       };
       submitBodies.push(requestBody);
-      if (submitBodies.length === 1) {
-        return new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => {
-            reject(
-              new DOMException('The operation was aborted.', 'AbortError'),
-            );
-          });
+      const isHedge = (openSubmitCounts.get(requestBody.actionId) ?? 0) > 0;
+      if (!isHedge) {
+        submitAttemptActionIds.push(requestBody.actionId);
+      }
+      openSubmitCounts.set(
+        requestBody.actionId,
+        (openSubmitCounts.get(requestBody.actionId) ?? 0) + 1,
+      );
+      const trackSettlement = <T>(promise: Promise<T>): Promise<T> =>
+        promise.finally(() => {
+          const openCount = openSubmitCounts.get(requestBody.actionId) ?? 0;
+          if (openCount <= 1) {
+            openSubmitCounts.delete(requestBody.actionId);
+          } else {
+            openSubmitCounts.set(requestBody.actionId, openCount - 1);
+          }
         });
+      if (submitBodies.length === 1) {
+        return trackSettlement(
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(
+                new DOMException('The operation was aborted.', 'AbortError'),
+              );
+            });
+          }),
+        );
       }
       if (!executionCountByActionId.has(requestBody.actionId)) {
         executionCountByActionId.set(requestBody.actionId, 1);
       }
-      return Promise.resolve(jsonResponse(200, { ok: true }));
+      return trackSettlement(Promise.resolve(jsonResponse(200, { ok: true })));
     }
     return Promise.reject(new Error(`unexpected request to ${url}`));
   }) as unknown as typeof fetch;
-  return { executionCountByActionId, probeUrls, submitBodies };
+  return {
+    executionCountByActionId,
+    probeUrls,
+    submitAttemptActionIds,
+    submitBodies,
+  };
 };
 
 const settlePersistence = async (): Promise<void> => {
@@ -181,7 +207,7 @@ describe('useConsoleActionQueue when a submit times out on the client', () => {
   });
 
   it('marks the console offline and holds the timed-out submit without re-sending it, when the connectivity probe gets no response', async () => {
-    const { submitBodies, probeUrls } = installSlowSubmitFetch({
+    const { submitAttemptActionIds, probeUrls } = installSlowSubmitFetch({
       consoleReachable: false,
     });
     setPersistedConsoleActionsForStory([slowTriageAction]);
@@ -194,7 +220,7 @@ describe('useConsoleActionQueue when a submit times out on the client', () => {
     expect({
       consoleOnline: result.current.consoleOnline,
       connectivityProbed: probeUrls.length > 0,
-      submitCount: submitBodies.length,
+      submitCount: submitAttemptActionIds.length,
       queuedIds: result.current.consoleQueuedSubmits.map((submit) => submit.id),
       failedIds: result.current.consoleFailedSubmits.map((submit) => submit.id),
       errors: result.current.error.length,

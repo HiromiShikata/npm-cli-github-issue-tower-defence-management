@@ -76,6 +76,8 @@ jest.mock('../lib/consoleItemDetailPrefetch', () => ({
 
 const installStalledHeadFetch = (options: { consoleReachable: boolean }) => {
   const submitActionIds: unknown[] = [];
+  const attemptActionIds: unknown[] = [];
+  const openSubmitCounts = new Map<string, number>();
   global.fetch = jest.fn((url: string, init?: RequestInit) => {
     if (url === CONSOLE_CONNECTIVITY_PROBE_PATH) {
       return options.consoleReachable
@@ -90,20 +92,40 @@ const installStalledHeadFetch = (options: { consoleReachable: boolean }) => {
         actionId: unknown;
       };
       submitActionIds.push(actionId);
-      if (actionId === ACTION_ID) {
-        return new Promise((_resolve, reject) => {
-          init?.signal?.addEventListener('abort', () => {
-            reject(
-              new DOMException('The operation was aborted.', 'AbortError'),
-            );
-          });
-        });
+      const isHedge = (openSubmitCounts.get(String(actionId)) ?? 0) > 0;
+      if (!isHedge) {
+        attemptActionIds.push(actionId);
       }
-      return Promise.resolve(jsonResponse(200, { ok: true }));
+      const actionKey = String(actionId);
+      openSubmitCounts.set(
+        actionKey,
+        (openSubmitCounts.get(actionKey) ?? 0) + 1,
+      );
+      const trackSettlement = <T>(promise: Promise<T>): Promise<T> =>
+        promise.finally(() => {
+          const openCount = openSubmitCounts.get(actionKey) ?? 0;
+          if (openCount <= 1) {
+            openSubmitCounts.delete(actionKey);
+          } else {
+            openSubmitCounts.set(actionKey, openCount - 1);
+          }
+        });
+      if (actionId === ACTION_ID) {
+        return trackSettlement(
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => {
+              reject(
+                new DOMException('The operation was aborted.', 'AbortError'),
+              );
+            });
+          }),
+        );
+      }
+      return trackSettlement(Promise.resolve(jsonResponse(200, { ok: true })));
     }
     return Promise.reject(new Error(`unexpected request to ${url}`));
   }) as unknown as typeof fetch;
-  return { submitActionIds };
+  return { submitActionIds, attemptActionIds };
 };
 
 const settlePersistence = async (): Promise<void> => {
@@ -146,7 +168,7 @@ describe('useConsoleActionQueue when the head submit times out on every send', (
   });
 
   it('keeps the head submit pending and does not send the later submit, when the connectivity probe gets no response', async () => {
-    const { submitActionIds } = installStalledHeadFetch({
+    const { attemptActionIds } = installStalledHeadFetch({
       consoleReachable: false,
     });
     setPersistedConsoleActionsForStory([slowTriageAction, laterTriageAction]);
@@ -159,7 +181,7 @@ describe('useConsoleActionQueue when the head submit times out on every send', (
 
     expect({
       consoleOnline: result.current.consoleOnline,
-      submitActionIds,
+      submitActionIds: attemptActionIds,
       storedIds: loadPersistedConsoleActions().map((action) => action.id),
       failedIds: result.current.consoleFailedSubmits.map((submit) => submit.id),
     }).toEqual({
@@ -171,7 +193,7 @@ describe('useConsoleActionQueue when the head submit times out on every send', (
   });
 
   it('stops re-sending the head submit after a bounded number of timeouts, keeps it as a retryable failure, and delivers the later submit, when the connectivity probe gets an HTTP response', async () => {
-    const { submitActionIds } = installStalledHeadFetch({
+    const { attemptActionIds } = installStalledHeadFetch({
       consoleReachable: true,
     });
     setPersistedConsoleActionsForStory([slowTriageAction, laterTriageAction]);
@@ -182,14 +204,14 @@ describe('useConsoleActionQueue when the head submit times out on every send', (
       await advanceByMs(SUBMIT_REQUEST_TIMEOUT_MS);
     }
 
-    const headSends = submitActionIds.filter((id) => id === ACTION_ID).length;
+    const headSends = attemptActionIds.filter((id) => id === ACTION_ID).length;
     const storedHead = loadPersistedConsoleActions().find(
       (action) => action.id === ACTION_ID,
     );
     expect({
       consoleOnline: result.current.consoleOnline,
       headSendsBounded: headSends >= 1 && headSends <= 3,
-      laterSends: submitActionIds.filter((id) => id === LATER_ACTION_ID).length,
+      laterSends: attemptActionIds.filter((id) => id === LATER_ACTION_ID).length,
       storedIds: (await durableSubmitQueueStore.listActions()).map(
         (action) => action.id,
       ),
