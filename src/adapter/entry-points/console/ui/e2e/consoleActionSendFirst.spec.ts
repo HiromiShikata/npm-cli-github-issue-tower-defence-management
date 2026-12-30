@@ -170,6 +170,68 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
   }
 });
 
+test('sends an action before eight slow videos', async ({ page }) => {
+  const harness = await startConsoleE2eHarness({
+    mediaResponse: {
+      body: fs.readFileSync(
+        path.join(__dirname, 'fixtures', 'csp-sample.webm'),
+      ),
+      contentType: 'video/webm',
+    },
+    mediaResponseDelayMs: 9_000,
+    mediaTcpProxy: { bytesPerSecond: 16_000 },
+    openedItemPriorityLoad: {
+      itemCount: 76,
+      commentDelayMs: 100,
+      bodyDelayMs: 100,
+      imagesPerItem: 0,
+      videosPerItem: 8,
+      imageDelayMs: 9_000,
+      imageBytes: 200 * 1024,
+    },
+  });
+  try {
+    await page.route('**/api/attachment-kind**', async (route) => {
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'video' }),
+      });
+    });
+    await openPriorityItem(page, harness);
+    await showDescription(page, ITEM_TITLE);
+    await expect(page.locator('.console-detail video')).toHaveCount(8);
+
+    await page.locator('.console-composer-input').fill(ACTION_BODY);
+    await page
+      .getByRole('button', { name: 'Comment & Awaiting Workspace' })
+      .click();
+    const pressedAt = Date.now();
+    const deadline = Date.now() + 60_000;
+    while (
+      harness.commentCalls.filter((call) => call.body.includes(ACTION_BODY))
+        .length === 0 &&
+      Date.now() < deadline
+    ) {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const receiptSeconds =
+      (Date.now() - pressedAt) / 1000 - UNDO_WINDOW_SECONDS;
+    console.log(`SEND_TO_RECEIPT_SECONDS_8_VIDEOS=${receiptSeconds.toFixed(3)}`);
+    console.log(
+      `MEDIA_REQUESTS_AT_PRESS_8_VIDEOS=${harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost}`,
+    );
+    expect(
+      harness.commentCalls.some((call) => call.body.includes(ACTION_BODY)),
+    ).toBe(true);
+    expect(receiptSeconds).toBeLessThan(5);
+    expect(
+      harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost,
+    ).toBeGreaterThan(0);
+  } finally {
+    await harness.stop();
+  }
+});
+
 test('keeps a held action hidden when a post-press snapshot still contains the item', async ({
   page,
 }) => {
