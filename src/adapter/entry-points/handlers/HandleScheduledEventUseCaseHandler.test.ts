@@ -700,7 +700,7 @@ describe('HandleScheduledEventUseCaseHandler', () => {
 
     expect(jest.mocked(writeConsoleLists)).toHaveBeenCalledTimes(1);
     expect(jest.mocked(writeConsoleLists).mock.calls[0][0].generatedAt).toBe(
-      '2026-08-09T02:02:28Z',
+      '2026-08-09T02:02:28.649Z',
     );
   });
 
