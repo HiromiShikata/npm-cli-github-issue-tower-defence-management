@@ -173,6 +173,7 @@ function isCiContextDiskCache(value: unknown): value is CiContextDiskCache {
 type RequiredCheckNamesDiskCache = {
   fetchedAtMs: number;
   names: string[];
+  branchRulesForbidden?: boolean;
 };
 
 function isRequiredCheckNamesDiskCache(
@@ -184,7 +185,9 @@ function isRequiredCheckNamesDiskCache(
     typeof value.fetchedAtMs === 'number' &&
     'names' in value &&
     Array.isArray(value.names) &&
-    value.names.every((n: unknown) => typeof n === 'string')
+    value.names.every((n: unknown) => typeof n === 'string') &&
+    (!('branchRulesForbidden' in value) ||
+      typeof value.branchRulesForbidden === 'boolean')
   );
 }
 
@@ -3176,7 +3179,11 @@ export class ApiV3CheerioRestIssueRepository
 
   private readonly requiredCheckNamesCache = new Map<
     string,
-    { fetchedAtMs: number; names: string[] }
+    {
+      fetchedAtMs: number;
+      names: string[];
+      branchRulesForbidden?: boolean;
+    }
   >();
 
   private requiredCheckNamesDiskCacheKey = (
@@ -3193,8 +3200,14 @@ export class ApiV3CheerioRestIssueRepository
     headSha: string,
     requiredCheckNames: string[],
     ciContexts: CiContextNode[],
+    branchRulesForbidden: boolean,
   ): Promise<boolean> => {
-    if (requiredCheckNames.length > 0 || ciContexts.length > 0) return false;
+    if (
+      branchRulesForbidden ||
+      requiredCheckNames.length > 0 ||
+      ciContexts.length > 0
+    )
+      return false;
 
     try {
       const ownerSegment = encodeURIComponent(owner);
@@ -3424,6 +3437,7 @@ export class ApiV3CheerioRestIssueRepository
         this.requiredCheckNamesCache.set(inMemoryCacheKey, {
           fetchedAtMs: diskCacheRaw.fetchedAtMs,
           names: diskCacheRaw.names,
+          branchRulesForbidden: diskCacheRaw.branchRulesForbidden,
         });
         return diskCacheRaw.names;
       }
@@ -3433,6 +3447,7 @@ export class ApiV3CheerioRestIssueRepository
     const repoSegment = encodeURIComponent(repo);
     const branchSegment = encodeURIComponent(branch);
     const requiredCheckNamesSet = new Set<string>();
+    let branchRulesForbidden = false;
 
     const rulesUrl = `https://api.github.com/repos/${ownerSegment}/${repoSegment}/rules/branches/${branchSegment}?per_page=100`;
     const rulesResponse = await this.fetchReadWithRateLimitRetry(
@@ -3467,6 +3482,7 @@ export class ApiV3CheerioRestIssueRepository
       console.warn(
         `ApiV3CheerioRestIssueRepository: branch rules are not accessible for ${owner}/${repo}/${branch}, treating as no required checks. reason: ${reason}`,
       );
+      branchRulesForbidden = rulesResponse.status === 403;
       if (rejectForbidden) throw new Error('Branch rules are unreadable');
     } else if (rulesResponse.status !== 404) {
       await this.throwGitHubError(
@@ -3515,10 +3531,12 @@ export class ApiV3CheerioRestIssueRepository
     await this.localStorageCacheRepository.setSingle(diskCacheKey, {
       fetchedAtMs: nowMs,
       names,
+      branchRulesForbidden,
     });
     this.requiredCheckNamesCache.set(inMemoryCacheKey, {
       fetchedAtMs: nowMs,
       names,
+      branchRulesForbidden,
     });
     return names;
   };
@@ -4088,6 +4106,11 @@ export class ApiV3CheerioRestIssueRepository
           rejectForbidden,
         )
       : [];
+    const branchRulesForbidden =
+      slimPullRequest.baseRefName !== undefined &&
+      this.requiredCheckNamesCache.get(
+        `${owner}/${repo}/${slimPullRequest.baseRefName}`,
+      )?.branchRulesForbidden === true;
     const ciContexts = slimPullRequest.headRefOid
       ? await this.getCommitCiContexts(
           owner,
@@ -4108,6 +4131,7 @@ export class ApiV3CheerioRestIssueRepository
             slimPullRequest.headRefOid,
             requiredCheckNames,
             ciContexts,
+            branchRulesForbidden,
           )
         : false;
     return this.computePrStatus(
@@ -5133,6 +5157,7 @@ export class ApiV3CheerioRestIssueRepository
         pullRequest.head.sha,
         requiredCheckNames,
         ciContexts,
+        false,
       ));
     const status = this.computePrStatus(
       pullRequest.html_url,
