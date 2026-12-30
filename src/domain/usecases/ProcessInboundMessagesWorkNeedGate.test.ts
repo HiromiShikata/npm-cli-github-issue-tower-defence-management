@@ -1200,6 +1200,31 @@ describe('work-need gate: no-work message recorded on the counterparty open task
     ]);
   });
 
+  it('sends an ignore-category no-work message with one matching open task to triage without commenting on that task', async () => {
+    const fakes = fakesWith(noWorkIgnoreReply);
+    fakes.recordingSender.mockResolvedValue([task]);
+    fakes.triage.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'ignore', candidateIssueUrl: null },
+        ],
+      }),
+      inputTokens: 10,
+      outputTokens: 2,
+    });
+    const result = await run(fakes, true, [
+      counterpartyMessage({ senderAddress: 'staff@example-partner.test' }),
+    ]);
+    expect(fakes.comment).not.toHaveBeenCalled();
+    expect(fakes.triage).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify(fakes.triage.mock.calls[0]?.[0])).toContain(
+      task.issueUrl,
+    );
+    expect(result.outcomes).toEqual([
+      { messageKey: 'gmail:m1', outcome: 'ignored' },
+    ]);
+  });
+
   it('records a no-work message when only the counterparty non-free non-platform domain is in the task body', async () => {
     const fakes = fakesWith(noWorkReply);
     const matchingTask = {
