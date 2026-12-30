@@ -29,9 +29,7 @@ const rejectionLine = (resetsAt: number, status = 'rejected'): string =>
 const logText = (body: string, token = TOKEN): string =>
   `aw_resolve_oauth_token: using inherited CLAUDE_CODE_OAUTH_TOKEN (sha256_prefix=${hashToken(token).slice(0, 8)})\n${body}`;
 
-const isObjectRecord = (
-  value: unknown,
-): value is Record<string, unknown> =>
+const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const readWorkerLogOffset = (indexPath: string, logPath: string): number => {
