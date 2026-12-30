@@ -1,4 +1,3 @@
-import { spawn } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
@@ -141,7 +140,25 @@ const setup = async () => {
 const readTab = (dataDir: string, tab: string): string =>
   fs.readFileSync(path.join(dataDir, 'acme', tab, 'list.json'), 'utf8');
 
+const writeResults = (writer: {
+  mock: { results: Array<{ value: unknown }> };
+}): unknown[] =>
+  writer.mock.results.map((result) => {
+    const value: unknown = result.value;
+    return value;
+  });
+
+const waitUntil = async (condition: () => boolean): Promise<void> => {
+  for (let attempt = 0; attempt < 10000 && !condition(); attempt++) {
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  if (!condition()) throw new Error('condition was not reached');
+};
+
 test('retries a discarded list rewrite without another status change', async () => {
+  jest.useFakeTimers({
+    doNotFake: ['Date', 'nextTick', 'setImmediate', 'queueMicrotask'],
+  });
   const state = await setup();
   const lockPath = path.join(state.dataDir, 'acme', '.console-list-write.lock');
   try {
@@ -155,56 +172,38 @@ test('retries a discarded list rewrite without another status change', async () 
     });
     const writer = jest.spyOn(listsWriter, 'writeConsoleLists');
     fs.writeFileSync(lockPath, 'held');
-    const started = Date.now();
-    const submission = state
-      .makeWiring()
-      .processor.submit([state.changedUrl], 'api');
-    const child = spawn(
-      process.execPath,
-      [
-        '-e',
-        'setTimeout(() => require("fs").rmSync(process.argv[1], { force: true }), 4200)',
-        lockPath,
-      ],
-      { stdio: 'ignore' },
+    await state.makeWiring().processor.submit([state.changedUrl], 'api');
+    await waitUntil(() => writer.mock.results.length >= 1);
+    expect(writeResults(writer)).toEqual([false]);
+    expect(readTab(state.dataDir, 'prs')).not.toContain(state.changedUrl);
+
+    fs.rmSync(lockPath, { force: true });
+    await jest.advanceTimersByTimeAsync(999);
+    expect(writer.mock.results).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    await waitUntil(() =>
+      readTab(state.dataDir, 'prs').includes(state.changedUrl),
     );
-    child.unref();
-    await submission;
-    await new Promise((resolve) =>
-      setTimeout(resolve, Math.max(0, 4200 - (Date.now() - started))),
-    );
-    expect(
-      writer.mock.results.filter((result) => result.value === false),
-    ).toHaveLength(1);
-    while (
-      !readTab(state.dataDir, 'prs').includes(state.changedUrl) &&
-      Date.now() - started < 5000
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    expect(Date.now() - started).toBeLessThanOrEqual(5000);
-    expect(readTab(state.dataDir, 'prs')).toContain(state.changedUrl);
+    expect(writeResults(writer)).toEqual([false, true]);
     expect(readTab(state.dataDir, 'todo-by-human')).not.toContain(
       state.changedUrl,
     );
-    await new Promise((resolve) => setTimeout(resolve, 1500));
-    expect(
-      writer.mock.results.filter((result) => result.value === true),
-    ).toHaveLength(1);
-    expect(
-      writer.mock.results.map((result) => {
-        const value: unknown = result.value;
-        return value;
-      }),
-    ).toEqual([false, true]);
+
+    await jest.advanceTimersByTimeAsync(10000);
+    await waitUntil(() => writer.mock.results.length >= 2);
+    expect(writeResults(writer)).toEqual([false, true]);
   } finally {
     fs.rmSync(lockPath, { force: true });
+    jest.useRealTimers();
     jest.restoreAllMocks();
     state.cleanup();
   }
-}, 30000);
+});
 
 test('one successful status change writes the lists once', async () => {
+  jest.useFakeTimers({
+    doNotFake: ['Date', 'nextTick', 'setImmediate', 'queueMicrotask'],
+  });
   const state = await setup();
   try {
     writeConsoleLists({
@@ -216,22 +215,15 @@ test('one successful status change writes the lists once', async () => {
       generatedAt: new Date(state.t0).toISOString(),
     });
     const writer = jest.spyOn(listsWriter, 'writeConsoleLists');
-    const started = Date.now();
     await state.makeWiring().processor.submit([state.changedUrl], 'api');
-    while (
-      !readTab(state.dataDir, 'prs').includes(state.changedUrl) &&
-      Date.now() - started < 5000
-    ) {
-      await new Promise((resolve) => setTimeout(resolve, 20));
-    }
-    expect(readTab(state.dataDir, 'prs')).toContain(state.changedUrl);
-    expect(Date.now() - started).toBeLessThanOrEqual(5000);
-    await new Promise((resolve) => setTimeout(resolve, 3000));
-    expect(
-      writer.mock.results.filter((result) => result.value === true),
-    ).toHaveLength(1);
+    await waitUntil(() =>
+      readTab(state.dataDir, 'prs').includes(state.changedUrl),
+    );
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(writeResults(writer)).toEqual([true]);
   } finally {
+    jest.useRealTimers();
     jest.restoreAllMocks();
     state.cleanup();
   }
-}, 30000);
+});
