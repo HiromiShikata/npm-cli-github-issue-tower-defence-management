@@ -520,11 +520,11 @@ describe('gmailMessageToInboundMessage', () => {
           body: { data: Buffer.from(body).toString('base64url') },
         },
       };
-      const startedAt = process.cpuUsage();
+      const startedAt = process.threadCpuUsage();
       for (let repetition = 0; repetition < REPETITIONS; repetition += 1) {
         gmailMessageToInboundMessage(message);
       }
-      const elapsed = process.cpuUsage(startedAt);
+      const elapsed = process.threadCpuUsage(startedAt);
       return (elapsed.user + elapsed.system) / 1000;
     };
     const median = (values: number[]): number => {

@@ -130,9 +130,9 @@ const minimumExtractionMilliseconds = (
   let minimum = Number.POSITIVE_INFINITY;
   for (let run = 0; run < TIMING_RUNS; run += 1) {
     const markdown = `${generate(length)}${' '.repeat(run)}`;
-    const startedAt = process.cpuUsage();
+    const startedAt = process.threadCpuUsage();
     extractProxyableImageUrlsFromMarkdown(markdown);
-    const elapsed = process.cpuUsage(startedAt);
+    const elapsed = process.threadCpuUsage(startedAt);
     minimum = Math.min(minimum, (elapsed.user + elapsed.system) / 1000);
   }
   return minimum;
