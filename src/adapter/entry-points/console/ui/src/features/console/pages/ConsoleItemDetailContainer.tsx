@@ -13,9 +13,11 @@ import {
   actionDiagnosticFields,
   diagnoseSubmitHeldOffline,
   hasPendingPersistedConsoleActionsAhead,
+  holdPersistedConsoleActions,
   markPersistedSubmitFailed,
   markPersistedSubmitRateLimited,
   persistConsoleActionAndWait,
+  releasePersistedConsoleActions,
   removePersistedConsoleAction,
 } from '../hooks/consoleActionDelivery';
 import { useAttachmentKinds } from '../hooks/useAttachmentKinds';
@@ -586,6 +588,7 @@ export const ConsoleItemDetailContainer = ({
       if (hasPendingPersistedConsoleActionsAhead([actionId])) {
         return commentHoldOffline(descriptor);
       }
+      holdPersistedConsoleActions([actionId]);
       try {
         const comment = await operations.addComment(
           item,
@@ -604,6 +607,7 @@ export const ConsoleItemDetailContainer = ({
             cause.rateLimited &&
             body.includes('held-attachment:'))
         ) {
+          releasePersistedConsoleActions([actionId]);
           return commentHoldOffline(descriptor);
         }
         restoreUnsentComment(cause);
@@ -622,6 +626,8 @@ export const ConsoleItemDetailContainer = ({
           );
         }
         throw cause;
+      } finally {
+        releasePersistedConsoleActions([actionId]);
       }
     },
     [

@@ -1364,9 +1364,25 @@ export const useConsoleActionQueue = (
   }, [syncPersistedSubmits]);
   const reportNetworkUnavailable = useCallback((): void => {
     pauseConsoleItemDetailPrefetch();
-    reportNetworkFailure();
+    void connectivity.reportNetworkFailure().then((reachable) => {
+      if (!reachable) return;
+      const hasUnansweredPersistedSubmit = loadPersistedConsoleActions().some(
+        (submit) =>
+          submit.failedReason === undefined &&
+          hasUnansweredConsoleActionSend(submit),
+      );
+      if (hasUnansweredPersistedSubmit) {
+        replayRef.current();
+        return;
+      }
+      scheduleNetworkRetry();
+    });
     syncPersistedSubmits();
-  }, [reportNetworkFailure, syncPersistedSubmits]);
+  }, [
+    connectivity.reportNetworkFailure,
+    scheduleNetworkRetry,
+    syncPersistedSubmits,
+  ]);
   const persistFailedSubmit = useCallback(
     (submit: ConsoleOfflineQueuedAction): void => {
       persistConsoleAction(submit, 'failed_submit');
