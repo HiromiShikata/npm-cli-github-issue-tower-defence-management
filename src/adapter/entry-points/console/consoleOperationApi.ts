@@ -4841,9 +4841,21 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
     for (const [entryIndex, entry] of runningEntries.entries()) {
       const result =
         entry.kind === 'sort' &&
+        runningEntries.length > 1 &&
         !runningEntries.some((groupEntry) => groupEntry.kind === 'add')
           ? { stories }
-          : await applyStoryChange(entry, stories);
+          : entry.kind === 'add' &&
+              runningEntries.length === 1 &&
+              isNonEmptyString(entry.body.storyName) &&
+              (entry.body.color === undefined || isStoryColor(entry.body.color))
+            ? {
+                stories: buildStoryListWithNew(
+                  stories,
+                  entry.body.storyName,
+                  entry.body.color ?? 'RED',
+                ) as FieldOption[],
+              }
+            : await applyStoryChange(entry, stories);
       if (result.error === undefined) {
         stories = result.stories;
         if (entry.kind === 'add') {
@@ -5003,7 +5015,10 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
                 )?.id,
               },
             }
-          : (response ?? { statusCode: 200, body: { ok: true, stories } }),
+          : (response ??
+              (entry.kind === 'sort'
+                ? ok()
+                : { statusCode: 200, body: { ok: true, stories } })),
       );
     }
   } catch (error) {
@@ -5017,7 +5032,24 @@ const drainStoryChangeGroups = async (): Promise<void> => {
     if (iterator.done) break;
     const [pjcode, group] = iterator.value;
     openStoryChangeGroups.delete(pjcode);
-    await runStoryChangeGroup(group);
+    const split = group.entries.findIndex(
+      (entry, index) =>
+        index > 0 &&
+        entry.kind === 'move' &&
+        group.entries[index - 1].kind === 'sort',
+    );
+    if (split > 0) {
+      await runStoryChangeGroup({
+        ...group,
+        entries: group.entries.slice(0, split),
+      });
+      await runStoryChangeGroup({
+        ...group,
+        entries: group.entries.slice(split),
+      });
+    } else {
+      await runStoryChangeGroup(group);
+    }
   }
   drainingStoryChangeGroups = false;
   openStoryChangeGroups.clear();
@@ -5223,8 +5255,15 @@ const handleSortStoriesByColorUnlocked = async (
 export const handleSortStoriesByColor = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> =>
-  enqueueStoryChange(context, body, 'sort');
+): Promise<ConsoleOperationResponse> => {
+  if (!isNonEmptyString(body.pjcode)) {
+    return Promise.resolve(badRequest('pjcode is required'));
+  }
+  if (context.resolveProjectRepository === null) {
+    return Promise.resolve(badGateway('project repository is not configured'));
+  }
+  return enqueueStoryChange(context, body, 'sort');
+};
 
 const handleStoryAddUnlocked = async (
   context: ConsoleOperationContext,
