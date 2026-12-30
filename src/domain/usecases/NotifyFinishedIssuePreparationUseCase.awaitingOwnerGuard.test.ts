@@ -622,11 +622,9 @@ describe('NotifyFinishedIssuePreparationUseCase: Awaiting Owner guard', () => {
 
     expect(writtenStatusIds()).toEqual([]);
     expect(patchIssueTabTransition).toHaveBeenCalledTimes(1);
-    expect(patchIssueTabTransition).toHaveBeenCalledWith(
-      expect.objectContaining({
-        item: expect.objectContaining({ status: 'Awaiting Workspace' }),
-      }),
-    );
+    expect(patchIssueTabTransition.mock.calls).toMatchObject([
+      [{ item: { status: 'Awaiting Workspace' } }],
+    ]);
   });
 
   it('does not write or patch when the fresh Status changes to another status during a send-back', async () => {
