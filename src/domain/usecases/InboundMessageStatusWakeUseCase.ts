@@ -62,17 +62,23 @@ export class InboundMessageStatusWakeUseCase {
       result.reason !== 'notHumanCounterparty'
     )
       this.pendingMoves.delete(params.issueUrl);
-    await this.savePending();
+    await this.persistPending(
+      result.kind === 'pending' ? [] : [params.issueUrl],
+    );
     return result;
   };
 
   retryPending = async (): Promise<void> => {
     await this.loadPending();
+    const resolved: string[] = [];
     for (const pending of [...this.pendingMoves.values()]) {
       const result = await this.attempt(pending);
-      if (result.kind !== 'pending') this.pendingMoves.delete(pending.issueUrl);
+      if (result.kind !== 'pending') {
+        this.pendingMoves.delete(pending.issueUrl);
+        resolved.push(pending.issueUrl);
+      }
     }
-    await this.savePending();
+    await this.persistPending(resolved);
   };
 
   private loadPending = async (): Promise<void> => {
@@ -89,18 +95,27 @@ export class InboundMessageStatusWakeUseCase {
     }
   };
 
-  private savePending = async (): Promise<void> => {
+  private persistPending = async (
+    resolvedIssueUrls: readonly string[],
+  ): Promise<void> => {
     const repository = this.dependencies.pendingRepository;
     if (repository === undefined) return;
+    const owned = [...this.pendingMoves.values()];
+    const ownedIssueUrls = new Set(owned.map((pending) => pending.issueUrl));
     try {
-      await repository.save(
-        [...this.pendingMoves.values()].map((pending) => ({
+      await repository.update((stored) => [
+        ...stored.filter(
+          (record) =>
+            !ownedIssueUrls.has(record.issueUrl) &&
+            !resolvedIssueUrls.includes(record.issueUrl),
+        ),
+        ...owned.map((pending) => ({
           issueUrl: pending.issueUrl,
           message: pending.message,
           personToUs: pending.personToUs,
           commentedAtIso: pending.commentedAt.toISOString(),
         })),
-      );
+      ]);
     } catch (error) {
       console.error(
         `InboundMessageStatusWakeUseCase: the pending Status moves could not be saved; they are kept in memory only: ${error instanceof Error ? error.message : String(error)}`,

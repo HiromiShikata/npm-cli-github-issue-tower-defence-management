@@ -10,5 +10,9 @@ export type InboundStatusWakePendingRecord = {
 
 export interface InboundStatusWakePendingRepository {
   load(): Promise<InboundStatusWakePendingRecord[]>;
-  save(records: InboundStatusWakePendingRecord[]): Promise<void>;
+  update(
+    change: (
+      records: InboundStatusWakePendingRecord[],
+    ) => InboundStatusWakePendingRecord[],
+  ): Promise<void>;
 }

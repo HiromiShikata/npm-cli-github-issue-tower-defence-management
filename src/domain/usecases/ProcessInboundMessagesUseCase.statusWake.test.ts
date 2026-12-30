@@ -180,7 +180,7 @@ describe('ProcessInboundMessagesUseCase status wake after a message comment', ()
     });
 
     expect(statusWakeRun).toHaveBeenCalledWith(
-      expect.objectContaining({ personToUs: null }),
+      expect.objectContaining({ personToUs: false }),
     );
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('no model answer'),

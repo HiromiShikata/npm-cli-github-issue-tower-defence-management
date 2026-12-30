@@ -24,19 +24,26 @@ const isPendingRecord = (
 export class FileSystemInboundStatusWakePendingRepository implements InboundStatusWakePendingRepository {
   constructor(private readonly filePath: string) {}
 
-  load = async (): Promise<InboundStatusWakePendingRecord[]> =>
-    withInboundStateFileLock(this.filePath, async () => {
-      const value = await readJsonFileOrNull(this.filePath);
-      if (value === null) return [];
-      if (!Array.isArray(value) || !value.every(isPendingRecord))
-        throw new Error(
-          `status wake pending file has an unexpected shape: ${this.filePath}`,
-        );
-      return value;
-    });
+  private readLocked = async (): Promise<InboundStatusWakePendingRecord[]> => {
+    const value = await readJsonFileOrNull(this.filePath);
+    if (value === null) return [];
+    if (!Array.isArray(value) || !value.every(isPendingRecord))
+      throw new Error(
+        `status wake pending file has an unexpected shape: ${this.filePath}`,
+      );
+    return value;
+  };
 
-  save = async (records: InboundStatusWakePendingRecord[]): Promise<void> =>
-    withInboundStateFileLock(this.filePath, () =>
-      writeJsonFileAtomically(this.filePath, records),
-    );
+  load = async (): Promise<InboundStatusWakePendingRecord[]> =>
+    withInboundStateFileLock(this.filePath, () => this.readLocked());
+
+  update = async (
+    change: (
+      records: InboundStatusWakePendingRecord[],
+    ) => InboundStatusWakePendingRecord[],
+  ): Promise<void> =>
+    withInboundStateFileLock(this.filePath, async () => {
+      const next = change(await this.readLocked());
+      await writeJsonFileAtomically(this.filePath, next);
+    });
 }

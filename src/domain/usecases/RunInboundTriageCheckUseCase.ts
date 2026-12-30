@@ -195,7 +195,7 @@ export class RunInboundTriageCheckUseCase {
         run(params: {
           issueUrl: string;
           message: InboundMessage;
-          personToUs: boolean | null;
+          personToUs: boolean;
           commentedAt: Date;
         }): Promise<unknown>;
       };
@@ -220,13 +220,13 @@ export class RunInboundTriageCheckUseCase {
     if (statusWake === undefined) return;
     if (writtenByPerson === undefined)
       console.error(
-        `RunInboundTriageCheckUseCase: the record of message ${message.messageId} has no writtenByPerson; only the deterministic exclusions apply to ${issueUrl}`,
+        `RunInboundTriageCheckUseCase: the record of message ${message.messageId} has no writtenByPerson; ${issueUrl} is not moved to Awaiting Workspace`,
       );
     try {
       await statusWake.run({
         issueUrl,
         message,
-        personToUs: writtenByPerson ?? null,
+        personToUs: writtenByPerson ?? false,
         commentedAt: new Date(),
       });
     } catch (error) {

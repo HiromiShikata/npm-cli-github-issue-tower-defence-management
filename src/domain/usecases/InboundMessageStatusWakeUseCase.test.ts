@@ -671,8 +671,8 @@ describe('InboundMessageStatusWakeUseCase pending store', () => {
     const saved: InboundStatusWakePendingRecord[] = [];
     const pendingRepository: InboundStatusWakePendingRepository = {
       load: async () => [...saved],
-      save: async (records) => {
-        saved.splice(0, saved.length, ...records);
+      update: async (change) => {
+        saved.splice(0, saved.length, ...change([...saved]));
       },
     };
     const failing = fakeIssueRepositoryOf(issueOf());
@@ -705,5 +705,37 @@ describe('InboundMessageStatusWakeUseCase pending store', () => {
     await later.retryPending();
     expect(healthy.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
     expect(saved).toEqual([]);
+  });
+
+  test('keeps the pending moves of other issues when a run saves the store', async () => {
+    const otherRecord: InboundStatusWakePendingRecord = {
+      issueUrl: 'https://github.com/example-org/example-tasks/issues/9',
+      message: messageOf({ messageId: 'other-message' }),
+      personToUs: true,
+      commentedAtIso: COMMENTED_AT.toISOString(),
+    };
+    const saved: InboundStatusWakePendingRecord[] = [otherRecord];
+    const pendingRepository: InboundStatusWakePendingRepository = {
+      load: async () => [...saved],
+      update: async (change) => {
+        saved.splice(0, saved.length, ...change([...saved]));
+      },
+    };
+    const useCase = new InboundMessageStatusWakeUseCase({
+      issueRepository: fakeIssueRepositoryOf(issueOf()),
+      projectOf: async () => projectOf(),
+      ownerSenderIds: [OWNER_ADDRESS],
+      ownMailboxDomains: [FLEET_DOMAIN],
+      pendingRepository,
+    });
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf(),
+        personToUs: true,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'woken' });
+    expect(saved).toEqual([otherRecord]);
   });
 });

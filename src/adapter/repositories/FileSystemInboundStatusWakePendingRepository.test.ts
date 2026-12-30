@@ -45,9 +45,9 @@ describe('FileSystemInboundStatusWakePendingRepository', () => {
   });
 
   it('keeps saved records for a later instance to load', async () => {
-    await new FileSystemInboundStatusWakePendingRepository(filePath).save([
-      RECORD,
-    ]);
+    await new FileSystemInboundStatusWakePendingRepository(filePath).update(
+      () => [RECORD],
+    );
     expect(
       await new FileSystemInboundStatusWakePendingRepository(filePath).load(),
     ).toEqual([RECORD]);

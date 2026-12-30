@@ -553,7 +553,7 @@ export class ProcessInboundMessagesUseCase {
     const gateAnswer = this.gateAnswerByMessage.get(message);
     if (gateAnswer === undefined)
       console.error(
-        `ProcessInboundMessagesUseCase: no model answer on whether message ${message.messageId} was written to us; only the deterministic exclusions were applied to ${issueUrl}`,
+        `ProcessInboundMessagesUseCase: no model answer on whether message ${message.messageId} was written to us; ${issueUrl} is not moved to Awaiting Workspace`,
       );
     else if (gateAnswer.writtenByPersonMissing)
       console.error(
@@ -564,7 +564,7 @@ export class ProcessInboundMessagesUseCase {
       await statusWake.run({
         issueUrl,
         message,
-        personToUs: gateAnswer?.personToUs ?? null,
+        personToUs: gateAnswer?.personToUs ?? false,
         commentedAt,
       });
     } catch (error) {
