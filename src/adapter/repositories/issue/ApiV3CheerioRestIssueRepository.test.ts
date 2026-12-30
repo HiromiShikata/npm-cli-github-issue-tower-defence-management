@@ -22447,7 +22447,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
   it('rejects when the head copy changes a nonmatching pull_request_target workflow into a matching pull_request workflow', async () => {
     const requestedUrls = mockGateRest({
       workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
-      workflowDirectory: () => [{ path: '.github/workflows/ci.yml', type: 'file' }],
+      workflowDirectory: () => [
+        { path: '.github/workflows/ci.yml', type: 'file' },
+      ],
       workflowFileRead: (url) => ({
         path: '.github/workflows/ci.yml',
         content: Buffer.from(
@@ -22464,9 +22466,9 @@ describe('CI gate for pull requests in repositories without CI', () => {
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
 
     expect(status?.isPassedAllCiJob).toBe(false);
-    expect(
-      requestedUrls.some((url) => url.includes('ci.yml?ref=main')),
-    ).toBe(true);
+    expect(requestedUrls.some((url) => url.includes('ci.yml?ref=main'))).toBe(
+      true,
+    );
   });
 
   it('evaluates pull_request_target from base content', async () => {
