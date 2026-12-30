@@ -1047,7 +1047,10 @@ const deliverConsoleActionRequest = async (
     );
   } catch (cause: unknown) {
     const message = cause instanceof Error ? cause.message : String(cause);
-    if (CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath))
+    if (
+      CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath) ||
+      action.apiPath === '/api/issuebody'
+    )
       throw new ConsoleSubmitConnectionCutError(message);
     throw new ConsoleNetworkError(message);
   }
@@ -1389,9 +1392,9 @@ const deliverUntilAnsweredOrOffline = async (
 ): Promise<unknown> => {
   const current =
     persistedActions.find((entry) => entry.id === action.id) ?? action;
-  const tracksUnansweredSends = CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(
-    action.apiPath,
-  );
+  const tracksUnansweredSends =
+    CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath) ||
+    action.apiPath === '/api/issuebody';
   let unansweredSends = unansweredSendCountOf(current);
   let inProgressWaitedMs = 0;
   let statusTransportFailures = 0;
@@ -1575,11 +1578,7 @@ const deliverUntilAnsweredOrOffline = async (
       sendNeeded = true;
       continue;
     }
-    if (
-      acceptedActions.has(action.id) ||
-      (inProgressWaitedMs > 0 &&
-        !(sendError instanceof ConsoleSubmitTimeoutError))
-    )
+    if (acceptedActions.has(action.id))
       throw new ConsoleOperationRejectedError(
         'The server no longer has the accepted action result.',
         null,
