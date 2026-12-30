@@ -1687,7 +1687,6 @@ const scheduleHeldUploadRetry = (action: ConsoleOfflineQueuedAction): void => {
 export const flushPersistedConsoleActions = async (
   options?: PersistedSubmitFlushOptions,
 ): Promise<PersistentSubmitFlushOutcome> => {
-  // A direct flush requests an immediate retry, including one already waiting.
   if (options === undefined) {
     explicitFlushVersion += 1;
     for (const wake of statusRetryWakeups) wake();
