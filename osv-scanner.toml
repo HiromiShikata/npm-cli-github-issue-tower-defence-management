@@ -212,3 +212,8 @@ reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.3 at node_
 id = "GHSA-qm2x-gh7j-rqqf"
 ignoreUntil = 2027-01-06
 reason = "tar 7.5.22 remains only as the copy bundled inside npm 12.2.3 at node_modules/npm/node_modules/tar in package-lock.json. npm overrides cannot replace packages bundled with npm, and npm 12.2.3 (2026-11-18), the newest npm release, still declares tar ^7.5.22. The fixed version is 8.0.3, and the copy is a development dependency because node_modules/npm has dev true."
+
+[[IgnoredVulns]]
+id = "GHSA-p9q2-3w37-w9wr"
+ignoreUntil = 2027-01-03
+reason = "minimatch 11.0.21 remains at node_modules/minimatch in package-lock.json, a development dependency. The fixed version is 11.0.25, published 2026-12-25T21:29:13Z. The repository's .npmrc sets min-release-age=7, which rejects any version published less than seven days ago, so 11.0.25 cannot be installed before 2027-01-01T21:29:13Z. The advisory is a CPU-exhaustion weakness and the package is not part of the runtime application. Remove this entry when minimatch is raised to 11.0.25 or later."
