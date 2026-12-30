@@ -158,7 +158,6 @@ test('shows a status change within five seconds after a scheduled rewrite is dis
       issues: [state.oldChanged, state.moved],
       generatedAt: new Date(state.t0).toISOString(),
     });
-    // This scheduled snapshot was read before item B was moved.
     const scheduledIssues = [state.oldChanged, state.moved];
     appendConsoleOwnerMove(state.dataDir, 'acme', {
       projectItemId: 'item-2',
