@@ -460,6 +460,7 @@ describe('V2 server adapter integration', () => {
       });
       await expect(gateway.readFullSnapshot('known')).resolves.toEqual({
         kind: 'snapshot',
+        defaultNameWithOwner: null,
         latestRevision: 1,
         project: {
           pjcode: 'known',
@@ -630,6 +631,7 @@ describe('V2 server adapter integration', () => {
       });
       await expect(gateway.readFullSnapshot('known')).resolves.toEqual({
         kind: 'snapshot',
+        defaultNameWithOwner: null,
         latestRevision: 5,
         project,
         stories: [story],
