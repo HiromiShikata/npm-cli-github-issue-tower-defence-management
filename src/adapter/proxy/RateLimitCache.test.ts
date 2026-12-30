@@ -1,4 +1,4 @@
-import * as fs from 'fs';
+import fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { OauthTokenSelectUseCase } from '../../domain/usecases/OauthTokenSelectUseCase';
@@ -18,6 +18,7 @@ import {
   parseSevenDayRejection,
   readRateLimit,
   writeFableRejection,
+  writeFiveHourRejection,
   writeModelRateLimit,
   writeRateLimit,
   writeSevenDayRejection,
@@ -1156,6 +1157,98 @@ describe('RateLimitCache seven-day rejection', () => {
       resetsAt: SEVEN_DAY_NOW + 100,
     });
   });
+
+  it.each([
+    {
+      description: 'writeFiveHourRejection',
+      write: (token: string, resetsAt: number) =>
+        writeFiveHourRejection(token, resetsAt),
+      rejection: { fiveHourRejectedUntilEpoch: SEVEN_DAY_NOW + 100 },
+    },
+    {
+      description: 'writeSevenDayRejection',
+      write: (token: string, resetsAt: number) =>
+        writeSevenDayRejection(token, resetsAt),
+      rejection: {
+        modelWeeklyLimits: {
+          seven_day: { rejected: true, resetsAt: SEVEN_DAY_NOW + 100 },
+        },
+      },
+    },
+  ])(
+    '$description writes complete JSON through a temporary file',
+    ({ write, rejection }) => {
+      const filePath = cachePathForToken(TOKEN);
+      const renameCalls: [fs.PathLike, fs.PathLike][] = [];
+      const realRenameSync: typeof fs.renameSync = fs.renameSync;
+      const renameSpy = jest
+        .spyOn(fs, 'renameSync')
+        .mockImplementation((source, destination) => {
+          renameCalls.push([source, destination]);
+          const temporaryContent = fs.readFileSync(source, 'utf8');
+          const temporaryPayload: unknown = JSON.parse(temporaryContent);
+          expect(temporaryPayload).toEqual(expect.objectContaining(rejection));
+          return realRenameSync(source, destination);
+        });
+
+      write(TOKEN, SEVEN_DAY_NOW + 100);
+
+      expect(renameSpy).toHaveBeenCalledTimes(1);
+      expect(renameCalls[0]?.[1]).toBe(filePath);
+      expect(renameCalls[0]?.[0]).not.toBe(filePath);
+      const sourcePath = renameCalls[0]?.[0];
+      if (typeof sourcePath !== 'string')
+        throw new Error('Expected a string path');
+      expect(path.dirname(sourcePath)).toBe(path.dirname(filePath));
+      expect(JSON.parse(fs.readFileSync(filePath, 'utf8'))).toEqual(
+        expect.objectContaining(rejection),
+      );
+    },
+  );
+
+  it('preserves existing fields and removes the temporary file after writing a seven-day rejection', () => {
+    writeFiveHourRejection(TOKEN, SEVEN_DAY_NOW + 50);
+
+    writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);
+
+    const snapshot = readRateLimit(TOKEN);
+    expect(snapshot?.fiveHourRejectedUntilEpoch).toBe(SEVEN_DAY_NOW + 50);
+    expect(snapshot?.modelWeeklyLimits.seven_day).toEqual({
+      rejected: true,
+      resetsAt: SEVEN_DAY_NOW + 100,
+    });
+    expect(
+      fs.readdirSync(cacheDir()).some((name) => name.endsWith('.tmp')),
+    ).toBe(false);
+  });
+
+  it.each([
+    {
+      description: 'writeFiveHourRejection',
+      write: (token: string, resetsAt: number) =>
+        writeFiveHourRejection(token, resetsAt),
+    },
+    {
+      description: 'writeSevenDayRejection',
+      write: (token: string, resetsAt: number) =>
+        writeSevenDayRejection(token, resetsAt),
+    },
+  ])(
+    '$description propagates a rename error without changing the state file',
+    ({ write }) => {
+      const filePath = cachePathForToken(TOKEN);
+      fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      const previousContent = JSON.stringify({ existing: 'value' });
+      fs.writeFileSync(filePath, previousContent);
+      const renameError = new Error('recognisable rename failure');
+      jest.spyOn(fs, 'renameSync').mockImplementation(() => {
+        throw renameError;
+      });
+
+      expect(() => write(TOKEN, SEVEN_DAY_NOW + 100)).toThrow(renameError);
+      expect(fs.readFileSync(filePath, 'utf8')).toBe(previousContent);
+    },
+  );
 
   it('keeps the seven-day rejection through a later header write', () => {
     writeSevenDayRejection(TOKEN, SEVEN_DAY_NOW + 100);

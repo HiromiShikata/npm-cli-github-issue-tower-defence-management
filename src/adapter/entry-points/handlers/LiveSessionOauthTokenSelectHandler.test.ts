@@ -174,6 +174,31 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     );
   };
 
+  const writeSevenDayRejectionCache = (
+    token: string,
+    resetsAt: number,
+  ): void => {
+    const payload = {
+      ts: NOW,
+      headers: {
+        'anthropic-ratelimit-unified-status': 'allowed',
+        'anthropic-ratelimit-unified-5h-status': 'allowed',
+        'anthropic-ratelimit-unified-5h-reset': String(NOW + HOUR),
+        'anthropic-ratelimit-unified-5h-utilization': '0.1',
+        'anthropic-ratelimit-unified-7d-status': 'allowed',
+        'anthropic-ratelimit-unified-7d-reset': String(NOW + DAY),
+        'anthropic-ratelimit-unified-7d-utilization': '0.1',
+      },
+      modelWeeklyLimits: {
+        seven_day: { rejected: true, resetsAt },
+      },
+    };
+    fs.writeFileSync(
+      path.join(cacheDirectory, `${hashToken(token)}.json`),
+      JSON.stringify(payload),
+    );
+  };
+
   it('excludes a token whose fable marker is set even when it is unoccupied', () => {
     writeTokenList([
       { name: 'fable-out', token: 'fake-fable-out' },
@@ -200,6 +225,140 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     expect(output.diagnostics.join('\n')).toContain(
       'fable weekly limit exhausted',
     );
+  });
+
+  it('selects the only fallback candidate despite a future rate-limit block', () => {
+    writeTokenList([
+      { name: 'rate-limited', token: 'fake-rate-limited' },
+      { name: 'seven-day-rejected', token: 'fake-seven-day-rejected' },
+    ]);
+    fs.writeFileSync(
+      path.join(cacheDirectory, `${hashToken('fake-rate-limited')}.json`),
+      JSON.stringify({
+        ts: NOW,
+        blockedUntilEpoch: NOW + HOUR,
+        headers: {
+          'anthropic-ratelimit-unified-status': 'allowed',
+          'anthropic-ratelimit-unified-5h-status': 'allowed',
+          'anthropic-ratelimit-unified-5h-reset': String(NOW + HOUR),
+          'anthropic-ratelimit-unified-5h-utilization': '0.1',
+          'anthropic-ratelimit-unified-7d-status': 'allowed',
+          'anthropic-ratelimit-unified-7d-reset': String(NOW + DAY),
+          'anthropic-ratelimit-unified-7d-utilization': '0.1',
+        },
+        modelWeeklyLimits: {},
+      }),
+    );
+    writeSevenDayRejectionCache('fake-seven-day-rejected', NOW + HOUR);
+
+    const output = runSelection(null);
+
+    expect(output.selectedName).toBe('rate-limited');
+  });
+
+  it.each([
+    {
+      description: 'while the seven-day rejection is active',
+      resetsAt: NOW + DAY,
+      expected: 'account-b',
+    },
+    {
+      description: 'after the seven-day rejection has expired',
+      resetsAt: NOW - HOUR,
+      expected: 'account-a',
+    },
+  ])('selects the correct account $description', ({ resetsAt, expected }) => {
+    writeTokenList([
+      { name: 'account-a', token: 'fake-account-a' },
+      { name: 'account-b', token: 'fake-account-b' },
+    ]);
+    writeSevenDayRejectionCache('fake-account-a', resetsAt);
+    writeCache('fake-account-b', {
+      fiveHourUtilization: 0.1,
+      fiveHourReset: NOW + HOUR,
+      sevenDayUtilization: 0.1,
+      sevenDayReset: NOW + DAY,
+    });
+
+    const output = buildHandler([]).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      logsDirectory,
+      nowEpochSeconds: NOW,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+    });
+
+    expect(output.selectedName).toBe(expected);
+  });
+
+  const writeSevenDayCacheWithFiveHour = (
+    token: string,
+    fiveHourUtilization: number,
+    sevenDayResetsAt: number,
+  ): void => {
+    const payload = {
+      ts: NOW,
+      headers: {
+        'anthropic-ratelimit-unified-status': 'allowed',
+        'anthropic-ratelimit-unified-5h-status': 'allowed',
+        'anthropic-ratelimit-unified-5h-reset': String(NOW + HOUR),
+        'anthropic-ratelimit-unified-5h-utilization':
+          String(fiveHourUtilization),
+        'anthropic-ratelimit-unified-7d-status': 'allowed',
+        'anthropic-ratelimit-unified-7d-reset': String(NOW + DAY),
+        'anthropic-ratelimit-unified-7d-utilization': '0.1',
+      },
+      modelWeeklyLimits: {
+        seven_day: { rejected: true, resetsAt: sevenDayResetsAt },
+      },
+    };
+    fs.writeFileSync(
+      path.join(cacheDirectory, `${hashToken(token)}.json`),
+      JSON.stringify(payload),
+    );
+  };
+
+  it('selects the seven-day-rejected token by the existing order when every token is seven-day rejected', () => {
+    writeTokenList([
+      { name: 'busy-seven', token: 'fake-busy-seven' },
+      { name: 'free-seven', token: 'fake-free-seven' },
+    ]);
+    writeSevenDayCacheWithFiveHour('fake-busy-seven', 0.5, NOW + DAY);
+    writeSevenDayCacheWithFiveHour('fake-free-seven', 0.1, NOW + DAY);
+
+    const output = buildHandler([]).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      logsDirectory,
+      nowEpochSeconds: NOW,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+    });
+
+    expect(output.selectedName).toBe('busy-seven');
+  });
+
+  it('prefers a token without an active seven day rejection over a seven-day-rejected token with more headroom', () => {
+    writeTokenList([
+      { name: 'seven-day-rejected', token: 'fake-seven-day-headroom' },
+      { name: 'no-seven-day', token: 'fake-no-seven-day' },
+    ]);
+    writeSevenDayCacheWithFiveHour('fake-seven-day-headroom', 0.1, NOW + DAY);
+    writeCache('fake-no-seven-day', {
+      fiveHourUtilization: 0.99,
+      fiveHourReset: NOW + HOUR,
+      sevenDayUtilization: 0.1,
+      sevenDayReset: NOW + DAY,
+    });
+
+    const output = buildHandler([]).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      logsDirectory,
+      nowEpochSeconds: NOW,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+    });
+
+    expect(output.selectedName).toBe('no-seven-day');
   });
 
   it('selects the token with fewer live sessions when seven day reset epochs are equal', () => {

@@ -130,17 +130,24 @@ export const buildStoryIssueUrlByOptionName = (
   storyOptions: readonly FieldOption[],
 ): Record<string, string> => {
   const map: Record<string, string> = {};
-  for (const issue of issues) {
-    if (!issue.labels.some((l) => l.toLowerCase() === 'story')) {
-      continue;
+  const storyIssues = issues.filter((issue) =>
+    issue.labels.some((l) => l.toLowerCase() === 'story'),
+  );
+  const titleMatchedOptionNames = new Set<string>();
+  for (const issue of storyIssues) {
+    const matchedOption = storyOptions.find((o) => o.name === issue.title);
+    if (matchedOption !== undefined) {
+      map[matchedOption.name] = issue.url;
+      titleMatchedOptionNames.add(matchedOption.name);
     }
-    if (issue.story !== null && !isStoryUnset(issue.story)) {
+  }
+  for (const issue of storyIssues) {
+    if (
+      issue.story !== null &&
+      !isStoryUnset(issue.story) &&
+      !titleMatchedOptionNames.has(issue.story)
+    ) {
       map[issue.story] = issue.url;
-    } else {
-      const matchedOption = storyOptions.find((o) => o.name === issue.title);
-      if (matchedOption !== undefined) {
-        map[matchedOption.name] = issue.url;
-      }
     }
   }
   return map;

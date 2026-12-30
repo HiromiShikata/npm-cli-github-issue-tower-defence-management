@@ -173,6 +173,7 @@ import {
   startConsoleStatusLabelSync,
   startConsoleStatusLabelSyncForProjects,
 } from './consoleStatusLabelSync';
+import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
 import {
   buildComposeDashboardInput,
@@ -661,6 +662,7 @@ export type WebServerOptions = {
   dashboardDir: string | null;
   dashboardDataDir: string | null;
   dashboardProjectNames: string[];
+  writesConsoleListsFromStatusSync?: boolean;
   dashboardProjectConfigDirectory?: string | null;
   dashboardProjectUrls?: Record<string, string> | null;
   fleetTaskCreateUrl?: string | null;
@@ -3598,13 +3600,25 @@ const startConsoleStatusLabelSyncForWebServer = (
   if (context === null) {
     return () => undefined;
   }
+  const writeConsoleListsFromRead =
+    options.writesConsoleListsFromStatusSync !== false &&
+    options.consoleDataOutputDir !== null &&
+    options.dashboardProjectConfigDirectory !== undefined
+      ? createConsoleListsSyncWriter({
+          consoleDataOutputDir: options.consoleDataOutputDir,
+          projectConfigDirectory: options.dashboardProjectConfigDirectory,
+        })
+      : undefined;
   return startConsoleStatusLabelSyncForProjects({
     intervalMs: CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS,
     listPjcodes: () =>
       options.dashboardProjectNames.filter(
         (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
       ),
-    context,
+    context:
+      writeConsoleListsFromRead === undefined
+        ? context
+        : { ...context, writeConsoleListsFromRead },
     onError: (target, error) => {
       const targetLabel = target === '' ? '' : ` for project ${target}`;
       console.error(

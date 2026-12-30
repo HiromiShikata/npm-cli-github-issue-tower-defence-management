@@ -17,6 +17,7 @@ type FetchRequest = {
   mode: string;
   url: string;
   headers: RequestHeaders;
+  destination: string;
 };
 type FetchOptions = {
   signal?: AbortSignal;
@@ -36,6 +37,7 @@ const requestFor = (
   endpoint: '/api/img' | '/api/media' | '/api/other',
   id?: string,
   range?: string,
+  destination = '',
 ): FetchRequest => ({
   method: 'GET',
   mode: 'cors',
@@ -44,6 +46,7 @@ const requestFor = (
     ...(id === undefined ? {} : { 'x-console-prefetch-id': id }),
     ...(range === undefined ? {} : { Range: range }),
   }),
+  destination,
 });
 
 const createHarness = (timers = { setTimeout, clearTimeout }) => {
@@ -327,6 +330,51 @@ describe('service worker media send priority', () => {
     expect(forwardedInit?.mode).toBe('same-origin');
     body.close();
   });
+
+  it.each(['video', 'audio'])(
+    'returns the network response object unchanged for %s playback',
+    async (destination) => {
+      const harness = createHarness();
+      const body = controlledResponse();
+      harness.fetchMock.mockResolvedValue(body.response);
+      const event = dispatch(
+        harness,
+        requestFor('/api/media', undefined, 'bytes=0-', destination),
+      );
+      await macrotask();
+
+      await expect(event.respondWith.mock.calls[0]?.[0]).resolves.toBe(
+        body.response,
+      );
+      body.close();
+    },
+  );
+
+  it.each(['video', 'audio'])(
+    'releases the %s playback slot when response headers arrive',
+    async (destination) => {
+      const harness = createHarness();
+      const controls = Array.from({ length: 6 }, controlledResponse);
+      const pending = [...controls];
+      harness.fetchMock.mockImplementation(() =>
+        Promise.resolve(pending.shift()?.response as Response),
+      );
+
+      const events = Array.from({ length: 6 }, () =>
+        dispatch(
+          harness,
+          requestFor('/api/media', undefined, 'bytes=0-', destination),
+        ),
+      );
+      await macrotask();
+
+      expect(harness.fetchMock).toHaveBeenCalledTimes(6);
+      expect(events[5]?.respondWith).toHaveBeenCalled();
+      controls.forEach(({ close }) => {
+        close();
+      });
+    },
+  );
 
   it('does not queue a non-media request behind media slots', async () => {
     const harness = createHarness();
