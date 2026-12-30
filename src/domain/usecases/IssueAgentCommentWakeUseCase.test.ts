@@ -208,6 +208,26 @@ describe('IssueAgentCommentWakeUseCase', () => {
     ]);
   });
 
+  it('logs the issue URL and does not wake an issue whose Status entry time is unknown', async () => {
+    const issue = createIssue({ statusEnteredAt: undefined });
+    commentsByIssueUrl[ISSUE_URL] = [agentCommentAfterStatusEntry('503')];
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      await useCase.run({
+        project: createProject(),
+        issues: [issue],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+      });
+
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(ISSUE_URL));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each([
     { status: AWAITING_QUALITY_CHECK_NAME },
     { status: IN_TMUX_STATUS_NAME },
