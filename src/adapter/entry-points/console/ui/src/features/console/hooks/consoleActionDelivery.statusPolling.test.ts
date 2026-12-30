@@ -50,6 +50,20 @@ const settle = async (): Promise<void> => {
   }
 };
 
+const waitForTriageSends = async (
+  triageBodies: unknown[],
+  expectedCount: number,
+): Promise<void> => {
+  for (
+    let turn = 0;
+    turn < 20 && triageBodies.length < expectedCount;
+    turn += 1
+  ) {
+    await settle();
+  }
+  expect(triageBodies).toHaveLength(expectedCount);
+};
+
 describe('console action status polling after submit timeout', () => {
   let originalFetch: typeof fetch;
 
@@ -116,6 +130,51 @@ describe('console action status polling after submit timeout', () => {
     expect(
       triageBodies.map((body) => (body as { actionId: string }).actionId),
     ).toEqual(triageBodies.map(() => 'action-in-progress'));
+  });
+
+  it('does not resend when the server reports that the timed-out action already completed', async () => {
+    const triageBodies: unknown[] = [];
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/triage') {
+        triageBodies.push(JSON.parse(String(init?.body)));
+        return Promise.resolve(response({ ok: true, state: 'completed' }));
+      }
+      return Promise.reject(new Error(`unexpected request to ${url}`));
+    }) as unknown as typeof fetch;
+
+    const queuedAction = action('action-already-completed');
+    await persistConsoleActionAndWait(queuedAction);
+    const delivery = deliverPersistedConsoleAction(queuedAction);
+    await waitForTriageSends(triageBodies, 1);
+
+    await expect(delivery).resolves.toMatchObject({ ok: true });
+    expect(triageBodies).toHaveLength(1);
+    removePersistedConsoleAction(queuedAction.id, 'discarded');
+  });
+
+  it('sends a slow response exactly once when it answers within 15 seconds', async () => {
+    const triageBodies: unknown[] = [];
+    let resolveResponse: ((response: Response) => void) | undefined;
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/triage') {
+        triageBodies.push(JSON.parse(String(init?.body)));
+        return new Promise<Response>((resolve) => {
+          resolveResponse = resolve;
+        });
+      }
+      return Promise.reject(new Error(`unexpected request to ${url}`));
+    }) as unknown as typeof fetch;
+
+    const queuedAction = action('action-slow-but-answered');
+    await persistConsoleActionAndWait(queuedAction);
+    const delivery = deliverPersistedConsoleAction(queuedAction);
+    await waitForTriageSends(triageBodies, 1);
+    jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS - 1);
+    resolveResponse?.(response({ ok: true }));
+
+    await expect(delivery).resolves.toMatchObject({ ok: true });
+    expect(triageBodies).toHaveLength(1);
+    removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
 
   it('rejects with the maximum in-progress wait in milliseconds when status never completes', async () => {
