@@ -4072,10 +4072,16 @@ export class ApiV3CheerioRestIssueRepository
           owner,
           repo,
           slimPullRequest.baseRefName,
+          applyCiAbsenceGate,
         )
       : [];
     const ciContexts = slimPullRequest.headRefOid
-      ? await this.getCommitCiContexts(owner, repo, slimPullRequest.headRefOid)
+      ? await this.getCommitCiContexts(
+          owner,
+          repo,
+          slimPullRequest.headRefOid,
+          applyCiAbsenceGate,
+        )
       : [];
     const isCiAbsentFromRepository =
       applyCiAbsenceGate &&

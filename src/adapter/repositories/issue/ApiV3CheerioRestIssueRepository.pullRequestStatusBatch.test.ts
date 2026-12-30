@@ -346,6 +346,20 @@ describe('ApiV3CheerioRestIssueRepository pull request status batch migration', 
     ).toBe(true);
   });
 
+  it('does not pass a pull request with no checks when the branch rules are forbidden', async () => {
+    mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+      branchRules: () => new Response('{}', { status: 403 }),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result.some((pullRequest) => pullRequest.isPassedAllCiJob)).toBe(
+      false,
+    );
+  });
+
   it('excludes a closed timeline related pull request', async () => {
     mockFetchRoutes({
       timeline: () =>
