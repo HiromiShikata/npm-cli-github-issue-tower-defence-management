@@ -17,7 +17,12 @@ import {
   consoleWriteAcceptedAt,
   hasConsoleWriteJournal,
   recordConsoleWrite,
+  type ConsoleAttemptedWrite,
 } from './consoleOperationWriteJournal';
+import {
+  findAcceptedConsoleCreate,
+  type ConsoleCreateConfirmationRepository,
+} from './rateLimitWriteConfirmation';
 import {
   currentExpectedStatusName,
   currentOwnerSeen as currentOwnerSeenContext,
@@ -119,6 +124,19 @@ const completedRateLimitWriteIdsByQueue = new WeakMap<
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
+
+const hasConsoleCreateConfirmationReads = <T extends object>(
+  target: T,
+): target is T & ConsoleCreateConfirmationRepository =>
+  [
+    'searchIssue',
+    'getIssueByUrl',
+    'getIssueOrPullRequestComments',
+    'listPullRequestReviewComments',
+  ].every((method) => {
+    const value: unknown = Reflect.get(target, method);
+    return value === undefined || typeof value === 'function';
+  });
 
 const stringOrNull = (value: unknown): string | null =>
   typeof value === 'string' ? value : null;
@@ -509,7 +527,33 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
       };
       return (...args: unknown[]) =>
         hasConsoleWriteJournal()
-          ? recordConsoleWrite(property, args, () => write(...args))
+          ? recordConsoleWrite(
+              property,
+              args,
+              () => write(...args),
+              CREATE_METHODS.has(property)
+                ? (attempt: ConsoleAttemptedWrite) => {
+                    if (!hasConsoleCreateConfirmationReads(target)) {
+                      throw new Error(
+                        `${property} confirmation reads are unavailable`,
+                      );
+                    }
+                    return findAcceptedConsoleCreate(
+                      {
+                        id: `${property}:${attempt.attemptedAt}`,
+                        tokenKey: params.tokenKey,
+                        method: property,
+                        args,
+                        enqueuedAt: attempt.attemptedAt,
+                        rateLimitResetAt: null,
+                        resendAttempts: 0,
+                        attemptedAt: attempt.attemptedAt,
+                      },
+                      () => target,
+                    );
+                  }
+                : undefined,
+            )
           : write(...args);
     },
   });

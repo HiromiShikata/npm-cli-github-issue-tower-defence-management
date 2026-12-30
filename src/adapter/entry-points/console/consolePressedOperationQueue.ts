@@ -16,6 +16,7 @@ import {
 import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import {
   runWithWriteJournal,
+  type ConsoleAttemptedWrite,
   type ConsoleCompletedWrite,
 } from '../../repositories/issue/consoleOperationWriteJournal';
 
@@ -30,6 +31,7 @@ type ConsolePressedOperation = {
   body: Record<string, unknown>;
   acceptedAt: string;
   completedWrites: ConsoleCompletedWrite[];
+  attemptedWrites: ConsoleAttemptedWrite[];
 };
 
 type ConsoleOperationDispatch = (
@@ -41,13 +43,17 @@ const dispatchWithJournal = (
   operation: ConsolePressedOperation,
   dispatch: ConsoleOperationDispatch,
   onRecorded: () => Promise<void>,
+  now: () => Date,
 ): Promise<ConsoleOperationResponse> =>
   runWithoutRateLimitWait(() =>
     runWithWriteJournal(
       {
         acceptedAt: operation.acceptedAt,
         completed: operation.completedWrites,
+        attempted: operation.attemptedWrites,
+        now,
         onRecorded,
+        onAttempted: () => onRecorded(),
       },
       () => dispatch(operation.requestPath, operation.body),
     ),
@@ -66,6 +72,12 @@ const isCompletedWrite = (value: unknown): value is ConsoleCompletedWrite =>
   typeof value.method === 'string' &&
   typeof value.argsJson === 'string';
 
+const isAttemptedWrite = (value: unknown): value is ConsoleAttemptedWrite =>
+  isRecord(value) &&
+  typeof value.method === 'string' &&
+  typeof value.argsJson === 'string' &&
+  typeof value.attemptedAt === 'string';
+
 const operationOf = (item: RateLimitQueuedWrite): ConsolePressedOperation => {
   const operation: unknown = item.args[0];
   if (
@@ -74,7 +86,10 @@ const operationOf = (item: RateLimitQueuedWrite): ConsolePressedOperation => {
     !isRecord(operation.body) ||
     typeof operation.acceptedAt !== 'string' ||
     !Array.isArray(operation.completedWrites) ||
-    !operation.completedWrites.every(isCompletedWrite)
+    !operation.completedWrites.every(isCompletedWrite) ||
+    (operation.attemptedWrites !== undefined &&
+      (!Array.isArray(operation.attemptedWrites) ||
+        !operation.attemptedWrites.every(isAttemptedWrite)))
   ) {
     throw new Error(`Invalid pressed operation: ${item.id}`);
   }
@@ -83,6 +98,7 @@ const operationOf = (item: RateLimitQueuedWrite): ConsolePressedOperation => {
     body: operation.body,
     acceptedAt: operation.acceptedAt,
     completedWrites: operation.completedWrites,
+    attemptedWrites: operation.attemptedWrites ?? [],
   };
 };
 
@@ -115,6 +131,7 @@ export const createConsolePressedOperationQueue = (params: {
       body,
       acceptedAt: params.now().toISOString(),
       completedWrites: [],
+      attemptedWrites: [],
     };
     const enqueueFailure = (error: unknown): void => {
       if (!isGitHubRateLimitError(error) && !isAcceptedOperation(body)) {
@@ -141,6 +158,7 @@ export const createConsolePressedOperationQueue = (params: {
         operation,
         params.dispatch,
         () => Promise.resolve(),
+        params.now,
       );
       if (response.statusCode >= 500 && isAcceptedOperation(body)) {
         enqueueFailure(
@@ -170,6 +188,7 @@ export const createConsolePressedOperationQueue = (params: {
             operationOf(entry),
             params.dispatch,
             async () => params.queue.update(entry),
+            params.now,
           );
           await response.backgroundTask;
           if (
