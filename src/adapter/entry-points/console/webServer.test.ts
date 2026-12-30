@@ -3165,7 +3165,7 @@ describe('webServer new routes integration', () => {
     }
   });
 
-  it('returns 502 with the error message and does not report /api/createworkflowissue GraphqlRateLimitError', async () => {
+  it('queues workflow issue creation without reporting a GraphQL rate limit', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const issueRepository = mock<IssueRepository>();
     const operationError = new GraphqlRateLimitError(
@@ -3176,7 +3176,7 @@ describe('webServer new routes integration', () => {
     const server = await startWebServer({
       accessToken: testToken,
       uiDistDir: path.join(tmpDir, 'ui-dist'),
-      consoleDataOutputDir: null,
+      consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
@@ -3187,16 +3187,32 @@ describe('webServer new routes integration', () => {
       port: 0,
     });
     try {
+      const body = { nameWithOwner: 'o/r', title: 'New workflow issue' };
       const response = await request(
         server,
         'POST',
         `/api/createworkflowissue?k=${testToken}`,
-        { nameWithOwner: 'o/r', title: 'New workflow issue' },
+        body,
       );
-      expect(response.statusCode).toBe(502);
-      expect(JSON.parse(response.body)).toEqual({
-        error: operationError.message,
-      });
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ ok: true, queued: true });
+      expect(
+        JSON.parse(
+          fs.readFileSync(
+            path.join(tmpDir, 'pressed-operation-queue.json'),
+            'utf8',
+          ),
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          args: [
+            expect.objectContaining({
+              requestPath: '/api/createworkflowissue',
+              body,
+            }),
+          ],
+        }),
+      ]);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(consoleErrorReporter).not.toHaveBeenCalled();
     } finally {
@@ -3205,7 +3221,7 @@ describe('webServer new routes integration', () => {
     }
   });
 
-  it('returns 502 with rateLimitResetAt in the body and does not call consoleErrorReporter when /api/createworkflowissue fails with GitHubRateLimitError', async () => {
+  it('queues workflow issue creation without reporting a GitHub rate limit', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const issueRepository = mock<IssueRepository>();
     const rateLimitResetAt = '2026-01-01T01:00:00.000Z';
@@ -3218,7 +3234,7 @@ describe('webServer new routes integration', () => {
     const server = await startWebServer({
       accessToken: testToken,
       uiDistDir: path.join(tmpDir, 'ui-dist'),
-      consoleDataOutputDir: null,
+      consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
@@ -3229,16 +3245,33 @@ describe('webServer new routes integration', () => {
       port: 0,
     });
     try {
+      const body = { nameWithOwner: 'o/r', title: 'New workflow issue' };
       const response = await request(
         server,
         'POST',
         `/api/createworkflowissue?k=${testToken}`,
-        { nameWithOwner: 'o/r', title: 'New workflow issue' },
+        body,
       );
-      expect(response.statusCode).toBe(502);
-      expect(JSON.parse(response.body)).toMatchObject({
-        rateLimitResetAt,
-      });
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ ok: true, queued: true });
+      expect(
+        JSON.parse(
+          fs.readFileSync(
+            path.join(tmpDir, 'pressed-operation-queue.json'),
+            'utf8',
+          ),
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          rateLimitResetAt,
+          args: [
+            expect.objectContaining({
+              requestPath: '/api/createworkflowissue',
+              body,
+            }),
+          ],
+        }),
+      ]);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(consoleErrorReporter).not.toHaveBeenCalled();
     } finally {
@@ -3341,7 +3374,7 @@ describe('webServer new routes integration', () => {
     }
   });
 
-  it('returns 502 with the error message and does not report a dispatched GraphqlRateLimitError', async () => {
+  it('queues a review without reporting a GraphQL rate limit', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const issueRepository = mock<IssueRepository>();
     issueRepository.get.mockResolvedValue({
@@ -3399,7 +3432,7 @@ describe('webServer new routes integration', () => {
     const server = await startWebServer({
       accessToken: testToken,
       uiDistDir: path.join(tmpDir, 'ui-dist'),
-      consoleDataOutputDir: null,
+      consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
@@ -3412,21 +3445,32 @@ describe('webServer new routes integration', () => {
       port: 0,
     });
     try {
+      const body = {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_op',
+      };
       const response = await request(
         server,
         'POST',
         `/api/review?k=${testToken}`,
-        {
-          pjcode: 'acme',
-          action: 'approve_and_merge',
-          prUrl: 'https://github.com/o/r/pull/1',
-          projectItemId: 'PVTI_op',
-        },
+        body,
       );
-      expect(response.statusCode).toBe(502);
-      expect(JSON.parse(response.body)).toEqual({
-        error: operationError.message,
-      });
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ ok: true, queued: true });
+      expect(
+        JSON.parse(
+          fs.readFileSync(
+            path.join(tmpDir, 'pressed-operation-queue.json'),
+            'utf8',
+          ),
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          args: [expect.objectContaining({ requestPath: '/api/review', body })],
+        }),
+      ]);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(consoleErrorReporter).not.toHaveBeenCalled();
     } finally {
@@ -3435,7 +3479,7 @@ describe('webServer new routes integration', () => {
     }
   });
 
-  it('returns 502 with rateLimitResetAt in the body and does not call consoleErrorReporter when a dispatched operation rejects with GitHubRateLimitError', async () => {
+  it('queues a review without reporting a GitHub rate limit', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const issueRepository = mock<IssueRepository>();
     issueRepository.get.mockResolvedValue({
@@ -3495,7 +3539,7 @@ describe('webServer new routes integration', () => {
     const server = await startWebServer({
       accessToken: testToken,
       uiDistDir: path.join(tmpDir, 'ui-dist'),
-      consoleDataOutputDir: null,
+      consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
@@ -3508,21 +3552,33 @@ describe('webServer new routes integration', () => {
       port: 0,
     });
     try {
+      const body = {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_op',
+      };
       const response = await request(
         server,
         'POST',
         `/api/review?k=${testToken}`,
-        {
-          pjcode: 'acme',
-          action: 'approve_and_merge',
-          prUrl: 'https://github.com/o/r/pull/1',
-          projectItemId: 'PVTI_op',
-        },
+        body,
       );
-      expect(response.statusCode).toBe(502);
-      expect(JSON.parse(response.body)).toMatchObject({
-        rateLimitResetAt,
-      });
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body)).toEqual({ ok: true, queued: true });
+      expect(
+        JSON.parse(
+          fs.readFileSync(
+            path.join(tmpDir, 'pressed-operation-queue.json'),
+            'utf8',
+          ),
+        ),
+      ).toEqual([
+        expect.objectContaining({
+          rateLimitResetAt,
+          args: [expect.objectContaining({ requestPath: '/api/review', body })],
+        }),
+      ]);
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(consoleErrorReporter).not.toHaveBeenCalled();
     } finally {

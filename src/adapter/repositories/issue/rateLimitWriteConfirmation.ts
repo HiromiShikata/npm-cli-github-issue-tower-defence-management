@@ -1,6 +1,21 @@
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { RateLimitQueuedWrite } from './rateLimitWriteQueue';
 
+export type ConsoleCreateConfirmationRepository = Partial<
+  Pick<
+    IssueRepository,
+    | 'searchIssue'
+    | 'getIssueByUrl'
+    | 'getIssueOrPullRequestComments'
+    | 'listPullRequestReviewComments'
+  >
+>;
+
+export type ConfirmedConsoleCreate = {
+  accepted: true;
+  result: unknown;
+};
+
 export const isCreatedAtOrAfterAttempt = (
   createdAt: string,
   attemptedAt: string,
@@ -18,11 +33,13 @@ const isQueuedWriteRecord = (
 ): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
 
-export const confirmAcceptedConsoleCreate = async (
+export const findAcceptedConsoleCreate = async (
   item: RateLimitQueuedWrite,
-  resolveIssueRepository: (tokenKey: string) => IssueRepository,
-): Promise<boolean> => {
-  if (item.attemptedAt === undefined) return false;
+  resolveIssueRepository: (
+    tokenKey: string,
+  ) => ConsoleCreateConfirmationRepository,
+): Promise<ConfirmedConsoleCreate | null> => {
+  if (item.attemptedAt === undefined) return null;
   const attemptedAt = item.attemptedAt;
   const attemptedAtMs = Date.parse(attemptedAt);
   if (!Number.isFinite(attemptedAtMs)) {
@@ -30,6 +47,12 @@ export const confirmAcceptedConsoleCreate = async (
   }
   const repository = resolveIssueRepository(item.tokenKey);
   if (item.method === 'createNewIssue') {
+    if (
+      repository.searchIssue === undefined ||
+      repository.getIssueByUrl === undefined
+    ) {
+      throw new Error('createNewIssue confirmation reads are unavailable');
+    }
     const owner = item.args[0];
     const repo = item.args[1];
     const title = item.args[2];
@@ -58,21 +81,25 @@ export const confirmAcceptedConsoleCreate = async (
         issue.title === title &&
         isCreatedAtOrAfterAttempt(issue.createdAt.toISOString(), attemptedAt)
       ) {
-        return true;
+        return { accepted: true, result: issue.number };
       }
     }
-    return false;
+    return null;
   }
   const issueUrl =
-    item.method === 'createComment'
-      ? isQueuedWriteRecord(item.args[0]) &&
-        typeof item.args[0].url === 'string'
+    item.method === 'createComment' && isQueuedWriteRecord(item.args[0])
+      ? typeof item.args[0].url === 'string'
         ? item.args[0].url
         : null
       : typeof item.args[0] === 'string'
         ? item.args[0]
         : null;
   if (item.method === 'createPullRequestReviewComment') {
+    if (repository.listPullRequestReviewComments === undefined) {
+      throw new Error(
+        'createPullRequestReviewComment confirmation reads are unavailable',
+      );
+    }
     const [pullRequestUrl, path, line, side, commentBody] = item.args;
     if (
       typeof pullRequestUrl !== 'string' ||
@@ -85,23 +112,43 @@ export const confirmAcceptedConsoleCreate = async (
     }
     const comments =
       await repository.listPullRequestReviewComments(pullRequestUrl);
-    return comments.some(
-      (comment) =>
-        comment.path === path &&
-        comment.line === line &&
-        comment.side === side &&
-        comment.body === commentBody &&
-        isCreatedAtOrAfterAttempt(comment.createdAt.toISOString(), attemptedAt),
+    const comment = comments.find(
+      (candidate) =>
+        candidate.path === path &&
+        candidate.line === line &&
+        candidate.side === side &&
+        candidate.body === commentBody &&
+        isCreatedAtOrAfterAttempt(
+          candidate.createdAt.toISOString(),
+          attemptedAt,
+        ),
     );
+    return comment === undefined ? null : { accepted: true, result: undefined };
+  }
+  if (repository.getIssueOrPullRequestComments === undefined) {
+    throw new Error(`${item.method} confirmation reads are unavailable`);
   }
   const commentBody = item.args[1];
   if (issueUrl === null || typeof commentBody !== 'string') {
     throw new Error(`queued ${item.method} has invalid arguments`);
   }
   const comments = await repository.getIssueOrPullRequestComments(issueUrl);
-  return comments.some(
-    (comment) =>
-      comment.body === commentBody &&
-      isCreatedAtOrAfterAttempt(comment.createdAt.toISOString(), attemptedAt),
+  const comment = comments.find(
+    (candidate) =>
+      candidate.body === commentBody &&
+      isCreatedAtOrAfterAttempt(candidate.createdAt.toISOString(), attemptedAt),
   );
+  if (comment === undefined) return null;
+  return {
+    accepted: true,
+    result: item.method === 'createCommentByUrl' ? comment : undefined,
+  };
 };
+
+export const confirmAcceptedConsoleCreate = async (
+  item: RateLimitQueuedWrite,
+  resolveIssueRepository: (
+    tokenKey: string,
+  ) => ConsoleCreateConfirmationRepository,
+): Promise<boolean> =>
+  (await findAcceptedConsoleCreate(item, resolveIssueRepository)) !== null;

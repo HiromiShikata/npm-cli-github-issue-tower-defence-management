@@ -8,6 +8,7 @@ import type { Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { createFileRateLimitWriteQueue } from '../../repositories/issue/rateLimitWriteQueue';
 import { startWebServer, stopWebServer } from './webServer';
 
 const token = 'console-action-status-latency-test-token';
@@ -405,16 +406,18 @@ describe('console action status latency HTTP contract', () => {
     }
   }, 15000);
 
-  it('reports the same rate-limit failure through actionstatus after early acceptance', async () => {
+  it('reports a queued result through actionstatus after early acceptance', async () => {
     const rateLimitResetAt = '2026-12-28T12:00:00.000Z';
     const rateLimitError = new GitHubRateLimitError(
       'HTTP 403 GitHub API rate limit exceeded',
       rateLimitResetAt,
     );
     issueRepository.closeIssueByUrl.mockRejectedValue(rateLimitError);
-    const server = await startWebServer(
-      options(dataDir, issueRepository, projectRepository),
-    );
+    const consoleErrorReporter = jest.fn(async () => {});
+    const server = await startWebServer({
+      ...options(dataDir, issueRepository, projectRepository),
+      consoleErrorReporter,
+    });
     servers.add(server);
     try {
       const body = {
@@ -423,42 +426,55 @@ describe('console action status latency HTTP contract', () => {
         issueUrl: 'https://github.com/acme/repo/issues/1',
         projectItemId: 'item-1',
       };
-      await request(server, '/api/triage', {
+      const acceptedBody = {
         ...body,
         actionId: 'accepted-rate-limit',
         acceptsInProgress: true,
+      };
+      expect(await request(server, '/api/triage', acceptedBody)).toEqual({
+        statusCode: 200,
+        body: {
+          ok: true,
+          state: 'in_progress',
+          actionId: acceptedBody.actionId,
+        },
       });
       let status: Awaited<ReturnType<typeof request>> | undefined;
       for (let attempt = 0; attempt < 40; attempt += 1) {
         status = await request(server, '/api/actionstatus', {
           actionId: 'accepted-rate-limit',
         });
-        if (status.body.state === 'failed') break;
+        if (status.body.state === 'completed') break;
         await new Promise<void>((resolve) => setTimeout(resolve, 10));
       }
-      const direct = await request(server, '/api/triage', {
-        ...body,
-        actionId: 'direct-rate-limit',
-      });
-      expect(direct.body).toMatchObject({
-        statusCode: 429,
-        rateLimitResetAt,
+      const directBody = { ...body, actionId: 'direct-rate-limit' };
+      const direct = await request(server, '/api/triage', directBody);
+      expect(direct).toEqual({
+        statusCode: 200,
+        body: { ok: true, queued: true },
       });
       expect(status).toEqual({
         statusCode: 200,
         body: {
           ok: true,
-          state: 'failed',
-          statusCode: direct.body.statusCode,
-          error: direct.body.error,
-          rateLimitResetAt: direct.body.rateLimitResetAt,
-          result: {
-            error: 'HTTP 403 GitHub API rate limit exceeded',
-            rateLimitResetAt,
-            statusCode: 429,
-          },
+          state: 'completed',
+          statusCode: direct.statusCode,
+          result: direct.body,
         },
       });
+      const entries = createFileRateLimitWriteQueue(
+        path.join(dataDir, 'pressed-operation-queue.json'),
+      ).list();
+      expect(entries).toHaveLength(2);
+      expect(entries.map((entry) => entry.rateLimitResetAt)).toEqual([
+        rateLimitResetAt,
+        rateLimitResetAt,
+      ]);
+      expect(entries.map((entry) => entry.args[0])).toMatchObject([
+        { requestPath: '/api/triage', body: acceptedBody },
+        { requestPath: '/api/triage', body: directBody },
+      ]);
+      expect(consoleErrorReporter).not.toHaveBeenCalled();
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }

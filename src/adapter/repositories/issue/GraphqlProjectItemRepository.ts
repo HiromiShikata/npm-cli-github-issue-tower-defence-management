@@ -1,3 +1,4 @@
+import { isRateLimitWaitAllowed } from './githubRateLimitWaitPolicy';
 import { HTTPError } from 'ky';
 import { BaseGitHubRepository } from '../BaseGitHubRepository';
 import { postGithubGraphqlJson } from '../githubGraphqlClient';
@@ -425,6 +426,7 @@ export const callWithRateLimitRetry = async <T>(
     } catch (error) {
       if (
         !isRetryableRateLimitError(error) ||
+        !isRateLimitWaitAllowed() ||
         attempt >= RATE_LIMIT_MAX_RETRIES
       ) {
         throw error;

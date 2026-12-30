@@ -1,3 +1,7 @@
+import {
+  isRateLimitWaitAllowed,
+  rateLimitWaitKyOptions,
+} from './githubRateLimitWaitPolicy';
 import path from 'node:path';
 import ky, { HTTPError, KyResponse } from 'ky';
 import {
@@ -26,6 +30,7 @@ import {
   computeRateLimitResetIso,
   computeSecondaryRateLimitBackoffMs,
   fetchWithGitHubRateLimitRetry,
+  rateLimitResponseResetAt,
   GitHubAppReadRefusedError,
   GitHubRateLimitError,
   hasRateLimitSignals,
@@ -575,6 +580,7 @@ export class RestIssueRepository
       await ky.put(
         `https://api.github.com/repos/${issue.org}/${issue.repo}/issues/${issue.number}/labels`,
         {
+          ...rateLimitWaitKyOptions(),
           json: { labels },
           headers: {
             Authorization: `token ${this.ghToken}`,
@@ -595,6 +601,7 @@ export class RestIssueRepository
       await ky.delete(
         `https://api.github.com/repos/${issue.org}/${issue.repo}/issues/${issue.number}/labels/${encodeURIComponent(label)}`,
         {
+          ...rateLimitWaitKyOptions(),
           headers: {
             Authorization: `token ${this.ghToken}`,
             Accept: 'application/vnd.github.v3+json',
@@ -622,6 +629,7 @@ export class RestIssueRepository
         return ky.get(
           `https://api.github.com/repos/${org}/${repo}/labels/${encodeURIComponent(labelName)}`,
           {
+            ...rateLimitWaitKyOptions(),
             headers: {
               Authorization: `token ${token}`,
               Accept: 'application/vnd.github.v3+json',
@@ -795,6 +803,7 @@ export class RestIssueRepository
       const response = await ky.get(
         `https://api.github.com/repos/${encodeURIComponent(params.owner)}/${encodeURIComponent(params.repositoryName)}/issues`,
         {
+          ...rateLimitWaitKyOptions(),
           searchParams: {
             labels: params.label,
             state: params.state,
@@ -879,6 +888,7 @@ export class RestIssueRepository
         const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}/comments?per_page=${ISSUE_COMMENTS_PER_PAGE}&page=${pageNumber}`;
         return this.withReadToken('core', async (token) => {
           const response = await ky.get(commentsUrl, {
+            ...rateLimitWaitKyOptions(),
             headers: {
               Authorization: `token ${token}`,
               ...(storedPage?.etag ? { 'If-None-Match': storedPage.etag } : {}),
@@ -924,6 +934,20 @@ export class RestIssueRepository
     response: KyResponse,
   ): Promise<StoredIssueCommentPage> => {
     if (!response.ok) {
+      if (
+        !isRateLimitWaitAllowed() &&
+        (response.status === 429 ||
+          hasRateLimitSignals(
+            response.status,
+            response.headers,
+            await response.clone().text(),
+          ))
+      ) {
+        throw new GitHubRateLimitError(
+          `Failed to fetch comments for ${url}: HTTP ${response.status}`,
+          rateLimitResponseResetAt(response.headers, Date.now()),
+        );
+      }
       throw new Error(
         `Failed to fetch comments for ${url}: HTTP ${response.status}`,
       );

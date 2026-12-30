@@ -14,6 +14,7 @@ import type {
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
 import {
   buildReadIssueRepositoryResolver,
   createReadOnlyTokenRotatingIssueRepository,
@@ -3707,5 +3708,33 @@ describe('read token order by remaining quota', () => {
     expect(
       fixture.repositoryForToken(lastToken).getIssueBodyByUrl.mock.calls,
     ).toEqual([[issueUrl]]);
+  });
+
+  it('moves to the next read token after a GraphQL rate-limit error', async () => {
+    const fixture = await buildResolverFixture(
+      ['token-first', 'token-second'],
+      new Map([
+        ['token-first', { core: 1, graphql: 1 }],
+        ['token-second', { core: 1, graphql: 1 }],
+      ]),
+    );
+    fixture
+      .repositoryForToken('token-first')
+      .getIssueByUrl.mockRejectedValue(
+        new GraphqlRateLimitError('GraphQL quota exhausted'),
+      );
+    fixture
+      .repositoryForToken('token-second')
+      .getIssueByUrl.mockResolvedValue(mock<Issue>());
+
+    await expect(
+      fixture.resolver(issueUrl).getIssueByUrl(issueUrl),
+    ).resolves.toBeDefined();
+    expect(
+      fixture.repositoryForToken('token-first').getIssueByUrl,
+    ).toHaveBeenCalledWith(issueUrl);
+    expect(
+      fixture.repositoryForToken('token-second').getIssueByUrl,
+    ).toHaveBeenCalledWith(issueUrl);
   });
 });

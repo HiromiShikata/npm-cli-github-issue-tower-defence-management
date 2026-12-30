@@ -594,6 +594,71 @@ describe('resendQueuedRateLimitWrites', () => {
     expect(queue.list()).toEqual([]);
   });
 
+  it('retains shouldSend failures after five attempts and retries until written', async () => {
+    const queue = inMemoryQueue([
+      queuedWrite({ id: 'retained-guard-failure' }),
+    ]);
+    const createComment = jest.fn<Promise<void>, unknown[]>();
+    const shouldSend = jest
+      .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+      .mockRejectedValue(new Error('guard read failed'));
+    const params = {
+      queue,
+      resolveTarget: () => ({ postComment: createComment }),
+      shouldSend,
+      retainFailed: true,
+      now: () => NOW,
+      log: () => undefined,
+    };
+
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt += 1
+    ) {
+      await resendQueuedRateLimitWrites(params);
+    }
+
+    expect(queue.list()).toEqual([
+      queuedWrite({
+        id: 'retained-guard-failure',
+        resendAttempts: RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
+      }),
+    ]);
+    expect(createComment).not.toHaveBeenCalled();
+
+    await resendQueuedRateLimitWrites({
+      ...params,
+      shouldSend: jest.fn<Promise<boolean>, [RateLimitQueuedWrite]>(() =>
+        Promise.resolve(true),
+      ),
+    });
+
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it('retains unavailable targets when retainFailed is enabled', async () => {
+    const item = queuedWrite({ id: 'retained-unavailable-target' });
+    const queue = inMemoryQueue([item]);
+
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt += 1
+    ) {
+      await resendQueuedRateLimitWrites({
+        queue,
+        resolveTarget: () => undefined,
+        retainFailed: true,
+        now: () => NOW,
+        log: () => undefined,
+      });
+    }
+
+    expect(queue.list()).toEqual([item]);
+  });
+
   it('waits when shouldSend is rate limited without incrementing attempts', async () => {
     const queue = inMemoryQueue([
       queuedWrite({ id: 'first' }),
@@ -875,6 +940,50 @@ describe('resendQueuedRateLimitWrites restart confirmation', () => {
         /\[console-write-queue\].*failure.*confirmation unavailable/,
       ),
     );
+  });
+
+  it('does not post a comment twice when the first create stores it before throwing', async () => {
+    const item = queuedWrite({
+      id: 'create-comment-ambiguous-timeout',
+      method: 'createComment',
+      args: ['issue-1', 'Body'],
+    });
+    const queue = inMemoryQueue([item]);
+    const storedBodies: string[] = [];
+    const createComment = jest
+      .fn<Promise<void>, unknown[]>()
+      .mockImplementation(async (...args) => {
+        const body = args[1];
+        if (typeof body !== 'string') throw new Error('invalid body');
+        storedBodies.push(body);
+        throw new Error('request timed out after acceptance');
+      });
+    const confirmAcceptedBeforeRestart = jest
+      .fn<Promise<boolean>, [RateLimitQueuedWrite]>()
+      .mockImplementation(async (queuedItem) => {
+        const body = queuedItem.args[1];
+        return typeof body === 'string' && storedBodies.includes(body);
+      });
+    const params = {
+      queue,
+      resolveTarget: () => ({ createComment }),
+      now: () => NOW,
+      log: () => undefined,
+    };
+
+    await resendQueuedRateLimitWrites(params);
+    await resendQueuedRateLimitWrites({
+      ...params,
+      confirmAcceptedBeforeRestart,
+    });
+    await resendQueuedRateLimitWrites({
+      ...params,
+      confirmAcceptedBeforeRestart,
+    });
+
+    expect(createComment).toHaveBeenCalledTimes(1);
+    expect(confirmAcceptedBeforeRestart).toHaveBeenCalledTimes(1);
+    expect(queue.list()).toEqual([]);
   });
 
   it('does not confirm an updateStatus entry with attemptedAt', async () => {
