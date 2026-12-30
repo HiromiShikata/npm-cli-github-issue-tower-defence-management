@@ -366,7 +366,8 @@ const applyCreateTaskStatus = async (
   value: Extract<ConsoleOperationValue, { kind: 'CreateTaskStatus' }>,
 ): Promise<string> => {
   const isRepositoryConfigured = context.isRepositoryConfigured;
-  if (isRepositoryConfigured === undefined) throw new OperationNotApplicableError();
+  if (isRepositoryConfigured === undefined)
+    throw new OperationNotApplicableError();
   const parts = value.nameWithOwner.split('/');
   if (
     parts.length !== 2 ||

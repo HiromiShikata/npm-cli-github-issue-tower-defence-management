@@ -81,7 +81,9 @@ export const consoleOperationApply = (
       if (state.kind === 'unreadable')
         return { kind: 'retryable', reason: 'githubRequestFailed' };
       if (state.kind === 'applied')
-        return settleAppliedOperation(projectCode, operation, { kind: 'applied' });
+        return settleAppliedOperation(projectCode, operation, {
+          kind: 'applied',
+        });
     }
 
     const outcome = await dependencies.operationApplier.apply(

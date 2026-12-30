@@ -63,10 +63,11 @@ type ScreenDataWithDefaultNameWithOwner = ScreenData & {
   defaultNameWithOwner: string;
 };
 
-const makeScreenWithDefaultRepository = (): ScreenDataWithDefaultNameWithOwner => ({
-  ...makeScreen(),
-  defaultNameWithOwner: 'default-owner/default-repository',
-});
+const makeScreenWithDefaultRepository =
+  (): ScreenDataWithDefaultNameWithOwner => ({
+    ...makeScreen(),
+    defaultNameWithOwner: 'default-owner/default-repository',
+  });
 
 const renderView = async (
   onSubmit: (action: unknown) => Promise<boolean>,
@@ -124,13 +125,14 @@ describe('ProjectItemCommentCreateTask', () => {
   it('enqueues exactly one CreateTaskStatus with the repository and title, without changing the displayed comment before submit', async () => {
     const onSubmit = vi.fn(async () => true);
     const { container, root } = await renderView(onSubmit);
-    const displayedCommentBeforeSubmit = container.querySelector(
-      '.console-comment p',
-    )?.textContent;
+    const displayedCommentBeforeSubmit =
+      container.querySelector('.console-comment p')?.textContent;
     const displayedCommentCountBeforeSubmit = container.querySelector(
       '[data-v2-comment-panel="true"] h2',
     )?.textContent;
-    expect(displayedCommentBeforeSubmit).toBe('Please investigate this failure');
+    expect(displayedCommentBeforeSubmit).toBe(
+      'Please investigate this failure',
+    );
     expect(displayedCommentCountBeforeSubmit).toBe('Comments 1');
     const createTaskButton = container.querySelector<HTMLButtonElement>(
       '[data-action="CreateTaskStatus"]',

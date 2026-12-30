@@ -232,12 +232,20 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       ? async () => ({ kind: 'unknownProject' as const })
       : consoleChangeLogReadFullSnapshot(appendDependencies, 1000);
   const readDefaultNameWithOwner = (projectCode: string): string | null => {
-    if (input.v2.consoleDataOutputDir === undefined || input.v2.consoleDataOutputDir === null)
+    if (
+      input.v2.consoleDataOutputDir === undefined ||
+      input.v2.consoleDataOutputDir === null
+    )
       return null;
     try {
       const raw: unknown = JSON.parse(
         fs.readFileSync(
-          path.join(input.v2.consoleDataOutputDir, projectCode, 'stories', 'list.json'),
+          path.join(
+            input.v2.consoleDataOutputDir,
+            projectCode,
+            'stories',
+            'list.json',
+          ),
           'utf-8',
         ),
       );
@@ -260,7 +268,10 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
   const readFullSnapshotWithDefault = async (projectCode: string) => {
     const result = await readFullSnapshot(projectCode);
     return result.kind === 'snapshot'
-      ? { ...result, defaultNameWithOwner: readDefaultNameWithOwner(projectCode) }
+      ? {
+          ...result,
+          defaultNameWithOwner: readDefaultNameWithOwner(projectCode),
+        }
       : result;
   };
   const v2Handler = createHandler({
