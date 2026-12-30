@@ -95,7 +95,7 @@ describe('syncStatusLabelsOfProject list writing', () => {
       pjcode: 'example',
       project,
       issues: [preparationIssue, ownedIssue],
-      generatedAt: '2026-01-02T03:04:05Z',
+      generatedAt: '2026-01-02T03:04:05.678Z',
     });
     expect(orderedEffects.indexOf('lists')).toBeLessThan(
       orderedEffects.indexOf('status'),
@@ -130,7 +130,7 @@ describe('syncStatusLabelsOfProject list writing', () => {
       pjcode: 'example',
       project,
       issues: [refreshedIssue],
-      generatedAt: '2026-01-02T03:04:05Z',
+      generatedAt: '2026-01-02T03:04:05.678Z',
     });
     expect(repository.getAllIssues).toHaveBeenCalledTimes(1);
   });

@@ -475,21 +475,21 @@ describe('console owner move records used by console operations', () => {
 
   it.each([
     {
-      name: 'stops retrying a deferred move while the lock stays held',
-      releaseLock: false,
+      name: 'keeps retrying a deferred move until a long held lock is free',
+      releaseBeforeRetry: false,
       expectedMessage: 'Deferred a console list move for example:',
-      expectedMessageCount: 9,
+      expectedMessageCount: 13,
     },
     {
       name: 'logs a deferred move that fails after the lock is released',
-      releaseLock: true,
+      releaseBeforeRetry: true,
       expectedMessage:
         'Failed to apply a deferred console list move for example:',
       expectedMessageCount: 1,
     },
   ])(
     '$name',
-    async ({ releaseLock, expectedMessage, expectedMessageCount }) => {
+    async ({ releaseBeforeRetry, expectedMessage, expectedMessageCount }) => {
       jest.useRealTimers();
       jest.useFakeTimers({ doNotFake: ['Date'] });
       const nextProject = project();
@@ -521,11 +521,20 @@ describe('console owner move records used by console operations', () => {
           projectItemId: 'contended-item',
           statusName: 'Todo',
         });
-        if (releaseLock) {
+        if (releaseBeforeRetry) {
           fs.unlinkSync(lockPath);
           fs.mkdirSync(path.join(lockDirectory, '.owner-moves.jsonl'));
         }
         jest.advanceTimersByTime(60 * 1000);
+        if (!releaseBeforeRetry) {
+          fs.unlinkSync(lockPath);
+          jest.advanceTimersByTime(5000);
+          expect(
+            listConsoleOwnerMoves(outputDirectory, 'example').map(
+              (move) => move.projectItemId,
+            ),
+          ).toEqual(['contended-item']);
+        }
 
         expect(
           consoleError.mock.calls.filter(

@@ -610,28 +610,20 @@ const projectItemReference = (
 });
 
 const CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS = 5 * 1000;
-const CONSOLE_OWNER_LIST_MOVE_RETRY_LIMIT = 8;
 
 const applyConsoleOwnerListMove = (
   consoleDataOutputDir: string,
   pjcode: string,
   apply: () => void,
-  retryCount = 0,
 ): void => {
   try {
     withConsoleListsWriteLock(consoleDataOutputDir, pjcode, apply);
   } catch (error) {
     if (!(error instanceof ConsoleListsWriteLockUnavailableError)) throw error;
     console.error(`Deferred a console list move for ${pjcode}:`, error);
-    if (retryCount >= CONSOLE_OWNER_LIST_MOVE_RETRY_LIMIT) return;
     setTimeout(() => {
       try {
-        applyConsoleOwnerListMove(
-          consoleDataOutputDir,
-          pjcode,
-          apply,
-          retryCount + 1,
-        );
+        applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, apply);
       } catch (retryError) {
         console.error(
           `Failed to apply a deferred console list move for ${pjcode}:`,
