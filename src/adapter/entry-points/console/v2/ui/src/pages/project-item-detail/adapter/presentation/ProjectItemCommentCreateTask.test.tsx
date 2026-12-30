@@ -59,22 +59,24 @@ const makeScreen = (): ScreenData => ({
   },
 });
 
-const renderView = (
+const renderView = async (
   onSubmit: (action: unknown) => Promise<boolean>,
   notice: string | null = null,
 ) => {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
-  root.render(
-    <ProjectItemDetailView
-      screen={makeScreen()}
-      projectItemId="item"
-      foldSettings={{ oldestCount: 2, latestCount: 2 }}
-      onSubmit={onSubmit}
-      notice={notice}
-    />,
-  );
+  await act(async () => {
+    root.render(
+      <ProjectItemDetailView
+        screen={makeScreen()}
+        projectItemId="item"
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={onSubmit}
+        notice={notice}
+      />,
+    );
+  });
   return { container, root };
 };
 
@@ -91,7 +93,7 @@ describe('ProjectItemCommentCreateTask', () => {
 
   it('enqueues exactly one CreateTaskStatus with the repository and title, without changing the displayed comment before submit', async () => {
     const onSubmit = vi.fn(async () => true);
-    const { container, root } = renderView(onSubmit);
+    const { container, root } = await renderView(onSubmit);
     const displayedBeforeSubmit = container.textContent;
     const createTaskButton = container.querySelector<HTMLButtonElement>(
       '[data-action="CreateTaskStatus"]',
@@ -132,7 +134,7 @@ describe('ProjectItemCommentCreateTask', () => {
 
   it('shows the created issue URL after the server reports it for the operation', async () => {
     const onSubmit = vi.fn(async () => true);
-    const { container, root } = renderView(onSubmit, createdIssueUrl);
+    const { container, root } = await renderView(onSubmit, createdIssueUrl);
 
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
       createdIssueUrl,
@@ -145,7 +147,7 @@ describe('ProjectItemCommentCreateTask', () => {
       .fn<() => Promise<boolean>>()
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true);
-    const { container, root } = renderView(onSubmit);
+    const { container, root } = await renderView(onSubmit);
     const createTaskButton = container.querySelector<HTMLButtonElement>(
       '[data-action="CreateTaskStatus"]',
     );

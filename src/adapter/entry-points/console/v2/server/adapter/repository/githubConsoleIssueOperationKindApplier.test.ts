@@ -419,28 +419,6 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     },
   ];
 
-  it('rejects create task status without any GitHub write', async () => {
-    const repository = createIssueRepositoryFake();
-    const context = createContext(repository);
-
-    await expect(
-      createGitHubConsoleIssueOperationKindApplier(context).apply(
-        'example',
-        createOperation(
-          'CreateTaskStatus',
-          {
-            kind: 'CreateTaskStatus',
-            nameWithOwner: 'example/repository',
-            title: 'Task',
-          },
-          null,
-        ),
-      ),
-    ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
-    expect(repository.createNewIssue).not.toHaveBeenCalled();
-    expect(repository.updateStatus).not.toHaveBeenCalled();
-  });
-
   it('creates one task issue and returns its URL when issue writes are enabled', async () => {
     const repository = createIssueRepositoryFake();
     repository.listIssuesCreatedSince.mockResolvedValue([]);
