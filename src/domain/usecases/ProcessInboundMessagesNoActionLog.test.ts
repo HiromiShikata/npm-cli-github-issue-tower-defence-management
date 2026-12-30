@@ -36,7 +36,10 @@ const message = (messageId: string): InboundMessage => ({
 });
 
 type Scenario =
-  'gateIgnored' | 'gateRecorded' | 'triageRecordWithoutDestination';
+  | 'gateIgnored'
+  | 'gateRecorded'
+  | 'triageRecordWithoutDestination'
+  | 'triageIgnoreWithoutDestination';
 
 const makeUseCase = (scenario: Scenario, includeSkippedMessageLog = true) => {
   const processed = new Set<string>();
@@ -64,7 +67,12 @@ const makeUseCase = (scenario: Scenario, includeSkippedMessageLog = true) => {
   >(async () => ({
     rawText: JSON.stringify({
       judgements: [
-        { messageId: 'm1', category: 'record', candidateIssueUrl: null },
+        {
+          messageId: 'm1',
+          category:
+            scenario === 'triageIgnoreWithoutDestination' ? 'ignore' : 'record',
+          candidateIssueUrl: null,
+        },
       ],
     }),
     inputTokens: 1,
@@ -105,7 +113,8 @@ const makeUseCase = (scenario: Scenario, includeSkippedMessageLog = true) => {
     threadIdOfRfcMessageId: async () => null,
     errorSink: (error) => errors.push(error),
     ...(includeSkippedMessageLog ? { skippedMessageLog: { append } } : {}),
-    ...(scenario === 'triageRecordWithoutDestination'
+    ...(scenario === 'triageRecordWithoutDestination' ||
+    scenario === 'triageIgnoreWithoutDestination'
       ? {}
       : {
           workNeedGate: {
@@ -147,6 +156,10 @@ describe('ProcessInboundMessagesUseCase no-action skipped-message log', () => {
     [
       'triage record without destination with no gate',
       'triageRecordWithoutDestination',
+    ],
+    [
+      'triage ignore without destination with no gate',
+      'triageIgnoreWithoutDestination',
     ],
   ] as const)(
     'logs and processes %s without writing an issue',
