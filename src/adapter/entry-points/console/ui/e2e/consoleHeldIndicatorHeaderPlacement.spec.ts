@@ -259,7 +259,7 @@ const runHeaderPlacementScenario = async (
   );
 
   const indicatorBox = await requireBox(
-    page.locator('.console-offline-bar[data-state="held"]'),
+    page.locator('.console-offline-bar[data-state="failed"]'),
   );
   const bottomBox = await requireBox(page.locator('.console-tabbar-bottom'));
   expect(indicatorBox.y + indicatorBox.height).toBeLessThanOrEqual(bottomBox.y);
