@@ -122,7 +122,11 @@ describe('ProjectItemCommentCreateTask', () => {
     expect(title).not.toBeNull();
     if (title) {
       await act(async () => {
-        title.value = 'Task from comment';
+        const setValue = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        setValue?.call(title, 'Task from comment');
         title.dispatchEvent(new Event('input', { bubbles: true }));
       });
     }
