@@ -4542,7 +4542,7 @@ export const handleStoryColor = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() => handleStoryColorUnlocked(context, body));
+  enqueueStoryChange(context, body, 'color');
 
 export const handleIntmux = async (
   context: ConsoleOperationContext,
@@ -4661,6 +4661,275 @@ const applyStoryMove = (
         : adjustedTargetIndex + 1;
   reordered.splice(insertionIndex, 0, storyToMove);
   return { stories: reordered };
+};
+
+type StoryChangeKind =
+  'move' | 'add' | 'rename' | 'color' | 'description' | 'delete' | 'sort';
+
+type StoryChangeEntry = {
+  kind: StoryChangeKind;
+  body: Record<string, unknown>;
+  resolve: (response: ConsoleOperationResponse) => void;
+  reject: (error: unknown) => void;
+};
+
+type StoryChangeGroup = {
+  context: ConsoleOperationContext;
+  pjcode: string;
+  entries: StoryChangeEntry[];
+};
+
+let openStoryChangeGroup: StoryChangeGroup | null = null;
+
+const storyChangePjcode = (body: Record<string, unknown>): string | null =>
+  isNonEmptyString(body.pjcode) ? body.pjcode : null;
+
+const applyStoryChange = async (
+  entry: StoryChangeEntry,
+  stories: FieldOption[],
+): Promise<{
+  stories: FieldOption[];
+  error?: string;
+  deleted?: FieldOption;
+}> => {
+  const { body } = entry;
+  if (entry.kind === 'move') {
+    const move = readStoryMove(body);
+    if (isOperationResponse(move))
+      return {
+        stories,
+        error:
+          isRecord(move.body) && typeof move.body.error === 'string'
+            ? move.body.error
+            : 'invalid story move',
+      };
+    return applyStoryMove(stories, move);
+  }
+  if (entry.kind === 'add') {
+    if (!isNonEmptyString(body.storyName))
+      return { stories, error: 'storyName is required' };
+    const color = body.color === undefined ? 'RED' : body.color;
+    if (!isStoryColor(color))
+      return { stories, error: 'color must be one of the story colors' };
+    const next = [
+      ...stories.slice(0, Math.min(1, stories.length)),
+      { id: null, name: body.storyName, color, description: '' },
+      ...stories.slice(Math.min(1, stories.length)),
+    ];
+    return {
+      stories: next.map((story, index) => ({
+        ...story,
+        id: story.id ?? `new-option-${index}`,
+      })),
+    };
+  }
+  const storyOptionId = body.storyOptionId;
+  if (!isNonEmptyString(storyOptionId))
+    return { stories, error: 'storyOptionId is required' };
+  const index = stories.findIndex((story) => story.id === storyOptionId);
+  if (index < 0)
+    return {
+      stories,
+      error: `story option "${storyOptionId}" not found in project`,
+    };
+  if (entry.kind === 'rename') {
+    if (!isNonEmptyString(body.newName))
+      return { stories, error: 'newName is required' };
+    const newName = body.newName;
+    return {
+      stories: stories.map((story) =>
+        story.id === storyOptionId ? { ...story, name: newName } : story,
+      ),
+    };
+  }
+  if (entry.kind === 'color') {
+    if (!isStoryColor(body.newColor))
+      return {
+        stories,
+        error:
+          'newColor must be one of GRAY, BLUE, GREEN, YELLOW, ORANGE, RED, PINK, PURPLE',
+      };
+    const newColor = body.newColor;
+    return {
+      stories: stories.map((story) =>
+        story.id === storyOptionId ? { ...story, color: newColor } : story,
+      ),
+    };
+  }
+  if (entry.kind === 'description') {
+    if (typeof body.description !== 'string')
+      return { stories, error: 'description is required' };
+    const description = body.description;
+    return {
+      stories: stories.map((story) =>
+        story.id === storyOptionId ? { ...story, description } : story,
+      ),
+    };
+  }
+  if (entry.kind === 'delete') {
+    if (stories[index].id === 'workflow-story')
+      return { stories, error: 'cannot delete the workflow management story' };
+    return {
+      stories: stories.filter((story) => story.id !== storyOptionId),
+      deleted: stories[index],
+    };
+  }
+  return { stories: sortFieldOptionsByColor(stories) };
+};
+
+const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
+  const runningEntries = group.entries.slice();
+  const resolveAll = (response: ConsoleOperationResponse): void =>
+    runningEntries.forEach((entry) => entry.resolve(response));
+  try {
+    const bindings =
+      group.pjcode === '' && group.context.listProjectBindings != null
+        ? await group.context.listProjectBindings()
+        : [];
+    const pjcode = group.pjcode || bindings[0]?.pjcode || '';
+    const binding =
+      pjcode === '' ? null : await group.context.resolveProject(pjcode);
+    if (binding === null)
+      return resolveAll(
+        badRequest(`no project configured for pjcode "${pjcode}"`),
+      );
+    if (binding.project.story === null)
+      return resolveAll(badRequest('project does not have a story field'));
+    if (group.context.resolveProjectRepository === null)
+      return resolveAll(badGateway('project repository is not configured'));
+    const repository = group.context.resolveProjectRepository(
+      binding.project.url,
+    );
+    const fresh = requireFreshProjectWithStory(
+      await repository.getProject(binding.project.id),
+    );
+    if (isOperationResponse(fresh)) return resolveAll(fresh);
+    let stories = fresh.story.stories;
+    const results = new Map<
+      StoryChangeEntry,
+      { ok: boolean; error?: string; deleted?: FieldOption }
+    >();
+    for (const entry of runningEntries) {
+      const result = await applyStoryChange(entry, stories);
+      if (result.error === undefined) stories = result.stories;
+      results.set(
+        entry,
+        result.error === undefined
+          ? { ok: true, deleted: result.deleted }
+          : { ok: false, error: result.error },
+      );
+    }
+    const changed = stories.some(
+      (story, index) =>
+        story.id !== fresh.story.stories[index]?.id ||
+        JSON.stringify(story) !== JSON.stringify(fresh.story.stories[index]),
+    );
+    let response: ConsoleOperationResponse | null = null;
+    if (changed) {
+      const saved = await repository.updateStoryList(fresh, stories);
+      stories = saved;
+      response = await finishStoryWrite(
+        group.context,
+        pjcode,
+        binding.project,
+        stories,
+      );
+      if (
+        response.statusCode >= 400 ||
+        (isRecord(response.body) && response.body.ok === false)
+      ) {
+        response = {
+          statusCode: 200,
+          body: { ok: true, stories },
+          backgroundTask: response.backgroundTask,
+        };
+      }
+    }
+    const pendingEntries = group.entries.slice(runningEntries.length);
+    if (openStoryChangeGroup === group) openStoryChangeGroup = null;
+    if (pendingEntries.length > 0) {
+      await runStoryChangeGroup({
+        context: group.context,
+        pjcode,
+        entries: pendingEntries,
+      });
+    }
+    for (const entry of runningEntries) {
+      const result = results.get(entry);
+      if (result?.ok !== true) {
+        entry.resolve(badRequest(result?.error ?? 'story change failed'));
+        continue;
+      }
+      if (entry.kind === 'delete' && result.deleted !== undefined) {
+        const owner = extractProjectOwner(binding.project.url);
+        if (owner !== null) {
+          const issueRepository = group.context.resolveIssueRepository(
+            `https://github.com/${owner}/${owner}/issues/0`,
+          );
+          const issueMap =
+            (await issueRepository.getStoryObjectMap(binding.project)) ??
+            new Map();
+          const cleanup = handleDeletedStoryItemsInBackground(
+            group.context,
+            pjcode,
+            result.deleted,
+            binding.project,
+            fresh.story.fieldId,
+            issueRepository,
+            issueMap,
+          );
+          await cleanup.catch((error) =>
+            console.error('Background story cleanup failed:', error),
+          );
+        }
+      }
+      entry.resolve(
+        entry.kind === 'add'
+          ? {
+              statusCode: 200,
+              body: {
+                ok: true,
+                stories,
+                storyOptionId: stories.find(
+                  (story) => story.name === entry.body.storyName,
+                )?.id,
+              },
+            }
+          : (response ?? { statusCode: 200, body: { ok: true, stories } }),
+      );
+    }
+  } catch (error) {
+    if (openStoryChangeGroup === group) openStoryChangeGroup = null;
+    runningEntries.forEach((entry) => entry.reject(error));
+  }
+};
+
+const enqueueStoryChange = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+  kind: StoryChangeKind,
+): Promise<ConsoleOperationResponse> => {
+  const pjcode = storyChangePjcode(body) ?? '';
+  let resolve!: (response: ConsoleOperationResponse) => void;
+  let reject!: (error: unknown) => void;
+  const result = new Promise<ConsoleOperationResponse>(
+    (resolvePromise, rejectPromise) => {
+      resolve = resolvePromise;
+      reject = rejectPromise;
+    },
+  );
+  const entry = { kind, body, resolve, reject };
+  if (
+    openStoryChangeGroup !== null &&
+    (pjcode === '' || openStoryChangeGroup.pjcode === pjcode)
+  )
+    openStoryChangeGroup.entries.push(entry);
+  else {
+    const group = { context, pjcode, entries: [entry] };
+    openStoryChangeGroup = group;
+    void queueStoryWrite(() => runStoryChangeGroup(group));
+  }
+  return result;
 };
 
 const runStoryReorderGroup = async (
@@ -4783,16 +5052,8 @@ const enqueueStoryReorder = (
 export const handleReorderStory = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
-): Promise<ConsoleOperationResponse> => {
-  const pjcode = body.pjcode;
-  if (!isNonEmptyString(pjcode))
-    return Promise.resolve(badRequest('pjcode is required'));
-  const move = readStoryMove(body);
-  if (isOperationResponse(move)) return Promise.resolve(move);
-  return runConsoleOperationOnce(context, move.actionId, () =>
-    enqueueStoryReorder(context, pjcode, move),
-  ).then((response) => response ?? badGateway('operation failed'));
-};
+): Promise<ConsoleOperationResponse> =>
+  enqueueStoryChange(context, body, 'move');
 
 const handleSortStoriesByColorUnlocked = async (
   context: ConsoleOperationContext,
@@ -4833,9 +5094,7 @@ export const handleSortStoriesByColor = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() =>
-    handleSortStoriesByColorUnlocked(context, body),
-  );
+  enqueueStoryChange(context, body, 'sort');
 
 const handleStoryAddUnlocked = async (
   context: ConsoleOperationContext,
@@ -4886,7 +5145,7 @@ export const handleStoryAdd = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() => handleStoryAddUnlocked(context, body));
+  enqueueStoryChange(context, body, 'add');
 
 const GITHUB_ISSUE_OR_PULL_REQUEST_URL_PATTERN =
   /^https:\/\/github\.com\/[^/\s]+\/[^/\s]+\/(?:issues|pull)\/\d+$/;
@@ -5288,7 +5547,7 @@ export const handleDeleteStory = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() => handleDeleteStoryUnlocked(context, body));
+  enqueueStoryChange(context, body, 'delete');
 
 export const handleIssueRename = async (
   context: ConsoleOperationContext,
@@ -5526,7 +5785,7 @@ export const handleStoryRename = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() => handleStoryRenameUnlocked(context, body));
+  enqueueStoryChange(context, body, 'rename');
 
 const handleStoryUpdateDescriptionUnlocked = async (
   context: ConsoleOperationContext,
@@ -5576,9 +5835,17 @@ export const handleStoryUpdateDescription = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> =>
-  runStoryWriteExclusively(() =>
-    handleStoryUpdateDescriptionUnlocked(context, body),
-  );
+  enqueueStoryChange(context, body, 'description');
+
+void [
+  handleStoryColorUnlocked,
+  enqueueStoryReorder,
+  handleSortStoriesByColorUnlocked,
+  handleStoryAddUnlocked,
+  handleDeleteStoryUnlocked,
+  handleStoryRenameUnlocked,
+  handleStoryUpdateDescriptionUnlocked,
+];
 
 export const handleTimer = (
   context: ConsoleOperationContext,
