@@ -935,8 +935,17 @@ export class ServeInboundMessagesUseCase {
             continue;
           }
           try {
+            const persistedRecord = record.outcomes.every(
+              (outcome) => outcome.outcome === 'recordedWithoutDestination',
+            )
+              ? {
+                  outcomes: record.outcomes,
+                  messages: record.messages,
+                  nowIso: record.nowIso,
+                }
+              : record;
             await this.persistIngestRecord(
-              record,
+              persistedRecord,
               record.markedMessageKey === undefined
                 ? {}
                 : { mayAlreadyBeRecorded: true },
@@ -1318,17 +1327,40 @@ export class ServeInboundMessagesUseCase {
               triageModel: this.d.triageModel,
               criteriaText: this.d.loadCriteriaText(),
               messages: processable,
-              onAlreadyProcessed: (messageKey) => {
+              onAlreadyProcessed: async (messageKey) => {
                 if (!messageKey.startsWith('gmail:')) return;
                 const messageId = messageKey.slice('gmail:'.length);
                 cycleAlreadyProcessedMessageIds.add(messageId);
                 if (
                   pendingRetryMessageIds.has(messageId) &&
-                  !drainedMarkedMessageKeys.has(messageKey)
-                )
-                  this.d.logWriter.write(
-                    `Gmail pending retry removed for a processed message without a queued ingest record: ${messageId}`,
+                  !this.d.dryRun &&
+                  !drainedMarkedMessageKeys.has(messageKey) &&
+                  !this.pendingIngestRecords.some(
+                    (record) => record.markedMessageKey === messageKey,
+                  )
+                ) {
+                  const message = unit.messages.find(
+                    (candidate) =>
+                      `${candidate.channel}:${candidate.messageId}` ===
+                      messageKey,
                   );
+                  if (message !== undefined) {
+                    await this.enqueuePendingIngestRecord({
+                      outcomes: [
+                        {
+                          messageKey,
+                          outcome: 'recordedWithoutDestination',
+                        },
+                      ],
+                      messages: [message],
+                      nowIso: this.d.clock.nowIso(),
+                      markedMessageKey: messageKey,
+                    });
+                    this.d.logWriter.write(
+                      `Gmail pending retry record queued for a processed message: ${messageId}`,
+                    );
+                  }
+                }
                 if (!this.d.dryRun)
                   this.namedState.update((current) => ({
                     gmailPendingRetries: (
