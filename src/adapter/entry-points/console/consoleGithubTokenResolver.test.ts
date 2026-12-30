@@ -421,10 +421,12 @@ describe('withConsoleGithubTokenFallback', () => {
 
   it('sends a pressed reply exactly once with the second write token', async () => {
     const primaryWrite = jest
-      .fn()
+      .fn<Promise<unknown>, [string, string]>()
       .mockRejectedValue(new GitHubRateLimitError('Primary exhausted'));
     const sent = { id: 'sent-comment' };
-    const fallbackWrite = jest.fn().mockResolvedValue(sent);
+    const fallbackWrite = jest
+      .fn<Promise<unknown>, [string, string]>()
+      .mockResolvedValue(sent);
     const build = jest.fn(() => ({ createCommentByUrl: fallbackWrite }));
     const repository = withConsoleGithubTokenFallback(
       { createCommentByUrl: primaryWrite },
@@ -453,8 +455,12 @@ describe('withConsoleGithubTokenFallback', () => {
       'Fallback exhausted',
       '2030-01-01T00:01:00.000Z',
     );
-    const primaryWrite = jest.fn().mockRejectedValue(later);
-    const fallbackWrite = jest.fn().mockRejectedValue(earlier);
+    const primaryWrite = jest
+      .fn<Promise<unknown>, [string, string]>()
+      .mockRejectedValue(later);
+    const fallbackWrite = jest
+      .fn<Promise<unknown>, [string, string]>()
+      .mockRejectedValue(earlier);
     const repository = withConsoleGithubTokenFallback(
       { createCommentByUrl: primaryWrite },
       () => primaryToken,

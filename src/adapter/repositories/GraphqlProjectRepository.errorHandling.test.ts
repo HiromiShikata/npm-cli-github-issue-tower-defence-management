@@ -16,7 +16,7 @@ jest.mock('ky', () => ({
   __esModule: true,
 }));
 
-import { HTTPError, type NormalizedOptions } from 'ky';
+import { HTTPError } from 'ky';
 import { runWithoutRateLimitWait } from './issue/githubRateLimitWaitPolicy';
 import { GraphqlProjectRepository } from './GraphqlProjectRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
@@ -26,6 +26,23 @@ import { GitHubRateLimitError } from './issue/githubRateLimitRetry';
 const mockJsonResponse = <T>(data: T) => ({
   json: jest.fn().mockResolvedValue(data),
 });
+
+const makeFieldsForbiddenError = (
+  headers: Record<string, string> = {},
+): HTTPError => {
+  const normalizedOptions: ConstructorParameters<typeof HTTPError>[2] = {
+    method: 'get',
+    headers: new Headers(),
+    retry: {},
+    prefix: '',
+    context: {},
+  };
+  return new HTTPError(
+    new Response(null, { status: 403, headers }),
+    new Request('https://api.github.com/orgs/example/projectsV2/7/fields'),
+    normalizedOptions,
+  );
+};
 
 const minimalProject: Project = {
   id: 'test-project-id',
@@ -174,11 +191,7 @@ describe('GraphqlProjectRepository error handling', () => {
 
     it('retries a transient non-rate-limit 403 after three seconds in a pressed operation', async () => {
       jest.useFakeTimers();
-      const forbidden = new HTTPError(
-        new Response(null, { status: 403 }),
-        new Request('https://api.github.com/orgs/example/projectsV2/7/fields'),
-        {} as NormalizedOptions,
-      );
+      const forbidden = makeFieldsForbiddenError();
       mockGet
         .mockReturnValueOnce({ json: jest.fn().mockRejectedValue(forbidden) })
         .mockReturnValueOnce(mockJsonResponse(fieldsRestResponse));
@@ -200,14 +213,9 @@ describe('GraphqlProjectRepository error handling', () => {
 
     it('rethrows a rate-limit 403 without waiting or retrying in a pressed operation', async () => {
       jest.useFakeTimers();
-      const rateLimited = new HTTPError(
-        new Response(null, {
-          status: 403,
-          headers: { 'x-ratelimit-remaining': '0' },
-        }),
-        new Request('https://api.github.com/orgs/example/projectsV2/7/fields'),
-        {} as NormalizedOptions,
-      );
+      const rateLimited = makeFieldsForbiddenError({
+        'x-ratelimit-remaining': '0',
+      });
       mockGet.mockReturnValue({
         json: jest.fn().mockRejectedValue(rateLimited),
       });
