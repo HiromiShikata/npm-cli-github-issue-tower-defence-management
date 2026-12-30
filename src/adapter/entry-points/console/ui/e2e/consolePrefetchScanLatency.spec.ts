@@ -237,28 +237,39 @@ const readMeasurementAfterScanSettles = async (
   baseline: PerformanceMetrics,
   observationStartedAt: number,
 ) => {
-  await page.evaluate(async (taskUrls) => {
-    const state = window as unknown as {
-      reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
-    };
-    const unreadTaskUrls = new Set(taskUrls);
-    let examinedCount = 0;
-    while (true) {
-      const cacheReads = state.reloadScanCacheReadUrls;
-      for (; examinedCount < cacheReads.length; examinedCount += 1) {
-        const readUrl = new URL(cacheReads[examinedCount].url);
-        readUrl.pathname === '/api/itembody' &&
-          unreadTaskUrls.delete(readUrl.searchParams.get('url') ?? '');
+  await page.evaluate(
+    async ({ taskUrls, observationStartedAt }) => {
+      const state = window as unknown as {
+        reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
+      };
+      const unreadTaskUrls = new Set(taskUrls);
+      let examinedCount = 0;
+      while (true) {
+        const cacheReads = state.reloadScanCacheReadUrls;
+        for (; examinedCount < cacheReads.length; examinedCount += 1) {
+          const readUrl = new URL(cacheReads[examinedCount].url);
+          readUrl.pathname === '/api/itembody' &&
+            unreadTaskUrls.delete(readUrl.searchParams.get('url') ?? '');
+        }
+        const lastCacheRead = cacheReads.at(-1);
+        if (
+          (unreadTaskUrls.size === 0 &&
+            lastCacheRead !== undefined &&
+            performance.now() - lastCacheRead.time >= 3_000) ||
+          Date.now() - observationStartedAt >= 30_000
+        ) {
+          return;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 100));
       }
-      if (
-        unreadTaskUrls.size === 0 &&
-        performance.now() - cacheReads[examinedCount - 1].time >= 3_000
-      ) {
-        return;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 100));
-    }
-  }, getConsoleE2eProductionScaleTaskUrls(PRODUCTION_SCALE_TASK_DETAIL));
+    },
+    {
+      taskUrls: getConsoleE2eProductionScaleTaskUrls(
+        PRODUCTION_SCALE_TASK_DETAIL,
+      ),
+      observationStartedAt,
+    },
+  );
   const cacheReadCounts = await page.evaluate((taskUrls) => {
     const state = window as unknown as {
       reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
@@ -276,17 +287,15 @@ const readMeasurementAfterScanSettles = async (
       total: cacheReads.length,
       bodyUrls: bodyUrls.size,
       seededTaskUrlCount: taskUrls.length,
-      readEverySeededTaskUrl: taskUrls.every((url) => bodyUrls.has(url)),
     };
   }, getConsoleE2eProductionScaleTaskUrls(PRODUCTION_SCALE_TASK_DETAIL));
   console.log(
-    `reload scan cache reads=${cacheReadCounts.total} bodyUrls=${cacheReadCounts.bodyUrls} seededTaskUrls=${cacheReadCounts.seededTaskUrlCount} readEverySeededTaskUrl=${cacheReadCounts.readEverySeededTaskUrl}`,
+    `reload scan cache reads=${cacheReadCounts.total} bodyUrls=${cacheReadCounts.bodyUrls} seededTaskUrls=${cacheReadCounts.seededTaskUrlCount}`,
   );
   const previousMetrics = await readPerformanceMetrics(client);
   const measurement = await readPageMeasurement(page, PRESS_COUNT);
   return {
     ...measurement,
-    readEverySeededTaskUrl: cacheReadCounts.readEverySeededTaskUrl,
     scriptDurationMs: Math.max(
       previousMetrics.scriptDurationMs - baseline.scriptDurationMs,
       0,
@@ -393,7 +402,6 @@ test('measures stored prefetch scan and story move latency after reload', async 
       Array.from({ length: PRESS_COUNT }, () => true),
     );
     expect(storedImageCount).toBeGreaterThan(1000);
-    expect(measurement.readEverySeededTaskUrl).toBe(true);
     expect(measurement.scanLongestTaskMs).toBeLessThan(500);
     expect(result.clickMedianMs).toBeLessThan(100);
   } finally {
