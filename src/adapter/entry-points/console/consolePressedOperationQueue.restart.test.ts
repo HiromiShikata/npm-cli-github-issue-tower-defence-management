@@ -1,7 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createFileRateLimitWriteQueue } from '../../repositories/issue/rateLimitWriteQueue';
+import {
+  createFileRateLimitWriteQueue,
+  wrapWithRateLimitWriteQueue,
+} from '../../repositories/issue/rateLimitWriteQueue';
 import { recordConsoleWrite } from '../../repositories/issue/consoleOperationWriteJournal';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
@@ -326,4 +329,83 @@ describe('accepted operation restart recovery', () => {
       expect(writeCount).toBe(expectedWrites);
     },
   );
+  it('recovers interrupted closeIssueByUrl writes from current GitHub state', async () => {
+    const cases = [
+      { state: 'closed', expectedWrites: 0 },
+      { state: 'open', expectedWrites: 1 },
+    ];
+    const outcomes = [];
+    for (const testCase of cases) {
+      const queuePath = join(directory, `${testCase.state}.json`);
+      const queue = createFileRateLimitWriteQueue(queuePath);
+      const gate = deferred();
+      const enteredWrite = deferred();
+      const accepted = createConsolePressedOperationQueue({
+        queue,
+        now: () => now,
+        log: () => {},
+        dispatch: async () => ({
+          statusCode: 200,
+          body: { status: 'in_progress' },
+          backgroundTask: recordConsoleWrite(
+            'closeIssueByUrl',
+            [issueUrl, 'completed'],
+            async () => {
+              enteredWrite.release();
+              await gate.promise;
+            },
+          ).then(() => {}),
+        }),
+      });
+      const response = await accepted.run('/api/close', body);
+      await enteredWrite.promise;
+      try {
+        let state = testCase.state;
+        let writeCount = 0;
+        const github = {
+          closeIssueByUrl: async (_url: string, _reason: string) => {
+            writeCount += 1;
+            state = 'closed';
+          },
+          getIssueOrPullRequestState: async (_url: string) => ({ state }),
+        };
+        const wrapped = wrapWithRateLimitWriteQueue({
+          target: github,
+          methodNames: ['closeIssueByUrl'],
+          tokenKey: issueUrl,
+          queue: createFileRateLimitWriteQueue(join(directory, 'writes.json')),
+          now: () => now,
+          log: () => {},
+        });
+        const restarted = createConsolePressedOperationQueue({
+          queue: createFileRateLimitWriteQueue(queuePath),
+          now: () => new Date(now.getTime() + 120000),
+          log: () => {},
+          dispatch: async () => ({
+            statusCode: 200,
+            body: await wrapped.closeIssueByUrl(issueUrl, 'completed'),
+          }),
+        });
+        await restarted.resend();
+        outcomes.push({
+          initialState: testCase.state,
+          remaining: queue.list().length,
+          state,
+          writeCount,
+        });
+      } finally {
+        gate.release();
+        await response.backgroundTask;
+      }
+    }
+    expect(outcomes).toEqual(
+      cases.map((testCase) => ({
+        initialState: testCase.state,
+        remaining: 0,
+        state: 'closed',
+        writeCount: testCase.expectedWrites,
+      })),
+    );
+  });
+
 });
