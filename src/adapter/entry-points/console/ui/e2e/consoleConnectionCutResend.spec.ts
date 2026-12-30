@@ -79,7 +79,9 @@ const assertManualRetryAndNoFourthPost = async (
   const failedBar = page.locator('.console-offline-bar[data-state="failed"]');
   await expect(failedBar).toBeVisible({ timeout: FAILURE_SETTLE_TIMEOUT_MS });
   await failedBar.locator('.console-offline-bar-summary').click();
-  await expect(failedBar.getByRole('button', { name: /^Retry/ })).toBeVisible();
+  await expect(
+    failedBar.getByRole('button', { name: /^Retry #/ }),
+  ).toBeVisible();
   const postCount = requests.filter((request) => request.path === path).length;
   expect(postCount).toBe(3);
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
@@ -184,9 +186,26 @@ test.describe('connection cut action resend', () => {
         .poll(
           () =>
             requests.filter((request) => request.path === '/api/triage').length,
+          { timeout: FAILURE_SETTLE_TIMEOUT_MS },
+        )
+        .toBeGreaterThanOrEqual(1);
+      const firstTriagePostAt = requests.find(
+        (request) => request.path === '/api/triage',
+      )?.at;
+      expect(firstTriagePostAt).toBeDefined();
+      await expect
+        .poll(
+          () =>
+            requests.filter((request) => request.path === '/api/triage').length,
           { timeout: CONNECTION_RECOVERY_MAX_MS },
         )
         .toBe(3);
+      const triagePosts = requests.filter(
+        (request) => request.path === '/api/triage',
+      );
+      expect(
+        triagePosts[2].at - (firstTriagePostAt ?? triagePosts[0].at),
+      ).toBeLessThan(CONNECTION_RECOVERY_MAX_MS);
       statusRequestBetweenPosts(requests, '/api/triage');
       await assertManualRetryAndNoFourthPost(page, requests, '/api/triage');
     } finally {
