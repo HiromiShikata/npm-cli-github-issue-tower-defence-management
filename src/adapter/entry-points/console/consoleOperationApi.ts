@@ -5345,12 +5345,18 @@ export const handleIssueRename = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
+  const rateLimitedIssueUrls = new Set<string>();
+  const issue = await readIssueForWritePreRead(
+    issueRepository,
+    issueUrl,
+    rateLimitedIssueUrls,
+  );
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  const updateResult = await runWithOwnerSeen({ title: issue.title }, () =>
-    issueRepository.updateIssueTitle(issue, newTitle),
+  const updateResult = await runWithOwnerSeen(
+    { title: rateLimitedIssueUrls.has(issueUrl) ? null : issue.title },
+    () => issueRepository.updateIssueTitle(issue, newTitle),
   );
   return isQueuedRateLimitWriteResult(updateResult)
     ? { statusCode: 200, body: { ok: true, queued: true } }
@@ -5382,12 +5388,18 @@ export const handleIssueBodyUpdate = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
+  const rateLimitedIssueUrls = new Set<string>();
+  const issue = await readIssueForWritePreRead(
+    issueRepository,
+    issueUrl,
+    rateLimitedIssueUrls,
+  );
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  const updateResult = await runWithOwnerSeen({ body: issue.body }, () =>
-    issueRepository.updateIssueBody(issue, newBody),
+  const updateResult = await runWithOwnerSeen(
+    { body: rateLimitedIssueUrls.has(issueUrl) ? null : issue.body },
+    () => issueRepository.updateIssueBody(issue, newBody),
   );
   return isQueuedRateLimitWriteResult(updateResult)
     ? { statusCode: 200, body: { ok: true, queued: true } }
@@ -5715,7 +5727,11 @@ export const handleProjectMaxPreparingUpdate = async (
           : 'failed to update project README',
       );
     }
-    seenCount = projectSettingsReadCountOf(project.url) ?? null;
+    const requestedSeenCount = body.seenMaximumPreparingIssuesCount;
+    seenCount =
+      typeof requestedSeenCount === 'number'
+        ? requestedSeenCount
+        : (projectSettingsReadCountOf(project.url) ?? null);
   }
   try {
     const target =

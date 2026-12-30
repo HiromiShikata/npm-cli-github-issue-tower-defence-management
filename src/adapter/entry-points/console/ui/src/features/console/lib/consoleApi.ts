@@ -1905,6 +1905,8 @@ export const fetchProjectList = async (): Promise<ProjectListResponse> => {
 
 export const PROJECT_README_CONFIG_PATH = '/api/projectreadmeconfig';
 
+const projectSettingsReadCountByPjcode = new Map<string, number>();
+
 export const fetchProjectReadmeConfig = async (
   pjcode: string,
 ): Promise<{ maximumPreparingIssuesCount: number | null }> => {
@@ -1918,6 +1920,11 @@ export const fetchProjectReadmeConfig = async (
     isRecord(payload) && typeof payload.maximumPreparingIssuesCount === 'number'
       ? payload.maximumPreparingIssuesCount
       : null;
+  if (count === null) {
+    projectSettingsReadCountByPjcode.delete(pjcode);
+  } else {
+    projectSettingsReadCountByPjcode.set(pjcode, count);
+  }
   return { maximumPreparingIssuesCount: count };
 };
 
@@ -2020,15 +2027,21 @@ export const PROJECT_SETTINGS_OPERATION_PATH = '/api/projectsettings';
 export type ConsoleProjectSettingsRequest = {
   pjcode: string;
   maximumPreparingIssuesCount: number;
+  seenMaximumPreparingIssuesCount?: number;
 };
 
 export const postProjectMaxPreparingUpdate = async (
   request: ConsoleProjectSettingsRequest,
 ): Promise<void> => {
+  const seenCount = projectSettingsReadCountByPjcode.get(request.pjcode);
+  const requestBody =
+    seenCount === undefined
+      ? request
+      : { ...request, seenMaximumPreparingIssuesCount: seenCount };
   const response = await fetch(PROJECT_SETTINGS_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
+    body: JSON.stringify(requestBody),
   });
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));

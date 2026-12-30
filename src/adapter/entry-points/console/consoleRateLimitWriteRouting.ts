@@ -86,6 +86,7 @@ type LiveIssueFields = {
   storyOptions?: string[] | null;
   maxPreparingIssuesCount?: number | null;
   commentsChangedAt?: string | null;
+  issueUpdatedAt?: string | null;
 };
 
 export type ReplayField = Exclude<
@@ -439,6 +440,24 @@ export const createLiveIssueReplayGuard =
     }
     const field = replayFieldOfQueuedWrite(item);
     if (field === undefined) return true;
+    const unseenIssueField =
+      (field === 'title' || field === 'body') &&
+      item.ownerSeen?.[field] === null;
+    if (unseenIssueField) {
+      const live = await params.readLiveIssue(item.tokenKey, item);
+      const changedAt = live?.issueUpdatedAt ?? null;
+      if (
+        changedAt === null ||
+        new Date(changedAt).getTime() <= new Date(item.enqueuedAt).getTime()
+      ) {
+        return true;
+      }
+      throw await skippedWriteNoticeOf(
+        params,
+        item,
+        `The ${item.method} write queued because of the GitHub rate limit was not sent because the issue changed after the owner's action. Intended: ${JSON.stringify(item.args)}; owner's action time: ${item.enqueuedAt}.`,
+      );
+    }
     const operationSeenState =
       field === 'state'
         ? item.method === 'closeIssueByUrl' ||

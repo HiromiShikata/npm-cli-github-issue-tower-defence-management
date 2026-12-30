@@ -2160,6 +2160,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
                 status: issue.status,
                 title: issue.title,
                 body: issue.body,
+                issueUpdatedAt: issue.updatedAt?.toISOString() ?? null,
                 labels: issue.labels,
                 state: issue.state,
                 assignees: issue.assignees,
