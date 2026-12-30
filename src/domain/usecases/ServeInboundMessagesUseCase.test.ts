@@ -2306,6 +2306,7 @@ describe('ServeInboundMessagesUseCase', () => {
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
         new ProcessInboundMessagesUseCase({
+          skippedMessageLog: { append: jest.fn(async () => undefined) },
           triageRepository: { runTriage },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
@@ -2953,6 +2954,7 @@ describe('ServeInboundMessagesUseCase', () => {
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
         new ProcessInboundMessagesUseCase({
+          skippedMessageLog: { append: jest.fn(async () => undefined) },
           triageRepository: { runTriage },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
@@ -4482,6 +4484,7 @@ describe('ServeInboundMessagesUseCase', () => {
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
         new ProcessInboundMessagesUseCase({
+          skippedMessageLog: { append: jest.fn(async () => undefined) },
           triageRepository: { runTriage },
           taskRepository: {
             searchOpenTasksMentioning: jest.fn().mockResolvedValue([]),
@@ -4636,6 +4639,7 @@ describe('ServeInboundMessagesUseCase', () => {
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
         new ProcessInboundMessagesUseCase({
+          skippedMessageLog: { append: jest.fn(async () => undefined) },
           triageRepository: {
             runTriage: jest.fn(async ({ prompt }: { prompt: string }) => ({
               rawText: JSON.stringify({
@@ -4716,6 +4720,7 @@ describe('ServeInboundMessagesUseCase', () => {
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
         new ProcessInboundMessagesUseCase({
+          skippedMessageLog: { append: jest.fn(async () => undefined) },
           triageRepository: {
             runTriage: jest.fn(async ({ prompt }: { prompt: string }) => ({
               rawText: JSON.stringify({

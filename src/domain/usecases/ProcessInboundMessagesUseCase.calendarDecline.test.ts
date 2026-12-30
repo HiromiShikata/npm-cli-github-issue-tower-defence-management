@@ -182,8 +182,8 @@ const runBatch = async (
       config: { model: 'gate-model', skillsDirectoryPath: '/unused-skills' },
       readDutiesText: () => 'none: no work',
       decisionLog: { append: async () => undefined },
-      skippedMessageLog: { append: async () => undefined },
     },
+    skippedMessageLog: { append: async () => undefined },
   });
   const result = await useCase.execute({
     project,
@@ -282,7 +282,7 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
       candidates: [digestTask],
     });
 
-    expect(fakes.createTask).toHaveBeenCalledTimes(1);
+    expect(fakes.createTask).not.toHaveBeenCalled();
     expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
       digestTask.issueUrl,
       expect.any(String),
@@ -357,10 +357,7 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
       digest: digestTask,
     });
 
-    expect(fakes.commentOnTask).toHaveBeenCalledWith(
-      digestTask.issueUrl,
-      expect.any(String),
-    );
+    expect(fakes.commentOnTask).not.toHaveBeenCalled();
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
 
