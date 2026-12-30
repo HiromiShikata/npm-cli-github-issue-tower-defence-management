@@ -199,4 +199,94 @@ describe('prefetchAttachmentVideos partial range responses', () => {
       expect.any(Error),
     );
   });
+
+  it('gives up without storing data when a resumed response starts elsewhere', async () => {
+    const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    const requestStarts: number[] = [];
+    const stored: StoredVideo[] = [];
+    const fetchUrl: ConsoleMediaFetch = jest.fn(
+      async (
+        url: string,
+        _signal?: AbortSignal,
+        headers?: Record<string, string>,
+      ) => {
+        if (url.startsWith('/api/attachment-kind')) {
+          return attachmentKindResponse(url);
+        }
+        const requestedStart =
+          headers?.Range === undefined
+            ? 0
+            : Number(/^bytes=(\d+)-$/.exec(headers.Range)?.[1]);
+        requestStarts.push(requestedStart);
+        if (requestedStart === 0) {
+          let initialRead = false;
+          return {
+            ok: true,
+            status: 200,
+            headers: {
+              get: (name: string): string | null =>
+                name.toLowerCase() === 'content-length'
+                  ? String(content.byteLength)
+                  : 'video/mp4',
+            },
+            body: {
+              getReader: () => ({
+                read: async () => {
+                  if (initialRead) {
+                    const releaseMediaHold = gate.beginForegroundMedia();
+                    releaseMediaHold();
+                    throw abortError();
+                  }
+                  initialRead = true;
+                  return { done: false, value: content.slice(0, 1) };
+                },
+                cancel: async (): Promise<void> => undefined,
+              }),
+            },
+          } as unknown as Response;
+        }
+        let resumedRead = false;
+        return {
+          ok: true,
+          status: 206,
+          headers: {
+            get: (name: string): string | null => {
+              const key = name.toLowerCase();
+              if (key === 'content-type') return 'video/mp4';
+              if (key === 'content-range') {
+                return `bytes 2-${content.byteLength - 1}/${content.byteLength}`;
+              }
+              return null;
+            },
+          },
+          body: {
+            getReader: () => ({
+              read: async () => {
+                if (resumedRead) return { done: true, value: undefined };
+                resumedRead = true;
+                return { done: false, value: content.slice(1) };
+              },
+              cancel: async (): Promise<void> => undefined,
+            }),
+          },
+        } as unknown as Response;
+      },
+    );
+
+    await prefetchAttachmentVideos(itemUrl, [videoSource], fetchUrl, gate, {
+      storeAssembledVideo: async (_cacheKey, chunks, contentType) => {
+        stored.push({ chunks, contentType });
+      },
+    });
+
+    expect(requestStarts).toEqual([0, 1]);
+    expect(stored).toHaveLength(0);
+    expect(warn).toHaveBeenCalledWith(
+      'Failed to prefetch an attachment video:',
+      expect.any(Error),
+    );
+  });
 });
