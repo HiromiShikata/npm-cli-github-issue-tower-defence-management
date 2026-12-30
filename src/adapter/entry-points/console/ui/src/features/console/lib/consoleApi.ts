@@ -22,6 +22,7 @@ import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';
 export { CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS };
 
 export const SUBMIT_REQUEST_TIMEOUT_MS = 15_000;
+export const SUBMIT_HEDGE_DELAY_MS = 2_000;
 
 type ConsoleActionAcceptedListener = (actionId: string) => void;
 const consoleActionAcceptedListeners = new Set<ConsoleActionAcceptedListener>();
@@ -306,10 +307,15 @@ export class ConsoleOperationTimeoutError extends ConsoleNetworkError {
 }
 
 const inFlightConsoleOperationControllers = new Map<string, AbortController>();
+const inFlightConsoleOperationHedges = new Map<string, () => void>();
 
 export const abortInFlightConsoleOperations = (): void => {
   for (const controller of inFlightConsoleOperationControllers.values())
     controller.abort('foreground');
+};
+
+export const hedgeUnansweredConsoleOperations = (): void => {
+  for (const hedge of inFlightConsoleOperationHedges.values()) hedge();
 };
 
 export const isNetworkError = (error: unknown): boolean =>
@@ -1098,42 +1104,87 @@ const postConsoleOperationPayload = async (
     : undefined;
   if (actionId !== undefined && controller !== undefined)
     inFlightConsoleOperationControllers.set(actionId, controller);
-  let response: Response;
-  let responseReceived = false;
-  try {
-    response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
-      fetch(apiPath, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(requestBody),
-        ...(controller === undefined ? {} : { signal: controller.signal }),
-      }),
-    );
-    responseReceived = true;
-    const raw = await readOperationRawBody(response);
-    const payload = parseJsonRecord(raw);
-    if (!response.ok || payload === null || payload.ok === false) {
-      if (payload === null && raw.length === 0 && response.ok) {
-        JSON.parse(raw);
+  const sendRequest = async (): Promise<unknown> => {
+    let responseReceived = false;
+    try {
+      const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
+        () =>
+          fetch(apiPath, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(requestBody),
+            ...(controller === undefined ? {} : { signal: controller.signal }),
+          }),
+      );
+      responseReceived = true;
+      const raw = await readOperationRawBody(response);
+      const payload = parseJsonRecord(raw);
+      if (!response.ok || payload === null || payload.ok === false) {
+        if (payload === null && raw.length === 0 && response.ok) {
+          JSON.parse(raw);
+        }
+        throw new ConsoleOperationRejectedError(
+          operationErrorReasonFrom(raw, response.status),
+          payload !== null && typeof payload.commentPosted === 'boolean'
+            ? payload.commentPosted
+            : null,
+          response.status,
+          payload,
+        );
       }
-      throw new ConsoleOperationRejectedError(
-        operationErrorReasonFrom(raw, response.status),
-        payload !== null && typeof payload.commentPosted === 'boolean'
-          ? payload.commentPosted
-          : null,
-        response.status,
-        payload,
-      );
+      return payload;
+    } catch (cause: unknown) {
+      if (controller?.signal.aborted && !responseReceived)
+        throw new ConsoleOperationTimeoutError(
+          controller.signal.reason === 'foreground',
+        );
+      throw cause;
     }
-    return payload;
-  } catch (cause: unknown) {
-    if (controller?.signal.aborted && !responseReceived)
-      throw new ConsoleOperationTimeoutError(
-        controller.signal.reason === 'foreground',
-      );
-    throw cause;
+  };
+  if (actionId === undefined || controller === undefined) {
+    try {
+      return await sendRequest();
+    } finally {
+      if (timeout !== undefined) clearTimeout(timeout);
+    }
+  }
+  let secondStarted = false;
+  let failedRequestCount = 0;
+  let firstRequestError: unknown;
+  let resolveOutcome: (payload: unknown) => void = () => undefined;
+  let rejectOutcome: (cause: unknown) => void = () => undefined;
+  const outcome = new Promise<unknown>((resolve, reject) => {
+    resolveOutcome = resolve;
+    rejectOutcome = reject;
+  });
+  const startRequest = (): void => {
+    void sendRequest().then(
+      (payload) => resolveOutcome(payload),
+      (cause: unknown) => {
+        failedRequestCount += 1;
+        firstRequestError ??= cause;
+        if (secondStarted && failedRequestCount === 2)
+          rejectOutcome(firstRequestError);
+      },
+    );
+  };
+  const hedge = (): void => {
+    if (secondStarted) return;
+    secondStarted = true;
+    startRequest();
+  };
+  inFlightConsoleOperationHedges.set(actionId, hedge);
+  const hedgeTimer = setTimeout(() => {
+    if (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+      hedge();
+  }, SUBMIT_HEDGE_DELAY_MS);
+  try {
+    startRequest();
+    return await outcome;
   } finally {
+    clearTimeout(hedgeTimer);
     if (timeout !== undefined) clearTimeout(timeout);
+    inFlightConsoleOperationHedges.delete(actionId);
     if (
       actionId !== undefined &&
       controller !== undefined &&

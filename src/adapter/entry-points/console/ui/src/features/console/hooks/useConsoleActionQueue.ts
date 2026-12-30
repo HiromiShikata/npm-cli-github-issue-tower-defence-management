@@ -10,7 +10,6 @@ import {
   recordClientDiagnostic,
 } from '../lib/clientDiagnostics';
 import {
-  abortInFlightConsoleOperations,
   CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
@@ -68,6 +67,7 @@ import {
   subscribeConsoleActionDelivered,
   subscribeConsoleActionQueueChanged,
   whenConsoleActionQueueHydrated,
+  hedgeUnansweredDirectSends,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
 
@@ -308,8 +308,6 @@ export const useConsoleActionQueue = (
   const offlineJudgedRef = useRef(false);
   const reconnectedAtRef = useRef<number | null>(null);
   const replayRef = useRef<() => void>(() => undefined);
-  const hiddenDuringDirectSendRef = useRef(false);
-  const browserOfflineRef = useRef(false);
   const autoRetryRef = useRef<(trigger: FailedSubmitAutoRetryTrigger) => void>(
     () => undefined,
   );
@@ -1208,13 +1206,10 @@ export const useConsoleActionQueue = (
     };
     const onVisibilityChange = (): void => {
       if (document.visibilityState === 'hidden') {
-        hiddenDuringDirectSendRef.current = true;
         deliverPending();
       }
       if (document.visibilityState === 'visible') {
-        const wasHidden = hiddenDuringDirectSendRef.current;
-        hiddenDuringDirectSendRef.current = false;
-        if (wasHidden) abortInFlightConsoleOperations();
+        setTimeout(hedgeUnansweredDirectSends, 50);
         if (!connectivityRef.current.isOnline) {
           void connectivityRef.current.reportNetworkFailure();
           return;
@@ -1228,10 +1223,8 @@ export const useConsoleActionQueue = (
       }
     };
     const onWindowOnline = (): void => {
-      const wasOffline = browserOfflineRef.current;
-      browserOfflineRef.current = false;
+      setTimeout(hedgeUnansweredDirectSends, 50);
       void flushClientDiagnostics();
-      if (wasOffline) abortInFlightConsoleOperations();
       if (!connectivityRef.current.isOnline) {
         connectivityRef.current.checkNow();
         return;
@@ -1240,16 +1233,11 @@ export const useConsoleActionQueue = (
       resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());
       autoRetryRef.current('online');
     };
-    const onWindowOffline = (): void => {
-      browserOfflineRef.current = true;
-    };
     window.addEventListener('online', onWindowOnline);
-    window.addEventListener('offline', onWindowOffline);
     window.addEventListener('pagehide', deliverPending);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('online', onWindowOnline);
-      window.removeEventListener('offline', onWindowOffline);
       window.removeEventListener('pagehide', deliverPending);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       deliverPending();

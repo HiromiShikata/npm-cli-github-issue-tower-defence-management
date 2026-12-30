@@ -156,6 +156,7 @@ import {
   handleTimer,
   handleTriage,
   runConsoleOperationOnce,
+  reserveConsoleOperation,
   resumeConsoleElapsedCommentRetries,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
@@ -2330,6 +2331,10 @@ const handleOperationApi = async (
         );
         if (validationFailure !== null) return validationFailure;
       }
+      const acceptedId = actionIdOfRequestBody(body);
+      const reserved =
+        acceptedId !== null && reserveConsoleOperation(context, acceptedId);
+      if (!reserved) {
       const current = await handleActionStatus(context, {
         actionId: body.actionId,
       });
@@ -2349,7 +2354,7 @@ const handleOperationApi = async (
           body: current.body.result,
         };
       }
-      const acceptedId = actionIdOfRequestBody(body);
+      }
       if (acceptedId !== null) {
         pressed?.running.set(acceptedId, {
           id: acceptedId,

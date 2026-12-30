@@ -16,6 +16,7 @@ import {
   CREATE_ISSUE_OPERATION_PATH,
   clearConsoleActionAcceptance,
   notifyElapsedCommentFailure,
+  hedgeUnansweredConsoleOperations,
   SUBMIT_REQUEST_TIMEOUT_MS,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
@@ -64,6 +65,7 @@ import {
 export {
   CREATE_ISSUE_OPERATION_PATH,
   SUBMIT_REQUEST_TIMEOUT_MS,
+  SUBMIT_HEDGE_DELAY_MS,
 } from '../lib/consoleApi';
 
 const inFlightActionIds = new Set<string>();
@@ -1041,7 +1043,7 @@ export const deliverConsoleAction = async (
       held === null ? action : { ...action, requestBody: held.requestBody };
     const controller = new AbortController();
     deliveryControllers.set(action.id, controller);
-    const timer = setTimeout(() => {
+    const timeoutTimer = setTimeout(() => {
       controller.abort();
     }, SUBMIT_REQUEST_TIMEOUT_MS);
     let payload: unknown;
@@ -1066,7 +1068,7 @@ export const deliverConsoleAction = async (
       }
       throw cause;
     } finally {
-      clearTimeout(timer);
+      clearTimeout(timeoutTimer);
       if (deliveryControllers.get(action.id) === controller)
         deliveryControllers.delete(action.id);
     }
@@ -1085,6 +1087,10 @@ export const deliverConsoleAction = async (
       }
     });
   return delivery;
+};
+
+export const hedgeUnansweredDirectSends = (): void => {
+  hedgeUnansweredConsoleOperations();
 };
 
 const acceptPersistedConsoleAction = async (id: string): Promise<void> => {
