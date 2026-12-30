@@ -170,7 +170,7 @@ describe('useConsoleActionQueue when the head submit times out on every send', (
     });
   });
 
-  it('stops re-sending the head submit after a bounded number of timeouts, keeps it as a retryable failure, and delivers the later submit, when the connectivity probe gets an HTTP response', async () => {
+  it('marks the head submit as a definitive refusal after a bounded number of timeouts and delivers the later submit, when the connectivity probe gets an HTTP response', async () => {
     const { submitActionIds } = installStalledHeadFetch({
       consoleReachable: true,
     });
@@ -203,7 +203,7 @@ describe('useConsoleActionQueue when the head submit times out on every send', (
       laterSends: 1,
       storedIds: [ACTION_ID],
       headFailed: true,
-      headDefinitiveRefusal: undefined,
+      headDefinitiveRefusal: true,
       failedIds: [ACTION_ID],
       queuedIds: [],
     });
