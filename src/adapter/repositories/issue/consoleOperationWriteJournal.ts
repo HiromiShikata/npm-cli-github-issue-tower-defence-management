@@ -1,4 +1,7 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { isGitHubRateLimitError } from './githubRateLimitRetry';
+
+export class UnknownConsoleWriteOutcomeError extends Error {}
 
 export type ConsoleCompletedWrite = {
   method: string;
@@ -53,6 +56,9 @@ export const recordConsoleWrite = async (
   const previousAttempt = journal.attempted.find(
     (entry) => entry.method === method && entry.argsJson === argsJson,
   );
+  if (previousAttempt !== undefined && confirmAccepted === undefined) {
+    throw new UnknownConsoleWriteOutcomeError(`Unknown outcome for ${method}`);
+  }
   if (previousAttempt !== undefined && confirmAccepted !== undefined) {
     const confirmed = await confirmAccepted(previousAttempt);
     if (confirmed !== null) {
@@ -80,7 +86,17 @@ export const recordConsoleWrite = async (
     journal.attempted[attemptedIndex] = attempted;
   }
   await journal.onAttempted(attempted);
-  const result = await write();
+  let result: unknown;
+  try {
+    result = await write();
+  } catch (error) {
+    if (isGitHubRateLimitError(error)) {
+      const index = journal.attempted.indexOf(attempted);
+      if (index >= 0) journal.attempted.splice(index, 1);
+      await journal.onAttempted(attempted);
+    }
+    throw error;
+  }
   const completed = { method, argsJson, result };
   journal.completed.push(completed);
   await journal.onRecorded(completed);

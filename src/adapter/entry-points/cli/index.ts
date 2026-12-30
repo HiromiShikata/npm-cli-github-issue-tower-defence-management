@@ -187,7 +187,15 @@ import {
   PullRequestStatusCache,
 } from '../console/consoleReadApi';
 import { ensureConsoleRunning } from '../console/ensureConsoleRunning';
-import { DEFAULT_WEB_PORT, startWebServer } from '../console/webServer';
+import {
+  DEFAULT_WEB_PORT,
+  startWebServer,
+  drainWebServer,
+} from '../console/webServer';
+import {
+  CONSOLE_STOP_DRAIN_TIMEOUT_MS,
+  registerConsoleStopSignalHandlers,
+} from '../console/consoleStopSignalHandlers';
 import {
   createInTmuxListRefresherBindingsResolver,
   startInTmuxByHumanListRefresher,
@@ -1897,7 +1905,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   });
   const consoleWebPush = consoleWebPushOptionsFromConfig(config);
 
-  await startWebServer({
+  const server = await startWebServer({
     accessToken,
     previousAccessToken: previousResolution.previous,
     previousAccessTokens: previousListResolution.previous,
@@ -1947,6 +1955,11 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     acmeDataDirectory:
       options.acmeDataDirectory ?? path.join(tdpmCacheDirectory(), 'acme'),
     acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
+  });
+  registerConsoleStopSignalHandlers({
+    drain: () =>
+      drainWebServer(server, { timeoutMs: CONSOLE_STOP_DRAIN_TIMEOUT_MS }),
+    processHandle: process,
   });
   startConsoleAgentCommentWake({
     projects: consoleAgentCommentWakeProjectsBuild({
