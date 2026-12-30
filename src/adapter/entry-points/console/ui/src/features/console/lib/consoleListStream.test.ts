@@ -11,6 +11,10 @@ import {
   type ConsoleListsResponse,
   type ConsoleStoredLists,
 } from './consoleListSync';
+import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
+
+const createWriteGate = () =>
+  createConsoleRequestPriorityGate({ backgroundLimit: 1 });
 
 const fullResponse: ConsoleListsResponse = {
   revision: 10,
@@ -273,6 +277,7 @@ describe('runConsoleListStream', () => {
         return next;
       },
       wait: async () => undefined,
+      writeGate: createWriteGate(),
       signal: controller.signal,
     });
     expect(requestedUrls).toEqual([
@@ -299,6 +304,7 @@ describe('runConsoleListStream', () => {
           'event: resync\ndata: {"latestRevision":9,"reason":"revision_not_retained"}\n\n',
         ]),
       wait: async () => undefined,
+      writeGate: createWriteGate(),
       signal: controller.signal,
     });
     expect(resyncs).toBe(1);
@@ -323,6 +329,7 @@ describe('runConsoleListStream', () => {
       wait: async () => {
         throw new Error('must not wait before giving up on 404');
       },
+      writeGate: createWriteGate(),
       signal: controller.signal,
     });
     expect({ fetches, unsupported }).toEqual({ fetches: 1, unsupported: 1 });
@@ -368,6 +375,7 @@ describe('runConsoleListStream', () => {
       wait: async (ms) => {
         waits.push(ms);
       },
+      writeGate: createWriteGate(),
       signal: controller.signal,
     });
     expect(requestedUrls).toEqual([
@@ -414,6 +422,7 @@ describe('runConsoleListStream', () => {
             }),
           ]),
         wait: async () => undefined,
+        writeGate: createWriteGate(),
         signal: controller.signal,
       });
       expect(calls).toBe(2);
@@ -439,8 +448,129 @@ describe('runConsoleListStream', () => {
         return statusResponse(500);
       },
       wait: async () => undefined,
+      writeGate: createWriteGate(),
       signal: controller.signal,
     });
+    expect(fetches).toBe(0);
+  });
+
+  it('waits for writes before opening and reconnects immediately from the latest revision', async () => {
+    const controller = new AbortController();
+    const writeGate = createWriteGate();
+    let finishWrite!: () => void;
+    const write = writeGate.runForegroundWrite(
+      () =>
+        new Promise<void>((resolve) => {
+          finishWrite = resolve;
+        }),
+    );
+    let revision = 4;
+    const requestedUrls: string[] = [];
+    const waits: number[] = [];
+    const stream = runConsoleListStream({
+      pjcode: 'acme',
+      readSinceRevision: () => revision,
+      onPatch: async () => undefined,
+      onResync: async () => undefined,
+      onUnsupported: () => undefined,
+      fetchStream: async (url) => {
+        requestedUrls.push(url);
+        controller.abort();
+        return okResponse([]);
+      },
+      wait: async (ms) => {
+        waits.push(ms);
+      },
+      writeGate,
+      signal: controller.signal,
+    });
+
+    await flushAsync();
+    expect(requestedUrls).toEqual([]);
+    revision = 7;
+    finishWrite();
+    await write;
+    await stream;
+
+    expect(requestedUrls).toEqual(['/projects/acme/lists/stream?since=7']);
+    expect(waits).toEqual([]);
+  });
+
+  it('aborts the active fetch on write start without retrying the intentional abort', async () => {
+    const controller = new AbortController();
+    const writeGate = createWriteGate();
+    const warnings: unknown[][] = [];
+    const originalWarn = console.warn;
+    console.warn = (...args: unknown[]) => warnings.push(args);
+    const waits: number[] = [];
+    let fetchCount = 0;
+    try {
+      const stream = runConsoleListStream({
+        pjcode: 'acme',
+        readSinceRevision: () => 4,
+        onPatch: async () => undefined,
+        onResync: async () => undefined,
+        onUnsupported: () => undefined,
+        fetchStream: async (_url, signal) => {
+          fetchCount += 1;
+          if (fetchCount === 1) {
+            await new Promise<void>((resolve) => {
+              signal.addEventListener('abort', () => resolve(), { once: true });
+            });
+            throw new DOMException('The operation was aborted.', 'AbortError');
+          }
+          controller.abort();
+          return okResponse([]);
+        },
+        wait: async (ms) => {
+          waits.push(ms);
+        },
+        writeGate,
+        signal: controller.signal,
+      });
+      await flushAsync();
+      expect(fetchCount).toBe(1);
+      const write = writeGate.runForegroundWrite(async () => undefined);
+      await write;
+      await stream;
+      expect(fetchCount).toBe(2);
+      expect(waits).toEqual([]);
+      expect(warnings).toEqual([]);
+    } finally {
+      console.warn = originalWarn;
+    }
+  });
+
+  it('ends while waiting for a write when the input is aborted', async () => {
+    const inputController = new AbortController();
+    const writeGate = createWriteGate();
+    let finishWrite!: () => void;
+    const write = writeGate.runForegroundWrite(
+      () =>
+        new Promise<void>((resolve) => {
+          finishWrite = resolve;
+        }),
+    );
+    let fetches = 0;
+    const stream = runConsoleListStream({
+      pjcode: 'acme',
+      readSinceRevision: () => null,
+      onPatch: async () => undefined,
+      onResync: async () => undefined,
+      onUnsupported: () => undefined,
+      fetchStream: async () => {
+        fetches += 1;
+        return okResponse([]);
+      },
+      wait: async () => undefined,
+      writeGate,
+      signal: inputController.signal,
+    });
+    await flushAsync();
+    inputController.abort();
+    finishWrite();
+    await write;
+    await stream;
     expect(fetches).toBe(0);
   });
 });

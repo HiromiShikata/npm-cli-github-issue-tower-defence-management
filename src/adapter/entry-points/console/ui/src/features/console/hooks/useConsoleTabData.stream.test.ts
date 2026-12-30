@@ -6,6 +6,7 @@ import {
   forgetInFlightConsoleListRequests,
   useConsoleTabData,
 } from './useConsoleTabData';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 
 jest.mock('../lib/consoleTimings', () => ({
   ...jest.requireActual<typeof import('../lib/consoleTimings')>(
@@ -231,6 +232,33 @@ describe('useConsoleTabData stream frames on the open page', () => {
     unmount();
 
     expect(stream?.signal.aborted).toBe(true);
+  });
+
+  it('aborts the open stream for a foreground write and opens a new stream after it ends', async () => {
+    const { result } = renderHook(() => useConsoleTabData('acme'));
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() => expect(streams.opened).toHaveLength(1));
+    const previous = streams.opened[0];
+    let finishWrite!: () => void;
+
+    let write!: Promise<void>;
+    act(() => {
+      write = sharedConsoleRequestPriorityGate.runForegroundWrite(
+        () =>
+          new Promise<void>((resolve) => {
+            finishWrite = resolve;
+          }),
+      );
+    });
+
+    expect(previous?.signal.aborted).toBe(true);
+    finishWrite();
+    await act(async () => {
+      await write;
+    });
+    await waitFor(() => expect(streams.opened).toHaveLength(2));
+    expect(streams.opened[1]?.url).toBe('/projects/acme/lists/stream?since=1');
+    expect(streams.opened[1]?.signal.aborted).toBe(false);
   });
 
   it('keeps one stream for the page across re-renders of the same project', async () => {
