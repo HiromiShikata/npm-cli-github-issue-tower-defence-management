@@ -672,4 +672,50 @@ describe('accepted operation restart recovery', () => {
     })));
   });
 
+  const prUrl = 'https://github.com/owner/repo/pull/1';
+  it.each([
+    { method: 'closePullRequest', args: [prUrl], readMethod: 'getIssueOrPullRequestState', applied: { state: 'closed', merged: false, isPullRequest: true, title: 'PR', stateReason: '' }, absent: { state: 'open', merged: false, isPullRequest: true, title: 'PR', stateReason: '' } },
+    { method: 'mergePullRequest', args: [prUrl, 'head-sha'], readMethod: 'getIssueOrPullRequestState', applied: { state: 'closed', merged: true, isPullRequest: true, title: 'PR', stateReason: '' }, absent: { state: 'open', merged: false, isPullRequest: true, title: 'PR', stateReason: '' } },
+    { method: 'updateBranch', args: [prUrl], readMethod: 'getOpenPullRequestCiStatus', applied: { url: prUrl, branchName: 'feature', createdAt: now.toISOString(), isDraft: false, isConflicted: false, mergeable: 'MERGEABLE', isPassedAllCiJob: true, isCiStateSuccess: true, isBranchOutOfDate: false, missingRequiredCheckNames: [] }, absent: { url: prUrl, branchName: 'feature', createdAt: now.toISOString(), isDraft: false, isConflicted: false, mergeable: 'MERGEABLE', isPassedAllCiJob: true, isCiStateSuccess: true, isBranchOutOfDate: true, missingRequiredCheckNames: [] } },
+  ])('reconciles interrupted pull-request write $method', async (methodCase) => {
+    const scenarios = methodCase.readMethod ? ['applied', 'absent', 'read error'] : ['read error'];
+    const outcomes = [];
+    for (const scenario of scenarios) {
+      const queue = createFileRateLimitWriteQueue(join(directory, `${methodCase.method}-${scenario}.json`));
+      queue.append({
+        id: 'accepted', method: 'dispatch',
+        args: [{ requestPath: '/api/state', body, acceptedAt: now.toISOString(), completedWrites: [],
+          attemptedWrites: [{ method: methodCase.method, argsJson: JSON.stringify(methodCase.args), attemptedAt: now.toISOString() }] }],
+        tokenKey: '/api/state', enqueuedAt: now.toISOString(), rateLimitResetAt: null, resendAttempts: 0,
+      });
+      const write = jest.fn(async (..._args: unknown[]) => {});
+      const read = jest.fn(async (..._args: unknown[]) => {
+        if (scenario === 'read error') throw new Error('state unavailable');
+        return scenario === 'applied' ? methodCase.applied : methodCase.absent;
+      });
+      const github: Record<string, (...args: unknown[]) => Promise<unknown>> = { [methodCase.method]: write };
+      if (methodCase.readMethod) github[methodCase.readMethod] = read;
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target: github, methodNames: [methodCase.method], tokenKey: prUrl,
+        queue: createFileRateLimitWriteQueue(join(directory, 'writes.json')), now: () => now, log: () => {},
+      });
+      const restart = () => createConsolePressedOperationQueue({
+        queue, now: () => new Date(now.getTime() + 120000), log: () => {},
+        dispatch: async () => ({ statusCode: 200, body: await wrapped[methodCase.method](...methodCase.args) }),
+      });
+      await restart().resend();
+      if (scenario === 'read error') await restart().resend();
+      const unwritten = listConsoleUnwrittenOperations({
+        pressed: queue, writes: createFileRateLimitWriteQueue(join(directory, 'writes.json')),
+        running: [], nowMs: now.getTime() + 120000,
+      });
+      outcomes.push({ scenario, writes: write.mock.calls.length, remaining: queue.list().length,
+        failed: unwritten.some((entry) => entry.id === 'accepted' && entry.failed === true) });
+    }
+    expect(outcomes).toEqual(scenarios.map((scenario) => ({
+      scenario, writes: scenario === 'absent' ? 1 : 0,
+      remaining: scenario === 'read error' ? 1 : 0, failed: scenario === 'read error',
+    })));
+  });
+
 });
