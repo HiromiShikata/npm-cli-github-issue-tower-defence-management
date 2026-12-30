@@ -506,6 +506,9 @@ const withMatchedKey = (tasks: CandidateTask[], key: string): CandidateTask[] =>
   }));
 
 export class ProcessInboundMessagesUseCase {
+  private readonly retryMarkerKeys = new Set<string>();
+  private readonly pendingRetryMarkerWrites = new Set<Promise<void>>();
+
   private readonly dependencies: ProcessInboundMessagesDependencies;
   private readonly companyReadingCache = new Map<string, string[] | null>();
 
@@ -839,9 +842,9 @@ export class ProcessInboundMessagesUseCase {
                 ...new Set(counterpartyTasks.map((task) => task.issueUrl)),
               ];
               if (counterpartyTaskUrls.length === 1) {
-                await this.dependencies.taskRepository.commentOnTask(
+                await this.commentOnInboundMessageBody(
+                  message,
                   counterpartyTaskUrls[0],
-                  inboundTaskCommentBodyOf(message),
                 );
                 outcomes.push({
                   messageKey,
@@ -893,6 +896,9 @@ export class ProcessInboundMessagesUseCase {
         }
         const bodyDoneKey = `inbound-body-done:${messageKey}`;
         if (await this.isRetryMarkerProcessed(bodyDoneKey)) {
+          let retrySentRecordResult: Awaited<
+            ReturnType<typeof this.postSentRecordComments>
+          >;
           try {
             const sentRecordTasks = await this.sentRecordTasksOf(
               message,
@@ -910,53 +916,53 @@ export class ProcessInboundMessagesUseCase {
             if (partyResult.usage !== null)
               triageUsages.push(partyResult.usage);
             sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
-            const retrySentRecordResult = await this.postSentRecordComments(
+            retrySentRecordResult = await this.postSentRecordComments(
               message,
               partyResult.tasks,
               new Set(),
               onGithubWritten,
             );
             outcomes.push(...retrySentRecordResult.outcomes);
-            if (
-              !retrySentRecordResult.rateLimited &&
-              retrySentRecordResult.failures.length === 0
-            ) {
-              if (retrySentRecordResult.outcomes.length === 0)
-                outcomes.push(
-                  completedBodyRetryOutcomeOf(
-                    messageKey,
-                    retrySentRecordResult.succeededIssueUrls,
-                  ),
-                );
-              await input.onBeforeProcessedMark?.(
-                messageKey,
-                outcomesOfMessage(outcomes, messageKey),
-              );
-              await state.markProcessed([messageKey]);
-              notifyMessageSucceeded(messageKey);
-            } else {
-              await this.markSentRecordFailureMarkers(
-                messageKey,
-                new Set(),
-                retrySentRecordResult.succeededIssueUrls,
-              );
-              if (retrySentRecordResult.rateLimited)
-                outcomes.push({
-                  messageKey,
-                  outcome: 'searchRateLimited',
-                  reason: retrySentRecordResult.reason,
-                  resetAtEpochSeconds:
-                    retrySentRecordResult.resetAtEpochSeconds,
-                });
-              else
-                outcomes.push({
-                  messageKey,
-                  outcome: 'failed',
-                  reason: retrySentRecordResult.failures.join('\n'),
-                });
-            }
           } catch (error) {
             this.pushFailureOutcome(outcomes, messageKey, error);
+            continue;
+          }
+          if (
+            !retrySentRecordResult.rateLimited &&
+            retrySentRecordResult.failures.length === 0
+          ) {
+            if (retrySentRecordResult.outcomes.length === 0)
+              outcomes.push(
+                completedBodyRetryOutcomeOf(
+                  messageKey,
+                  retrySentRecordResult.succeededIssueUrls,
+                ),
+              );
+            await input.onBeforeProcessedMark?.(
+              messageKey,
+              outcomesOfMessage(outcomes, messageKey),
+            );
+            await state.markProcessed([messageKey]);
+            notifyMessageSucceeded(messageKey);
+          } else {
+            await this.markSentRecordFailureMarkers(
+              messageKey,
+              new Set(),
+              retrySentRecordResult.succeededIssueUrls,
+            );
+            if (retrySentRecordResult.rateLimited)
+              outcomes.push({
+                messageKey,
+                outcome: 'searchRateLimited',
+                reason: retrySentRecordResult.reason,
+                resetAtEpochSeconds: retrySentRecordResult.resetAtEpochSeconds,
+              });
+            else
+              outcomes.push({
+                messageKey,
+                outcome: 'failed',
+                reason: retrySentRecordResult.failures.join('\n'),
+              });
           }
           continue;
         }
@@ -1171,9 +1177,9 @@ export class ProcessInboundMessagesUseCase {
             candidateResult.trustedCounterpartyOwnerUrl !== undefined &&
             message.origin !== 'calendarDecline'
           ) {
-            await this.dependencies.taskRepository.commentOnTask(
+            await this.commentOnInboundMessageBody(
+              message,
               candidateResult.trustedCounterpartyOwnerUrl,
-              inboundTaskCommentBodyOf(message),
             );
             onGithubWritten?.(messageKey);
             await this.clearNextActionAfterRecord(
@@ -1355,8 +1361,14 @@ export class ProcessInboundMessagesUseCase {
       if (nextActionRepository?.beginCycle !== undefined)
         nextActionRepository.beginCycle();
       this.dependencies.taskRepository.beginSearchCycle?.();
-      const result = await this.executeWithinCycle(input);
-      return result;
+      try {
+        const result = await this.executeWithinCycle(input);
+        await this.awaitPendingRetryMarkerWrites();
+        return result;
+      } catch (error) {
+        await this.awaitPendingRetryMarkerWrites().catch(() => undefined);
+        throw error;
+      }
     } finally {
       if (issueStatusRepository?.endCycle !== undefined)
         issueStatusRepository.endCycle();
@@ -2959,10 +2971,7 @@ export class ProcessInboundMessagesUseCase {
         isDeliveryFailureInboundMessage(item.message) &&
         threadTaskUrl !== undefined
       ) {
-        await this.dependencies.taskRepository.commentOnTask(
-          threadTaskUrl,
-          inboundTaskCommentBodyOf(item.message),
-        );
+        await this.commentOnInboundMessageBody(item.message, threadTaskUrl);
         onGithubWritten?.(messageKey);
         if (threadMatchIsActualByMessageKey.get(messageKey) === true)
           await this.clearNextActionAfterRecord(threadTaskUrl);
@@ -2993,10 +3002,7 @@ export class ProcessInboundMessagesUseCase {
         threadMatchIsActualByMessageKey.get(messageKey) === true &&
         trustedSentThreadMatchByMessageKey.get(messageKey) === true
       ) {
-        await this.dependencies.taskRepository.commentOnTask(
-          threadTaskUrl,
-          inboundTaskCommentBodyOf(item.message),
-        );
+        await this.commentOnInboundMessageBody(item.message, threadTaskUrl);
         onGithubWritten?.(messageKey);
         await this.clearNextActionAfterRecord(threadTaskUrl);
         outcomes.push({
@@ -3633,11 +3639,41 @@ export class ProcessInboundMessagesUseCase {
   }
 
   private async isRetryMarkerProcessed(key: string): Promise<boolean> {
+    if (this.retryMarkerKeys.has(key)) return true;
     return this.dependencies.processedStateRepository.isProcessed(key);
+  }
+
+  private async commentOnInboundMessageBody(
+    message: InboundMessage,
+    issueUrl: string,
+  ): Promise<void> {
+    const messageKey = inboundMessageKeyOf(message);
+    const markerKey = `inbound-body-commented:${messageKey}:${issueUrl}`;
+    if (await this.isRetryMarkerProcessed(markerKey)) return;
+    await this.dependencies.taskRepository.commentOnTask(
+      issueUrl,
+      inboundTaskCommentBodyOf(message),
+    );
+    const markerWrite = this.markRetryMarkers([markerKey]);
+    this.pendingRetryMarkerWrites.add(markerWrite);
+    void markerWrite.then(
+      () => this.pendingRetryMarkerWrites.delete(markerWrite),
+      () => undefined,
+    );
+  }
+
+  private async awaitPendingRetryMarkerWrites(): Promise<void> {
+    const writes = [...this.pendingRetryMarkerWrites];
+    try {
+      await Promise.all(writes);
+    } finally {
+      for (const write of writes) this.pendingRetryMarkerWrites.delete(write);
+    }
   }
 
   private async markRetryMarkers(keys: string[]): Promise<void> {
     await this.dependencies.processedStateRepository.markProcessed(keys);
+    for (const key of keys) this.retryMarkerKeys.add(key);
   }
 
   private async settleWithoutJudgement(
@@ -3711,17 +3747,11 @@ export class ProcessInboundMessagesUseCase {
       createdOwnerReplyTask = true;
     }
     ownerReplyTaskUrlByThread.set(memoKey, replyTaskUrl);
-    await this.dependencies.taskRepository.commentOnTask(
-      replyTaskUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    await this.commentOnInboundMessageBody(message, replyTaskUrl);
     onGithubWritten?.(messageKey);
     if (!createdOwnerReplyTask)
       await this.clearNextActionAfterRecord(replyTaskUrl);
-    await this.dependencies.taskRepository.commentOnTask(
-      ownerHeldIssueUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    await this.commentOnInboundMessageBody(message, ownerHeldIssueUrl);
     onGithubWritten?.(messageKey);
     await this.clearNextActionAfterRecord(ownerHeldIssueUrl);
     return {
@@ -3756,10 +3786,7 @@ export class ProcessInboundMessagesUseCase {
         ? phoneTaskUrls
         : [];
     for (const issueUrl of phoneRecordTaskUrls) {
-      await this.dependencies.taskRepository.commentOnTask(
-        issueUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentOnInboundMessageBody(message, issueUrl);
       onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(issueUrl);
     }
@@ -3769,10 +3796,7 @@ export class ProcessInboundMessagesUseCase {
         (!threadMatchIsActual && judgement.connectedTaskUrl !== threadTaskUrl)
       )
         return { outcome: 'ignored' };
-      await this.dependencies.taskRepository.commentOnTask(
-        threadTaskUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentOnInboundMessageBody(message, threadTaskUrl);
       onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
@@ -3789,10 +3813,7 @@ export class ProcessInboundMessagesUseCase {
         const destination = rankedCounterpartyTasks.filter(
           (task) => task.counterpartySendRecordRank === 'latestBeforeReceipt',
         )[0];
-        await this.dependencies.taskRepository.commentOnTask(
-          destination.issueUrl,
-          inboundTaskCommentBodyOf(message),
-        );
+        await this.commentOnInboundMessageBody(message, destination.issueUrl);
         onGithubWritten?.(messageKey);
         await this.clearNextActionAfterRecord(destination.issueUrl);
         return {
@@ -3823,10 +3844,7 @@ export class ProcessInboundMessagesUseCase {
         threadMatchIsActual &&
         judgement.category === 'action'
       ) {
-        await this.dependencies.taskRepository.commentOnTask(
-          threadTaskUrl,
-          inboundTaskCommentBodyOf(message),
-        );
+        await this.commentOnInboundMessageBody(message, threadTaskUrl);
         onGithubWritten?.(messageKey);
         await this.clearNextActionAfterRecord(threadTaskUrl);
         return {
@@ -3842,10 +3860,7 @@ export class ProcessInboundMessagesUseCase {
       trustedSentThreadMatch &&
       judgement.category === 'record'
     ) {
-      await this.dependencies.taskRepository.commentOnTask(
-        threadTaskUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentOnInboundMessageBody(message, threadTaskUrl);
       onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(threadTaskUrl);
       return {
@@ -3868,10 +3883,7 @@ export class ProcessInboundMessagesUseCase {
           issueUrl: threadTaskUrl,
           category: 'record',
         };
-      await this.dependencies.taskRepository.commentOnTask(
-        threadTaskUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentOnInboundMessageBody(message, threadTaskUrl);
       onGithubWritten?.(messageKey);
       return {
         outcome: 'threadMatchedNotWoken',
@@ -3883,10 +3895,7 @@ export class ProcessInboundMessagesUseCase {
       return { outcome: 'recorded', issueUrl: phoneRecordTaskUrls[0] };
     if (judgement.destination.kind === 'existingTask') {
       const issueUrl = judgement.destination.issueUrl;
-      await this.dependencies.taskRepository.commentOnTask(
-        issueUrl,
-        inboundTaskCommentBodyOf(message),
-      );
+      await this.commentOnInboundMessageBody(message, issueUrl);
       onGithubWritten?.(messageKey);
       await this.clearNextActionAfterRecord(issueUrl);
       if (threadMatchIsActual)
@@ -4037,10 +4046,7 @@ export class ProcessInboundMessagesUseCase {
         this.digestIssueUrlByDate.delete(cacheKey);
       throw error;
     }
-    await this.dependencies.taskRepository.commentOnTask(
-      issueUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    await this.commentOnInboundMessageBody(message, issueUrl);
     onGithubWritten?.(messageKey);
     return { messageKey, outcome: 'recordedToDigest', issueUrl };
   }
@@ -4077,10 +4083,7 @@ export class ProcessInboundMessagesUseCase {
     onGithubWritten?: (messageKey: string) => void,
   ): Promise<InboundOutcomeBody> {
     const messageKey = inboundMessageKeyOf(message);
-    await this.dependencies.taskRepository.commentOnTask(
-      task.issueUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    await this.commentOnInboundMessageBody(message, task.issueUrl);
     onGithubWritten?.(messageKey);
     await this.clearNextActionAfterRecord(task.issueUrl);
     if (threadMatchIsActual)
