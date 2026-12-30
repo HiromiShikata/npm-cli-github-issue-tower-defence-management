@@ -1,6 +1,9 @@
 #!/usr/bin/env node
 import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
-import { defaultConsoleActionsDir } from '../console/consolePressedOperationQueue';
+import {
+  defaultConsoleActionsDir,
+  resendConsoleQueuedWrites,
+} from '../console/consolePressedOperationQueue';
 import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import { Command } from 'commander';
 import fs from 'fs';
@@ -83,7 +86,6 @@ import { RestIssueRepository } from '../../repositories/issue/RestIssueRepositor
 import {
   createFileRateLimitWriteQueue,
   createNonOverlappingRunner,
-  resendQueuedRateLimitWrites,
   wrapWithRateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import { confirmAcceptedConsoleCreate } from '../../repositories/issue/rateLimitWriteConfirmation';
@@ -1960,7 +1962,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     logError: (message) => console.error(message),
   });
   const runConsoleRateLimitWriteResend = createNonOverlappingRunner(() =>
-    resendQueuedRateLimitWrites({
+    resendConsoleQueuedWrites({
       queue: rateLimitWriteQueue,
       resolveTarget: resolveQueuedWriteTarget,
       confirmAcceptedBeforeRestart: (item) =>

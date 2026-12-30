@@ -173,6 +173,14 @@ export const createConsolePressedOperationQueue = (params: {
   }),
 });
 
+export const resendConsoleQueuedWrites = (
+  params: Omit<
+    Parameters<typeof resendQueuedRateLimitWrites>[0],
+    'retainFailed'
+  >,
+): ReturnType<typeof resendQueuedRateLimitWrites> =>
+  resendQueuedRateLimitWrites({ ...params, retainFailed: true });
+
 export type ConsoleUnwrittenOperation = {
   id: string;
   issueUrl: string | null;
@@ -226,7 +234,7 @@ export const listConsoleUnwrittenOperations = (params: {
             .find((url) => url !== null) ??
           null,
         acceptedAt: item.acceptedAt ?? item.enqueuedAt,
-        failed: false,
+        failed: item.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
       })),
     ...Array.from(params.running, (item) => ({ ...item, failed: false })),
   ].filter((item) => params.nowMs - Date.parse(item.acceptedAt) >= 60_000);
