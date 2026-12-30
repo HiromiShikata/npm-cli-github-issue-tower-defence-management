@@ -322,6 +322,20 @@ describe('ProjectItemCommentCreateTask', () => {
     await act(async () => {
       createTaskButton?.click();
     });
+    const title = container.querySelector<HTMLInputElement>(
+      '[aria-label="Task title"]',
+    );
+    expect(title).not.toBeNull();
+    if (title) {
+      await act(async () => {
+        const setValue = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        setValue?.call(title, 'Task from comment');
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
     const submit = Array.from(container.querySelectorAll('button')).find(
       (button) => button.textContent === 'Create task',
     );

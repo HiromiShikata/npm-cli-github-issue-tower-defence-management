@@ -336,7 +336,10 @@ describe('consoleOperationApply', () => {
       ledger: {
         entries: [{ operation: createTaskOperation, outcome: applyingOutcome }],
       },
-      readApplicationState: async () => ({ kind: 'applied' }),
+      readApplicationState: async () => ({
+        kind: 'applied',
+        createdIssueUrl: 'https://github.com/example/repository/issues/14',
+      }),
     });
 
     await expect(
