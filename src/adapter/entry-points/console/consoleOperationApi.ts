@@ -4973,6 +4973,24 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
           );
         }
       }
+      if (entry.kind === 'add' && result.ok) {
+        const owner = extractProjectOwner(binding.project.url);
+        if (owner !== null && isNonEmptyString(entry.body.storyName)) {
+          const issueRepository = group.context.resolveIssueRepository(
+            `https://github.com/${owner}/${owner}/issues/0`,
+          );
+          await issueRepository.createNewIssue(
+            owner,
+            owner,
+            entry.body.storyName,
+            '',
+            [],
+            [],
+            binding.project.id,
+            entry.body.storyName,
+          );
+        }
+      }
       entry.resolve(
         entry.kind === 'add'
           ? {
@@ -5026,23 +5044,6 @@ const enqueueStoryChange = (
     },
   );
   const entry = { kind, body, resolve, reject };
-  const shouldGroupDelete =
-    kind === 'delete' && body.acceptsInProgress === true;
-  if (kind !== 'move' && !drainingStoryChangeGroups && !shouldGroupDelete) {
-    const unlocked =
-      kind === 'add'
-        ? handleStoryAddUnlocked
-        : kind === 'rename'
-          ? handleStoryRenameUnlocked
-          : kind === 'color'
-            ? handleStoryColorUnlocked
-            : kind === 'description'
-              ? handleStoryUpdateDescriptionUnlocked
-              : kind === 'delete'
-                ? handleDeleteStoryUnlocked
-                : handleSortStoriesByColorUnlocked;
-    return runStoryWriteExclusively(() => unlocked(context, body));
-  }
   const group = openStoryChangeGroups.get(pjcode);
   if (group === undefined) {
     openStoryChangeGroups.set(pjcode, { context, pjcode, entries: [entry] });
