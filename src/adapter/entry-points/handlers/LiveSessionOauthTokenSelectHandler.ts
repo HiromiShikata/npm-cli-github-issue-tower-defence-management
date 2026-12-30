@@ -1,13 +1,19 @@
 import * as os from 'os';
 import * as path from 'path';
-import type { ClaudeLiveSessionRepository } from '../../../domain/usecases/adapter-interfaces/ClaudeLiveSessionRepository';
+import type {
+  ClaudeLiveSession,
+  ClaudeLiveSessionRepository,
+} from '../../../domain/usecases/adapter-interfaces/ClaudeLiveSessionRepository';
 import {
   type LiveSessionOauthTokenSelectionSettings,
   type LiveSessionOauthTokenSelectResult,
   PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS,
   LiveSessionOauthTokenSelectUseCase,
 } from '../../../domain/usecases/LiveSessionOauthTokenSelectUseCase';
-import { SEVEN_DAY_SPEND_DEADLINE_HOURS } from '../../../domain/usecases/OauthTokenSelectUseCase';
+import {
+  type OauthTokenCandidate,
+  SEVEN_DAY_SPEND_DEADLINE_HOURS,
+} from '../../../domain/usecases/OauthTokenSelectUseCase';
 import { loadTokenEntries } from '../../proxy/TokenListLoader';
 import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorkerFiveHourRejection';
 import { ProcClaudeLiveSessionRepository } from '../../repositories/ProcClaudeLiveSessionRepository';
@@ -119,7 +125,7 @@ export class LiveSessionOauthTokenSelectHandler {
       }
     }
 
-    const result = this.useCase.run(
+    const result = this.runWithSevenDayFallback(
       candidates,
       liveSessions,
       input.nowEpochSeconds,
@@ -157,6 +163,50 @@ export class LiveSessionOauthTokenSelectHandler {
         ),
       ],
     };
+  };
+
+  private runWithSevenDayFallback = (
+    candidates: OauthTokenCandidate[],
+    liveSessions: ClaudeLiveSession[],
+    nowEpochSeconds: number,
+    settings: LiveSessionOauthTokenSelectionSettings,
+    preferredToken: string | null,
+  ): LiveSessionOauthTokenSelectResult => {
+    const result = this.useCase.run(
+      candidates,
+      liveSessions,
+      nowEpochSeconds,
+      settings,
+      preferredToken,
+    );
+    if (result.selected !== null) {
+      return result;
+    }
+    const withoutSevenDay = candidates.filter(
+      (candidate) => candidate.sevenDayRejected !== true,
+    );
+    if (withoutSevenDay.length > 0) {
+      const withoutSevenDayResult = this.useCase.run(
+        withoutSevenDay,
+        liveSessions,
+        nowEpochSeconds,
+        settings,
+        preferredToken,
+      );
+      if (withoutSevenDayResult.selected !== null) {
+        return withoutSevenDayResult;
+      }
+    }
+    return this.useCase.run(
+      candidates.map((candidate) => ({
+        ...candidate,
+        sevenDayRejected: false,
+      })),
+      liveSessions,
+      nowEpochSeconds,
+      settings,
+      preferredToken,
+    );
   };
 
   private formatDiagnostics = (
