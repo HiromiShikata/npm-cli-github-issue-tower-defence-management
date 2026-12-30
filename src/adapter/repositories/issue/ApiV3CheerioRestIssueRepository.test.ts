@@ -22383,6 +22383,67 @@ describe('CI gate for pull requests in repositories without CI', () => {
     ).toBe(true);
   });
 
+  it('rejects when the head rewrites a base pull-request workflow to workflow_dispatch', async () => {
+    const requestedUrls = mockGateRest({
+      workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
+      workflowDirectory: (url) =>
+        url.includes('ref=sha-1')
+          ? [{ path: '.github/workflows/ci.yml', type: 'file' }]
+          : [{ path: '.github/workflows/ci.yml', type: 'file' }],
+      workflowFileRead: (url) => ({
+        path: '.github/workflows/ci.yml',
+        content: Buffer.from(
+          url.includes('ref=main')
+            ? 'on: pull_request\n'
+            : 'on: workflow_dispatch\n',
+        ).toString('base64'),
+        encoding: 'base64',
+      }),
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+    expect(
+      requestedUrls.some((url) => url.includes('ci.yml?ref=main')),
+    ).toBe(true);
+  });
+
+  it('rejects when the head narrows a base matching workflow paths', async () => {
+    const requestedUrls = mockGateRest({
+      workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
+      workflows: [
+        {
+          path: '.github/workflows/ci.yml',
+          content: 'on:\n  pull_request:\n    paths: [docs/**]\n',
+        },
+      ],
+      workflowDirectory: (url) =>
+        url.includes('ref=sha-1')
+          ? [{ path: '.github/workflows/ci.yml', type: 'file' }]
+          : [{ path: '.github/workflows/ci.yml', type: 'file' }],
+      workflowFileRead: (url) => ({
+        path: '.github/workflows/ci.yml',
+        content: Buffer.from(
+          url.includes('ref=main')
+            ? 'on:\n  pull_request:\n    paths: [src/**]\n'
+            : 'on:\n  pull_request:\n    paths: [docs/**]\n',
+        ).toString('base64'),
+        encoding: 'base64',
+      }),
+      changedFiles: [{ filename: 'src/index.ts' }],
+    });
+    const { repository } = createRepository();
+
+    const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+    expect(status?.isPassedAllCiJob).toBe(false);
+    expect(
+      requestedUrls.some((url) => url.includes('ci.yml?ref=main')),
+    ).toBe(true);
+  });
+
   it('evaluates pull_request_target from base content', async () => {
     const requestedUrls = mockGateRest({
       workflowList: [{ path: '.github/workflows/target.yml', state: 'active' }],
@@ -22418,6 +22479,67 @@ describe('CI gate for pull requests in repositories without CI', () => {
     const status = await repository.getOpenPullRequestCiStatus(prUrl);
 
     expect(status?.isPassedAllCiJob).toBe(true);
+  });
+
+  it('rejects required CI reads that fail, while treating a missing branch detail as no required checks', async () => {
+    const cases: {
+      name: string;
+      options: GateOptions;
+      expected: boolean;
+    }[] = [
+      ...[403, 404, 500].map((statusCode) => ({
+        name: `workflow list ${statusCode}`,
+        options: { workflowList: jsonResponse({}, statusCode) },
+        expected: false,
+      })),
+      ...[403, 404, 500].map((statusCode) => ({
+        name: `workflow file ${statusCode}`,
+        options: {
+          workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
+          workflowDirectory: [{ path: '.github/workflows/ci.yml', type: 'file' }],
+          workflowFileRead: jsonResponse({}, statusCode),
+        },
+        expected: false,
+      })),
+      ...[403, 500].map((statusCode) => ({
+        name: `branch rules ${statusCode}`,
+        options: { branchRules: jsonResponse({}, statusCode) },
+        expected: false,
+      })),
+      {
+        name: 'branch detail 404',
+        options: { branchDetail: jsonResponse({}, 404) },
+        expected: true,
+      },
+      ...[403, 500].map((statusCode) => ({
+        name: `branch detail ${statusCode}`,
+        options: { branchDetail: jsonResponse({}, statusCode) },
+        expected: false,
+      })),
+      ...[403, 404, 500].map((statusCode) => ({
+        name: `changed-file list ${statusCode}`,
+        options: {
+          workflowList: [{ path: '.github/workflows/ci.yml', state: 'active' }],
+          workflows: [
+            {
+              path: '.github/workflows/ci.yml',
+              content: 'on:\n  pull_request:\n    paths: [src/**]\n',
+            },
+          ],
+          changedFiles: jsonResponse({}, statusCode),
+        },
+        expected: false,
+      })),
+    ];
+
+    for (const testCase of cases) {
+      mockGateRest(testCase.options);
+      const { repository } = createRepository();
+
+      const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+      expect(status?.isPassedAllCiJob).toBe(testCase.expected);
+    }
   });
 
   it('passes when required checks, CI contexts, and pull request workflows are all absent', async () => {
