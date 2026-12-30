@@ -9,26 +9,27 @@ import {
 import { dirname } from 'node:path';
 import { HTTPError } from 'ky';
 import {
-  GitHubRateLimitError,
-  githubRateLimitResetAt,
-  isGitHubRateLimitError,
-} from './githubRateLimitRetry';
-import {
-  consoleWriteAcceptedAt,
-  hasConsoleWriteJournal,
-  recordConsoleWrite,
-  type ConsoleAttemptedWrite,
-} from './consoleOperationWriteJournal';
-import {
-  findAcceptedConsoleCreate,
-  type ConsoleCreateConfirmationRepository,
-} from './rateLimitWriteConfirmation';
-import {
   currentExpectedStatusName,
   currentOwnerSeen as currentOwnerSeenContext,
   hasExpectedStatusNameContext,
   replayFieldOfMethod,
 } from '../../entry-points/console/consoleRateLimitWriteRouting';
+import {
+  type ConsoleAttemptedWrite,
+  consoleWriteAcceptedAt,
+  hasConsoleWriteJournal,
+  recordConsoleWrite,
+} from './consoleOperationWriteJournal';
+import {
+  GitHubRateLimitError,
+  githubRateLimitResetAt,
+  isGitHubRateLimitError,
+} from './githubRateLimitRetry';
+import {
+  type ConsoleCreateConfirmationRepository,
+  findAcceptedConsoleCreate,
+  findAcceptedConsoleUpdate,
+} from './rateLimitWriteConfirmation';
 
 export type OwnerSeenIssueFields = {
   headSha?: string | null;
@@ -552,7 +553,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
                       () => target,
                     );
                   }
-                : undefined,
+                : () => findAcceptedConsoleUpdate(property, args, target),
             )
           : write(...args);
     },
