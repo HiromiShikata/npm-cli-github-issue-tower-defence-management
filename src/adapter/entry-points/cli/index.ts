@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
 import { Command } from 'commander';
 import fs from 'fs';
 import os from 'os';
@@ -92,6 +93,9 @@ import {
   tdpmCacheDirectory,
 } from '../../repositories/localStorageCacheDirectory';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
+import { startConsoleAgentCommentWake } from '../handlers/consoleAgentCommentWake';
+import { consoleAgentCommentWakeProjectsBuild } from './consoleAgentCommentWakeProjects';
 import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunner';
 import { SlackWebApiInboundSourceRepository } from '../../repositories/SlackWebApiInboundSourceRepository';
 import { SlackWebApiInboundUserSourceRepository } from '../../repositories/SlackWebApiInboundUserSourceRepository';
@@ -867,6 +871,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
     const localCommandRunner = new NodeLocalCommandRunner();
 
@@ -1216,6 +1221,7 @@ program
           ...githubRepositoryParams,
           realSleep,
           readTokenSource,
+          createConsoleStatusChangeNotifier(config),
         );
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
@@ -1404,6 +1410,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
     const issueCommentRepository = new GitHubIssueCommentRepository(
       token,
@@ -1893,6 +1900,19 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       options.acmeDataDirectory ?? path.join(tdpmCacheDirectory(), 'acme'),
     acmeServerUrl: options.acmeServerUrl ?? LETS_ENCRYPT_STAGING_DIRECTORY_URL,
   });
+  startConsoleAgentCommentWake({
+    projects: consoleAgentCommentWakeProjectsBuild({
+      consoleProjects: config.consoleProjects ?? null,
+      consoleGithubTokens: config.consoleGithubTokens ?? null,
+      consoleProjectConfigDirectory:
+        config.consoleProjectConfigDirectory ?? null,
+      defaultToken: token,
+      localStorageRepository,
+      logError: (message) => console.error(message),
+    }),
+    wakeLog: new FileSystemAgentCommentWakeLogRepository(),
+    logError: (message) => console.error(message),
+  });
   const runConsoleRateLimitWriteResend = createNonOverlappingRunner(() =>
     resendQueuedRateLimitWrites({
       queue: rateLimitWriteQueue,
@@ -2239,6 +2259,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(configFileValues),
     );
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
     if (!projectId) {
@@ -2424,6 +2445,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
 
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
@@ -2890,6 +2912,7 @@ inboundOperationCommand('wakeInboundRecordedIssues').action(
   async (options: InboundOperationCliOptions) => {
     const repositories = inboundGithubRepositories(
       inboundReadTokenSourceOf(options),
+      createConsoleStatusChangeNotifier(loadConfigFile(options.configFilePath)),
     );
     const nowIso = new Date().toISOString();
     const result = await runWakeInboundRecordedIssues(

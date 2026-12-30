@@ -413,11 +413,26 @@ const prefetchChangedTabs = (
   );
 };
 
-export const prefetchUpdatedItems = (
+const awaitingOwnerItemUrls = (stored: ConsoleStoredLists): string[] => {
+  const storedTab = stored.tabs.prs;
+  if (storedTab === undefined) return [];
+  return parseSnapshotData(buildConsoleTabPayload(storedTab)).items.map(
+    (item) => item.url,
+  );
+};
+
+type UpdatedTabItems = {
+  tabName: ConsoleTabName;
+  payload: ReturnType<typeof buildConsoleTabPayload>;
+  changedItems: ConsoleListItem[];
+};
+
+const updatedTabItemsSince = (
   stored: ConsoleStoredLists,
   previousSnapshots:
     Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
-): void => {
+): UpdatedTabItems[] => {
+  const updatedTabs: UpdatedTabItems[] = [];
   for (const tab of CONSOLE_TABS) {
     const storedTab = stored.tabs[tab.name];
     if (storedTab === undefined) continue;
@@ -448,12 +463,40 @@ export const prefetchUpdatedItems = (
       );
     });
     if (changedItems.length > 0) {
-      enqueueConsoleItemDetailPrefetch(
-        { ...payload, items: changedItems },
-        tab.name,
-      );
+      updatedTabs.push({ tabName: tab.name, payload, changedItems });
     }
   }
+  return updatedTabs;
+};
+
+const itemUrlsOf = (updatedTabs: UpdatedTabItems[]): string[] =>
+  updatedTabs.flatMap(({ changedItems }) =>
+    changedItems.map((item) => item.url),
+  );
+
+export const updatedItemUrlsSince = (
+  stored: ConsoleStoredLists,
+  previousSnapshots:
+    Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
+): string[] => itemUrlsOf(updatedTabItemsSince(stored, previousSnapshots));
+
+export const prefetchUpdatedItems = (
+  stored: ConsoleStoredLists,
+  previousSnapshots:
+    Record<ConsoleTabName, ConsoleTabSnapshot | null> | undefined,
+): void => {
+  const updatedTabs = updatedTabItemsSince(stored, previousSnapshots);
+  for (const { tabName, payload, changedItems } of updatedTabs) {
+    enqueueConsoleItemDetailPrefetch(
+      { ...payload, items: changedItems },
+      tabName,
+    );
+  }
+  sharedConsoleImagePrefetcher.setPreferredItemUrls(
+    Array.from(
+      new Set([...awaitingOwnerItemUrls(stored), ...itemUrlsOf(updatedTabs)]),
+    ),
+  );
 };
 
 /**
@@ -603,6 +646,9 @@ export const useConsoleTabData = (
         stored.revision,
       );
       if (outcome === 'published') reportHydration('published', true);
+      sharedConsoleImagePrefetcher.setPreferredItemUrls(
+        awaitingOwnerItemUrls(stored),
+      );
       for (const tab of CONSOLE_TABS) {
         const storedTab = stored.tabs[tab.name];
         if (storedTab === undefined) continue;
@@ -635,9 +681,20 @@ export const useConsoleTabData = (
         setLastRefreshedAt(Date.now());
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
+        const hasNewRevision = previousRevision !== applied.stored.revision;
+        if (applied.changedTabs.length > 0 || hasNewRevision) {
+          sharedConsoleImagePrefetcher.setPreferredItemUrls(
+            Array.from(
+              new Set([
+                ...awaitingOwnerItemUrls(applied.stored),
+                ...updatedItemUrlsSince(applied.stored, previousSnapshots),
+              ]),
+            ),
+          );
+        }
         if (applied.changedTabs.length > 0) {
           prefetchRevision(applied.stored, applied.changedTabs);
-        } else if (previousRevision !== applied.stored.revision) {
+        } else if (hasNewRevision) {
           prefetchUpdatedItems(applied.stored, previousSnapshots);
         }
         void refreshProjectDetailsOnce(activeProjectCode).catch(

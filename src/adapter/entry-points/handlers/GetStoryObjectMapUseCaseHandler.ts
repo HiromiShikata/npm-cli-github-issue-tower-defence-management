@@ -1,3 +1,7 @@
+import {
+  ConsoleStatusChangeSettings,
+  createConsoleStatusChangeNotifier,
+} from '../../repositories/HttpConsoleStatusChangeNotifier';
 import YAML from 'yaml';
 import fs from 'fs';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
@@ -34,6 +38,21 @@ const githubAppPrivateKeyPathsOf = (input: unknown): string[] => {
     'githubAppPrivateKeyPaths must be a list of GitHub App private key file paths',
   );
 };
+
+const consoleStatusChangeSettingsOf = (
+  input: object,
+): ConsoleStatusChangeSettings => ({
+  inTmuxConsoleBaseUrl:
+    'inTmuxConsoleBaseUrl' in input &&
+    typeof input.inTmuxConsoleBaseUrl === 'string'
+      ? input.inTmuxConsoleBaseUrl
+      : null,
+  inTmuxConsoleToken:
+    'inTmuxConsoleToken' in input &&
+    typeof input.inTmuxConsoleToken === 'string'
+      ? input.inTmuxConsoleToken
+      : null,
+});
 
 export class GetStoryObjectMapUseCaseHandler {
   handle = async (
@@ -168,6 +187,7 @@ export class GetStoryObjectMapUseCaseHandler {
       ...githubRepositoryParams,
       undefined,
       readTokenSource,
+      createConsoleStatusChangeNotifier(consoleStatusChangeSettingsOf(input)),
     );
 
     const getStoryObjectMapUseCase = new GetStoryObjectMapUseCase(

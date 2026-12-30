@@ -89,12 +89,16 @@ describe('video prefetch response consumption', () => {
       resolveBody = resolve;
     });
     const cancel = jest.fn();
-    const blob = jest.fn(() => bodyRead.then(() => new Blob(['fixture'])));
+    const read = jest.fn(async () => {
+      await bodyRead;
+      return { done: true, value: undefined };
+    });
+    const getReader = jest.fn(() => ({ read, cancel }));
     const mediaResponse = {
       ok: true,
       status: 200,
-      body: { cancel },
-      blob,
+      headers: { get: () => null },
+      body: { getReader, cancel },
     } as unknown as Response;
     const mediaFetch = jest.fn(async (url: string) => {
       if (url.startsWith('/api/attachment-kind'))
@@ -110,13 +114,13 @@ describe('video prefetch response consumption', () => {
     );
     for (
       let attempt = 0;
-      attempt < 10 && blob.mock.calls.length === 0;
+      attempt < 10 && read.mock.calls.length === 0;
       attempt += 1
     ) {
       await new Promise((resolve) => setTimeout(resolve, 0));
     }
 
-    expect(blob).toHaveBeenCalledTimes(1);
+    expect(read).toHaveBeenCalledTimes(1);
     expect(cancel).not.toHaveBeenCalled();
     expect(gate.tryStartBackground('speculative', 'detail')).toBeNull();
 

@@ -7,12 +7,16 @@ import {
   PersonToUsJudgement,
 } from '../services/inboundMessage/inboundStatusWakeTrigger';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
+import { AgentCommentWakeLogRepository } from './adapter-interfaces/AgentCommentWakeLogRepository';
 import { agentCommentWakeTargetStatusNamesOf } from './IssueAgentCommentWakeUseCase';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
 export type InboundMessageStatusWakeResult =
   | { kind: 'woken' }
-  | { kind: 'skipped'; reason: InboundStatusWakeSkipReason | 'issueNotFound' }
+  | {
+      kind: 'skipped';
+      reason: InboundStatusWakeSkipReason | 'issueNotFound' | 'alreadyWoken';
+    }
   | { kind: 'pending' };
 
 type PendingMove = {
@@ -37,6 +41,8 @@ export class InboundMessageStatusWakeUseCase {
       projectOf: () => Promise<Project>;
       ownerSenderIds: readonly string[];
       ownMailboxDomains: readonly string[];
+      wakeLog?: AgentCommentWakeLogRepository;
+      nowMs?: () => number;
     },
   ) {}
 
@@ -96,8 +102,23 @@ export class InboundMessageStatusWakeUseCase {
       personToUs: params.personToUs,
       commentedAt: params.commentedAt,
     });
-    if (decision.kind === 'skip')
+    const wakeLog = this.dependencies.wakeLog;
+    const wakeClaimKey = {
+      issueUrl: issue.url,
+      commentKey: `message:${params.message.messageId}`,
+    };
+    if (decision.kind === 'skip') {
+      if (decision.reason === 'statusEnteredAfterComment' && wakeLog) {
+        const claim = await wakeLog.claimWake({
+          ...wakeClaimKey,
+          atMs: (this.dependencies.nowMs ?? Date.now)(),
+        });
+        if (claim.kind === 'alreadyClaimed')
+          return { kind: 'skipped', reason: 'alreadyWoken' };
+        if (claim.kind === 'claimed') await wakeLog.releaseWake(wakeClaimKey);
+      }
       return { kind: 'skipped', reason: decision.reason };
+    }
 
     const awaitingWorkspace = project.status.statuses.find(
       (statusOption) => statusOption.name === AWAITING_WORKSPACE_STATUS_NAME,
@@ -106,21 +127,33 @@ export class InboundMessageStatusWakeUseCase {
       throw new Error(
         `status option '${AWAITING_WORKSPACE_STATUS_NAME}' not found in project ${project.url}`,
       );
-    if (issue.nextActionDate !== null && project.nextActionDate !== null)
-      await issueRepository.clearProjectField(
-        project,
-        project.nextActionDate.fieldId,
-        issue,
-      );
-    if (issue.nextActionHour !== null && project.nextActionHour !== null)
-      await issueRepository.clearProjectField(
-        project,
-        project.nextActionHour.fieldId,
-        issue,
-      );
+    let wakeClaimed = false;
+    if (wakeLog) {
+      const claim = await wakeLog.claimWake({
+        ...wakeClaimKey,
+        atMs: (this.dependencies.nowMs ?? Date.now)(),
+      });
+      if (claim.kind === 'alreadyClaimed')
+        return { kind: 'skipped', reason: 'alreadyWoken' };
+      if (claim.kind === 'rateLimited') return { kind: 'pending' };
+      wakeClaimed = true;
+    }
     try {
+      if (issue.nextActionDate !== null && project.nextActionDate !== null)
+        await issueRepository.clearProjectField(
+          project,
+          project.nextActionDate.fieldId,
+          issue,
+        );
+      if (issue.nextActionHour !== null && project.nextActionHour !== null)
+        await issueRepository.clearProjectField(
+          project,
+          project.nextActionHour.fieldId,
+          issue,
+        );
       await issueRepository.updateStatus(project, issue, awaitingWorkspace.id);
     } catch (error) {
+      if (wakeLog && wakeClaimed) await wakeLog.releaseWake(wakeClaimKey);
       if (error instanceof StaleProjectItemError)
         return { kind: 'skipped', reason: 'statusNotTarget' };
       throw error;

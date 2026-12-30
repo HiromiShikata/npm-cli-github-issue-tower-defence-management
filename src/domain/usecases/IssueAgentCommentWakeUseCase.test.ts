@@ -8,8 +8,12 @@ import {
   TODO_STATUS_NAME,
 } from '../entities/WorkflowStatus';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
+import { AgentCommentWakeClaim } from './adapter-interfaces/AgentCommentWakeLogRepository';
 import { IssueAgentCommentWakeUseCase } from './IssueAgentCommentWakeUseCase';
-import { AGENT_COMMENT_WAKE_COMMENT_HEAD } from './dependencyNotificationCommentHeads';
+import {
+  AGENT_COMMENT_WAKE_COMMENT_HEAD,
+  REACTIVATION_TRIGGER_COMMENT_HEAD,
+} from './dependencyNotificationCommentHeads';
 
 const OWNER_LOGIN = 'HiromiShikata';
 const ALLOWED_ISSUE_AUTHORS = [OWNER_LOGIN];
@@ -19,7 +23,7 @@ const STATUS_ENTERED_AT = new Date('2026-12-05T18:00:00Z');
 const at = (minutes: number): Date =>
   new Date(STATUS_ENTERED_AT.getTime() + minutes * 60_000);
 const ISSUE_URL = 'https://github.com/example-org/example-repo/issues/1';
-const AGENT_REPORT = 'From: :robot: developer (example-model)\n\nNew facts.';
+const AGENT_REPORT = 'From: :robot: reviewer (example-model)\n\nNew facts.';
 
 const option = (id: string, name: string): FieldOption => ({
   id,
@@ -204,6 +208,26 @@ describe('IssueAgentCommentWakeUseCase', () => {
     ]);
   });
 
+  it('logs the issue URL and does not wake an issue whose Status entry time is unknown', async () => {
+    const issue = createIssue({ statusEnteredAt: undefined });
+    commentsByIssueUrl[ISSUE_URL] = [agentCommentAfterStatusEntry('503')];
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+    try {
+      await useCase.run({
+        project: createProject(),
+        issues: [issue],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+      });
+
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining(ISSUE_URL));
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it.each([
     { status: AWAITING_QUALITY_CHECK_NAME },
     { status: IN_TMUX_STATUS_NAME },
@@ -365,5 +389,259 @@ describe('IssueAgentCommentWakeUseCase', () => {
 
     expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('IssueAgentCommentWakeUseCase trigger exclusions', () => {
+  const build = () => {
+    const issueRepository = {
+      get: jest
+        .fn()
+        .mockImplementation((url: string) =>
+          Promise.resolve(createIssue({ url })),
+        ),
+      removeIssueFromProjectCache: jest.fn().mockResolvedValue(undefined),
+      updateStatus: jest.fn().mockResolvedValue(undefined),
+      clearProjectField: jest.fn().mockResolvedValue(undefined),
+    };
+    const issueCommentRepository = {
+      getCommentsFromIssue: jest.fn(),
+      createComment: jest
+        .fn<Promise<void>, [Issue, string]>()
+        .mockResolvedValue(undefined),
+    };
+    return {
+      issueRepository,
+      issueCommentRepository,
+      useCase: new IssueAgentCommentWakeUseCase({
+        issueRepository,
+        issueCommentRepository,
+      }),
+    };
+  };
+
+  it('does not wake on the worker own report posted before the Status was entered', async () => {
+    const { issueRepository, issueCommentRepository, useCase } = build();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({
+        id: '601',
+        content:
+          'From: :robot: general (example-model)\n\n```json\n{"status":"done"}\n```',
+        createdAt: at(-1),
+      }),
+    ]);
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue({ agent: 'general' })],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
+  });
+
+  it('wakes on a same-named agent result JSON comment posted after the Status was entered', async () => {
+    const { issueRepository, issueCommentRepository, useCase } = build();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({
+        id: '603',
+        content:
+          'From: :robot: general (example-model)\n\n```json\n{"status":"done"}\n```',
+        createdAt: at(5),
+      }),
+    ]);
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue({ agent: 'general' })],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not wake again on the wake notice the use case itself posted', async () => {
+    const { issueRepository, issueCommentRepository, useCase } = build();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({ id: '604', content: AGENT_REPORT, createdAt: at(5) }),
+    ]);
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue()],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+    const postedNotice: unknown =
+      issueCommentRepository.createComment.mock.calls[0][1];
+    if (typeof postedNotice !== 'string') throw new Error('no wake notice');
+    expect(postedNotice).toContain(
+      'Woken to re-evaluate the Status because an agent commented',
+    );
+    issueRepository.updateStatus.mockClear();
+    issueCommentRepository.createComment.mockClear();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({ id: '605', content: postedNotice, createdAt: at(5) }),
+    ]);
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue()],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
+  });
+
+  it('does not wake on an automated TDPM notice', async () => {
+    const { issueRepository, issueCommentRepository, useCase } = build();
+    issueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createComment({
+        id: '602',
+        content: `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n\n\`\`\`json\n{"status":"done"}\n\`\`\``,
+        createdAt: at(5),
+      }),
+    ]);
+
+    await useCase.run({
+      project: createProject(),
+      issues: [createIssue({ agent: 'developer' })],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+});
+
+describe('IssueAgentCommentWakeUseCase wake claim', () => {
+  const NOW_MS = Date.parse('2026-12-29T12:00:00Z');
+  const RETRY_AT_MS = NOW_MS + 30 * 60_000;
+
+  const build = (claim: AgentCommentWakeClaim) => {
+    const issueRepository = {
+      get: jest
+        .fn()
+        .mockImplementation((url: string) =>
+          Promise.resolve(createIssue({ url })),
+        ),
+      removeIssueFromProjectCache: jest.fn().mockResolvedValue(undefined),
+      updateStatus: jest.fn().mockResolvedValue(undefined),
+      clearProjectField: jest.fn().mockResolvedValue(undefined),
+    };
+    const issueCommentRepository = {
+      getCommentsFromIssue: jest.fn().mockResolvedValue([
+        createComment({
+          id: '701',
+          content: AGENT_REPORT,
+          createdAt: at(5),
+        }),
+      ]),
+      createComment: jest.fn().mockResolvedValue(undefined),
+    };
+    const wakeLog = {
+      claimWake: jest
+        .fn<
+          Promise<AgentCommentWakeClaim>,
+          [{ issueUrl: string; commentKey: string; atMs: number }]
+        >()
+        .mockResolvedValue(claim),
+      releaseWake: jest
+        .fn<Promise<void>, [{ issueUrl: string; commentKey: string }]>()
+        .mockResolvedValue(undefined),
+    };
+    const onRateLimited = jest.fn<
+      void,
+      [{ issueUrl: string; retryAtMs: number }]
+    >();
+    const dependencies = {
+      issueRepository,
+      issueCommentRepository,
+      wakeLog,
+      nowMs: () => NOW_MS,
+      onRateLimited,
+    };
+    const useCase = new IssueAgentCommentWakeUseCase(dependencies);
+    const run = () =>
+      useCase.run({
+        project: createProject(),
+        issues: [createIssue()],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+      });
+    return {
+      issueRepository,
+      issueCommentRepository,
+      wakeLog,
+      onRateLimited,
+      run,
+    };
+  };
+
+  it('claims the wake before changing the Status and keeps the claim', async () => {
+    const { issueRepository, wakeLog, onRateLimited, run } = build({
+      kind: 'claimed',
+    });
+
+    await expect(run()).resolves.toBeUndefined();
+
+    expect(onRateLimited).not.toHaveBeenCalled();
+
+    const anyCommentKey: unknown = expect.any(String);
+    expect(wakeLog.claimWake).toHaveBeenCalledWith({
+      issueUrl: ISSUE_URL,
+      commentKey: anyCommentKey,
+      atMs: NOW_MS,
+    });
+    expect(issueRepository.updateStatus).toHaveBeenCalledTimes(1);
+    expect(wakeLog.claimWake.mock.invocationCallOrder[0]).toBeLessThan(
+      issueRepository.updateStatus.mock.invocationCallOrder[0],
+    );
+    expect(wakeLog.releaseWake).not.toHaveBeenCalled();
+  });
+
+  it('does not wake on a comment already claimed', async () => {
+    const { issueRepository, issueCommentRepository, onRateLimited, run } =
+      build({
+        kind: 'alreadyClaimed',
+      });
+
+    await expect(run()).resolves.toBeUndefined();
+
+    expect(onRateLimited).not.toHaveBeenCalled();
+
+    expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('does not wake a rate limited issue and reports when to retry it', async () => {
+    const { issueRepository, issueCommentRepository, onRateLimited, run } =
+      build({
+        kind: 'rateLimited',
+        retryAtMs: RETRY_AT_MS,
+      });
+
+    await expect(run()).resolves.toBeUndefined();
+
+    expect(onRateLimited).toHaveBeenCalledTimes(1);
+    expect(onRateLimited).toHaveBeenCalledWith({
+      issueUrl: ISSUE_URL,
+      retryAtMs: RETRY_AT_MS,
+    });
+
+    expect(issueCommentRepository.createComment).not.toHaveBeenCalled();
+    expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('releases the claim when the Status update fails', async () => {
+    const { issueRepository, wakeLog, run } = build({ kind: 'claimed' });
+    issueRepository.updateStatus.mockRejectedValue(
+      new Error('status write failed'),
+    );
+
+    await expect(run()).rejects.toThrow(/status write failed/);
+
+    expect(wakeLog.releaseWake).toHaveBeenCalledWith({
+      issueUrl: ISSUE_URL,
+      commentKey: wakeLog.claimWake.mock.calls[0][0].commentKey,
+    });
   });
 });

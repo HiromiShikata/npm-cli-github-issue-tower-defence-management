@@ -508,10 +508,10 @@ describe('gmailMessageToInboundMessage', () => {
   });
 
   it('scales HTML parsing linearly for an unterminated tag sequence', () => {
+    const REPETITIONS = 50;
     const elapsedFor = (size: number): number => {
       const body = '<'.repeat(size);
-      const startedAt = process.cpuUsage();
-      gmailMessageToInboundMessage({
+      const message: GmailMessageResource = {
         id: `html-scale-${size}`,
         threadId: `thread-html-scale-${size}`,
         internalDate: '1734048000000',
@@ -519,7 +519,11 @@ describe('gmailMessageToInboundMessage', () => {
           mimeType: 'text/html',
           body: { data: Buffer.from(body).toString('base64url') },
         },
-      });
+      };
+      const startedAt = process.cpuUsage();
+      for (let repetition = 0; repetition < REPETITIONS; repetition += 1) {
+        gmailMessageToInboundMessage(message);
+      }
       const elapsed = process.cpuUsage(startedAt);
       return (elapsed.user + elapsed.system) / 1000;
     };

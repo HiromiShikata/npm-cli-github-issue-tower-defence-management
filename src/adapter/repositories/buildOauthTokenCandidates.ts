@@ -5,6 +5,7 @@ import {
 import {
   FABLE_LIMIT_TYPE,
   isFiveHourRejectionActive,
+  isSevenDayModelRejectionActive,
   readRateLimit,
 } from '../proxy/RateLimitCache';
 import type { TokenEntry } from '../proxy/TokenListLoader';
@@ -39,6 +40,9 @@ export const buildOauthTokenCandidates = (
         snapshot === null
           ? false
           : isFiveHourRejectionActive(snapshot, nowEpochSeconds),
+      sevenDayRejected:
+        snapshot !== null &&
+        isSevenDayModelRejectionActive(snapshot, nowEpochSeconds),
       fableRejected,
       blockedUntilEpoch: snapshot?.blockedUntilEpoch ?? 0,
       rateLimitBlockedUntilEpoch: snapshot?.rateLimitBlockedUntilEpoch ?? 0,

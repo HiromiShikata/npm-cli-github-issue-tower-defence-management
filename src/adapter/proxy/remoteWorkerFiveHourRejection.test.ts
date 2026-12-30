@@ -1,4 +1,5 @@
 import fs from 'fs';
+import { createHash } from 'crypto';
 import * as os from 'os';
 import * as path from 'path';
 import {
@@ -27,6 +28,25 @@ const rejectionLine = (resetsAt: number, status = 'rejected'): string =>
 
 const logText = (body: string, token = TOKEN): string =>
   `aw_resolve_oauth_token: using inherited CLAUDE_CODE_OAUTH_TOKEN (sha256_prefix=${hashToken(token).slice(0, 8)})\n${body}`;
+
+const isObjectRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const readWorkerLogOffset = (indexPath: string, logPath: string): number => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(indexPath, 'utf8'));
+  if (!isObjectRecord(parsed)) {
+    throw new Error('Expected a worker log scan index object');
+  }
+  const entry = parsed[logPath];
+  if (!isObjectRecord(entry)) {
+    throw new Error('Expected a worker log scan index entry');
+  }
+  const offset = entry.offset;
+  if (typeof offset !== 'number') {
+    throw new Error('Expected a worker log scan index offset');
+  }
+  return offset;
+};
 
 describe('remote worker five-hour rejection', () => {
   afterEach(() => {
@@ -200,6 +220,146 @@ describe('remote worker five-hour rejection', () => {
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
     }
   });
+
+  it('does not reread an unchanged log from the start after five hours', () => {
+    const logsDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-logs-'),
+    );
+    const cacheBaseDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'worker-cache-'),
+    );
+    const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
+    try {
+      const body = Array.from(
+        { length: 200 },
+        () => `${'x'.repeat(100)}\n`,
+      ).join('');
+      fs.writeFileSync(logPath, logText(body));
+      fs.utimesSync(logPath, NOW - 6 * 3600, NOW - 6 * 3600);
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      const readSyncSpy = jest.spyOn(fs, 'readSync');
+      ingestFiveHourRejectionsFromWorkerLogs({
+        tokens: [TOKEN],
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        cacheBaseDirectory,
+      });
+      const bytesRead = readSyncSpy.mock.results.reduce(
+        (total, result) =>
+          total + (result.type === 'return' ? result.value : 0),
+        0,
+      );
+      expect(bytesRead).toBeLessThanOrEqual(8192);
+    } finally {
+      fs.rmSync(logsDirectory, { recursive: true, force: true });
+      fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    {
+      description: 'keeps the index entry when verification fails',
+      injectFailure: (error: Error & { code: string }) =>
+        jest.spyOn(fs, 'openSync').mockImplementation(() => {
+          throw error;
+        }),
+    },
+    {
+      description: 'keeps the index entry when scanning fails',
+      injectFailure: (error: Error & { code: string }) =>
+        jest.spyOn(fs, 'readSync').mockImplementation(() => {
+          throw error;
+        }),
+    },
+  ])(
+    '$description for an old worker log and reaches the same state on retry',
+    ({ injectFailure }) => {
+      const logsDirectory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'worker-logs-'),
+      );
+      const failedCacheBaseDirectory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'worker-cache-'),
+      );
+      const controlCacheBaseDirectory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'worker-cache-'),
+      );
+      const logPath = path.join(logsDirectory, 'o_r_1_20261213_100000.log');
+      const initialText = logText('initial line\n');
+      const appendedText = `${rejectionLine(NOW + 100)}\n`;
+      const indexPath = (cacheBaseDirectory: string): string =>
+        path.join(cacheBaseDirectory, 'worker-log-scan-index.json');
+      try {
+        fs.writeFileSync(logPath, initialText);
+        fs.utimesSync(logPath, NOW - 6 * 3600, NOW - 6 * 3600);
+        const input = {
+          tokens: [TOKEN],
+          logsDirectory,
+          nowEpochSeconds: NOW,
+        };
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: failedCacheBaseDirectory,
+        });
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: controlCacheBaseDirectory,
+        });
+        const initialOffset = readWorkerLogOffset(
+          indexPath(failedCacheBaseDirectory),
+          logPath,
+        );
+
+        fs.appendFileSync(logPath, appendedText);
+        fs.utimesSync(logPath, NOW - 6 * 3600, NOW - 6 * 3600);
+        const consoleErrorSpy = jest.spyOn(console, 'error');
+        const error = Object.assign(new Error('I/O failure'), { code: 'EIO' });
+        const failureSpy = injectFailure(error);
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: failedCacheBaseDirectory,
+        });
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(
+          expect.stringContaining(logPath),
+          expect.objectContaining({ code: 'EIO' }),
+        );
+        expect(readRateLimit(TOKEN, failedCacheBaseDirectory)).toBeNull();
+        expect(
+          readWorkerLogOffset(indexPath(failedCacheBaseDirectory), logPath),
+        ).toBe(initialOffset);
+
+        failureSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: failedCacheBaseDirectory,
+        });
+        ingestFiveHourRejectionsFromWorkerLogs({
+          ...input,
+          cacheBaseDirectory: controlCacheBaseDirectory,
+        });
+        expect(
+          fs.readFileSync(indexPath(failedCacheBaseDirectory), 'utf8'),
+        ).toBe(fs.readFileSync(indexPath(controlCacheBaseDirectory), 'utf8'));
+        expect(readRateLimit(TOKEN, failedCacheBaseDirectory)).toBe(
+          readRateLimit(TOKEN, controlCacheBaseDirectory),
+        );
+      } finally {
+        jest.restoreAllMocks();
+        fs.rmSync(logsDirectory, { recursive: true, force: true });
+        fs.rmSync(failedCacheBaseDirectory, { recursive: true, force: true });
+        fs.rmSync(controlCacheBaseDirectory, {
+          recursive: true,
+          force: true,
+        });
+      }
+    },
+  );
 
   it('applies a rejection that lies beyond the first chunk', () => {
     const logsDirectory = fs.mkdtempSync(
@@ -492,7 +652,7 @@ describe('remote worker five-hour rejection', () => {
     }
   });
 
-  it('prunes index entries for files that are gone or older than five hours', () => {
+  it('prunes index entries for files that are gone or older than seven days', () => {
     const logsDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-logs-'),
     );
@@ -501,12 +661,13 @@ describe('remote worker five-hour rejection', () => {
     );
     const firstLogPath = path.join(logsDirectory, 'a_r_1_20261213_100000.log');
     const secondLogPath = path.join(logsDirectory, 'b_r_2_20261213_100000.log');
+    const thirdLogPath = path.join(logsDirectory, 'c_r_3_20261213_100000.log');
     const indexPath = path.join(
       cacheBaseDirectory,
       'worker-log-scan-index.json',
     );
     try {
-      for (const logPath of [firstLogPath, secondLogPath]) {
+      for (const logPath of [firstLogPath, secondLogPath, thirdLogPath]) {
         fs.writeFileSync(logPath, logText(''));
         fs.utimesSync(logPath, NOW, NOW);
       }
@@ -518,18 +679,22 @@ describe('remote worker five-hour rejection', () => {
       });
       fs.unlinkSync(firstLogPath);
       fs.utimesSync(secondLogPath, NOW - 6 * 3600, NOW - 6 * 3600);
+      fs.utimesSync(thirdLogPath, NOW - 8 * 24 * 3600, NOW - 8 * 24 * 3600);
       ingestFiveHourRejectionsFromWorkerLogs({
         tokens: [TOKEN],
         logsDirectory,
         nowEpochSeconds: NOW,
         cacheBaseDirectory,
       });
-      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).not.toHaveProperty(
-        firstLogPath,
+      const parsedIndex: unknown = JSON.parse(
+        fs.readFileSync(indexPath, 'utf8'),
       );
-      expect(JSON.parse(fs.readFileSync(indexPath, 'utf8'))).not.toHaveProperty(
-        secondLogPath,
-      );
+      if (typeof parsedIndex !== 'object' || parsedIndex === null) {
+        throw new Error('Expected a worker log scan index object');
+      }
+      expect(Object.keys(parsedIndex)).not.toContain(firstLogPath);
+      expect(Object.keys(parsedIndex)).toContain(secondLogPath);
+      expect(Object.keys(parsedIndex)).not.toContain(thirdLogPath);
     } finally {
       fs.rmSync(logsDirectory, { recursive: true, force: true });
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
@@ -657,7 +822,7 @@ describe('remote worker five-hour rejection', () => {
     }
   });
 
-  it('ignores a log older than five hours', () => {
+  it('does not record a rejection from a log older than five hours', () => {
     const logsDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'worker-logs-'),
     );
@@ -677,7 +842,7 @@ describe('remote worker five-hour rejection', () => {
         },
       ]);
 
-      expect(fs.readdirSync(cacheBaseDirectory)).toEqual([]);
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toBeNull();
     } finally {
       fs.rmSync(logsDirectory, { recursive: true, force: true });
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
@@ -723,5 +888,300 @@ describe('remote worker five-hour rejection', () => {
       fs.rmSync(logsDirectory, { recursive: true, force: true });
       fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
     }
+  });
+});
+
+const OTHER_TOKEN = 'remote-worker-other-token';
+
+const sevenDayRejectionLine = (resetsAt: number, status = 'rejected'): string =>
+  JSON.stringify({
+    type: 'rate_limit_event',
+    rate_limit_info: {
+      status,
+      resetsAt,
+      rateLimitType: 'seven_day',
+    },
+  });
+
+type SevenDayLimit = { rejected: boolean; resetsAt: number } | null;
+
+const sevenDayLimitOf = (
+  token: string,
+  cacheBaseDirectory: string,
+): SevenDayLimit => {
+  const snapshot = readRateLimit(token, cacheBaseDirectory);
+  if (snapshot === null) return null;
+  const limit: { rejected: boolean; resetsAt: number } | undefined =
+    snapshot.modelWeeklyLimits.seven_day;
+  return limit ?? null;
+};
+
+const withWorkerLogDirectories = (
+  callback: (directories: {
+    logsDirectory: string;
+    cacheBaseDirectory: string;
+  }) => void,
+): void => {
+  const logsDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'worker-logs-'));
+  const cacheBaseDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'worker-cache-'),
+  );
+  try {
+    callback({ logsDirectory, cacheBaseDirectory });
+  } finally {
+    fs.rmSync(logsDirectory, { recursive: true, force: true });
+    fs.rmSync(cacheBaseDirectory, { recursive: true, force: true });
+  }
+};
+
+const writeWorkerLog = (
+  logsDirectory: string,
+  fileName: string,
+  text: string,
+): void => {
+  const logPath = path.join(logsDirectory, fileName);
+  fs.writeFileSync(logPath, text);
+  fs.utimesSync(logPath, NOW, NOW);
+};
+
+const ingestWorkerLogs = (
+  logsDirectory: string,
+  cacheBaseDirectory: string,
+  tokens: string[],
+): void => {
+  ingestFiveHourRejectionsFromWorkerLogs({
+    tokens,
+    logsDirectory,
+    nowEpochSeconds: NOW,
+    cacheBaseDirectory,
+  });
+};
+
+describe('remote worker seven-day rejection', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it.each([
+    {
+      description: 'records a rejection whose reset is after now',
+      resetsAt: NOW + 100,
+      expected: { rejected: true, resetsAt: NOW + 100 },
+    },
+    {
+      description: 'records nothing when the reset is before now',
+      resetsAt: NOW - 1,
+      expected: null,
+    },
+    {
+      description: 'records nothing when the reset equals now',
+      resetsAt: NOW,
+      expected: null,
+    },
+  ])('ingestion $description', ({ resetsAt, expected }) => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      writeWorkerLog(
+        logsDirectory,
+        'x_1_20261213_100000.log',
+        logText(sevenDayRejectionLine(resetsAt)),
+      );
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toEqual(expected);
+    });
+  });
+
+  it('records the rejection only on the account whose fingerprint matches the log', () => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      writeWorkerLog(
+        logsDirectory,
+        'x_1_20261213_100000.log',
+        logText(sevenDayRejectionLine(NOW + 100), TOKEN),
+      );
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN, OTHER_TOKEN]);
+
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toEqual({
+        rejected: true,
+        resetsAt: NOW + 100,
+      });
+      expect(sevenDayLimitOf(OTHER_TOKEN, cacheBaseDirectory)).toBeNull();
+    });
+  });
+
+  it('lands each rejection on the account named by its own log file', () => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      writeWorkerLog(
+        logsDirectory,
+        'a_1_20261213_100000.log',
+        logText(sevenDayRejectionLine(NOW + 100), TOKEN),
+      );
+      writeWorkerLog(
+        logsDirectory,
+        'b_2_20261213_100000.log',
+        logText(sevenDayRejectionLine(NOW + 200), OTHER_TOKEN),
+      );
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN, OTHER_TOKEN]);
+
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toEqual({
+        rejected: true,
+        resetsAt: NOW + 100,
+      });
+      expect(sevenDayLimitOf(OTHER_TOKEN, cacheBaseDirectory)).toEqual({
+        rejected: true,
+        resetsAt: NOW + 200,
+      });
+    });
+  });
+
+  it('ignores a malformed rate_limit_event line and still records a later valid seven-day event', () => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      const malformedLine =
+        '{"type":"rate_limit_event","rate_limit_info":{"status":"rejected"';
+      writeWorkerLog(
+        logsDirectory,
+        'x_1_20261213_100000.log',
+        logText(`${malformedLine}\n${sevenDayRejectionLine(NOW + 100)}`),
+      );
+
+      expect(() =>
+        ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]),
+      ).not.toThrow();
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toEqual({
+        rejected: true,
+        resetsAt: NOW + 100,
+      });
+    });
+  });
+
+  it('records a five-hour rejection as before and writes no seven-day entry', () => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      writeWorkerLog(
+        logsDirectory,
+        'x_1_20261213_100000.log',
+        logText(rejectionLine(NOW + 100)),
+      );
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 100,
+      });
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toBeNull();
+    });
+  });
+
+  it('keeps recording five-hour rejections from an index that has no seven-day fields', () => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      const fileName = 'o_r_1_20261213_100000.log';
+      const logPath = path.join(logsDirectory, fileName);
+      writeWorkerLog(
+        logsDirectory,
+        fileName,
+        logText(`${rejectionLine(NOW + 100)}\n`),
+      );
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+      const indexPath = path.join(
+        cacheBaseDirectory,
+        'worker-log-scan-index.json',
+      );
+      expect(fs.existsSync(indexPath)).toBe(true);
+
+      fs.appendFileSync(logPath, `${rejectionLine(NOW + 200)}\n`);
+      fs.utimesSync(logPath, NOW, NOW);
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toMatchObject({
+        fiveHourRejectedUntilEpoch: NOW + 200,
+      });
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toBeNull();
+    });
+  });
+
+  it('records the seven-day rejection of a log scanned under an index written before sevenDayResetsAt existed', () => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      const fileName = 'o_r_2_20261213_100000.log';
+      const logPath = path.join(logsDirectory, fileName);
+      writeWorkerLog(
+        logsDirectory,
+        fileName,
+        logText(`${sevenDayRejectionLine(NOW + 100)}\n`),
+      );
+      const logBytes = fs.readFileSync(logPath);
+      const digest = createHash('sha256').update(logBytes).digest('hex');
+      const indexPath = path.join(
+        cacheBaseDirectory,
+        'worker-log-scan-index.json',
+      );
+      fs.writeFileSync(
+        indexPath,
+        JSON.stringify({
+          [logPath]: {
+            inode: fs.statSync(logPath).ino,
+            size: logBytes.length,
+            offset: logBytes.length,
+            headHash: digest,
+            anchorHash: digest,
+            fingerprintPrefix: hashToken(TOKEN).slice(0, 8),
+            resetsAt: 0,
+          },
+        }),
+      );
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toEqual({
+        rejected: true,
+        resetsAt: NOW + 100,
+      });
+    });
+  });
+
+  it.each([
+    {
+      description: 'records a seven-day rejection from a log 6 days old',
+      mtimeAgeSeconds: 6 * 24 * 3600,
+      expected: { rejected: true, resetsAt: NOW + 100 },
+    },
+    {
+      description:
+        'records nothing from a seven-day rejection in a log 8 days old',
+      mtimeAgeSeconds: 8 * 24 * 3600,
+      expected: null,
+    },
+  ])('ingestion $description', ({ mtimeAgeSeconds, expected }) => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      const fileName = 'x_1_20261213_100000.log';
+      writeWorkerLog(
+        logsDirectory,
+        fileName,
+        logText(sevenDayRejectionLine(NOW + 100)),
+      );
+      const logPath = path.join(logsDirectory, fileName);
+      fs.utimesSync(logPath, NOW - mtimeAgeSeconds, NOW - mtimeAgeSeconds);
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+
+      expect(sevenDayLimitOf(TOKEN, cacheBaseDirectory)).toEqual(expected);
+    });
+  });
+
+  it('records nothing from a five-hour rejection in a log 6 hours old', () => {
+    withWorkerLogDirectories(({ logsDirectory, cacheBaseDirectory }) => {
+      const fileName = 'x_1_20261213_100000.log';
+      writeWorkerLog(
+        logsDirectory,
+        fileName,
+        logText(rejectionLine(NOW + 100)),
+      );
+      const logPath = path.join(logsDirectory, fileName);
+      fs.utimesSync(logPath, NOW - 6 * 3600, NOW - 6 * 3600);
+
+      ingestWorkerLogs(logsDirectory, cacheBaseDirectory, [TOKEN]);
+
+      expect(readRateLimit(TOKEN, cacheBaseDirectory)).toBeNull();
+    });
   });
 });

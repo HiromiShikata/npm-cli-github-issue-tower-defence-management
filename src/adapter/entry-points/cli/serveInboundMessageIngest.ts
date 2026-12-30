@@ -84,6 +84,7 @@ import {
   readInboundOperationsConfig,
   threadAnswerRepositoryOf,
 } from './inboundOperations';
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
 import type { InboundIssueStatusRepository } from '../../../domain/usecases/adapter-interfaces/InboundIssueStatusRepository';
 import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
 import type { InboundThreadAnswerRepository } from '../../../domain/usecases/adapter-interfaces/InboundThreadAnswerRepository';
@@ -340,7 +341,11 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
         'inbound-stage-timing.jsonl',
       ),
     ),
-    issueStatusRepository: issueStatusRepositoryOf(projectUrl, readTokenSource),
+    issueStatusRepository: issueStatusRepositoryOf(
+      projectUrl,
+      readTokenSource,
+      createConsoleStatusChangeNotifier(loadConfigFile(configFilePath)),
+    ),
     nextActionRepository: nextActionRepositoryOf(projectUrl, readTokenSource),
     threadAnswerRepository: threadAnswerRepositoryOf(
       operationsConfig.operations.stateDirectoryPath,

@@ -1,0 +1,59 @@
+import {
+  RecentlyUpdatedAgentCommentWakeUseCase,
+  RecentComment,
+  WaitingBoard,
+} from '../../../domain/usecases/RecentlyUpdatedAgentCommentWakeUseCase';
+import { AgentCommentWakeLogRepository } from '../../../domain/usecases/adapter-interfaces/AgentCommentWakeLogRepository';
+import { IssueCommentRepository } from '../../../domain/usecases/adapter-interfaces/IssueCommentRepository';
+import { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import {
+  AGENT_COMMENT_WAKE_INTERVAL_MILLISECONDS,
+  startAgentCommentWakeLoop,
+} from './agentCommentWakeLoop';
+
+export type ConsoleAgentCommentWakeProject = {
+  projectName: string;
+  readBoard: () => Promise<WaitingBoard | null>;
+  listRecentComments: (repository: string) => Promise<RecentComment[] | null>;
+  allowedIssueAuthors: string[] | null;
+  issueRepository: Pick<
+    IssueRepository,
+    | 'get'
+    | 'getIssueByUrl'
+    | 'updateStatus'
+    | 'clearProjectField'
+    | 'removeIssueFromProjectCache'
+  >;
+  issueCommentRepository: Pick<
+    IssueCommentRepository,
+    'getCommentsFromIssue' | 'createComment'
+  >;
+};
+
+export const startConsoleAgentCommentWake = (params: {
+  projects: ConsoleAgentCommentWakeProject[];
+  wakeLog: AgentCommentWakeLogRepository;
+  logError: (message: string) => void;
+  nowMs?: () => number;
+  intervalMilliseconds?: number;
+}): (() => Promise<void>) => {
+  const stops = params.projects.map(({ projectName, ...project }) => {
+    const logError = (message: string): void =>
+      params.logError(`[${projectName}] ${message}`);
+    const useCase = new RecentlyUpdatedAgentCommentWakeUseCase({
+      ...project,
+      logError,
+      nowMs: params.nowMs ?? Date.now,
+      wakeLog: params.wakeLog,
+    });
+    return startAgentCommentWakeLoop({
+      run: useCase.run,
+      intervalMilliseconds:
+        params.intervalMilliseconds ?? AGENT_COMMENT_WAKE_INTERVAL_MILLISECONDS,
+      logError,
+    });
+  });
+  return async () => {
+    await Promise.all(stops.map((stop) => stop()));
+  };
+};

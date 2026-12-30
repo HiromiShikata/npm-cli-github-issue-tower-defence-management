@@ -266,6 +266,7 @@ export type ConsoleActionQueue = {
   dismissError: (id: string) => void;
   consoleQueuedSubmits: ConsoleOfflineQueuedAction[];
   consoleFailedSubmits: ConsoleOfflineQueuedAction[];
+  consoleActionQueueHydrated: boolean;
   consoleOnline: boolean;
   consoleNextCheckAt: string | null;
   consoleProbeError: string | null;
@@ -418,6 +419,8 @@ export const useConsoleActionQueue = (
     attempt: 0,
   });
   const [enqueueSequence, setEnqueueSequence] = useState(0);
+  const [consoleActionQueueHydrated, setConsoleActionQueueHydrated] =
+    useState(false);
 
   const appendError = useCallback(
     (newError: {
@@ -566,8 +569,12 @@ export const useConsoleActionQueue = (
   }, [appendError]);
   useEffect(() => {
     whenConsoleActionQueueHydrated().then(
-      syncPersistedSubmits,
+      () => {
+        syncPersistedSubmits();
+        setConsoleActionQueueHydrated(true);
+      },
       (cause: unknown) => {
+        setConsoleActionQueueHydrated(true);
         appendError({
           message: 'Saved submits could not be loaded',
           reason: errorReason(cause),
@@ -1271,6 +1278,7 @@ export const useConsoleActionQueue = (
     consoleFailedSubmits: persistedSubmits.filter(
       (submit) => submit.failedReason !== undefined,
     ),
+    consoleActionQueueHydrated,
     consoleOnline: connectivity.isOnline,
     consoleNextCheckAt: connectivity.nextCheckAt,
     consoleProbeError: connectivity.lastProbeError,

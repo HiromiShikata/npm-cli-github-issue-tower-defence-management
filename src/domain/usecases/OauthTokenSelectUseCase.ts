@@ -12,6 +12,7 @@ export type OauthTokenCandidate = {
   subscriptionDisabled: boolean;
   unifiedRejected: boolean;
   fiveHourRejected?: boolean;
+  sevenDayRejected?: boolean;
   fableRejected: boolean;
   blockedUntilEpoch: number;
   rateLimitBlockedUntilEpoch?: number;
@@ -240,6 +241,7 @@ export class OauthTokenSelectUseCase {
       candidate.subscriptionDisabled,
       candidate.unifiedRejected,
       candidate.fiveHourRejected === true,
+      candidate.sevenDayRejected === true,
       candidate.fableRejected,
       candidate.blockedUntilEpoch,
       fiveHourFreeRatio,
@@ -264,6 +266,7 @@ export class OauthTokenSelectUseCase {
     subscriptionDisabled: boolean,
     unifiedRejected: boolean,
     fiveHourRejected: boolean,
+    sevenDayRejected: boolean,
     fableRejected: boolean,
     blockedUntilEpoch: number,
     fiveHourFreeRatio: number,
@@ -281,6 +284,9 @@ export class OauthTokenSelectUseCase {
     }
     if (fiveHourRejected) {
       return '5h window rejected until its reset';
+    }
+    if (sevenDayRejected) {
+      return '7d weekly limit rejected until its reset (HTTP 429 with rate_limit_event seven_day rejected)';
     }
     if (fableRejected) {
       return 'fable weekly limit exhausted (a fable request was rejected with HTTP 429)';

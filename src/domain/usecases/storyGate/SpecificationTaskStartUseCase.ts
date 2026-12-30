@@ -107,6 +107,7 @@ export class SpecificationTaskStartUseCase {
       fieldId: statusField.fieldId,
       optionId: statusOption.id,
       issueUrl: input.issue.url,
+      isStatusField: true,
     });
     const readBackItem =
       (
