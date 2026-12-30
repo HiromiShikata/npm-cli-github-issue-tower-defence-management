@@ -149,7 +149,7 @@ describe('consolePressedOperationQueue', () => {
     expect(pressedQueue.list()).toEqual([]);
   });
 
-  it('does not duplicate a createCommentByUrl that stores before the accepted press throws', async () => {
+  it('does not duplicate a createCommentByUrl that stores then throws during replay', async () => {
     const issueUrl = 'https://github.com/example/repository/issues/1';
     const body = 'accepted reply';
     const comments: Array<{ url: string; body: string; createdAt: Date }> = [];
@@ -183,18 +183,25 @@ describe('consolePressedOperationQueue', () => {
     const pressedQueue = createFileRateLimitWriteQueue(
       join(directory, 'pressed.json'),
     );
+    let dispatchAttempts = 0;
     const createQueue = () =>
       createConsolePressedOperationQueue({
         queue: createFileRateLimitWriteQueue(join(directory, 'pressed.json')),
         now: () => now,
         log: () => undefined,
-        dispatch: async (_requestPath, requestBody) => ({
-          statusCode: 200,
-          body: await wrapped.createCommentByUrl(
-            String(requestBody.issueUrl),
-            String(requestBody.text),
-          ),
-        }),
+        dispatch: async (_requestPath, requestBody) => {
+          dispatchAttempts += 1;
+          if (dispatchAttempts === 1) {
+            throw new GitHubRateLimitError('exhausted', resetAt);
+          }
+          return {
+            statusCode: 200,
+            body: await wrapped.createCommentByUrl(
+              String(requestBody.issueUrl),
+              String(requestBody.text),
+            ),
+          };
+        },
       });
     const queue = createQueue();
 
@@ -207,6 +214,8 @@ describe('consolePressedOperationQueue', () => {
       }),
     ).resolves.toEqual({ statusCode: 200, body: { ok: true, queued: true } });
     expect(pressedQueue.list()).toHaveLength(1);
+    now = new Date(resetAt);
+    await createQueue().resend();
     await createQueue().resend();
 
     expect(comments.map((comment) => comment.body)).toEqual([body]);
@@ -268,7 +277,7 @@ describe('consolePressedOperationQueue', () => {
     expect(comments.map((comment) => comment.body)).toEqual([body]);
   });
 
-  it('replays a createNewIssue with the landed issue number', async () => {
+  it('does not duplicate a createNewIssue that stores then throws during replay', async () => {
     const issues: Array<{
       number: number;
       title: string;
@@ -330,6 +339,7 @@ describe('consolePressedOperationQueue', () => {
       now: () => now,
       log: () => undefined,
     });
+    let dispatchAttempts = 0;
     const createQueue = () =>
       createConsolePressedOperationQueue({
         queue: createFileRateLimitWriteQueue(
@@ -338,6 +348,10 @@ describe('consolePressedOperationQueue', () => {
         now: () => now,
         log: () => undefined,
         dispatch: async (_path, requestBody) => {
+          dispatchAttempts += 1;
+          if (dispatchAttempts === 1) {
+            throw new GitHubRateLimitError('exhausted', resetAt);
+          }
           const result = await wrapped.createNewIssue(
             String(requestBody.owner),
             String(requestBody.repository),
@@ -356,7 +370,9 @@ describe('consolePressedOperationQueue', () => {
       title: 'A task',
       text: 'Issue body',
     });
+    now = new Date(resetAt);
 
+    await createQueue().resend();
     await createQueue().resend();
 
     expect(receivedNumbers).toEqual([42]);
@@ -371,7 +387,7 @@ describe('consolePressedOperationQueue', () => {
     ]);
   });
 
-  it('does not duplicate a landed review comment after an accepted press throws', async () => {
+  it('does not duplicate a review comment that stores then throws during replay', async () => {
     const reviewComments: Array<{
       prUrl: string;
       path: string;
@@ -413,6 +429,7 @@ describe('consolePressedOperationQueue', () => {
       now: () => now,
       log: () => undefined,
     });
+    let dispatchAttempts = 0;
     const createQueue = () =>
       createConsolePressedOperationQueue({
         queue: createFileRateLimitWriteQueue(
@@ -421,6 +438,10 @@ describe('consolePressedOperationQueue', () => {
         now: () => now,
         log: () => undefined,
         dispatch: async (_path, requestBody) => {
+          dispatchAttempts += 1;
+          if (dispatchAttempts === 1) {
+            throw new GitHubRateLimitError('exhausted', resetAt);
+          }
           const side = requestBody.side;
           if (side !== 'LEFT' && side !== 'RIGHT') {
             throw new Error('Invalid review comment side');
@@ -446,7 +467,9 @@ describe('consolePressedOperationQueue', () => {
       side: 'RIGHT',
       text: 'Review reply',
     });
+    now = new Date(resetAt);
 
+    await createQueue().resend();
     await createQueue().resend();
 
     expect(reviewComments).toEqual([
@@ -815,7 +838,7 @@ describe('consolePressedOperationQueue', () => {
     expect(createFileRateLimitWriteQueue(queuePath).list()).toEqual([]);
   });
 
-  it('queues an accepted operation after a non-rate-limit failure and stops after five attempts', async () => {
+  it('returns a thrown non-rate-limit failure on the first accepted press without queueing it', async () => {
     const queuePath = join(directory, 'pressed-operation-queue.json');
     const pressedQueue = createFileRateLimitWriteQueue(queuePath);
     const dispatch = jest
@@ -836,46 +859,12 @@ describe('consolePressedOperationQueue', () => {
       issueUrl: 'https://github.com/example/repository/issues/1',
     };
 
-    await expect(queue.run('/api/comment', body)).resolves.toEqual({
-      statusCode: 200,
-      body: { ok: true, queued: true },
-    });
-    for (
-      let attempt = 1;
-      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
-      attempt += 1
-    ) {
-      await queue.resend();
-    }
-
-    expect(dispatch).toHaveBeenCalledTimes(
-      RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
-    );
-    const queuedOperation = pressedQueue.list()[0];
-    expect(pressedQueue.list()).toEqual([
-      expect.objectContaining({
-        resendAttempts: RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
-      }),
-    ]);
-    now = new Date(now.getTime() + 60_000);
-    expect(
-      listConsoleUnwrittenOperations({
-        pressed: pressedQueue,
-        writes: writeQueue,
-        running: [],
-        nowMs: now.getTime(),
-      }),
-    ).toEqual([
-      {
-        id: queuedOperation?.id,
-        issueUrl: body.issueUrl,
-        acceptedAt: queuedOperation?.enqueuedAt,
-        failed: true,
-      },
-    ]);
+    await expect(queue.run('/api/comment', body)).rejects.toThrow('temporary failure');
+    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(pressedQueue.list()).toEqual([]);
   });
 
-  it('queues an accepted operation when its first response is a server error', async () => {
+  it('returns a first-press server error without queueing an accepted operation', async () => {
     const queuePath = join(directory, 'pressed-operation-queue.json');
     const pressedQueue = createFileRateLimitWriteQueue(queuePath);
     const dispatch = jest
@@ -891,16 +880,30 @@ describe('consolePressedOperationQueue', () => {
       dispatch,
     });
 
-    await expect(
-      queue.run('/api/comment', {
+    await expect(queue.run('/api/comment', {
         actionId: 'server-error-operation',
         acceptsInProgress: true,
+      })).resolves.toEqual({ statusCode: 503, body: { ok: false } });
+    expect(pressedQueue.list()).toEqual([]);
+  });
+
+  it('returns a background task rejection on the first accepted press without queueing it', async () => {
+    const pressedQueue = createFileRateLimitWriteQueue(join(directory, 'background-rejection.json'));
+    const queue = createConsolePressedOperationQueue({
+      queue: pressedQueue,
+      now: () => now,
+      log: () => undefined,
+      dispatch: async () => ({
+        statusCode: 200,
+        body: { acceptsInProgress: true, actionId: 'background-rejection' },
+        backgroundTask: Promise.reject(new Error('background failure')),
       }),
-    ).resolves.toEqual({
-      statusCode: 200,
-      body: { ok: true, queued: true },
     });
-    expect(pressedQueue.list()).toHaveLength(1);
+    await expect(queue.run('/api/comment', {
+      actionId: 'background-rejection',
+      acceptsInProgress: true,
+    })).rejects.toThrow('background failure');
+    expect(pressedQueue.list()).toEqual([]);
   });
 
   it('lists an aged pending write as unwritten and not failed', () => {

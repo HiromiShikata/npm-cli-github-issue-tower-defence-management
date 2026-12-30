@@ -8,7 +8,6 @@ import type { Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
-import { createFileRateLimitWriteQueue } from '../../repositories/issue/rateLimitWriteQueue';
 import { startWebServer, stopWebServer } from './webServer';
 
 const token = 'console-action-status-latency-test-token';
@@ -391,11 +390,13 @@ describe('console action status latency HTTP contract', () => {
         statusCode: 200,
         body: {
           ok: true,
-          state: 'completed',
-          statusCode: 200,
+          state: 'failed',
+          statusCode: 502,
+          error: 'GitHub write rejected',
           result: {
-            ok: true,
-            queued: true,
+            ok: false,
+            commentPosted: true,
+            error: 'GitHub write rejected',
           },
         },
       });
@@ -404,18 +405,16 @@ describe('console action status latency HTTP contract', () => {
     }
   }, 15000);
 
-  it('reports a queued result through actionstatus after early acceptance', async () => {
+  it('reports the same rate-limit failure through actionstatus after early acceptance', async () => {
     const rateLimitResetAt = '2026-12-28T12:00:00.000Z';
     const rateLimitError = new GitHubRateLimitError(
       'HTTP 403 GitHub API rate limit exceeded',
       rateLimitResetAt,
     );
     issueRepository.closeIssueByUrl.mockRejectedValue(rateLimitError);
-    const consoleErrorReporter = jest.fn(async () => {});
-    const server = await startWebServer({
-      ...options(dataDir, issueRepository, projectRepository),
-      consoleErrorReporter,
-    });
+    const server = await startWebServer(
+      options(dataDir, issueRepository, projectRepository),
+    );
     servers.add(server);
     try {
       const body = {
@@ -424,55 +423,42 @@ describe('console action status latency HTTP contract', () => {
         issueUrl: 'https://github.com/acme/repo/issues/1',
         projectItemId: 'item-1',
       };
-      const acceptedBody = {
+      await request(server, '/api/triage', {
         ...body,
         actionId: 'accepted-rate-limit',
         acceptsInProgress: true,
-      };
-      expect(await request(server, '/api/triage', acceptedBody)).toEqual({
-        statusCode: 200,
-        body: {
-          ok: true,
-          state: 'in_progress',
-          actionId: acceptedBody.actionId,
-        },
       });
       let status: Awaited<ReturnType<typeof request>> | undefined;
       for (let attempt = 0; attempt < 40; attempt += 1) {
         status = await request(server, '/api/actionstatus', {
           actionId: 'accepted-rate-limit',
         });
-        if (status.body.state === 'completed') break;
+        if (status.body.state === 'failed') break;
         await new Promise<void>((resolve) => setTimeout(resolve, 10));
       }
-      const directBody = { ...body, actionId: 'direct-rate-limit' };
-      const direct = await request(server, '/api/triage', directBody);
-      expect(direct).toEqual({
-        statusCode: 200,
-        body: { ok: true, queued: true },
+      const direct = await request(server, '/api/triage', {
+        ...body,
+        actionId: 'direct-rate-limit',
+      });
+      expect(direct.body).toMatchObject({
+        statusCode: 429,
+        rateLimitResetAt,
       });
       expect(status).toEqual({
         statusCode: 200,
         body: {
           ok: true,
-          state: 'completed',
-          statusCode: direct.statusCode,
-          result: direct.body,
+          state: 'failed',
+          statusCode: direct.body.statusCode,
+          error: direct.body.error,
+          rateLimitResetAt: direct.body.rateLimitResetAt,
+          result: {
+            error: 'HTTP 403 GitHub API rate limit exceeded',
+            rateLimitResetAt,
+            statusCode: 429,
+          },
         },
       });
-      const entries = createFileRateLimitWriteQueue(
-        path.join(dataDir, 'pressed-operation-queue.json'),
-      ).list();
-      expect(entries).toHaveLength(2);
-      expect(entries.map((entry) => entry.rateLimitResetAt)).toEqual([
-        rateLimitResetAt,
-        rateLimitResetAt,
-      ]);
-      expect(entries.map((entry) => entry.args[0])).toMatchObject([
-        { requestPath: '/api/triage', body: acceptedBody },
-        { requestPath: '/api/triage', body: directBody },
-      ]);
-      expect(consoleErrorReporter).not.toHaveBeenCalled();
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }
@@ -510,7 +496,7 @@ describe('console action status latency HTTP contract', () => {
         if (writeCount === 2) break;
         await new Promise<void>((resolve) => setTimeout(resolve, 10));
       }
-      expect(writeCount).toBe(1);
+      expect(writeCount).toBe(2);
     } finally {
       issueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     }
@@ -801,8 +787,11 @@ describe('console action status latency HTTP contract', () => {
         expect(completion).toMatchObject({
           actionId,
           route: '/api/triage',
-          outcome: 'write_completed',
-          statusCode: 200,
+          outcome:
+            actionId === 'receipt-completed'
+              ? 'write_completed'
+              : 'write_failed',
+          statusCode: actionId === 'receipt-completed' ? 200 : 500,
         });
         const responded = actionReceipts[1];
         expect(typeof responded.durationMs).toBe('number');
@@ -969,11 +958,12 @@ describe('console action status latency HTTP contract', () => {
         statusCode: 200,
         body: {
           ok: true,
-          state: 'completed',
-          statusCode: 200,
+          state: 'failed',
+          statusCode: 500,
+          error: 'GitHub write rejected',
           result: {
-            ok: true,
-            queued: true,
+            ok: false,
+            error: 'GitHub write rejected',
           },
         },
       });
