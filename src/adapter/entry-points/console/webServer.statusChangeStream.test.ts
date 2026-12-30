@@ -59,12 +59,15 @@ test('publishes status changes to an open stream and replays them for an offline
   issueRepository.getIssueByUrl.mockResolvedValue(issue('Awaiting Owner'));
   const projectRepository = mock<ProjectRepository>(); projectRepository.getProject.mockRejectedValue(new Error('must not fetch project'));
   const server = await startWebServer({ accessToken: 'auth', port: 0, uiDistDir: process.cwd(), consoleDataOutputDir: dataDir, dashboardProjectConfigDirectory: configDir, inTmuxDataDir: null, dashboardDir: null, dashboardDataDir: null, dashboardProjectNames: ['acme'], isPjcodeConfigured: (pjcode) => pjcode === 'acme', resolveProject: async () => ({ pjcode: 'acme', project: cachedProject }), resolveIssueRepository: () => issueRepository, resolveProjectRepository: () => projectRepository, projectIssuesCacheRepositoryResolver: () => cache });
+  let streamRequest: http.ClientRequest | undefined;
+  let streamTimer: ReturnType<typeof setTimeout> | undefined;
   try {
     const initial = await request(server, 'GET', '/projects/acme/lists'); const initialRevision = revision(initial);
     const streamPromise = new Promise<string>((resolve, reject) => {
       const address = server.address(); if (address === null || typeof address === 'string') throw new Error('not listening');
-      const req = http.request({ host: '127.0.0.1', port: address.port, path: `/projects/acme/lists/stream?since=${initialRevision}`, headers: { 'x-pv-token': 'auth' } }, (response) => { let body = ''; response.setEncoding('utf8'); response.on('data', (chunk: string) => { body += chunk; if (body.includes('event: patch')) { req.destroy(); resolve(body); } }); });
-      req.on('error', (error) => { if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error); }); req.end();
+      streamRequest = http.request({ host: '127.0.0.1', port: address.port, path: `/projects/acme/lists/stream?since=${initialRevision}`, headers: { 'x-pv-token': 'auth' } }, (response) => { let body = ''; response.setEncoding('utf8'); response.on('data', (chunk: string) => { body += chunk; if (body.split('\n\n').some((frame) => frame.includes('event: patch'))) resolve(body); }); });
+      streamRequest.on('error', (error) => { if ((error as NodeJS.ErrnoException).code !== 'ECONNRESET') reject(error); }); streamRequest.end();
+      streamTimer = setTimeout(() => reject(new Error('stream timeout')), 5_000);
     });
     await request(server, 'POST', '/api/statuschange', { urls: [oldIssue.url] });
     const streamBody = await streamPromise;
@@ -74,5 +77,5 @@ test('publishes status changes to an open stream and replays them for an offline
     expect(event?.[2]).toContain('Awaiting Owner');
     const offline = await request(server, 'GET', `/projects/acme/lists?since=${initialRevision}`);
     expect(revision(offline)).toBe(Number(event?.[1])); expect(offline).toContain('Awaiting Owner');
-  } finally { if (server.listening) await stopWebServer(server); fs.rmSync(root, { recursive: true, force: true }); }
+  } finally { if (streamTimer !== undefined) clearTimeout(streamTimer); streamRequest?.destroy(); if (server.listening) await stopWebServer(server); fs.rmSync(root, { recursive: true, force: true }); }
 }, 20_000);
