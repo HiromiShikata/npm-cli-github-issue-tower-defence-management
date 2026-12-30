@@ -1195,7 +1195,7 @@ const postConsoleOperationPayload = async (
       (cause: unknown) => {
         failedRequestCount += 1;
         firstRequestError ??= cause;
-        if (secondStarted && failedRequestCount === 2)
+        if (!secondStarted || failedRequestCount === 2)
           rejectOutcome(firstRequestError);
       },
     );

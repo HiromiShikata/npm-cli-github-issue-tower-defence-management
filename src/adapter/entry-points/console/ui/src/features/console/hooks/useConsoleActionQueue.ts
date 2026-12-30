@@ -1209,7 +1209,7 @@ export const useConsoleActionQueue = (
         deliverPending();
       }
       if (document.visibilityState === 'visible') {
-        setTimeout(hedgeUnansweredDirectSends, 50);
+        hedgeUnansweredDirectSends();
         if (!connectivityRef.current.isOnline) {
           void connectivityRef.current.reportNetworkFailure();
           return;
@@ -1223,7 +1223,7 @@ export const useConsoleActionQueue = (
       }
     };
     const onWindowOnline = (): void => {
-      setTimeout(hedgeUnansweredDirectSends, 50);
+      hedgeUnansweredDirectSends();
       void flushClientDiagnostics();
       if (!connectivityRef.current.isOnline) {
         connectivityRef.current.checkNow();
