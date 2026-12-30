@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react';
+import { isConsoleOwnerActedOnTab } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import type { ConsoleListItem } from '../logic/types';
 
 export const useConsoleTimerFirstItemAutoOpen = (
@@ -7,12 +8,13 @@ export const useConsoleTimerFirstItemAutoOpen = (
   pendingItems: ConsoleListItem[],
   selectedItemKey: string | null,
   openItem: (key: string) => void,
+  activeTab = 'todo-by-human',
 ): void => {
   const prevPjcodeRef = useRef<string | null | undefined>(undefined);
   const shouldAutoOpenRef = useRef(false);
 
   useEffect(() => {
-    if (!timerMode) {
+    if (!timerMode || !isConsoleOwnerActedOnTab(activeTab)) {
       prevPjcodeRef.current = pjcode;
       shouldAutoOpenRef.current = false;
       return;
@@ -33,5 +35,5 @@ export const useConsoleTimerFirstItemAutoOpen = (
 
     shouldAutoOpenRef.current = false;
     openItem(pendingItems[0].projectItemId);
-  }, [timerMode, pjcode, pendingItems, selectedItemKey, openItem]);
+  }, [timerMode, pjcode, pendingItems, selectedItemKey, openItem, activeTab]);
 };

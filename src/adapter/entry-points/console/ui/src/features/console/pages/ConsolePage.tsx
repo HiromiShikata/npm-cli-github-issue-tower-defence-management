@@ -1793,6 +1793,7 @@ export const ConsolePage = () => {
     agentFilteredPendingItems,
     selectedItemKey,
     navigation.openItem,
+    activeTab,
   );
 
   const navigationPosition: ConsoleNavigationPosition = {
