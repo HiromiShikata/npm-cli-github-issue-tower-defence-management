@@ -2544,11 +2544,17 @@ describe('RevertOrphanedPreparationUseCase', () => {
       status: 'Preparation',
       isClosed: true,
     });
-    mockIssueRepository.getAllIssues.mockResolvedValue({
-      project: mockProject,
-      issues: [failedClosedIssue, otherClosedIssue],
-      cacheUsed: false,
-    });
+    mockIssueRepository.getAllIssues
+      .mockResolvedValueOnce({
+        project: mockProject,
+        issues: [failedClosedIssue, otherClosedIssue],
+        cacheUsed: false,
+      })
+      .mockResolvedValue({
+        project: mockProject,
+        issues: [failedClosedIssue],
+        cacheUsed: false,
+      });
     mockLocalCommandRunner.runCommand.mockImplementation(
       async (program: string) =>
         program === 'ps'
