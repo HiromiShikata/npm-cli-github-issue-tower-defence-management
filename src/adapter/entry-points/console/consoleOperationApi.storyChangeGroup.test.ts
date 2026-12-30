@@ -1,7 +1,4 @@
-import fs from 'node:fs';
 import * as http from 'node:http';
-import os from 'node:os';
-import path from 'node:path';
 import { type MockProxy, mock } from 'jest-mock-extended';
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
