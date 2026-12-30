@@ -695,9 +695,10 @@ test('posts a comment and moves the item to Awaiting Workspace when the Comment 
     )
     .toBe(true);
 
-  await expect(tabByLabel(page, 'Workflow Blocker')).toHaveCount(0, {
+  await expect(tabByLabel(page, 'Workflow Blocker')).toHaveCount(1, {
     timeout: 8000,
   });
+  await expect(tabBadge(page, 'Workflow Blocker')).toHaveText('0');
 });
 
 test('posts a comment and closes the item when the Comment & Close button is used', async ({
@@ -815,9 +816,10 @@ test('posts an ok comment and moves the item to Awaiting Workspace when the ok &
     )
     .toBe(true);
 
-  await expect(tabByLabel(page, 'Workflow Blocker')).toHaveCount(0, {
+  await expect(tabByLabel(page, 'Workflow Blocker')).toHaveCount(1, {
     timeout: 8000,
   });
+  await expect(tabBadge(page, 'Workflow Blocker')).toHaveText('0');
 });
 
 test('project switcher appears at the left end of the tab bar and opens a dropdown on click', async ({
