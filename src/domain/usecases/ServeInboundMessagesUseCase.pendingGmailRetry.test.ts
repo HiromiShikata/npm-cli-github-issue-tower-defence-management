@@ -292,6 +292,98 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
     expect(test.state.gmailPendingLabels).toEqual([]);
   });
 
+  it('records a processed pending retry when its ingest record is missing', async () => {
+    const test = setup({
+      processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(true),
+        execute: jest.fn(
+          async (input: {
+            onAlreadyProcessed?: (key: string) => void | Promise<void>;
+          }) => {
+            await input.onAlreadyProcessed?.('gmail:m1');
+            return { outcomes: [], triageUsages: [] };
+          },
+        ),
+      },
+      gmailApi: {
+        ...setup().gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValue({ kind: 'ok', historyId: 'h1', messageIds: [] }),
+      },
+    });
+    test.state.gmailPendingRetries = [
+      { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+    ];
+
+    const useCase = new ServeInboundMessagesUseCase(test.deps);
+    await useCase.sweepGmail();
+    await useCase.sweepGmail();
+
+    expect(test.deps.recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(test.deps.recordIngestResult).toHaveBeenCalledWith({
+      outcomes: [
+        { messageKey: 'gmail:m1', outcome: 'recordedWithoutDestination' },
+      ],
+      messages: [
+        expect.objectContaining({ messageId: 'm1', channel: 'gmail' }),
+      ],
+      nowIso: '2026-12-13T00:01:00Z',
+      mayAlreadyBeRecorded: true,
+    });
+    expect(test.state.gmailPendingRetries).toEqual([]);
+  });
+
+  it('preserves an existing pending ingest record for a processed retry', async () => {
+    const existingRecord = {
+      outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' as const }],
+      messages: [gmailResource('m1')],
+      nowIso: '2026-12-12T23:59:00Z',
+      markedMessageKey: 'gmail:m1',
+    };
+    const test = setup({
+      processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(true),
+        execute: jest.fn(
+          async (input: {
+            onAlreadyProcessed?: (key: string) => void | Promise<void>;
+          }) => {
+            await input.onAlreadyProcessed?.('gmail:m1');
+            return { outcomes: [], triageUsages: [] };
+          },
+        ),
+      },
+      gmailApi: {
+        ...setup().gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValue({ kind: 'ok', historyId: 'h1', messageIds: [] }),
+      },
+      pendingIngestRecordRepository: {
+        load: jest.fn().mockResolvedValue([existingRecord]),
+        save: jest.fn().mockResolvedValue(undefined),
+      },
+    });
+    test.state.gmailPendingRetries = [
+      { messageId: 'm1', firstFailedAtIso: '2026-12-13T00:01:00Z' },
+    ];
+
+    await new ServeInboundMessagesUseCase(test.deps).sweepGmail();
+
+    expect(test.deps.recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(test.deps.recordIngestResult).toHaveBeenCalledWith({
+      ...existingRecord,
+      mayAlreadyBeRecorded: true,
+    });
+    expect(test.deps.recordIngestResult).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        outcomes: [
+          { messageKey: 'gmail:m1', outcome: 'recordedWithoutDestination' },
+        ],
+      }),
+    );
+  });
+
   it('removes a pending message when its retry is skipped', async () => {
     const test = setup({
       gmailApi: {
@@ -411,6 +503,7 @@ describe('ServeInboundMessagesUseCase pending Gmail retries', () => {
       delivery(),
     ]);
     expect(test.state).toEqual(before);
+    expect(test.deps.recordIngestResult).not.toHaveBeenCalled();
   });
 
   it.each(['rateLimited', 'searchRateLimited'] as const)(
