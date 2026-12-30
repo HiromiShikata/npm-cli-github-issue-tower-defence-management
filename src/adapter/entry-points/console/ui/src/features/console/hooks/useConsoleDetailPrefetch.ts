@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { sharedConsoleImagePrefetcher } from '../lib/consoleImagePrefetch';
+import { resumeConsoleItemVideoPrefetch } from '../lib/consoleItemDetailPrefetch';
 import type { ConsoleListItem } from '../logic/types';
 import type { ConsoleCaches } from './useConsoleCaches';
 
@@ -54,6 +55,7 @@ export const useConsoleDetailPrefetch = (
     sharedConsoleImagePrefetcher.setOpenItemUrl(selectedItem?.url ?? null);
     if (selectedItem !== null) {
       sharedConsoleImagePrefetcher.prioritize(selectedItem.url);
+      void resumeConsoleItemVideoPrefetch(selectedItem.url);
     }
   }, [selectedItem]);
 

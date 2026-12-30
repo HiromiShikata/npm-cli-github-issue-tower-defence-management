@@ -904,6 +904,66 @@ const rememberStoredItemMarkdownSources = (
   }
 };
 
+const pendingVideoPrefetchSources = new Map<string, Set<string>>();
+const videoPrefetchRuns = new Map<string, Promise<void>>();
+
+const runVideoPrefetch = (
+  itemUrl: string,
+  markdownSources: readonly string[],
+): Promise<void> => {
+  const pending = pendingVideoPrefetchSources.get(itemUrl) ?? new Set<string>();
+  for (const source of markdownSources.flatMap(collectBareAttachmentUrls)) {
+    pending.add(source);
+  }
+  pendingVideoPrefetchSources.set(itemUrl, pending);
+  const existingRun = videoPrefetchRuns.get(itemUrl);
+  if (existingRun !== undefined) return existingRun;
+  const run = (async (): Promise<void> => {
+    for (;;) {
+      const sources = Array.from(pending);
+      pending.clear();
+      if (sources.length === 0) {
+        await prefetchAttachmentVideos(
+          itemUrl,
+          [],
+          undefined,
+          sharedConsoleRequestPriorityGate,
+          {
+            whenImagesIdle: () =>
+              sharedConsoleImagePrefetcher.whenVideoPrefetchMayStart(itemUrl),
+            isImagesIdle: () =>
+              sharedConsoleImagePrefetcher.mayStartVideoPrefetch(itemUrl),
+          },
+        );
+        return;
+      }
+      await prefetchAttachmentVideos(
+        itemUrl,
+        sources,
+        undefined,
+        sharedConsoleRequestPriorityGate,
+        {
+          whenImagesIdle: () =>
+            sharedConsoleImagePrefetcher.whenVideoPrefetchMayStart(itemUrl),
+          isImagesIdle: () =>
+            sharedConsoleImagePrefetcher.mayStartVideoPrefetch(itemUrl),
+        },
+      );
+    }
+  })();
+  videoPrefetchRuns.set(itemUrl, run);
+  const finish = (): void => {
+    videoPrefetchRuns.delete(itemUrl);
+    if ((pendingVideoPrefetchSources.get(itemUrl)?.size ?? 0) > 0) {
+      void runVideoPrefetch(itemUrl, []);
+    } else {
+      pendingVideoPrefetchSources.delete(itemUrl);
+    }
+  };
+  void run.then(finish, finish);
+  return run;
+};
+
 const sharedPrefetcher = createItemDetailPrefetcher({
   client: createConsoleApiClient({ localCopyFallback: false }),
   signatureStore: localStorageSignatureStore,
@@ -918,22 +978,11 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   onMarkdownFetched: (itemUrl, markdownSources) => {
     rememberStoredItemMarkdownSources(itemUrl, markdownSources);
     sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
-    const attachmentUrls = markdownSources.flatMap((source) =>
-      collectBareAttachmentUrls(source),
-    );
-    void prefetchAttachmentKinds(itemUrl, attachmentUrls);
-    void prefetchAttachmentVideos(
+    void prefetchAttachmentKinds(
       itemUrl,
-      attachmentUrls,
-      undefined,
-      sharedConsoleRequestPriorityGate,
-      {
-        whenImagesIdle: () =>
-          sharedConsoleImagePrefetcher.whenVideoPrefetchMayStart(itemUrl),
-        isImagesIdle: () =>
-          sharedConsoleImagePrefetcher.mayStartVideoPrefetch(itemUrl),
-      },
+      markdownSources.flatMap(collectBareAttachmentUrls),
     );
+    void runVideoPrefetch(itemUrl, markdownSources);
   },
   readLocalMarkdownSources: (target) =>
     readLocalItemMarkdownSources(target.url),
@@ -1047,6 +1096,16 @@ const readStoredVideoProxyUrls = async (
   return sources
     .filter((_, index) => kinds[index] === 'video')
     .map((source) => buildAttachmentMediaUrl(source, itemUrl));
+};
+
+export const resumeConsoleItemVideoPrefetch = async (
+  itemUrl: string,
+): Promise<void> => {
+  const markdownSources = await readStoredItemMarkdownSources(itemUrl);
+  if (markdownSources !== null) {
+    sharedConsoleImagePrefetcher.enqueue(itemUrl, markdownSources);
+    await runVideoPrefetch(itemUrl, markdownSources);
+  }
 };
 
 let pendingVideoWarmupGeneration = 0;
