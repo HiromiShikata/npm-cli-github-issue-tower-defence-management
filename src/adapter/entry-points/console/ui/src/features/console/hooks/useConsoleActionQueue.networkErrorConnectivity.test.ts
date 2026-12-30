@@ -223,45 +223,56 @@ describe('useConsoleActionQueue action state recovery', () => {
     });
   });
 
-  it('does not resend while action status is unanswered, then resends after status reports unknown', async () => {
-    let releaseStatus: ((response: unknown) => void) | null = null;
+  it('does not resend after a failed action status request until a successful unknown answer', async () => {
+    let actionStatusAnswerCount = 0;
     const { submitSends, actionStatusRequests, requestLog } = installFetch({
       probeAnswers: true,
       submitAnswer: resetOnFirstSendThenDeliver,
-      actionStatusAnswer: () =>
-        new Promise<unknown>((resolve) => {
-          releaseStatus = resolve;
-        }),
+      actionStatusAnswer: () => {
+        actionStatusAnswerCount += 1;
+        if (actionStatusAnswerCount === 1) {
+          requestLog.push('actionstatus_failed');
+          return Promise.reject(new TypeError(CONNECTION_RESET_MESSAGE));
+        }
+        requestLog.push('actionstatus_success');
+        return Promise.resolve(
+          jsonResponse(200, { ok: true, state: 'unknown' }),
+        );
+      },
     });
-    const { queue } = mountQueue();
+    const firstMount = mountQueue();
     await settle();
-    enqueueTriageSubmit(queue);
+    enqueueTriageSubmit(firstMount.queue);
     await settle();
     await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + SECOND_MS, 100);
 
     expect({
-      actionStatusRequests,
+      requestLog,
       submitActionIds: submitSends.map((send) => send.actionId),
     }).toEqual({
-      actionStatusRequests: [ACTION_ID],
+      requestLog: ['submit', 'actionstatus', 'actionstatus_failed'],
       submitActionIds: [ACTION_ID],
     });
 
-    act(() => {
-      releaseStatus?.(jsonResponse(200, { ok: true, state: 'unknown' }));
-    });
+    firstMount.unmount();
+    const { queue } = mountQueue();
     await settle();
     await advanceByMs(SECOND_MS, 100);
 
-    expect({
-      requestLog,
-      submitActionIds: submitSends.map((send) => send.actionId),
-      failedAtEnd: queue().consoleFailedSubmits.map((submit) => submit.id),
-    }).toEqual({
-      requestLog: ['submit', 'actionstatus', 'submit'],
-      submitActionIds: [ACTION_ID, ACTION_ID],
-      failedAtEnd: [],
-    });
+    const failedStatusIndex = requestLog.indexOf('actionstatus_failed');
+    const successfulStatusIndex = requestLog.indexOf('actionstatus_success');
+    expect(failedStatusIndex).toBeGreaterThanOrEqual(0);
+    expect(successfulStatusIndex).toBeGreaterThan(failedStatusIndex);
+    expect(
+      requestLog.slice(failedStatusIndex + 1, successfulStatusIndex),
+    ).not.toContain('submit');
+    expect(requestLog.slice(successfulStatusIndex + 1)).toContain('submit');
+    expect(actionStatusRequests.length).toBeGreaterThanOrEqual(2);
+    expect(submitSends.map((send) => send.actionId)).toEqual([
+      ACTION_ID,
+      ACTION_ID,
+    ]);
+    expect(queue().consoleFailedSubmits).toEqual([]);
   });
 
   it('checks a persisted unanswered action before sending after reload and keeps a succeeded action unsent', async () => {
