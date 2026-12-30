@@ -1,4 +1,4 @@
-import { renderHook } from '@testing-library/react';
+import { renderHook, waitFor } from '@testing-library/react';
 
 const sharedReact = jest.requireActual('react');
 
@@ -48,10 +48,6 @@ const buildCaches = (): ConsoleCaches => {
   };
 };
 
-const flushMicrotasks = async (): Promise<void> => {
-  for (let step = 0; step < 100; step += 1) await Promise.resolve();
-};
-
 type StoredResponse = {
   headers: { get: (name: string) => string | null };
   json: () => Promise<unknown>;
@@ -74,6 +70,7 @@ const videoResponse = (
   signal?: AbortSignal,
   status = 200,
   contentRange?: string,
+  onComplete?: () => void,
 ): Response => {
   let read = false;
   return {
@@ -91,7 +88,10 @@ const videoResponse = (
       getReader: () => ({
         read: async () => {
           if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
-          if (read) return { done: true, value: undefined };
+          if (read) {
+            onComplete?.();
+            return { done: true, value: undefined };
+          }
           read = true;
           return { done: false, value: bytes };
         },
@@ -206,30 +206,34 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
     const { enqueueConsoleItemDetailPrefetch, useConsoleDetailPrefetch } =
       setupModules();
     enqueueConsoleItemDetailPrefetch(payloadOf([taskA]), 'workflow-blocker');
-    renderHook(
+    const taskAHook = renderHook(
       ({ selectedItem }) =>
         useConsoleDetailPrefetch(buildCaches(), selectedItem, [taskA, taskB]),
       { initialProps: { selectedItem: taskA } },
     );
-    await flushMicrotasks();
-    expect(imageRequests).toHaveLength(1);
-    expect(imageRequests[0]).toContain(encodeURIComponent(imageSource));
-    expect(mediaRequests).toHaveLength(1);
+    await waitFor(() => {
+      expect(imageRequests).toHaveLength(1);
+      expect(imageRequests[0]).toContain(encodeURIComponent(imageSource));
+      expect(mediaRequests).toHaveLength(1);
+    });
     allowVideo = true;
-    const { rerender } = renderHook(
+    const taskBHook = renderHook(
       ({ selectedItem }) =>
         useConsoleDetailPrefetch(buildCaches(), selectedItem, [taskA, taskB]),
       { initialProps: { selectedItem: taskB } },
     );
-    rerender({ selectedItem: taskA });
-    await flushMicrotasks();
+    taskBHook.rerender({ selectedItem: taskA });
 
-    expect(mediaRequests).toHaveLength(3);
-    expect(
-      [...stored.keys()].some(
-        (key) => key.startsWith('/api/media?url=') && key.includes('video-1'),
-      ),
-    ).toBe(true);
+    await waitFor(() => {
+      expect(mediaRequests).toHaveLength(3);
+      expect(
+        [...stored.keys()].some(
+          (key) => key.startsWith('/api/media?url=') && key.includes('video-1'),
+        ),
+      ).toBe(true);
+    });
+    taskBHook.unmount();
+    taskAHook.unmount();
   });
 
   it('keeps one in-flight video request while returning to the task', async () => {
@@ -240,6 +244,10 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
     let releaseVideo: (() => void) | undefined;
     const videoStarted = new Promise<void>((resolve) => {
       releaseVideo = resolve;
+    });
+    let videoCompletedResolve: (() => void) | undefined;
+    const videoCompleted = new Promise<void>((resolve) => {
+      videoCompletedResolve = resolve;
     });
     const mediaRequests: string[] = [];
     const imageRequests: string[] = [];
@@ -264,27 +272,37 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
       if (url.startsWith('/api/media') && mediaSourceOf(url) === videoSource) {
         mediaRequests.push(url);
         await videoStarted;
-        return videoResponse(new Uint8Array([1, 2, 3]));
+        return videoResponse(
+          new Uint8Array([1, 2, 3]),
+          undefined,
+          200,
+          undefined,
+          videoCompletedResolve,
+        );
       }
       return jsonResponse({});
     }) as typeof fetch;
     const { enqueueConsoleItemDetailPrefetch, useConsoleDetailPrefetch } =
       setupModules();
     enqueueConsoleItemDetailPrefetch(payloadOf([taskA]), 'workflow-blocker');
-    const { rerender } = renderHook(
+    const hook = renderHook(
       ({ selectedItem }) =>
         useConsoleDetailPrefetch(buildCaches(), selectedItem, [taskA, taskB]),
       { initialProps: { selectedItem: taskA } },
     );
-    await flushMicrotasks();
-    expect(imageRequests).toHaveLength(1);
-    expect(imageRequests[0]).toContain(encodeURIComponent(imageSource));
-    rerender({ selectedItem: taskB });
-    rerender({ selectedItem: taskA });
-    await flushMicrotasks();
+    await waitFor(() => {
+      expect(imageRequests).toHaveLength(1);
+      expect(imageRequests[0]).toContain(encodeURIComponent(imageSource));
+      expect(mediaRequests).toHaveLength(1);
+    });
+    hook.rerender({ selectedItem: taskB });
+    hook.rerender({ selectedItem: taskA });
+    await new Promise((resolve) => setTimeout(resolve, 50));
     expect(mediaRequests).toHaveLength(1);
     releaseVideo?.();
-    await flushMicrotasks();
+    await videoCompleted;
+    expect(mediaRequests).toHaveLength(1);
+    hook.unmount();
   });
 
   it('does not request a non-open task video while its images remain pending', async () => {
@@ -294,6 +312,11 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
     const taskB = makeItem(2);
     const mediaRequests: string[] = [];
     const imageRequests: string[] = [];
+    let releaseImage: (() => void) | undefined;
+    let videoCompletedResolve: (() => void) | undefined;
+    const videoCompleted = new Promise<void>((resolve) => {
+      videoCompletedResolve = resolve;
+    });
     global.fetch = jest.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       if (url.startsWith('/api/itembody'))
@@ -310,30 +333,42 @@ describe('useConsoleDetailPrefetch video resume on return', () => {
         });
       if (url.startsWith('/api/img')) {
         imageRequests.push(url);
-        return new Promise<Response>(() => {});
+        return new Promise<Response>((resolve) => {
+          releaseImage = () => resolve(jsonResponse({}));
+        });
       }
       if (url.startsWith('/api/media') && mediaSourceOf(url) === videoSource) {
         mediaRequests.push(url);
-        return videoResponse(new Uint8Array([1]));
+        return videoResponse(
+          new Uint8Array([1]),
+          undefined,
+          200,
+          undefined,
+          videoCompletedResolve,
+        );
       }
       return jsonResponse({});
     }) as typeof fetch;
     const { enqueueConsoleItemDetailPrefetch, useConsoleDetailPrefetch } =
       setupModules();
     enqueueConsoleItemDetailPrefetch(payloadOf([taskB]), 'workflow-blocker');
-    renderHook(
+    const hook = renderHook(
       ({ selectedItem }) =>
         useConsoleDetailPrefetch(buildCaches(), selectedItem, [taskA, taskB]),
       { initialProps: { selectedItem: taskA } },
     );
-    await flushMicrotasks();
-
-    expect(imageRequests).toHaveLength(1);
-    expect(imageRequests[0]).toContain(encodeURIComponent(imageSource));
-    expect(
-      mediaRequests.filter((url) =>
-        url.includes(encodeURIComponent(videoSource)),
-      ),
-    ).toHaveLength(0);
+    await waitFor(() => {
+      expect(imageRequests).toHaveLength(1);
+      expect(imageRequests[0]).toContain(encodeURIComponent(imageSource));
+      expect(
+        mediaRequests.filter((url) =>
+          url.includes(encodeURIComponent(videoSource)),
+        ),
+      ).toHaveLength(0);
+    });
+    releaseImage?.();
+    await waitFor(() => expect(mediaRequests).toHaveLength(1));
+    await videoCompleted;
+    hook.unmount();
   });
 });
