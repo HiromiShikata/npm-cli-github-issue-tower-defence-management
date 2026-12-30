@@ -1567,7 +1567,7 @@ describe('per-token subagent dashboard columns', () => {
     ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + '  5 0 152   7');
   });
 
-  it('places the header immediately above a non-empty aggregate block', () => {
+  it('places a non-empty aggregate block immediately above the header', () => {
     const output = new ComposeDashboardUseCase().run({
       projects: [],
       machineStatus: null,
@@ -1588,7 +1588,7 @@ describe('per-token subagent dashboard columns', () => {
     const totalIndex = lines.findIndex(
       (line) => line.includes('43') && line.includes(' 1 0   0   0'),
     );
-    expect(lines[totalIndex - 1]).toBe('     7d   reset  pp h  sa  sx');
+    expect(lines[totalIndex + 1]).toBe('     7d   reset  pp h  sa  sx');
   });
 
   it('omits the header when the aggregate block is empty', () => {

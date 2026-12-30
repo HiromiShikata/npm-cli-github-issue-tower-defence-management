@@ -208,7 +208,7 @@ describe('ComposeDashboardUseCase token column alignment', () => {
     expect(twoDigits.length).toBe(oneDigit.length + 1);
   });
 
-  it('places the header directly above the totals line when no seven day aggregate exists', () => {
+  it('places the totals line directly above the header when no seven day aggregate exists', () => {
     const output = unwrapTtLines(
       new ComposeDashboardUseCase().run({
         ...alignmentInput,
@@ -217,7 +217,7 @@ describe('ComposeDashboardUseCase token column alignment', () => {
     );
     const headerIndex = output.indexOf(formatTokenSectionHeaderLine());
     expect(headerIndex).toBeGreaterThan(0);
-    expect(output[headerIndex + 1]).toBe(
+    expect(output[headerIndex - 1]).toBe(
       formatTokenSessionTotalLine(
         alignmentInput.tokens,
         alignmentInput.codexRunningWorkerCount ?? null,
