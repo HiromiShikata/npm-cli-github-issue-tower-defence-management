@@ -388,8 +388,20 @@ describe('service worker media send priority', () => {
     body.close();
   });
 
+  it('bounds an open-ended media range before forwarding it', async () => {
+    const harness = createHarness();
+    const body = controlledResponse();
+    harness.fetchMock.mockResolvedValue(body.response);
+    dispatch(harness, requestFor('/api/media', undefined, 'bytes=0-', 'video'));
+    await macrotask();
+    const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
+    expect(forwardedInit?.headers).toEqual({ Range: 'bytes=0-2097151' });
+    expect(forwardedInit?.mode).toBe('same-origin');
+    body.close();
+  });
+
   it.each(['video', 'audio'])(
-    'bounds an open-ended %s playback range to 512 KiB',
+    'bounds an open-ended %s playback range to 2 MiB',
     async (destination) => {
       const harness = createHarness();
       const body = controlledResponse();
@@ -401,26 +413,68 @@ describe('service worker media send priority', () => {
       await macrotask();
       const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
       expect(forwardedInit?.headers).toEqual({
-        Range: 'bytes=1048576-1572863',
+        Range: 'bytes=1048576-3145727',
       });
       expect(forwardedInit?.mode).toBe('same-origin');
       body.close();
     },
   );
 
-  it('bounds a closed playback range larger than 512 KiB', async () => {
+  it('bounds a closed playback range larger than 2 MiB', async () => {
     const harness = createHarness();
     const body = controlledResponse();
     harness.fetchMock.mockResolvedValue(body.response);
     dispatch(
       harness,
-      requestFor('/api/media', undefined, 'bytes=0-1048575', 'video'),
+      requestFor('/api/media', undefined, 'bytes=0-3145727', 'video'),
     );
     await macrotask();
     const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
-    expect(forwardedInit?.headers).toEqual({ Range: 'bytes=0-524287' });
+    expect(forwardedInit?.headers).toEqual({ Range: 'bytes=0-2097151' });
     body.close();
   });
+
+  it.each(['video', 'audio'])(
+    'returns the network response object unchanged for %s playback',
+    async (destination) => {
+      const harness = createHarness();
+      const body = controlledResponse();
+      harness.fetchMock.mockResolvedValue(body.response);
+      const event = dispatch(
+        harness,
+        requestFor('/api/media', undefined, 'bytes=0-', destination),
+      );
+      await macrotask();
+
+      await expect(event.respondWith.mock.calls[0]?.[0]).resolves.toBe(
+        body.response,
+      );
+      body.close();
+    },
+  );
+
+  it.each(['video', 'audio'])(
+    'releases the %s playback slot when response headers arrive',
+    async (destination) => {
+      const harness = createHarness();
+      const controls = Array.from({ length: 6 }, controlledResponse);
+      const pending = [...controls];
+      harness.fetchMock.mockImplementation(() =>
+        Promise.resolve(pending.shift()?.response as Response),
+      );
+
+      const events = Array.from({ length: 6 }, () =>
+        dispatch(
+          harness,
+          requestFor('/api/media', undefined, 'bytes=0-', destination),
+        ),
+      );
+      await macrotask();
+
+      expect(harness.fetchMock).toHaveBeenCalledTimes(6);
+      expect(events[5]?.respondWith).toHaveBeenCalled();
+    },
+  );
 
   it('does not queue a non-media request behind media slots', async () => {
     const harness = createHarness();
