@@ -1230,7 +1230,7 @@ export class ProcessInboundMessagesUseCase {
                 message.conversationId,
                 body.issueUrl,
               );
-            input.onBeforeProcessedMark?.(
+            await input.onBeforeProcessedMark?.(
               messageKey,
               outcomesOfMessage(outcomes, messageKey),
             );
