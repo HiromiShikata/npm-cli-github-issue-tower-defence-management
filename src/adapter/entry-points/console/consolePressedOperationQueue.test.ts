@@ -210,7 +210,9 @@ describe('consolePressedOperationQueue', () => {
     await createQueue().resend();
 
     expect(comments.map((comment) => comment.body)).toEqual([body]);
-    expect(createFileRateLimitWriteQueue(join(directory, 'pressed.json')).list()).toEqual([]);
+    expect(
+      createFileRateLimitWriteQueue(join(directory, 'pressed.json')).list(),
+    ).toEqual([]);
   });
 
   it('passes the landed createCommentByUrl result to replay dispatch', async () => {
@@ -239,7 +241,9 @@ describe('consolePressedOperationQueue', () => {
     });
     const createQueue = () =>
       createConsolePressedOperationQueue({
-        queue: createFileRateLimitWriteQueue(join(directory, 'pressed-result.json')),
+        queue: createFileRateLimitWriteQueue(
+          join(directory, 'pressed-result.json'),
+        ),
         now: () => now,
         log: () => undefined,
         dispatch: async (_path, requestBody) => {
@@ -313,8 +317,10 @@ describe('consolePressedOperationQueue', () => {
             title: issue.title,
             number: String(issue.number),
           })),
-      getIssueByUrl: async (url: string, _options?: { bypassCache?: boolean }) =>
-        issues.find((issue) => issue.url === url) ?? null,
+      getIssueByUrl: async (
+        url: string,
+        _options?: { bypassCache?: boolean },
+      ) => issues.find((issue) => issue.url === url) ?? null,
     };
     const wrapped = wrapWithRateLimitWriteQueue({
       target,
@@ -326,7 +332,9 @@ describe('consolePressedOperationQueue', () => {
     });
     const createQueue = () =>
       createConsolePressedOperationQueue({
-        queue: createFileRateLimitWriteQueue(join(directory, 'issue-number.json')),
+        queue: createFileRateLimitWriteQueue(
+          join(directory, 'issue-number.json'),
+        ),
         now: () => now,
         log: () => undefined,
         dispatch: async (_path, requestBody) => {
@@ -407,7 +415,9 @@ describe('consolePressedOperationQueue', () => {
     });
     const createQueue = () =>
       createConsolePressedOperationQueue({
-        queue: createFileRateLimitWriteQueue(join(directory, 'review-comment.json')),
+        queue: createFileRateLimitWriteQueue(
+          join(directory, 'review-comment.json'),
+        ),
         now: () => now,
         log: () => undefined,
         dispatch: async (_path, requestBody) => {
@@ -475,7 +485,9 @@ describe('consolePressedOperationQueue', () => {
     });
     const createQueue = () =>
       createConsolePressedOperationQueue({
-        queue: createFileRateLimitWriteQueue(join(directory, 'replay-throws.json')),
+        queue: createFileRateLimitWriteQueue(
+          join(directory, 'replay-throws.json'),
+        ),
         now: () => now,
         log: () => undefined,
         dispatch: async (_path, requestBody) => {
@@ -504,7 +516,11 @@ describe('consolePressedOperationQueue', () => {
     await createQueue().resend();
 
     expect(comments.map((comment) => comment.body)).toEqual(['replayed reply']);
-    expect(createFileRateLimitWriteQueue(join(directory, 'replay-throws.json')).list()).toEqual([]);
+    expect(
+      createFileRateLimitWriteQueue(
+        join(directory, 'replay-throws.json'),
+      ).list(),
+    ).toEqual([]);
   });
 
   it('does not repeat a void createComment after a later rate-limited write and JSON replay', async () => {
@@ -526,7 +542,9 @@ describe('consolePressedOperationQueue', () => {
     });
     const createQueue = () =>
       createConsolePressedOperationQueue({
-        queue: createFileRateLimitWriteQueue(join(directory, 'void-comment.json')),
+        queue: createFileRateLimitWriteQueue(
+          join(directory, 'void-comment.json'),
+        ),
         now: () => now,
         log: () => undefined,
         dispatch: async (_path, requestBody) => {
@@ -552,7 +570,11 @@ describe('consolePressedOperationQueue', () => {
     await createQueue().resend();
 
     expect(comments.map((comment) => comment.body)).toEqual(['void reply']);
-    expect(createFileRateLimitWriteQueue(join(directory, 'void-comment.json')).list()).toEqual([]);
+    expect(
+      createFileRateLimitWriteQueue(
+        join(directory, 'void-comment.json'),
+      ).list(),
+    ).toEqual([]);
   });
 
   it('posts an identical second reply when its own create did not land', async () => {
@@ -608,7 +630,10 @@ describe('consolePressedOperationQueue', () => {
 
     await createQueue().resend();
 
-    expect(comments.map((comment) => comment.body)).toEqual(['same reply', 'same reply']);
+    expect(comments.map((comment) => comment.body)).toEqual([
+      'same reply',
+      'same reply',
+    ]);
     expect(createFileRateLimitWriteQueue(queuePath).list()).toEqual([]);
   });
 
