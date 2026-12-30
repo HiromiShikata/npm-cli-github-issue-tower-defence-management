@@ -620,7 +620,7 @@ describe('story option change groups', () => {
     });
 
     const first = post(port(), move('second-write-first', 'option-a', 'down'));
-    await waitFor(() => writes === 1);
+    await waitFor(() => writes === 1 && releases.length === 1);
     const queued = await Promise.all([
       post(port(), move('second-write-second', 'option-c', 'up')),
       post(port(), move('second-write-third', 'option-d', 'up')),
@@ -631,21 +631,22 @@ describe('story option change groups', () => {
 
     releases[0]?.();
     await first;
-    await waitFor(() => writes === 2);
+    await waitFor(() => writes === 2 && releases.length === 2);
     const duringSecondWrite = post(
       port(),
       move('second-write-fourth', 'option-a', 'up'),
     );
-    await waitFor(() => releases.length === 2);
+    await waitFor(() => writes === 2 && releases.length === 2);
     expect((await duringSecondWrite).body.state).toBe('in_progress');
 
     releases[1]?.();
+    await waitFor(() => writes === 3 && releases.length === 3);
+    releases[2]?.();
     await Promise.all([
       waitForResult(port(), 'second-write-second'),
       waitForResult(port(), 'second-write-third'),
       waitForResult(port(), 'second-write-fourth'),
     ]);
-    await waitFor(() => writes === 3);
     expect(repository.updateStoryList.mock.calls[2]?.[1]).toEqual([
       { id: 'option-b', name: 'Story B', color: 'GRAY', description: '' },
       { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
@@ -674,7 +675,7 @@ describe('story option change groups', () => {
     });
 
     const first = post(port(), move('fifo-first-move', 'option-a', 'down'));
-    await waitFor(() => writes === 1);
+    await waitFor(() => writes === 1 && releases.length === 1);
     const queued = await Promise.all([
       post(port(), move('fifo-second-move', 'option-c', 'up')),
       post(
@@ -716,11 +717,13 @@ describe('story option change groups', () => {
 
     releases[0]?.();
     await first;
-    await waitFor(() => writes === 2);
+    await waitFor(() => writes === 2 && releases.length === 2);
     const lastMove = post(port(), move('fifo-last-move', 'option-a', 'down'));
-    await waitFor(() => releases.length === 2);
+    await waitFor(() => writes === 2 && releases.length === 2);
     expect((await lastMove).body.state).toBe('in_progress');
     releases[1]?.();
+    await waitFor(() => writes === 3 && releases.length === 3);
+    releases[2]?.();
 
     const results = await Promise.all(
       [
@@ -738,9 +741,10 @@ describe('story option change groups', () => {
       'completed',
       'completed',
     ]);
-    await waitFor(() => writes === 3);
     expect(writes).toBe(3);
+    // Arrival order keeps the add first and the later move after the queued rename.
     expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
+      { id: null, name: 'Added story', color: 'RED', description: '' },
       { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
       { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
       {
@@ -749,23 +753,22 @@ describe('story option change groups', () => {
         color: 'RED',
         description: '',
       },
-      { id: null, name: 'Added story', color: 'RED', description: '' },
     ]);
     expect(repository.updateStoryList.mock.calls[2]?.[1]).toEqual([
-      { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
       {
-        id: 'option-d',
-        name: 'Renamed story',
-        color: 'RED',
-        description: '',
-      },
-      { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
-      {
-        id: 'new-option-3',
+        id: 'new-option-0',
         name: 'Added story',
         color: 'RED',
         description: '',
       },
+      { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
+      {
+        id: 'option-d',
+        name: 'Renamed story',
+        color: 'RED',
+        description: '',
+      },
+      { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
     ]);
   });
 
