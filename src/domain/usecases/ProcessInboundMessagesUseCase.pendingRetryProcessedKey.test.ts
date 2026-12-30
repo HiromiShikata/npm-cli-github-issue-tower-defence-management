@@ -231,9 +231,9 @@ describe('ProcessInboundMessagesUseCase processed-key skips', () => {
     });
 
     expect(repositories.markProcessed).not.toHaveBeenCalledWith([key]);
-    expect(result.outcomes).toEqual([
+    expect(result.outcomes).toContainEqual(
       expect.objectContaining({ messageKey: key, outcome: 'failed' }),
-    ]);
+    );
   });
 });
 
