@@ -178,7 +178,9 @@ export const createConsoleStatusChangeWiring = (
     return 'wrote';
   };
   const rateLimitPause = createConsoleGithubRateLimitPause(Date.now);
-  const rewriteQueue = createConsoleListsRewriteQueue(rewriteLists);
+  const rewriteQueue = createConsoleListsRewriteQueue(rewriteLists, {
+    log: options.log ?? console.log,
+  });
   const processor = createConsoleStatusChangeProcessor({
     resolvePjcodeOfUrl,
     readIssue,

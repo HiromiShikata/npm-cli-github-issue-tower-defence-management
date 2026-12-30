@@ -143,11 +143,7 @@ const readTab = (dataDir: string, tab: string): string =>
 
 test('retries a discarded list rewrite without another status change', async () => {
   const state = await setup();
-  const lockPath = path.join(
-    state.dataDir,
-    'acme',
-    '.console-list-write.lock',
-  );
+  const lockPath = path.join(state.dataDir, 'acme', '.console-list-write.lock');
   try {
     writeConsoleLists({
       consoleDataOutputDir: state.dataDir,
