@@ -1383,6 +1383,8 @@ export type PersistedSubmitFlushOptions = {
 };
 
 let submitKeepalive = false;
+let explicitFlushVersion = 0;
+const statusRetryWakeups = new Set<() => void>();
 
 const deliverUntilAnsweredOrOffline = async (
   action: ConsoleOfflineQueuedAction,
@@ -1398,6 +1400,7 @@ const deliverUntilAnsweredOrOffline = async (
   let unansweredSends = unansweredSendCountOf(current);
   let inProgressWaitedMs = 0;
   let statusTransportFailures = 0;
+  let observedFlushVersion = explicitFlushVersion;
   let sendNeeded = unansweredSends === 0 && !acceptedActions.has(action.id);
   let sendError: ConsoleNetworkError | undefined;
   if (sendNeeded && action.sentOnce === false) await probeConsoleOnline();
@@ -1457,8 +1460,24 @@ const deliverUntilAnsweredOrOffline = async (
         const controller = signal === undefined ? new AbortController() : null;
         if (controller !== null) deliveryControllers.set(action.id, controller);
         const waitSignal = signal ?? controller?.signal;
-        if (waitSignal !== undefined)
-          await waitForAcceptedActionPoll(waitSignal, 1_000);
+        if (
+          waitSignal !== undefined &&
+          observedFlushVersion === explicitFlushVersion
+        ) {
+          await new Promise<void>((resolve) => {
+            const wake = (): void => {
+              clearTimeout(timer);
+              waitSignal.removeEventListener('abort', wake);
+              statusRetryWakeups.delete(wake);
+              resolve();
+            };
+            const timer = setTimeout(wake, 1_000);
+            statusRetryWakeups.add(wake);
+            waitSignal.addEventListener('abort', wake, { once: true });
+            if (waitSignal.aborted) wake();
+          });
+        }
+        observedFlushVersion = explicitFlushVersion;
         if (controller !== null && deliveryControllers.get(action.id) === controller)
           deliveryControllers.delete(action.id);
         if (waitSignal?.aborted) return undefined;
@@ -1679,8 +1698,14 @@ const scheduleHeldUploadRetry = (action: ConsoleOfflineQueuedAction): void => {
 };
 
 export const flushPersistedConsoleActions = async (
-  options: PersistedSubmitFlushOptions = {},
+  options?: PersistedSubmitFlushOptions,
 ): Promise<PersistentSubmitFlushOutcome> => {
+  // A direct flush requests an immediate retry, including one already waiting.
+  if (options === undefined) {
+    explicitFlushVersion += 1;
+    for (const wake of statusRetryWakeups) wake();
+  }
+  options ??= {};
   await refreshPersistedConsoleActions();
   for (const action of acceptedActions.values())
     startAcceptedActionPolling(action);
