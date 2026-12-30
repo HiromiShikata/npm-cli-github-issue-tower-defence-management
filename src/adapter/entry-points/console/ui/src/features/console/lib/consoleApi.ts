@@ -1298,6 +1298,17 @@ export const postConsoleComment = async (
           : null,
     };
   }
+  if (payload.ok === true && payload.queued === true) {
+    return {
+      posted: true,
+      comment: {
+        id: 0,
+        author: '',
+        body: request.body,
+        createdAt: new Date().toISOString(),
+      },
+    };
+  }
   if (!isRecord(payload.comment)) {
     return {
       posted: false,
@@ -2035,4 +2046,37 @@ export const postProjectMaxPreparingUpdate = async (
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+};
+
+export type ConsoleUnwrittenOperation = {
+  id: string;
+  issueUrl: string | null;
+  acceptedAt: string;
+  failed?: boolean;
+};
+
+export const fetchConsoleUnwrittenOperations = async (): Promise<
+  ConsoleUnwrittenOperation[]
+> => {
+  const response = await fetch('/api/unwritten');
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const body: unknown = await response.json();
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.operations) ||
+    !body.operations.every(
+      (item: unknown): item is ConsoleUnwrittenOperation =>
+        isRecord(item) &&
+        typeof item.id === 'string' &&
+        (item.issueUrl === null || typeof item.issueUrl === 'string') &&
+        typeof item.acceptedAt === 'string' &&
+        (item.failed === undefined || typeof item.failed === 'boolean'),
+    )
+  ) {
+    throw new Error('Invalid unwritten operations response');
+  }
+  return body.operations.map((item) => ({
+    ...item,
+    failed: item.failed ?? false,
+  }));
 };

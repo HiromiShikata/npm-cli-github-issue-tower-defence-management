@@ -8,6 +8,7 @@ import {
   createConsoleApiClient,
   DELETE_STORY_OPERATION_PATH,
   fetchConsoleTimerSettings,
+  fetchConsoleUnwrittenOperations,
   fetchProjectList,
   fetchProjectReadmeConfig,
   ISSUE_RENAME_OPERATION_PATH,
@@ -30,6 +31,31 @@ import {
   saveConsoleTimerSettings,
   setElapsedCommentFailureHandler,
 } from './consoleApi';
+
+describe('console unwritten operations API', () => {
+  it('preserves failure status and defaults a missing status to false', async () => {
+    const failedOperation = {
+      id: 'failed-operation',
+      issueUrl: 'https://github.com/example/repository/issues/42',
+      acceptedAt: '2026-12-29T00:00:00.000Z',
+      failed: true,
+    };
+    const waitingOperation = {
+      id: 'waiting-operation',
+      issueUrl: null,
+      acceptedAt: '2026-12-29T00:00:01.000Z',
+    };
+    const fetchMock = mockFetchOnce({
+      operations: [failedOperation, waitingOperation],
+    });
+
+    await expect(fetchConsoleUnwrittenOperations()).resolves.toStrictEqual([
+      failedOperation,
+      { ...waitingOperation, failed: false },
+    ]);
+    expect(fetchMock).toHaveBeenCalledWith('/api/unwritten');
+  });
+});
 
 describe('console timer settings API', () => {
   it('reads null settings from the server', async () => {

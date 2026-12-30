@@ -37,6 +37,8 @@ export type ConsoleListsWriterParams = {
   consoleVisibleAssigneeLogins?: string[] | null;
   urlOfStoryView?: string | null;
   generatedAt?: string;
+  refreshCachedList?: boolean;
+  itemReadStartedAt?: Record<string, number>;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
 };
@@ -367,14 +369,17 @@ const filterMovedItems = (
   lists: ConsoleLists,
   moves: ConsoleOwnerMove[],
   generatedAt: string,
+  itemReadStartedAt: Record<string, number>,
 ): ConsoleLists => {
   const generatedAtMs = generatedAtMsOf(generatedAt);
-  const movedByTab = new Map<string, Set<string>>();
+  const movedByTab = new Map<string, Map<string, number>>();
   for (const move of moves) {
-    if (move.movedAtMs < generatedAtMs) continue;
     for (const tab of move.tabs) {
-      const ids = movedByTab.get(tab) ?? new Set<string>();
-      ids.add(move.projectItemId);
+      const ids = movedByTab.get(tab) ?? new Map<string, number>();
+      ids.set(
+        move.projectItemId,
+        Math.max(ids.get(move.projectItemId) ?? -Infinity, move.movedAtMs),
+      );
       movedByTab.set(tab, ids);
     }
   }
@@ -385,7 +390,12 @@ const filterMovedItems = (
       ? items
       : items.filter((item) => {
           const itemId = itemIdOf(item);
-          return itemId === null || !movedIds.has(itemId);
+          if (itemId === null) return true;
+          const movedAt = movedIds.get(itemId);
+          return (
+            movedAt === undefined ||
+            movedAt < (itemReadStartedAt[itemId] ?? generatedAtMs)
+          );
         });
   };
   return {
@@ -433,31 +443,34 @@ export const writeConsoleLists = (
   fs.mkdirSync(lockDir, { recursive: true });
   const lockPath = path.join(lockDir, '.console-list-write.lock');
 
-  const generatedAt =
+  const sourceReadAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
-  const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
-    project: params.project,
-    issues: params.issues,
-    pjcode,
-    assigneeLogin,
-    generatedAt,
-    workflowBlockerStoryName: params.workflowBlockerStoryName ?? null,
-    visibleAssigneeLogins: params.consoleVisibleAssigneeLogins ?? null,
-    urlOfStoryView: params.urlOfStoryView ?? null,
-    now: new Date(nowMs),
-    defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
-    summarizeLastComments: summarizeLastCommentBodies,
-  });
   const lockAcquired = acquireLock(lockPath);
-  if (!lockAcquired) {
-    return false;
-  }
+  if (!lockAcquired) return false;
 
   try {
     const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
       consoleDataOutputDir,
       pjcode,
     );
+    const generatedAt = params.refreshCachedList
+      ? formatConsoleGeneratedAt(
+          new Date(Math.max(Date.now(), (newestGeneratedAtMs ?? 0) + 1)),
+        )
+      : sourceReadAt;
+    const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
+      project: params.project,
+      issues: params.issues,
+      pjcode,
+      assigneeLogin,
+      generatedAt,
+      workflowBlockerStoryName: params.workflowBlockerStoryName ?? null,
+      visibleAssigneeLogins: params.consoleVisibleAssigneeLogins ?? null,
+      urlOfStoryView: params.urlOfStoryView ?? null,
+      now: new Date(nowMs),
+      defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
+      summarizeLastComments: summarizeLastCommentBodies,
+    });
     if (
       newestGeneratedAtMs !== null &&
       generatedAtMsOf(generatedAt) < newestGeneratedAtMs
@@ -467,7 +480,8 @@ export const writeConsoleLists = (
     const listsWithOwnerMoves = filterMovedItems(
       lists,
       listConsoleOwnerMoves(consoleDataOutputDir, pjcode),
-      generatedAt,
+      sourceReadAt,
+      params.itemReadStartedAt ?? {},
     );
     const newlyClosedCount = recordNewlyClosedItems(
       consoleDataOutputDir,

@@ -1,3 +1,5 @@
+import type { ConsoleOperationResponse } from './consolePressedOperationQueue';
+import { isRateLimitWaitAllowed } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import type { Issue } from '../../../domain/entities/Issue';
 import {
   buildStoryListWithNew,
@@ -30,7 +32,10 @@ import {
   type DuplicateSweepCreationRequest,
   type DuplicateSweeper,
 } from './consoleDuplicateSweep';
-import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import {
+  GitHubRateLimitError,
+  isGitHubRateLimitError,
+} from '../../repositories/issue/githubRateLimitRetry';
 import { GraphqlRateLimitError } from '../../repositories/issue/throwIfGraphqlRateLimitError';
 import {
   isQueuedRateLimitWriteError,
@@ -39,6 +44,7 @@ import {
 import {
   extractProjectOwner,
   extractRepositoryReference,
+  runWithRateLimitFallback,
 } from './consoleGithubTokenResolver';
 import {
   deleteProjectTimer,
@@ -164,12 +170,13 @@ export type ConsoleOperationContext = {
   listProjectBindings?: (() => Promise<ConsoleProjectBinding[]>) | null;
   priorAttempt?: ConsoleActionRecord | null;
   actionOnceClaimed?: boolean;
+  resolveGithubTokenCandidates?: (owner: string) => string[];
 };
 
-export type ConsoleOperationResponse = {
-  statusCode: number;
-  body: unknown;
-  backgroundTask?: Promise<void>;
+export type { ConsoleOperationResponse } from './consolePressedOperationQueue';
+
+const rethrowPressedRateLimit = (error: unknown): void => {
+  if (!isRateLimitWaitAllowed() && isGitHubRateLimitError(error)) throw error;
 };
 
 const ok = (): ConsoleOperationResponse => ({
@@ -276,6 +283,7 @@ const postElapsedTimeCommentAfterAction = async (
       await issueRepository.createCommentByUrl(itemUrl, body);
       return true;
     } catch (error) {
+      rethrowPressedRateLimit(error);
       if (attempt === 1) {
         console.error(
           '[console-operation] elapsed time comment post failed:',
@@ -365,7 +373,7 @@ const writeActionRecord = (
   return record;
 };
 
-const readStoredActionRecordFor = (
+export const readStoredActionRecordFor = (
   context: ConsoleOperationContext,
   actionId: string,
 ): ConsoleActionRecord | null => {
@@ -811,6 +819,7 @@ const findProjectItemWithRefresh = async (
       return directMatch.projectId === project.id ? directMatch : undefined;
     }
   } catch (error) {
+    rethrowPressedRateLimit(error);
     if (error instanceof GraphqlRateLimitError) {
       throw error;
     }
@@ -1405,6 +1414,7 @@ const handleReviewImpl = async (
     try {
       await context.resolveIssueRepository(prUrl).closePullRequest(prUrl);
     } catch (error) {
+      rethrowPressedRateLimit(error);
       if (!commentPosted) {
         throw error;
       }
@@ -1676,6 +1686,7 @@ const handleReviewImpl = async (
           ),
       );
     } catch (error) {
+      rethrowPressedRateLimit(error);
       return {
         statusCode: 500,
         body: {
@@ -1881,6 +1892,7 @@ const handleTriageImpl = async (
         );
       }
     } catch (error) {
+      rethrowPressedRateLimit(error);
       if (!commentPosted || context.actionOnceClaimed !== true) {
         throw error;
       }
@@ -2655,14 +2667,7 @@ const handleCommentImpl = async (
         appendElapsedTimeIfRecordable(url, resolvedCommentBody, elapsedAction),
       );
     if (isQueuedRateLimitWriteResult(posted)) {
-      return {
-        statusCode: 200,
-        body: {
-          ok: false,
-          error: posted.error ?? 'GitHub API rate limit exceeded',
-          rateLimitResetAt: posted.rateLimitResetAt ?? null,
-        },
-      };
+      return { statusCode: 200, body: { ok: true, queued: true } };
     }
     const resultBody = {
       ok: true,
@@ -2670,21 +2675,15 @@ const handleCommentImpl = async (
         id: posted.id,
         author: posted.author,
         body: posted.body,
-        createdAt: posted.createdAt.toISOString(),
+        createdAt: new Date(posted.createdAt).toISOString(),
       },
     };
     return { statusCode: 200, body: resultBody };
   } catch (error) {
+    rethrowPressedRateLimit(error);
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (isQueuedRateLimitWriteError(error)) {
-      return {
-        statusCode: 200,
-        body: {
-          ok: false,
-          error: 'GitHub API rate limit exceeded',
-          rateLimitResetAt: null,
-        },
-      };
+      return { statusCode: 200, body: { ok: true, queued: true } };
     }
     console.error(
       '[handleComment] upstream comment post failed:',
@@ -2749,18 +2748,20 @@ export const runConsoleOperationOnce = async (
         ? persisted.body
         : null;
     const recordBody =
-      (stored?.body.issueCreationPending === true ||
-        persistedCreationState?.issueCreationPending === true) &&
-      (response.statusCode >= 400 || body.ok === false)
-        ? {
-            ...(persistedCreationState ?? stored?.body ?? {}),
-            ...body,
-            issueCreationPending: true,
-          }
-        : persistedCreationState !== null &&
+      persistedCreationState !== null && body.queued === true
+        ? { ...persistedCreationState, ...body }
+        : (stored?.body.issueCreationPending === true ||
+              persistedCreationState?.issueCreationPending === true) &&
             (response.statusCode >= 400 || body.ok === false)
-          ? { ...persistedCreationState, ...body }
-          : body;
+          ? {
+              ...(persistedCreationState ?? stored?.body ?? {}),
+              ...body,
+              issueCreationPending: true,
+            }
+          : persistedCreationState !== null &&
+              (response.statusCode >= 400 || body.ok === false)
+            ? { ...persistedCreationState, ...body }
+            : body;
     const done =
       response.statusCode >= 200 &&
       response.statusCode < 300 &&
@@ -3439,6 +3440,7 @@ const handleCreateIssueImpl = async (
           .map((match) => ({ url: match.url, state: match.state })),
       };
     } catch (listingError) {
+      rethrowPressedRateLimit(listingError);
       console.error(
         '[handleCreateIssue] issue creation listing failed:',
         listingError,
@@ -3598,6 +3600,10 @@ const handleCreateIssueImpl = async (
         url: `https://github.com/${nameWithOwner}/issues/${issueNumber}`,
       };
     } catch (error) {
+      if (!isRateLimitWaitAllowed() && isGitHubRateLimitError(error)) {
+        releaseCreationIntent();
+        throw error;
+      }
       const errorMessage =
         error instanceof Error ? error.message : String(error);
       console.error('[handleCreateIssue] issue creation failed:', error);
@@ -3655,6 +3661,7 @@ const handleCreateIssueImpl = async (
         authenticatedUser = await resolveCreator();
         createdFrom = pendingIntent?.createdFrom ?? new Date().toISOString();
       } catch (error) {
+        rethrowPressedRateLimit(error);
         const errorMessage =
           error instanceof Error ? error.message : String(error);
         console.error(
@@ -3804,6 +3811,7 @@ const handleCreateIssueImpl = async (
       persistProgress();
       return null;
     } catch (error) {
+      rethrowPressedRateLimit(error);
       const errorMessage =
         error instanceof Error ? error.message : String(error);
       console.error(`[handleCreateIssue] ${step} failed:`, error);
@@ -3827,6 +3835,7 @@ const handleCreateIssueImpl = async (
     try {
       duplicateCheckCreator = await resolveCreator();
     } catch (error) {
+      rethrowPressedRateLimit(error);
       const errorMessage =
         error instanceof Error ? error.message : String(error);
       console.error(
@@ -3928,6 +3937,7 @@ const handleCreateIssueImpl = async (
         if (issue !== null) return { issue, readFailure: null };
         readFailure = null;
       } catch (error) {
+        rethrowPressedRateLimit(error);
         console.error(
           '[handleCreateIssue] reading the issue from the project failed, retrying:',
           error,
@@ -3943,6 +3953,7 @@ const handleCreateIssueImpl = async (
     try {
       await issueRepository.addIssueToProject(project, issueUrl);
     } catch (error) {
+      rethrowPressedRateLimit(error);
       console.error(
         '[handleCreateIssue] addIssueToProject rejected; checking the live project state:',
         error,
@@ -3976,6 +3987,7 @@ const handleCreateIssueImpl = async (
       }
       addedIssue = verification.issue;
     } catch (error) {
+      rethrowPressedRateLimit(error);
       const errorMessage =
         error instanceof Error ? error.message : String(error);
       console.error('[handleCreateIssue] addIssueToProject failed:', error);
@@ -4186,6 +4198,7 @@ export const handleReviewComment = async (
       .resolveIssueRepository(url)
       .createPullRequestReviewComment(url, path, line, side, commentBody);
   } catch (error) {
+    rethrowPressedRateLimit(error);
     return badGateway(error instanceof Error ? error.message : 'unknown error');
   }
   return ok();
@@ -4194,7 +4207,11 @@ export const handleReviewComment = async (
 const isStoryColor = (value: unknown): value is FieldOption['color'] =>
   FIELD_OPTION_COLORS.some((c) => c === value);
 
-export type ConsoleListsRebuildOptions = { refreshIssues: boolean };
+export type ConsoleListsRebuildOptions = {
+  itemReadStartedAt?: Record<string, number>;
+  refreshIssues: boolean;
+  refreshCachedList?: boolean;
+};
 
 export type ConsoleListsRebuilder = (
   pjcode: string,
@@ -4262,6 +4279,7 @@ export const createConsoleListsRebuilder =
         .resolveProjectRepository(project.url)
         .getProject(project.id);
     } catch (error) {
+      rethrowPressedRateLimit(error);
       throw new ConsoleProjectRebuildError(error);
     }
     if (freshProject === null) {
@@ -4289,18 +4307,25 @@ export const createConsoleListsRebuilder =
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
-    writeConsoleLists({
+    const written = writeConsoleLists({
       consoleDataOutputDir: deps.consoleDataOutputDir,
       pjcode,
       assigneeLogin: settings.manager,
       project: freshProject,
       issues,
       generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
+      refreshCachedList: options.refreshCachedList,
+      itemReadStartedAt: options.itemReadStartedAt,
       workflowBlockerStoryName: settings.workflowBlockerStoryName,
       consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
       urlOfStoryView: settings.urlOfStoryView,
       defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
     });
+    if (!written) {
+      if (options.refreshCachedList)
+        throw new Error(`Console list rewrite discarded for ${pjcode}`);
+      return;
+    }
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
 
@@ -4440,6 +4465,7 @@ const finishStoryWrite = async (
   try {
     await context.rebuildConsoleLists?.(pjcode, project, options);
   } catch (error) {
+    rethrowPressedRateLimit(error);
     if (error instanceof ConsoleProjectRebuildError) {
       const backgroundTask = Promise.resolve().then(() => {
         console.error(
@@ -5375,6 +5401,7 @@ const handleDeletedStoryItemsInBackground = async (
     try {
       await issueRepository.closeIssueByUrl(storyIssue.url, 'completed');
     } catch (e) {
+      rethrowPressedRateLimit(e);
       console.error('Failed to close story issue after story deletion:', e);
     }
     try {
@@ -5389,6 +5416,7 @@ const handleDeletedStoryItemsInBackground = async (
       try {
         await issueRepository.clearProjectField(project, storyFieldId, task);
       } catch (e) {
+        rethrowPressedRateLimit(e);
         console.error(
           `Failed to clear story field on task after story deletion: ${task.url}`,
           e,
@@ -5908,13 +5936,23 @@ export const handleProjectMaxPreparingUpdate = async (
   }
   const githubToken = resolveGithubToken(projectOwner);
   try {
-    const existingReadme = await fetchProjectReadme(project.url, githubToken);
-    const updatedReadme = setProjectReadmeMaxPreparingIssuesCount(
-      existingReadme ?? '',
-      count,
+    const updateReadme = async (token: string): Promise<void> => {
+      const existingReadme = await fetchProjectReadme(project.url, token);
+      const updatedReadme = setProjectReadmeMaxPreparingIssuesCount(
+        existingReadme ?? '',
+        count,
+      );
+      await updateProjectV2Readme(project.id, updatedReadme, token);
+    };
+    await runWithRateLimitFallback(
+      () => updateReadme(githubToken),
+      () =>
+        (context.resolveGithubTokenCandidates?.(projectOwner) ?? [])
+          .filter((token) => token !== githubToken)
+          .map((token) => () => updateReadme(token)),
     );
-    await updateProjectV2Readme(project.id, updatedReadme, githubToken);
   } catch (error) {
+    rethrowPressedRateLimit(error);
     return badGateway(
       error instanceof Error
         ? error.message

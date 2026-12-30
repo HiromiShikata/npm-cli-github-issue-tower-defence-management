@@ -1,3 +1,4 @@
+import { isRateLimitWaitAllowed } from './githubRateLimitWaitPolicy';
 import { HTTPError } from 'ky';
 import { BaseGitHubRepository } from '../BaseGitHubRepository';
 import { postGithubGraphqlJson } from '../githubGraphqlClient';
@@ -425,6 +426,7 @@ export const callWithRateLimitRetry = async <T>(
     } catch (error) {
       if (
         !isRetryableRateLimitError(error) ||
+        !isRateLimitWaitAllowed() ||
         attempt >= RATE_LIMIT_MAX_RETRIES
       ) {
         throw error;
@@ -1706,6 +1708,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
   fetchProjectItemByUrl = async (
     issueUrl: string,
     projectId?: string,
+    onRequest?: () => void,
   ): Promise<ProjectItem | null> => {
     const { owner, repo, issueNumber } = this.extractIssueFromUrl(issueUrl);
     const graphql = `query GetIssueOrPullRequest($owner: String!, $repo: String!, $number: Int!) {
@@ -1926,6 +1929,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       };
     };
     const response = await callWithRateLimitRetry(async () => {
+      onRequest?.();
       const result = await postGithubGraphqlJson<{
         data?: {
           repository: {
@@ -1942,7 +1946,10 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       throwIfGraphqlRateLimitError(result);
       return result;
     });
-    if (!response.data) {
+    const hasNotFoundErrors =
+      !!response.errors?.length &&
+      response.errors.every((error) => error.type === 'NOT_FOUND');
+    if (!response.data || (response.errors?.length && !hasNotFoundErrors)) {
       const errorMessages = response.errors
         ? response.errors.map((e) => e.message).join('; ')
         : 'no data field in response';
@@ -1951,8 +1958,24 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       );
     }
     const data = response.data;
-    if (!data.repository) {
+    if (!Object.prototype.hasOwnProperty.call(data, 'repository')) {
+      throw new Error(
+        'GitHub GraphQL API returned an invalid repository shape',
+      );
+    }
+    if (data.repository === null) {
       return null;
+    }
+    if (
+      typeof data.repository !== 'object' ||
+      (!hasNotFoundErrors &&
+        (!Object.prototype.hasOwnProperty.call(data.repository, 'issue') ||
+          !Object.prototype.hasOwnProperty.call(
+            data.repository,
+            'pullRequest',
+          )))
+    ) {
+      throw new Error('GitHub GraphQL API returned an invalid item shape');
     }
     const content = data.repository.issue ?? data.repository.pullRequest;
     if (!content) {

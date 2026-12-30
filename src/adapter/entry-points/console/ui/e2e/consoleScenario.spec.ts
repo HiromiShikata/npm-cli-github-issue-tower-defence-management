@@ -63,7 +63,7 @@ test('shows CI and conflict badges in the directly opened PR detail header', asy
   });
 });
 
-test('processing tabs drives auto-advance and keeps emptied badges at zero', async ({
+test('processing tabs keep the emptied owner list with timer off', async ({
   page,
 }) => {
   await page.goto(harness.appUrl);
@@ -87,12 +87,21 @@ test('processing tabs drives auto-advance and keeps emptied badges at zero', asy
   await expect(approveButton).toBeVisible({ timeout: 8000 });
   await approveButton.click();
 
-  await expect(activeTabLabel(page)).toHaveText('Failed Preparation', {
-    timeout: 8000,
-  });
-  await expect(tabByLabel(page, 'Awaiting Owner')).toHaveCount(0, {
-    timeout: 8000,
-  });
+  await expect(activeTabLabel(page)).toHaveText('Awaiting Owner');
+  await expect(tabBadge(page, 'Awaiting Owner')).toHaveText('0');
+  await expect(page.locator('.console-list-empty')).toHaveText('No items');
+  await expect(page.locator('.console-detail')).toHaveCount(0);
+  await expect(activeTabLabel(page)).not.toHaveText('Queued');
+  await expect(activeTabLabel(page)).not.toHaveText('Failed Preparation');
+  await expect(activeTabLabel(page)).not.toHaveText('Workflow Blocker');
+  await page.reload();
+  await expect(activeTabLabel(page)).toHaveText('Awaiting Owner');
+  await expect(tabBadge(page, 'Awaiting Owner')).toHaveText('0');
+  await expect(page.locator('.console-list-empty')).toHaveText('No items');
+  await expect(page.locator('.console-detail')).toHaveCount(0);
+  await expect(activeTabLabel(page)).not.toHaveText('Queued');
+  await expect(activeTabLabel(page)).not.toHaveText('Failed Preparation');
+  await expect(activeTabLabel(page)).not.toHaveText('Workflow Blocker');
 
   await tabByLabel(page, 'Todo by human').click();
   await expect(activeTabLabel(page)).toHaveText('Todo by human');
@@ -686,9 +695,10 @@ test('posts a comment and moves the item to Awaiting Workspace when the Comment 
     )
     .toBe(true);
 
-  await expect(tabByLabel(page, 'Workflow Blocker')).toHaveCount(0, {
+  await expect(tabByLabel(page, 'Workflow Blocker')).toHaveCount(1, {
     timeout: 8000,
   });
+  await expect(tabBadge(page, 'Workflow Blocker')).toHaveText('0');
 });
 
 test('posts a comment and closes the item when the Comment & Close button is used', async ({
@@ -806,9 +816,10 @@ test('posts an ok comment and moves the item to Awaiting Workspace when the ok &
     )
     .toBe(true);
 
-  await expect(tabByLabel(page, 'Workflow Blocker')).toHaveCount(0, {
+  await expect(tabByLabel(page, 'Workflow Blocker')).toHaveCount(1, {
     timeout: 8000,
   });
+  await expect(tabBadge(page, 'Workflow Blocker')).toHaveText('0');
 });
 
 test('project switcher appears at the left end of the tab bar and opens a dropdown on click', async ({

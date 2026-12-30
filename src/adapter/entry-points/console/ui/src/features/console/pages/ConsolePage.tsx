@@ -27,6 +27,7 @@ import {
   formatConsoleOfflineSubmitLabel,
   resolveConsoleOfflineSubmitBarState,
 } from '../components/operations/ConsoleOfflineSubmitBar';
+import { ConsoleUnwrittenOperationsBar } from '../components/operations/ConsoleUnwrittenOperationsBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
   loadUnsettledConsoleActions,
@@ -80,6 +81,7 @@ import {
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
 import { useConsoleTimerFirstItemAutoOpen } from '../hooks/useConsoleTimerFirstItemAutoOpen';
 import { useConsoleTimerSettings } from '../hooks/useConsoleTimerSettings';
+import { useConsoleUnwrittenOperations } from '../hooks/useConsoleUnwrittenOperations';
 import {
   AttachmentFilesMissingError,
   attachmentBlobStore,
@@ -873,6 +875,7 @@ const resolveStoryStatusSelectionFromLocation = (): string[] | null => {
 type IssueCreateSourceDialog = 'header' | 'fleet' | 'comment';
 
 export const ConsolePage = () => {
+  const unwrittenOperations = useConsoleUnwrittenOperations();
   const pjcode = useConsolePjcode();
   const pjcodeRef = useRef(pjcode);
   useEffect(() => {
@@ -1069,6 +1072,7 @@ export const ConsolePage = () => {
     counts,
     loadedTabs,
     snapshotCounts,
+    timerMode,
   );
   const { activeTab, selectedItemKey, openItem, closeItem } = navigation;
   const selectTab = useConsoleTabSelectHandler(navigation.selectTab);
@@ -1797,6 +1801,7 @@ export const ConsolePage = () => {
     agentFilteredPendingItems,
     selectedItemKey,
     navigation.openItem,
+    activeTab,
   );
 
   const navigationPosition: ConsoleNavigationPosition = {
@@ -3765,6 +3770,7 @@ export const ConsolePage = () => {
             : null
         }
       />
+      <ConsoleUnwrittenOperationsBar operations={unwrittenOperations} />
       {isFleetTaskCreateDialogOpen && (
         <IssueCreateModalDialog
           storyEntries={fleetDialogOptions.storyEntries}
