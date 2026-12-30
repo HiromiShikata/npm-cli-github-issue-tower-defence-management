@@ -919,7 +919,7 @@ const runVideoPrefetch = (
   const existingRun = videoPrefetchRuns.get(itemUrl);
   if (existingRun !== undefined) return existingRun;
   const run = (async (): Promise<void> => {
-    while (pending.size > 0) {
+    do {
       const sources = Array.from(pending);
       pending.clear();
       await prefetchAttachmentVideos(
@@ -934,7 +934,7 @@ const runVideoPrefetch = (
             sharedConsoleImagePrefetcher.mayStartVideoPrefetch(itemUrl),
         },
       );
-    }
+    } while (pending.size > 0);
   })();
   videoPrefetchRuns.set(itemUrl, run);
   const finish = (): void => {
