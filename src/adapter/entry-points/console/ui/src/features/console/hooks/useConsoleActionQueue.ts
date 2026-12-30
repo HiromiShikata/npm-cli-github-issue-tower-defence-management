@@ -747,7 +747,6 @@ export const useConsoleActionQueue = (
         offlinePayloads.length === 1 &&
         payload?.id !== undefined &&
         payload.apiPath !== CREATE_ISSUE_OPERATION_PATH &&
-        payload.requestBody.actionId === payload.id &&
         !requestBodyHasHeldAttachments(payload.requestBody) &&
         CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(payload.apiPath)
           ? preparePersistedConsoleActionSend(payload.id)

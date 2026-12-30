@@ -591,7 +591,10 @@ const updateUnansweredSendCount = (
 
 const recordConsoleActionSend = (id: string): Promise<void> | undefined => {
   const action = persistedActions.find((entry) => entry.id === id);
-  if (action === undefined || action.requestBody.actionId !== id)
+  if (
+    action === undefined ||
+    !CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath)
+  )
     return undefined;
   return updateUnansweredSendCount(action, unansweredSendCountOf(action) + 1);
 };
@@ -1038,7 +1041,7 @@ const deliverConsoleActionRequest = async (
     );
   } catch (cause: unknown) {
     const message = cause instanceof Error ? cause.message : String(cause);
-    if (action.requestBody.actionId === action.id)
+    if (CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath))
       throw new ConsoleSubmitConnectionCutError(message);
     throw new ConsoleNetworkError(message);
   }
@@ -1380,7 +1383,9 @@ const deliverUntilAnsweredOrOffline = async (
 ): Promise<unknown> => {
   const current =
     persistedActions.find((entry) => entry.id === action.id) ?? action;
-  const tracksUnansweredSends = action.requestBody.actionId === action.id;
+  const tracksUnansweredSends = CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(
+    action.apiPath,
+  );
   let unansweredSends = unansweredSendCountOf(current);
   let inProgressWaitedMs = 0;
   let sendNeeded = unansweredSends === 0 && !acceptedActions.has(action.id);
