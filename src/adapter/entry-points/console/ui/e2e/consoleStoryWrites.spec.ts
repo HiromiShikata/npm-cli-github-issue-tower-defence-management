@@ -1,9 +1,13 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { expect, type Page, test } from '@playwright/test';
+import { TODO_STATUS_NAME } from '../../../../../domain/entities/WorkflowStatus';
 import {
+  buildConsoleE2eExtraGithubIssue,
+  CONSOLE_E2E_MANAGER,
   CONSOLE_E2E_PJCODE,
   CONSOLE_E2E_REPO_NAME_WITH_OWNER,
+  CONSOLE_E2E_TAB_ITEMS,
   type ConsoleE2eHarness,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
@@ -274,7 +278,19 @@ test('shows Delete Story in the danger zone of a story-labeled item detail page,
 test('advances to the next pending item after deleting a story from the detail view when a sibling task exists', async ({
   page,
 }) => {
-  const localHarness = await startConsoleE2eHarness();
+  const [siblingFixture] = CONSOLE_E2E_TAB_ITEMS['todo-by-human'];
+  const localHarness = await startConsoleE2eHarness({
+    extraGithubIssues: [
+      buildConsoleE2eExtraGithubIssue({
+        url: siblingFixture.url,
+        itemId: siblingFixture.projectItemId,
+        title: siblingFixture.title,
+        status: TODO_STATUS_NAME,
+        story: siblingFixture.story,
+        assignees: [CONSOLE_E2E_MANAGER],
+      }),
+    ],
+  });
   try {
     const listPath = path.join(
       localHarness.consoleDataOutputDir,

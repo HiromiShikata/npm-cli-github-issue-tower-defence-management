@@ -42,7 +42,7 @@ import type { ConsoleWebPushOptions } from '../../webPush/consoleWebPushOptions'
 import { startWebServer, stopWebServer } from '../../webServer';
 
 export const CONSOLE_E2E_PJCODE = 'acme';
-const CONSOLE_E2E_MANAGER = 'e2e-manager';
+export const CONSOLE_E2E_MANAGER = 'e2e-manager';
 export const CONSOLE_E2E_SECOND_PJCODE = 'beta';
 export const CONSOLE_E2E_TOKEN = 'console-e2e-fixture-token-3f9c1a';
 
@@ -882,7 +882,8 @@ const buildE2eIssues = (
   openedItemPriorityLoad?: ConsoleE2eOpenedItemPriorityLoad,
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   relatedPullRequestBodyImage = false,
-): Issue[] => [
+  extraGithubIssues: readonly Issue[] = [],
+): Issue[] => withExtraGithubIssues([
   ...Object.values(consoleE2eTabItems(relatedPullRequestBodyImage))
     .flat()
     .map((item) =>
@@ -949,7 +950,37 @@ const buildE2eIssues = (
           openedItemPriorityLoad,
         ),
       )),
+], extraGithubIssues);
+
+const withExtraGithubIssues = (
+  issues: Issue[],
+  extraGithubIssues: readonly Issue[],
+): Issue[] => [
+  ...issues.filter(
+    (issue) => !extraGithubIssues.some((extra) => extra.url === issue.url),
+  ),
+  ...extraGithubIssues,
 ];
+
+export type ConsoleE2eExtraGithubIssueFixture = {
+  url: string;
+  itemId: string;
+  title: string;
+  status: string | null;
+  story: string | null;
+  assignees: string[];
+};
+
+export const buildConsoleE2eExtraGithubIssue = (
+  fixture: ConsoleE2eExtraGithubIssueFixture,
+): Issue => ({
+  ...buildIssueForUrl(fixture.url),
+  title: fixture.title,
+  itemId: fixture.itemId,
+  status: fixture.status,
+  story: fixture.story,
+  assignees: fixture.assignees,
+});
 
 const buildE2eProject = (): Project => ({
   id: 'PVT_console_e2e',
@@ -1229,6 +1260,7 @@ const createStubIssueRepository = (
     error?: Error;
     order?: ConsoleE2eGithubWrite[];
   },
+  extraGithubIssues: readonly Issue[] = [],
 ): IssueRepository => ({
   listRecentlyUpdatedIssues: async (_repositoryNameWithOwner, since) => {
     if (commentSync === undefined || commentSync.latestUpdatedAt === null) {
@@ -1257,6 +1289,7 @@ const createStubIssueRepository = (
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
       relatedPullRequestBodyImage,
+      extraGithubIssues,
     ),
     project: buildE2eProject(),
     cacheUsed: false,
@@ -1275,6 +1308,7 @@ const createStubIssueRepository = (
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
       relatedPullRequestBodyImage,
+      extraGithubIssues,
     ).find(({ itemId }) => itemId === projectItemId);
     return issue
       ? {
@@ -1294,6 +1328,7 @@ const createStubIssueRepository = (
       openedItemPriorityLoad,
       offlineNeverOpenedTaskDetail,
       relatedPullRequestBodyImage,
+      extraGithubIssues,
     ),
     lastFetchedAt: '2026-11-30T00:00:00.000Z',
   }),
@@ -1909,6 +1944,7 @@ export const startConsoleE2eHarness = async (options?: {
   offlineFirstListExecutiveSummaryLength?: number;
   consoleWebPush?: ConsoleWebPushOptions;
   commentSync?: ConsoleE2eCommentSyncOptions;
+  extraGithubIssues?: readonly Issue[];
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -2297,6 +2333,7 @@ export const startConsoleE2eHarness = async (options?: {
         options?.relatedPullRequestBodyImage === true,
         commentSync,
         githubWriteControl,
+        options?.extraGithubIssues,
       ),
       ...(options?.mergePullRequest !== undefined
         ? { mergePullRequest: options.mergePullRequest }
