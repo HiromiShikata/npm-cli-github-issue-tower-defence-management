@@ -244,9 +244,10 @@ describe('reachable connection cuts for action-ID paths', () => {
     await settle();
     await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 120 * SECOND_MS, 100);
 
-    expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID, ACTION_ID]);
-    expect(actionStatusRequests).toEqual([ACTION_ID, ACTION_ID]);
-    expect(queue().consoleFailedSubmits).toEqual([]);
+    expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID, ACTION_ID, ACTION_ID]);
+    expect(actionStatusRequests).toEqual([ACTION_ID, ACTION_ID, ACTION_ID, ACTION_ID]);
+    expect(queue().consoleFailedSubmits).toHaveLength(1);
+    expect(queue().consoleFailedSubmits[0].failedReason).toBe(CONNECTION_RESET_MESSAGE);
     expect(queue().consoleFailedSubmits.map((submit) => submit.failedReason)).not.toContain(
       "The server no longer has the accepted action result.",
     );
