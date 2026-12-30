@@ -20,10 +20,6 @@ import {
 } from './IssueRejectionEvaluator';
 import { ChangeTargetPullRequestApprover } from './ChangeTargetPullRequestApprover';
 import { resolveLabelsNotRequiringPullRequest } from './resolveLabelsNotRequiringPullRequest';
-import {
-  ConsoleListItem,
-  ConsoleTabName,
-} from './console/GenerateConsoleListsUseCase';
 import { Issue } from '../entities/Issue';
 import { Comment } from '../entities/Comment';
 import { Project } from '../entities/Project';
@@ -75,7 +71,7 @@ import {
   Sleep,
   realSleep,
 } from '../services/commentCreateWithDedupRetry';
-import { computeBodyDigest } from './console/consoleBodyDigest';
+import { patchConsoleTab } from './console/patchConsoleTab';
 
 export class IssueNotFoundError extends Error {
   constructor(issueUrl: string) {
@@ -1344,14 +1340,6 @@ export class NotifyFinishedIssuePreparationUseCase {
     }
   };
 
-  private resolveConsoleTargetTab = (status: string): ConsoleTabName | null => {
-    const lower = status.toLowerCase();
-    if (lower === AWAITING_OWNER_STATUS_NAME.toLowerCase()) return 'prs';
-    if (lower === FAILED_PREPARATION_STATUS_NAME.toLowerCase())
-      return 'failed-preparation';
-    return null;
-  };
-
   private writeAwaitingOwnerStatus = async (
     project: Project,
     issue: Issue,
@@ -1405,47 +1393,12 @@ export class NotifyFinishedIssuePreparationUseCase {
     return true;
   };
 
-  private patchConsoleTab = async (issue: Issue): Promise<void> => {
-    if (!this.consoleTabsRepository) return;
-    const targetTabName = this.resolveConsoleTargetTab(issue.status ?? '');
-    const relatedOpenPullRequestUrls: string[] =
-      !issue.isPr && targetTabName !== null
-        ? (await this.issueRepository.findRelatedOpenPRs(issue.url)).map(
-            (pr) => pr.url,
-          )
-        : [];
-    const item: ConsoleListItem = {
-      number: issue.number,
-      title: issue.title,
-      url: issue.url,
-      repo: issue.nameWithOwner,
-      nameWithOwner: issue.nameWithOwner,
-      projectItemId: issue.itemId,
-      itemId: issue.itemId,
-      isPr: issue.isPr,
-      story: issue.story ?? '',
-      storyOptionId: issue.storyOptionId ?? null,
-      status: issue.status,
-      agent: issue.agent,
-      nextActionDate:
-        issue.nextActionDate === null
-          ? null
-          : issue.nextActionDate.toISOString(),
-      nextActionHour: issue.nextActionHour,
-      dependedIssueUrls: issue.dependedIssueUrls,
-      labels: issue.labels,
-      createdAt: issue.createdAt.toISOString(),
-      updatedAt:
-        issue.updatedAt === undefined ? null : issue.updatedAt.toISOString(),
-      bodyDigest: computeBodyDigest(issue.body),
-      relatedOpenPullRequestUrls,
-    };
-    this.consoleTabsRepository.patchIssueTabTransition({
-      projectItemId: issue.itemId,
-      item,
-      targetTabName,
+  private patchConsoleTab = (issue: Issue): Promise<void> =>
+    patchConsoleTab({
+      consoleTabsRepository: this.consoleTabsRepository,
+      issueRepository: this.issueRepository,
+      issue,
     });
-  };
 
   private isReactivationTriggerPending = async (
     issue: Issue,

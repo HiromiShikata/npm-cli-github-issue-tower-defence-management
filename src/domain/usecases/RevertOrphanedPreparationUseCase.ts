@@ -41,6 +41,8 @@ import { isRefusedLaunchAttempt } from './isRefusedLaunchAttempt';
 import { isSignalTerminatedSession } from './isSignalTerminatedSession';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import { resolveAwaitingOwnerWrite } from './resolveAwaitingOwnerWrite';
+import { ConsoleTabsRepository } from './adapter-interfaces/ConsoleTabsRepository';
+import { patchConsoleTab } from './console/patchConsoleTab';
 
 const ORPHANED_PREPARATION_REJECTION_DETAIL = 'ORPHANED_PREPARATION';
 
@@ -88,6 +90,7 @@ export class RevertOrphanedPreparationUseCase {
     >,
     readonly localCommandRunner: LocalCommandRunner,
     readonly sleep: Sleep = realSleep,
+    readonly consoleTabsRepository?: ConsoleTabsRepository | null,
   ) {
     this.closeIssueAsRequestApplier = new CloseIssueAsRequestApplier(
       issueRepository,
@@ -481,10 +484,16 @@ export class RevertOrphanedPreparationUseCase {
       isTrustedAuthor,
       decisionReport,
     });
-    if (
-      decision === 'writeNothingBecauseStatusChanged' ||
-      decision === 'keepAwaitingWorkspaceAfterStatusChanged'
-    ) {
+    if (decision === 'keepAwaitingWorkspaceAfterStatusChanged') {
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      await patchConsoleTab({
+        consoleTabsRepository: this.consoleTabsRepository,
+        issueRepository: this.issueRepository,
+        issue,
+      });
+      return;
+    }
+    if (decision === 'writeNothingBecauseStatusChanged') {
       return;
     }
     if (decision === 'keepAwaitingWorkspace') {
@@ -493,6 +502,12 @@ export class RevertOrphanedPreparationUseCase {
         issue,
         awaitingWorkspaceStatusOption.id,
       );
+      issue.status = AWAITING_WORKSPACE_STATUS_NAME;
+      await patchConsoleTab({
+        consoleTabsRepository: this.consoleTabsRepository,
+        issueRepository: this.issueRepository,
+        issue,
+      });
       return;
     }
     await this.issueRepository.updateStatus(

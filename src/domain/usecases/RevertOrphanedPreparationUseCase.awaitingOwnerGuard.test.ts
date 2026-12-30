@@ -1,4 +1,5 @@
 import { RevertOrphanedPreparationUseCase } from './RevertOrphanedPreparationUseCase';
+import type { ConsoleTabsRepository } from './adapter-interfaces/ConsoleTabsRepository';
 import { Issue } from '../entities/Issue';
 import { Project } from '../entities/Project';
 import { Comment } from '../entities/Comment';
@@ -151,7 +152,10 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
   let mockConsoleTabsRepository: {
     listRepositoryNamesWithOwner: jest.Mock;
     patchIssueUpdates: jest.Mock;
-    patchIssueTabTransition: jest.Mock;
+    patchIssueTabTransition: jest.Mock<
+      void,
+      Parameters<ConsoleTabsRepository['patchIssueTabTransition']>
+    >;
   };
 
   beforeEach(() => {
@@ -202,17 +206,12 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
     mockConsoleTabsRepository = {
       listRepositoryNamesWithOwner: jest.fn().mockReturnValue([]),
       patchIssueUpdates: jest.fn().mockReturnValue(false),
-      patchIssueTabTransition: jest.fn(),
+      patchIssueTabTransition: jest.fn<
+        void,
+        Parameters<ConsoleTabsRepository['patchIssueTabTransition']>
+      >(),
     };
-    const RevertUseCase = RevertOrphanedPreparationUseCase as unknown as new (
-      projectRepository: typeof mockProjectRepository,
-      issueRepository: typeof mockIssueRepository,
-      issueCommentRepository: typeof mockIssueCommentRepository,
-      localCommandRunner: typeof mockLocalCommandRunner,
-      sleep: undefined,
-      consoleTabsRepository: typeof mockConsoleTabsRepository,
-    ) => RevertOrphanedPreparationUseCase;
-    useCase = new RevertUseCase(
+    useCase = new RevertOrphanedPreparationUseCase(
       mockProjectRepository,
       mockIssueRepository,
       mockIssueCommentRepository,
@@ -309,16 +308,18 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
   ])(
     'patches the console tab when $decision keeps Awaiting Workspace',
     async ({ liveStatus, comments }) => {
+      // The live-status guard reads Preparation first; the decision re-read
+      // then sees liveStatus, which is the change this test reproduces.
+      mockIssueRepository.get.mockResolvedValueOnce(
+        issue({ status: 'Preparation' }),
+      );
       await run(issue(), comments.slice(0, 1), liveStatus, comments);
 
-      expect(
-        mockConsoleTabsRepository.patchIssueTabTransition,
-      ).toHaveBeenCalledWith(
-        expect.objectContaining({
-          item: expect.objectContaining({ status: 'Awaiting Workspace' }),
-          targetTabName: null,
-        }),
-      );
+      const patchCalls =
+        mockConsoleTabsRepository.patchIssueTabTransition.mock.calls;
+      expect(patchCalls).toHaveLength(1);
+      expect(patchCalls[0]?.[0].item.status).toBe('Awaiting Workspace');
+      expect(patchCalls[0]?.[0].targetTabName).toBeNull();
     },
   );
 
