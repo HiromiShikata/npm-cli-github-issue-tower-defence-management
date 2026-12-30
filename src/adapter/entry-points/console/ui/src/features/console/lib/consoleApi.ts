@@ -306,6 +306,13 @@ export class ConsoleOperationTimeoutError extends ConsoleNetworkError {
 const inFlightConsoleOperationControllers = new Map<string, AbortController>();
 const inFlightConsoleOperationHedges = new Map<string, () => void>();
 
+export const forgetInFlightConsoleOperations = (): void => {
+  for (const controller of inFlightConsoleOperationControllers.values())
+    controller.abort();
+  inFlightConsoleOperationControllers.clear();
+  inFlightConsoleOperationHedges.clear();
+};
+
 export const registerConsoleOperationHedge = (
   actionId: string,
   hedge: () => void,
