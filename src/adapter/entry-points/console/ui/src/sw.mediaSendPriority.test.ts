@@ -146,7 +146,8 @@ const responseWithReader = (
       const chunk = chunks[chunkIndex];
       chunkIndex += 1;
       if (chunk !== undefined) return { done: false, value: chunk };
-      if (errorAfterChunks) throw new Error('simulated interrupted media response');
+      if (errorAfterChunks)
+        throw new Error('simulated interrupted media response');
       return { done: true, value: undefined };
     },
   };
@@ -388,7 +389,8 @@ describe('service worker media send priority', () => {
   });
 
   it.each(['video', 'audio'])(
-    'bounds an open-ended %s playback range to 512 KiB', async (destination) => {
+    'bounds an open-ended %s playback range to 512 KiB',
+    async (destination) => {
       const harness = createHarness();
       const body = controlledResponse();
       harness.fetchMock.mockResolvedValue(body.response);
@@ -398,7 +400,9 @@ describe('service worker media send priority', () => {
       );
       await macrotask();
       const forwardedInit = harness.fetchMock.mock.calls[0]?.[1];
-      expect(forwardedInit?.headers).toEqual({ Range: 'bytes=1048576-1572863' });
+      expect(forwardedInit?.headers).toEqual({
+        Range: 'bytes=1048576-1572863',
+      });
       expect(forwardedInit?.mode).toBe('same-origin');
       body.close();
     },
@@ -472,7 +476,9 @@ describe('service worker media send priority', () => {
           200,
           {
             'content-type': 'video/mp4',
-            'content-length': String(firstChunk.byteLength + secondChunk.byteLength),
+            'content-length': String(
+              firstChunk.byteLength + secondChunk.byteLength,
+            ),
           },
           [firstChunk],
           true,
@@ -490,11 +496,7 @@ describe('service worker media send priority', () => {
         [secondChunk],
       );
     });
-    const fetchUrl: ConsoleMediaFetch = async (
-      url,
-      _signal,
-      headers,
-    ) => {
+    const fetchUrl: ConsoleMediaFetch = async (url, _signal, headers) => {
       if (url.startsWith('/api/attachment-kind')) {
         return new Response(JSON.stringify({ kind: 'video' }), {
           headers: { 'content-type': 'application/json' },
@@ -505,18 +507,15 @@ describe('service worker media send priority', () => {
           200,
           {
             'content-type': 'video/mp4',
-            'content-length': String(firstChunk.byteLength + secondChunk.byteLength),
+            'content-length': String(
+              firstChunk.byteLength + secondChunk.byteLength,
+            ),
           },
           [firstChunk],
           true,
         );
       }
-      const request = requestFor(
-        '/api/media',
-        undefined,
-        headers?.Range,
-        '',
-      );
+      const request = requestFor('/api/media', undefined, headers?.Range, '');
       request.url = new URL(url, origin).toString();
       request.headers = new Headers(headers);
       const event = dispatch(harness, request);

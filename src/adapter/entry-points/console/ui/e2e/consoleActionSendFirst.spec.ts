@@ -216,7 +216,9 @@ test('sends an action before eight slow videos', async ({ page }) => {
     }
     const receiptSeconds =
       (Date.now() - pressedAt) / 1000 - UNDO_WINDOW_SECONDS;
-    console.log(`SEND_TO_RECEIPT_SECONDS_8_VIDEOS=${receiptSeconds.toFixed(3)}`);
+    console.log(
+      `SEND_TO_RECEIPT_SECONDS_8_VIDEOS=${receiptSeconds.toFixed(3)}`,
+    );
     console.log(
       `MEDIA_REQUESTS_AT_PRESS_8_VIDEOS=${harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost}`,
     );
