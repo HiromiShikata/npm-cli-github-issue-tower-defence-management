@@ -299,7 +299,6 @@ export type ProcessInboundMessagesDependencies = {
     config: InboundWorkNeedGateConfig;
     readDutiesText: () => string;
     decisionLog: InboundWorkNeedGateDecisionLog;
-    [key: string]: unknown;
   };
   skippedMessageLog?: InboundWorkNeedGateSkippedMessageLog;
 };
