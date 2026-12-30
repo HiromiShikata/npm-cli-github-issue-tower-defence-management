@@ -276,7 +276,7 @@ describe('ProcessInboundMessagesUseCase calendar declines', () => {
       candidates: [digestTask],
     });
 
-    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.createTask).toHaveBeenCalledTimes(1);
     expect(fakes.commentOnTask).not.toHaveBeenCalledWith(
       digestTask.issueUrl,
       expect.any(String),
