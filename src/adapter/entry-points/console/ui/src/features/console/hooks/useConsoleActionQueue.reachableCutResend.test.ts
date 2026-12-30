@@ -222,7 +222,8 @@ const originalXMLHttpRequest = globalThis.XMLHttpRequest;
 describe('reachable connection cuts for action-ID paths', () => {
   beforeEach(() => {
     jest.useFakeTimers();
-    globalThis.XMLHttpRequest = DiagnosticsRequest as unknown as typeof XMLHttpRequest;
+    globalThis.XMLHttpRequest =
+      DiagnosticsRequest as unknown as typeof XMLHttpRequest;
     localStorage.clear();
     setPersistedConsoleActionsForStory([]);
   });
@@ -305,12 +306,16 @@ describe('reachable connection cuts for action-ID paths', () => {
   it.each(['/api/itembody', '/api/issuetitle'])(
     'checks status promptly and resends the same actionId on unknown for %s',
     async (path) => {
-      const { submitSends, actionStatusRequests, actionStatusRequestTimes, requestLog } =
-        installFetch({
-          probeAnswers: true,
-          submitPath: path,
-          submitAnswer: resetOnFirstSendThenDeliver,
-        });
+      const {
+        submitSends,
+        actionStatusRequests,
+        actionStatusRequestTimes,
+        requestLog,
+      } = installFetch({
+        probeAnswers: true,
+        submitPath: path,
+        submitAnswer: resetOnFirstSendThenDeliver,
+      });
       const { queue } = mountQueue();
       await settle();
       enqueueTriageSubmit(queue, path);
@@ -318,8 +323,13 @@ describe('reachable connection cuts for action-ID paths', () => {
       await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 20 * SECOND_MS, 100);
 
       expect(actionStatusRequests).toEqual([ACTION_ID]);
-      expect(actionStatusRequestTimes[0] - submitSends[0].sentAt).toBeLessThanOrEqual(SECOND_MS);
-      expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID, ACTION_ID]);
+      expect(
+        actionStatusRequestTimes[0] - submitSends[0].sentAt,
+      ).toBeLessThanOrEqual(SECOND_MS);
+      expect(submitSends.map((send) => send.actionId)).toEqual([
+        ACTION_ID,
+        ACTION_ID,
+      ]);
       expect(requestLog).toEqual(['submit', 'actionstatus', 'submit']);
     },
   );
@@ -338,9 +348,15 @@ describe('reachable connection cuts for action-ID paths', () => {
       await settle();
       await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 20 * SECOND_MS, 100);
 
-      expect(submitSends.map((send) => send.actionId)).toEqual([ACTION_ID, ACTION_ID, ACTION_ID]);
+      expect(submitSends.map((send) => send.actionId)).toEqual([
+        ACTION_ID,
+        ACTION_ID,
+        ACTION_ID,
+      ]);
       expect(queue().consoleFailedSubmits).toHaveLength(1);
-      expect(queue().consoleFailedSubmits[0].failedReason).toBe(CONNECTION_RESET_MESSAGE);
+      expect(queue().consoleFailedSubmits[0].failedReason).toBe(
+        CONNECTION_RESET_MESSAGE,
+      );
       await advanceByMs(130 * SECOND_MS, 1000);
       expect(submitSends).toHaveLength(3);
       expect(queue().consoleFailedSubmits).toHaveLength(1);
