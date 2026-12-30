@@ -7,7 +7,7 @@ import type { Issue } from '../../../domain/entities/Issue';
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
-import { startWebServer } from './webServer';
+import type { startWebServer as StartWebServer } from './webServer';
 
 const optionRows: [string, string, FieldOption['color']][] = [
   ['option-a', 'Story A', 'BLUE'],
@@ -56,15 +56,44 @@ const parseObject = (text: string): Record<string, unknown> => {
   return value;
 };
 
-const waitDeadlineMs = 60_000;
+const waitDeadlineMs = 20_000;
+const pendingRequests = new Set<http.ClientRequest>();
+let writeState = { cleanupStarted: false, blockedWrites: new Set<() => void>() };
+let waitAbort = new AbortController();
+
+const createBlockWrite = () => {
+  const state = writeState;
+  return (setRelease: (release: () => void) => void): Promise<void> =>
+  new Promise<void>((resolve) => {
+    const release = () => {
+      state.blockedWrites.delete(release);
+      resolve();
+    };
+    setRelease(release);
+    if (state.cleanupStarted) release();
+    else state.blockedWrites.add(release);
+  });
+};
+
+const pause = (duration: number, signal: AbortSignal): Promise<void> =>
+  new Promise((resolve) => {
+    if (signal.aborted) return resolve();
+    const finish = () => {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', finish);
+      resolve();
+    };
+    const timer = setTimeout(finish, duration);
+    signal.addEventListener('abort', finish, { once: true });
+  });
 const waitPollIntervalMs = 5;
 
 const post = (
   port: number,
   body: Record<string, unknown>,
   pathname = '/api/reorderstory',
-): Promise<JsonResponse> =>
-  new Promise((resolve, reject) => {
+): Promise<JsonResponse> => {
+  const result = new Promise<JsonResponse>((resolve, reject) => {
     const payload = JSON.stringify(body);
     const request = http.request(
       {
@@ -89,21 +118,31 @@ const post = (
         );
       },
     );
+    pendingRequests.add(request);
+    const timer = setTimeout(() => {
+      request.destroy(new Error(`request to ${pathname} did not finish within ${waitDeadlineMs}ms`));
+    }, waitDeadlineMs);
+    request.on('close', () => {
+      clearTimeout(timer);
+      pendingRequests.delete(request);
+    });
     request.on('error', reject);
     request.end(payload);
   });
+  void result.catch(() => undefined);
+  return result;
+};
 
 const waitForResult = async (
   port: number,
   actionId: string,
 ): Promise<JsonResponse> => {
   const deadline = Date.now() + waitDeadlineMs;
-  while (Date.now() < deadline) {
+  const signal = waitAbort.signal;
+  while (!signal.aborted && Date.now() < deadline) {
     const response = await post(port, { actionId }, '/api/actionstatus');
     if (response.body.state !== 'in_progress') return response;
-    await new Promise((resolve) =>
-      setTimeout(resolve, Math.min(waitPollIntervalMs, deadline - Date.now())),
-    );
+    await pause(Math.min(waitPollIntervalMs, deadline - Date.now()), signal);
   }
   throw new Error(
     `action did not finish within ${waitDeadlineMs}ms: ${actionId}`,
@@ -112,11 +151,10 @@ const waitForResult = async (
 
 const waitFor = async (condition: () => boolean): Promise<void> => {
   const deadline = Date.now() + waitDeadlineMs;
-  while (Date.now() < deadline) {
+  const signal = waitAbort.signal;
+  while (!signal.aborted && Date.now() < deadline) {
     if (condition()) return;
-    await new Promise((resolve) =>
-      setTimeout(resolve, Math.min(waitPollIntervalMs, deadline - Date.now())),
-    );
+    await pause(Math.min(waitPollIntervalMs, deadline - Date.now()), signal);
   }
   throw new Error(`condition did not become true within ${waitDeadlineMs}ms`);
 };
@@ -146,8 +184,15 @@ describe('story write queue order', () => {
   let issueRepository: MockProxy<IssueRepository>;
   let currentStories: FieldOption[];
   let server: http.Server;
+  let startWebServer: typeof StartWebServer;
 
   beforeEach(async () => {
+    jest.isolateModules(() => {
+      startWebServer = (require('./webServer') as typeof import('./webServer'))
+        .startWebServer;
+    });
+    writeState = { cleanupStarted: false, blockedWrites: new Set() };
+    waitAbort = new AbortController();
     currentStories = options();
     repository = mock<ProjectRepository>();
     issueRepository = mock<IssueRepository>();
@@ -182,9 +227,17 @@ describe('story write queue order', () => {
   });
 
   afterEach(async () => {
-    await new Promise<void>((resolve, reject) =>
-      server.close((error) => (error ? reject(error) : resolve())),
-    );
+    writeState.cleanupStarted = true;
+    waitAbort.abort();
+    for (const release of writeState.blockedWrites) release();
+    for (const request of pendingRequests) request.destroy();
+    if (server?.listening) {
+      const closed = new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      server.closeAllConnections();
+      await closed;
+    }
   });
 
   const port = (): number => {
@@ -194,13 +247,59 @@ describe('story write queue order', () => {
     return address.port;
   };
 
+  it('creates the issue for a grouped add only after its option write completes', async () => {
+    const blockWrite = createBlockWrite();
+    let release: (() => void) | undefined;
+    let writes = 0;
+    const order: string[] = [];
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writes += 1;
+      if (writes === 1)
+        await blockWrite((resolve) => (release = resolve));
+      currentStories = stories.map((story, index) => ({
+        ...story,
+        id: story.id ?? `new-option-${index}`,
+      }));
+      if (writes === 2) order.push('option-write-completed');
+      return currentStories;
+    });
+    issueRepository.createNewIssue.mockImplementation(async () => {
+      order.push('issue-created');
+      return 1;
+    });
+    const blocker = post(port(), {
+      pjcode: 'demo',
+      storyOptionId: 'option-a',
+      newName: 'First',
+      actionId: 'rename-block',
+      acceptsInProgress: true,
+    }, '/api/renamestory');
+    await waitFor(() => release !== undefined);
+    const moveAccepted = await post(port(), move('group-move', 'option-c', 'up'));
+    expect(moveAccepted.body.state).toBe('in_progress');
+    const accepted = await post(port(), {
+      pjcode: 'demo',
+      storyName: 'Added story',
+      color: 'RED',
+      actionId: 'group-add',
+      acceptsInProgress: true,
+    }, '/api/addstory');
+    expect(accepted.body.state).toBe('in_progress');
+    release?.();
+    await blocker;
+    const result = await waitForResult(port(), 'group-add');
+    expect(result.body.state).toBe('completed');
+    expect(order).toEqual(['option-write-completed', 'issue-created']);
+  });
+
   it('applies move, add, rename and delete as one pending write in arrival order', async () => {
+    const blockWrite = createBlockWrite();
     let release: (() => void) | undefined;
     let writes = 0;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       writes += 1;
       if (release === undefined)
-        await new Promise<void>((resolve) => (release = resolve));
+        await blockWrite((resolve) => (release = resolve));
       currentStories = stories.map((story, index) => ({
         ...story,
         id: story.id ?? `new-option-${index}`,
@@ -283,12 +382,13 @@ describe('story write queue order', () => {
   });
 
   it('fails one invalid grouped change without discarding valid changes', async () => {
+    const blockWrite = createBlockWrite();
     let release: (() => void) | undefined;
     let writes = 0;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       writes += 1;
       if (release === undefined)
-        await new Promise<void>((resolve) => (release = resolve));
+        await blockWrite((resolve) => (release = resolve));
       currentStories = cloneStories(stories);
       return currentStories;
     });
@@ -331,10 +431,11 @@ describe('story write queue order', () => {
   });
 
   it('applies a resent action once after a successful write even when rebuilding fails', async () => {
+    const blockWrite = createBlockWrite();
     let release: (() => void) | undefined;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       if (release === undefined)
-        await new Promise<void>((resolve) => (release = resolve));
+        await blockWrite((resolve) => (release = resolve));
       currentStories = cloneStories(stories);
       return currentStories;
     });
@@ -355,6 +456,7 @@ describe('story write queue order', () => {
   });
 
   it('ignores a resend of an applied action when the post-write list rebuild fails', async () => {
+    const blockWrite = createBlockWrite();
     const temporaryConsoleDataOutputDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-story-change-data-'),
     );
@@ -394,7 +496,7 @@ describe('story write queue order', () => {
       repository.updateStoryList.mockImplementation(
         async (_project, stories) => {
           if (release === undefined)
-            await new Promise<void>((resolve) => (release = resolve));
+            await blockWrite((resolve) => (release = resolve));
           currentStories = cloneStories(stories);
           return currentStories;
         },
@@ -437,12 +539,13 @@ describe('story write queue order', () => {
   });
 
   it('combines description and color changes with a waiting sort in arrival order', async () => {
+    const blockWrite = createBlockWrite();
     let release: (() => void) | undefined;
     let writes = 0;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       writes += 1;
       if (release === undefined)
-        await new Promise<void>((resolve) => (release = resolve));
+        await blockWrite((resolve) => (release = resolve));
       currentStories = cloneStories(stories);
       return currentStories;
     });
@@ -503,6 +606,7 @@ describe('story write queue order', () => {
   });
 
   it('does not close or clear a deleted story until its combined write succeeds', async () => {
+    const blockWrite = createBlockWrite();
     let releaseFirst: (() => void) | undefined;
     let writes = 0;
     const storyIssue = mock<Issue>();
@@ -534,7 +638,7 @@ describe('story write queue order', () => {
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       writes += 1;
       if (writes === 1)
-        await new Promise<void>((resolve) => (releaseFirst = resolve));
+        await blockWrite((resolve) => (releaseFirst = resolve));
       currentStories = cloneStories(stories);
       return currentStories;
     });
@@ -563,6 +667,123 @@ describe('story write queue order', () => {
       'completed',
     );
     expect(issueRepository.clearProjectField).toHaveBeenCalledTimes(1);
+  });
+
+  it('groups four changes arriving behind a non-move write into one fresh write', async () => {
+    const blockWrite = createBlockWrite();
+    let release: (() => void) | undefined;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      if (!release) await blockWrite((resolve) => (release = resolve));
+      currentStories = stories.map((story, index) => ({ ...story, id: story.id ?? `new-option-${index}` }));
+      return currentStories;
+    });
+    const blocker = post(port(), { pjcode: 'demo', storyOptionId: 'option-a', newName: 'First', actionId: 'block', acceptsInProgress: true }, '/api/renamestory');
+    await waitFor(() => release !== undefined);
+    void post(port(), { pjcode: 'demo', storyOptionId: 'option-b', newName: 'Changed', actionId: 'rename', acceptsInProgress: true }, '/api/renamestory');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    void post(port(), move('move', 'option-c', 'up'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    void post(port(), { pjcode: 'demo', storyOptionId: 'option-d', newColor: 'PINK', actionId: 'color', acceptsInProgress: true }, '/api/storycolor');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    void post(port(), { pjcode: 'demo', storyOptionId: 'option-b', description: 'After rename', actionId: 'description', acceptsInProgress: true }, '/api/storydescription');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    release?.();
+    await blocker;
+    await Promise.all(['block', 'rename', 'move', 'color', 'description'].map(id => waitForResult(port(), id)));
+    expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
+    expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
+      { id: 'option-a', name: 'First', color: 'BLUE', description: '' },
+      { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
+      { id: 'option-b', name: 'Changed', color: 'GRAY', description: 'After rename' },
+      { id: 'option-d', name: 'Story D', color: 'PINK', description: '' },
+    ]);
+  });
+
+  it('groups a move and add behind a running rename', async () => {
+    const blockWrite = createBlockWrite();
+    let release: (() => void) | undefined;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      if (!release) await blockWrite((resolve) => (release = resolve));
+      currentStories = stories.map((story, index) => ({ ...story, id: story.id ?? `new-option-${index}` }));
+      return currentStories;
+    });
+    const blocker = post(port(), { pjcode: 'demo', storyOptionId: 'option-a', newName: 'First', actionId: 'rename-block', acceptsInProgress: true }, '/api/renamestory');
+    await waitFor(() => release !== undefined);
+    void post(port(), move('queued-move', 'option-c', 'up'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    void post(port(), { pjcode: 'demo', storyName: 'Added', color: 'RED', actionId: 'queued-add', acceptsInProgress: true }, '/api/addstory');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    release?.();
+    await blocker;
+    await Promise.all(['rename-block', 'queued-move', 'queued-add'].map(id => waitForResult(port(), id)));
+    expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
+    expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
+      { id: null, name: 'Added', color: 'RED', description: '' },
+      { id: 'option-a', name: 'First', color: 'BLUE', description: '' },
+      { id: 'option-c', name: 'Story C', color: 'GREEN', description: '' },
+      { id: 'option-b', name: 'Story B', color: 'GRAY', description: '' },
+      { id: 'option-d', name: 'Story D', color: 'RED', description: '' },
+    ]);
+  });
+
+  it('never overlaps mixed story writes', async () => {
+    const blockWrite = createBlockWrite();
+    let release: (() => void) | undefined;
+    let active = 0;
+    let maximum = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      active++;
+      maximum = Math.max(maximum, active);
+      if (!release) await blockWrite((resolve) => (release = resolve));
+      currentStories = cloneStories(stories);
+      active--;
+      return currentStories;
+    });
+    void post(port(), move('overlap-first', 'option-a', 'down'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    await waitFor(() => release !== undefined);
+    void post(port(), { pjcode: 'demo', storyOptionId: 'option-c', newName: 'Changed', actionId: 'overlap-rename', acceptsInProgress: true }, '/api/renamestory');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    void post(port(), move('overlap-move', 'option-d', 'up'));
+    await new Promise(resolve => setTimeout(resolve, 30));
+    release?.();
+    await Promise.all(['overlap-first', 'overlap-rename', 'overlap-move'].map(id => waitForResult(port(), id)));
+    expect(maximum).toBe(1);
+  });
+
+
+  it('reports a failed move and retains the server order', async () => {
+    repository.updateStoryList.mockRejectedValue(new Error('write failed'));
+    await post(port(), move('failed-move', 'option-a', 'down'));
+    const result = await waitForResult(port(), 'failed-move');
+    expect(result.body.state).toBe('failed');
+    expect(currentStories.map(story => story.id)).toEqual(['option-a', 'option-b', 'option-c', 'option-d']);
+  });
+
+  it('applies five moves in arrival order', async () => {
+    const blockWrite = createBlockWrite();
+    let release: (() => void) | undefined;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      if (!release) await blockWrite((resolve) => (release = resolve));
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+    await post(port(), move('five-first', 'option-a', 'down'));
+    await waitFor(() => release !== undefined);
+    const moves: Array<[string, string, 'up' | 'down']> = [
+      ['five-1', 'option-c', 'up'], ['five-2', 'option-d', 'up'],
+      ['five-3', 'option-a', 'down'], ['five-4', 'option-b', 'down'], ['five-5', 'option-d', 'up'],
+    ];
+    const expected = ['option-b', 'option-a', 'option-c', 'option-d'];
+    for (const [id, story, direction] of moves) {
+      await post(port(), move(id, story, direction));
+      const index = expected.indexOf(story);
+      const target = index + (direction === 'up' ? -1 : 1);
+      if (target >= 0 && target < expected.length) [expected[index], expected[target]] = [expected[target], expected[index]];
+    }
+    release?.();
+    await Promise.all(['five-first', ...moves.map(([id]) => id)].map(id => waitForResult(port(), id)));
+    expect(currentStories.map(story => story.id)).toEqual(expected);
   });
 
 });
