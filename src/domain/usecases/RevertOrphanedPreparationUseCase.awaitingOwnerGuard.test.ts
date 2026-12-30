@@ -308,8 +308,6 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
   ])(
     'patches the console tab when $decision keeps Awaiting Workspace',
     async ({ liveStatus, comments }) => {
-      // The live-status guard reads Preparation first; the decision re-read
-      // then sees liveStatus, which is the change this test reproduces.
       mockIssueRepository.get.mockResolvedValueOnce(
         issue({ status: 'Preparation' }),
       );
