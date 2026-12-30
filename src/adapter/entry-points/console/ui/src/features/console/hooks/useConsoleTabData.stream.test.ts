@@ -2,11 +2,11 @@ import 'fake-indexeddb/auto';
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import type { ConsoleListsResponse } from '../lib/consoleListSync';
+import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   forgetInFlightConsoleListRequests,
   useConsoleTabData,
 } from './useConsoleTabData';
-import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 
 jest.mock('../lib/consoleTimings', () => ({
   ...jest.requireActual<typeof import('../lib/consoleTimings')>(
