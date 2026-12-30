@@ -13,6 +13,7 @@ export const useConsoleStoryRowLayoutReady = (
     const row = rowRef.current;
     if (row === null) return;
     if (row.dataset.consoleStoryLayoutSignature === layoutSignature) return;
+    delete row.dataset.consoleStoryLayoutSignature;
     row.classList.remove(CONSOLE_STORY_ROW_LAYOUT_READY_CLASS);
     let cleanupSecondFrame: () => void = () => undefined;
     const firstFrame = window.requestAnimationFrame(() => {
