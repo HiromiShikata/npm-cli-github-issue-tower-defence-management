@@ -88,6 +88,13 @@ const acquireLock = (lockPath: string): boolean => {
   return false;
 };
 
+export class ConsoleListsWriteLockUnavailableError extends Error {
+  constructor(lockPath: string) {
+    super(`Could not acquire console list write lock: ${lockPath}`);
+    this.name = 'ConsoleListsWriteLockUnavailableError';
+  }
+}
+
 export const withConsoleListsWriteLock = (
   consoleDataOutputDir: string,
   pjcode: string,
@@ -98,7 +105,7 @@ export const withConsoleListsWriteLock = (
   const lockPath = path.join(lockDir, '.console-list-write.lock');
   const lockAcquired = acquireLock(lockPath);
   if (!lockAcquired) {
-    throw new Error(`Could not acquire console list write lock: ${lockPath}`);
+    throw new ConsoleListsWriteLockUnavailableError(lockPath);
   }
   try {
     apply();

@@ -473,6 +473,77 @@ describe('console owner move records used by console operations', () => {
     }
   }, 15000);
 
+  it.each([
+    {
+      name: 'stops retrying a deferred move while the lock stays held',
+      releaseLock: false,
+      expectedMessage: 'Deferred a console list move for example:',
+      expectedMessageCount: 9,
+    },
+    {
+      name: 'logs a deferred move that fails after the lock is released',
+      releaseLock: true,
+      expectedMessage:
+        'Failed to apply a deferred console list move for example:',
+      expectedMessageCount: 1,
+    },
+  ])(
+    '$name',
+    async ({ releaseLock, expectedMessage, expectedMessageCount }) => {
+      jest.useRealTimers();
+      jest.useFakeTimers({ doNotFake: ['Date'] });
+      const nextProject = project();
+      const issueRepository = mock<IssueRepository>();
+      issueRepository.getProjectItemById.mockResolvedValue({
+        itemId: 'contended-item',
+        projectId: nextProject.id,
+        url: 'https://github.com/example-owner/repository/issues/1',
+        isPr: false,
+      });
+      issueRepository.updateStatus.mockResolvedValue(undefined);
+      const lockDirectory = path.join(outputDirectory, 'example');
+      fs.mkdirSync(lockDirectory, { recursive: true });
+      const lockPath = path.join(lockDirectory, '.console-list-write.lock');
+      fs.writeFileSync(lockPath, 'held');
+      const oneDayAhead = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      fs.utimesSync(lockPath, oneDayAhead, oneDayAhead);
+      let nowMs = Date.now();
+      const dateNow = jest
+        .spyOn(Date, 'now')
+        .mockImplementation(() => (nowMs += 1000));
+      const consoleError = jest.spyOn(console, 'error').mockImplementation();
+
+      try {
+        await handleTriage(operationContext(issueRepository, nextProject), {
+          pjcode: 'example',
+          action: 'set_status',
+          issueUrl: 'https://github.com/example-owner/repository/issues/1',
+          projectItemId: 'contended-item',
+          statusName: 'Todo',
+        });
+        if (releaseLock) {
+          fs.unlinkSync(lockPath);
+          fs.mkdirSync(path.join(lockDirectory, '.owner-moves.jsonl'));
+        }
+        jest.advanceTimersByTime(60 * 1000);
+
+        expect(
+          consoleError.mock.calls.filter(
+            ([message]) => message === expectedMessage,
+          ),
+        ).toHaveLength(expectedMessageCount);
+        expect(consoleError).toHaveBeenLastCalledWith(
+          expectedMessage,
+          expect.any(Error),
+        );
+      } finally {
+        consoleError.mockRestore();
+        dateNow.mockRestore();
+      }
+    },
+    30000,
+  );
+
   it('continues deleting story items after one list removal fails and rejects afterward', async () => {
     const nextProject = project();
     const issueRepository = mock<IssueRepository>();
