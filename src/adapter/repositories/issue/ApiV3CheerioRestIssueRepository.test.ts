@@ -12312,7 +12312,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(result?.isPassedAllCiJob).toBe(true);
     });
 
-    it('treats HTTP 403 from branch rules and branch detail as no required checks and keeps evaluating the PR', async () => {
+    it('rejects the pull request when HTTP 403 from branch rules and branch detail makes the required checks unreadable', async () => {
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
       const planLimitationMessage =
         'Upgrade to GitHub Pro or make this repository public to enable this feature.';
@@ -12342,7 +12342,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(result).not.toBeNull();
       expect(result?.missingRequiredCheckNames).toEqual([]);
       expect(result?.isCiStateSuccess).toBe(true);
-      expect(result?.isPassedAllCiJob).toBe(true);
+      expect(result?.isPassedAllCiJob).toBe(false);
       const warnMessages = warnSpy.mock.calls.map((call) => String(call[0]));
       expect(
         warnMessages.some(
@@ -12397,7 +12397,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       ).toBe(1);
     });
 
-    it('treats HTTP 404 from branch rules and branch detail as no required checks without warning', async () => {
+    it('rejects the pull request when HTTP 404 from branch rules makes the required checks unreadable, without warning', async () => {
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
       mockFetchRoutes({
         slimPullRequest: () => buildSlimPullRequestResponse(),
@@ -12424,7 +12424,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       expect(result).not.toBeNull();
       expect(result?.missingRequiredCheckNames).toEqual([]);
-      expect(result?.isPassedAllCiJob).toBe(true);
+      expect(result?.isPassedAllCiJob).toBe(false);
       expect(warnSpy).not.toHaveBeenCalled();
     });
 
