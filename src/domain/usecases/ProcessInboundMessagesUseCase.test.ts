@@ -8,10 +8,6 @@ import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepo
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
-  inboundNewTaskTitleOf,
-  inboundTaskCommentBodyOf,
-} from '../services/inboundMessage/inboundTaskComment';
-import {
   ProcessInboundMessagesUseCase,
   type InboundMessageOutcome,
 } from './ProcessInboundMessagesUseCase';

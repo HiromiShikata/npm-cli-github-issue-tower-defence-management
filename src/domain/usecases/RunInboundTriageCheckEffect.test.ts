@@ -122,6 +122,23 @@ const error = (
   reason: 'wrong',
 });
 
+const isAsymmetricMatcher = (value: unknown): value is jest.AsymmetricMatcher =>
+  typeof value === 'object' && value !== null && 'asymmetricMatch' in value;
+
+const stringContainingMatcher = (value: string): jest.AsymmetricMatcher => {
+  const matcher: unknown = expect.stringContaining(value);
+  if (!isAsymmetricMatcher(matcher))
+    throw new Error('Expected an asymmetric matcher');
+  return matcher;
+};
+
+const notStringContainingMatcher = (value: string): jest.AsymmetricMatcher => {
+  const matcher: unknown = expect.not.stringContaining(value);
+  if (!isAsymmetricMatcher(matcher))
+    throw new Error('Expected an asymmetric matcher');
+  return matcher;
+};
+
 describe('RunInboundTriageCheckUseCase effect-gated rule fixes', () => {
   it.each([
     [
@@ -142,10 +159,7 @@ describe('RunInboundTriageCheckUseCase effect-gated rule fixes', () => {
         }),
       );
       expect(outcome.createTask).not.toHaveBeenCalled();
-      const zeroErrorOutcome = await run(
-        [record('m1', recordedCategory)],
-        [],
-      );
+      const zeroErrorOutcome = await run([record('m1', recordedCategory)], []);
       expect(outcome.currentState).toEqual(zeroErrorOutcome.currentState);
     },
   );
@@ -191,13 +205,13 @@ describe('RunInboundTriageCheckUseCase effect-gated rule fixes', () => {
       expect.objectContaining({ errors: [effectful, noEffect] }),
     );
     expect(outcome.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.stringContaining('messageId: effectful'),
+      expect.objectContaining<{ body: jest.AsymmetricMatcher }>({
+        body: stringContainingMatcher('messageId: effectful'),
       }),
     );
     expect(outcome.createTask).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: expect.not.stringContaining('messageId: no-effect'),
+      expect.objectContaining<{ body: jest.AsymmetricMatcher }>({
+        body: notStringContainingMatcher('messageId: no-effect'),
       }),
     );
   });
