@@ -11946,7 +11946,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       expect(result).not.toBeNull();
       expect(result?.isCiStateSuccess).toBe(false);
-      expect(result?.isPassedAllCiJob).toBe(false);
+      expect(result?.isPassedAllCiJob).toBe(true);
     });
 
     it('T6: reports the same passing no-CI decision for the pull-request item path', async () => {
