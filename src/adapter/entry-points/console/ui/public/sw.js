@@ -880,7 +880,6 @@ const isPlaybackRequest = (request) =>
   request.destination === 'video' || request.destination === 'audio';
 
 const boundedMediaRangeRequest = (request) => {
-  if (!isPlaybackRequest(request)) return null;
   const range =
     request.headers?.get?.('Range') ?? request.headers?.get?.('range');
   if (range === null || range === undefined || !range.startsWith('bytes='))
