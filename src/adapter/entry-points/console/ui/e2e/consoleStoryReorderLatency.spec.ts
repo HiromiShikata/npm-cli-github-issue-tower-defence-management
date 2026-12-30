@@ -194,6 +194,7 @@ const measurePress = async (
   storyName: string,
   direction: 'up' | 'down',
   pressNumber: number,
+  force = false,
 ) => {
   const promise = page.evaluate(
     ({ name, moveDirection }) => {
@@ -216,9 +217,14 @@ const measurePress = async (
       ),
     }),
   });
-  await storyRow
-    .getByRole('button', { name: direction === 'up' ? 'Move up' : 'Move down' })
-    .click();
+  const button = storyRow.getByRole('button', {
+    name: direction === 'up' ? 'Move up' : 'Move down',
+  });
+  if (force) {
+    await button.evaluate((element) => (element as HTMLButtonElement).click());
+  } else {
+    await button.click();
+  }
   const result = await promise;
   console.log(
     `${direction} #${pressNumber} ${storyName}: dom=${result.domMs.toFixed(2)}ms paint=${result.paintMs.toFixed(2)}ms`,
@@ -464,9 +470,10 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
   page,
   context,
 }) => {
+  test.setTimeout(120_000);
   const harness = await startConsoleE2eHarness({
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
-    reorderStoryDelayMs: 4000,
+    holdReorderStoryWrites: true,
   });
   let stubHarnessRequestCount = 0;
   const stubHarnessAnswerTimes: number[] = [];
@@ -494,37 +501,76 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
     const client = await context.newCDPSession(page);
     await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await installPressMeasurement(page);
-    const firstReorderRequest = new Promise<void>((resolve) => {
-      const onRequest = (request: import('@playwright/test').Request): void => {
-        if (!request.url().includes('/api/reorderstory')) return;
-        page.off('request', onRequest);
-        resolve();
-      };
-      page.on('request', onRequest);
+    const initialOrder = await page
+      .locator('.console-story-list-row .console-storytag')
+      .allTextContents();
+    const presses: { storyName: string; direction: 'up' | 'down' }[] = [];
+    const pressWriteCounts: { started: number; completed: number }[] = [];
+    const storyName = 'Production scale story 1';
+    const direction = 'down' as const;
+    await measurePress(page, storyName, direction, 0, true);
+    presses.push({ storyName, direction });
+    await expect
+      .poll(() => harness.reorderStoryWritesStarted, { timeout: 30_000 })
+      .toBe(1);
+    pressWriteCounts.push({
+      started: harness.reorderStoryWritesStarted,
+      completed: harness.reorderStoryWritesCompleted,
     });
-    await measurePress(page, 'Production scale story 1', 'down', 0);
-    await firstReorderRequest;
+    expect(pressWriteCounts.at(-1)?.completed).toBe(0);
     const measurements: StoryReorderMeasurement[] = [];
     for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
       measurements.push(
-        await measurePress(page, 'Production scale story 1', 'down', index + 1),
+        await measurePress(page, storyName, direction, index + 1, true),
       );
+      presses.push({ storyName, direction });
+      pressWriteCounts.push({
+        started: harness.reorderStoryWritesStarted,
+        completed: harness.reorderStoryWritesCompleted,
+      });
+      expect(harness.reorderStoryWritesStarted).toBeGreaterThan(
+        harness.reorderStoryWritesCompleted,
+      );
+      expect(pressWriteCounts.at(-1)?.completed).toBe(0);
     }
     logSummaries('C1', measurements);
     console.log('summary C1');
     expectAllMeasurementsUnder100Ms(measurements);
+    expect(pressWriteCounts).toHaveLength(IN_FLIGHT_PRESS_COUNT + 1);
+    expect(
+      pressWriteCounts.every(
+        ({ started, completed }) => started > completed && completed === 0,
+      ),
+    ).toBe(true);
     const lastPressAt = Date.now();
-    const n1 = harness.reorderStoryCalls.length;
-    console.log(`counters C1 stub=${stubHarnessRequestCount} github=${n1}`);
+    console.log(`counters C1 stub=${stubHarnessRequestCount} github=held`);
     console.log(
-      `requests=${stubHarnessRequestCount} presses=${IN_FLIGHT_PRESS_COUNT + 1} pending-github-writes=${n1}`,
+      `requests=${stubHarnessRequestCount} presses=${presses.length} pending-github-writes=${harness.reorderStoryWritesStarted}`,
     );
+    harness.releaseHeldReorderStoryWrites();
     await expect
-      .poll(() => harness.reorderStoryCalls.length)
-      .toBeGreaterThan(n1);
-    const n2 = harness.reorderStoryCalls.length;
-    expect(n2).toBeGreaterThan(n1);
-    expect(n2).toBeLessThan(IN_FLIGHT_PRESS_COUNT + 1);
+      .poll(() => harness.reorderStoryWritesCompleted)
+      .toBeGreaterThanOrEqual(2);
+    await expect
+      .poll(() => harness.reorderStoryWritesCompleted)
+      .toBe(harness.reorderStoryWritesStarted);
+    const expectedOrder = [...initialOrder];
+    for (const press of presses) {
+      const index = expectedOrder.indexOf(press.storyName);
+      const nextIndex = press.direction === 'up' ? index - 1 : index + 1;
+      [expectedOrder[index], expectedOrder[nextIndex]] = [
+        expectedOrder[nextIndex],
+        expectedOrder[index],
+      ];
+    }
+    const expectedStoryOptionIds = expectedOrder.map((name) => {
+      const match = name.match(/Production scale story (\d+)$/);
+      expect(match).not.toBeNull();
+      return `prodscale${String(Number(match?.[1]) - 1).padStart(3, '0')}`;
+    });
+    expect(harness.reorderStoryCalls.at(-1)?.storyOptionIds).toEqual(
+      expectedStoryOptionIds,
+    );
     await expect.poll(() => stubHarnessAnswerTimes.length).toBeGreaterThan(0);
     const lastAnswerAt = stubHarnessAnswerTimes.at(-1) ?? lastPressAt;
     console.log(`last-press-to-last-answer-ms=${lastAnswerAt - lastPressAt}`);

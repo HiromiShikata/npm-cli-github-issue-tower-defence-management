@@ -2053,6 +2053,9 @@ export type ConsoleE2eHarness = {
   setGithubWriteError: (error: Error | undefined) => void;
   addServerComment: (body: string) => void;
   reorderStoryCalls: ConsoleE2eReorderStoryCall[];
+  reorderStoryWritesStarted: number;
+  reorderStoryWritesCompleted: number;
+  releaseHeldReorderStoryWrites: () => void;
   addStoryCalls: ConsoleE2eAddStoryCall[];
   deleteStoryCalls: ConsoleE2eDeleteStoryCall[];
   renameStoryCalls: ConsoleE2eRenameStoryCall[];
@@ -2130,6 +2133,7 @@ export const startConsoleE2eHarness = async (options?: {
   secondProjectAwaitingOwnerItemTitle?: string;
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions;
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
+  holdReorderStoryWrites?: boolean;
   reorderStoryDelayMs?: number;
   relatedPullRequestBodyImage?: boolean;
   offlineFirstListLayout?: boolean;
@@ -2338,6 +2342,15 @@ export const startConsoleE2eHarness = async (options?: {
           latestUpdatedAt: null as Date | null,
         };
   const reorderStoryCalls: ConsoleE2eReorderStoryCall[] = [];
+  let reorderStoryWritesStarted = 0;
+  let reorderStoryWritesCompleted = 0;
+  let reorderStoryWritesReleased = options?.holdReorderStoryWrites !== true;
+  const heldReorderStoryWrites = new Set<() => void>();
+  const releaseHeldReorderStoryWrites = (): void => {
+    reorderStoryWritesReleased = true;
+    for (const release of heldReorderStoryWrites) release();
+    heldReorderStoryWrites.clear();
+  };
   let storyListWriteQueue: Promise<void> = Promise.resolve();
   const addStoryCalls: ConsoleE2eAddStoryCall[] = [];
   const deleteStoryCalls: ConsoleE2eDeleteStoryCall[] = [];
@@ -2590,9 +2603,17 @@ export const startConsoleE2eHarness = async (options?: {
                 });
               }
             } else {
-              await new Promise<void>((resolve) =>
-                setTimeout(resolve, options?.reorderStoryDelayMs ?? 0),
-              );
+              reorderStoryWritesStarted += 1;
+              if (!reorderStoryWritesReleased) {
+                await new Promise<void>((resolve) => {
+                  heldReorderStoryWrites.add(resolve);
+                });
+              } else {
+                await new Promise<void>((resolve) =>
+                  setTimeout(resolve, options?.reorderStoryDelayMs ?? 0),
+                );
+              }
+              reorderStoryWritesCompleted += 1;
               reorderStoryCalls.push({
                 storyOptionIds: stories
                   .map((s) => s.id)
@@ -2807,6 +2828,13 @@ export const startConsoleE2eHarness = async (options?: {
       commentSync.latestUpdatedAt = nextUpdatedAt;
     },
     reorderStoryCalls,
+    get reorderStoryWritesStarted(): number {
+      return reorderStoryWritesStarted;
+    },
+    get reorderStoryWritesCompleted(): number {
+      return reorderStoryWritesCompleted;
+    },
+    releaseHeldReorderStoryWrites,
     addStoryCalls,
     deleteStoryCalls,
     renameStoryCalls,
