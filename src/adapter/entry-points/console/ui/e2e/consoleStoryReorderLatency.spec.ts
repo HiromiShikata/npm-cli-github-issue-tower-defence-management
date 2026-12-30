@@ -543,9 +543,35 @@ test('plain presses stay under the phone CPU budget', async ({
         bodyCount: taskUrls.filter((url) => storedBodies.has(url)).length,
       };
     };
-    await expect
-      .poll(readStoredCounts)
-      .toEqual({ imageCount: imageUrls.length, bodyCount: taskUrls.length });
+    await page.waitForFunction(
+      async ({ expectedImageUrls, expectedTaskUrls }) => {
+        const [imageCache, bodyCache] = await Promise.all([
+          caches.open('console-image-v1'),
+          caches.open('console-api-v1'),
+        ]);
+        const [imageKeys, bodyKeys] = await Promise.all([
+          imageCache.keys(),
+          bodyCache.keys(),
+        ]);
+        const storedImageUrls = new Set(
+          imageKeys
+            .filter((request) => new URL(request.url).pathname === '/api/img')
+            .map((request) => new URL(request.url).searchParams.get('url')),
+        );
+        const storedBodyUrls = new Set(
+          bodyKeys
+            .filter((request) =>
+              new URL(request.url).pathname.endsWith('/api/itembody'),
+            )
+            .map((request) => new URL(request.url).searchParams.get('url')),
+        );
+        return (
+          expectedImageUrls.every((url) => storedImageUrls.has(url)) &&
+          expectedTaskUrls.every((url) => storedBodyUrls.has(url))
+        );
+      },
+      { expectedImageUrls: imageUrls, expectedTaskUrls: taskUrls },
+    );
     const storedCounts = await readStoredCounts();
     expect(storedCounts.imageCount).toBe(imageUrls.length);
     expect(storedCounts.bodyCount).toBe(taskUrls.length);
@@ -647,14 +673,14 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
         };
         page.on('request', onRequest);
       });
-      await measurePress(page, 'Production scale story 33', 'down', 0);
+      await measurePress(page, 'Production scale story 1', 'down', 0);
       await firstReorderRequest;
       const measurements: StoryReorderTraceMeasurement[] = [];
       for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
         measurements.push(
           await measurePress(
             page,
-            'Production scale story 33',
+            'Production scale story 1',
             'down',
             index + 1,
           ),
@@ -666,21 +692,18 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
       }
       logSummaries(instrumented ? 'C1-traced' : 'C1-bare', measurements);
       expectAllMeasurementsUnder100Ms(measurements);
+      const lastPressAt = Date.now();
+      const n1 = harness.reorderStoryCalls.length;
       if (!instrumented) {
-        expect(harness.reorderStoryCalls.length).toBeGreaterThan(0);
+        expect(stubHarnessRequestCount).toBeGreaterThan(n1);
         await client.send('Emulation.setCPUThrottlingRate', { rate: 1 });
         await installStoryOrderRecorder(page);
         for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
-          await measurePress(
-            page,
-            'Production scale story 33',
-            'up',
-            index + 1,
-          );
+          await measurePress(page, 'Production scale story 1', 'up', index + 1);
         }
         const orders = await readStoryOrderSamples(page);
         const indexes = orders.map((order) =>
-          order.indexOf('Production scale story 33'),
+          order.indexOf('Production scale story 1'),
         );
         expect(indexes).toHaveLength(IN_FLIGHT_PRESS_COUNT + 1);
         expect(
@@ -689,6 +712,17 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
             .every((index, position) => index === indexes[position] - 1),
         ).toBe(true);
       }
+      await expect
+        .poll(() => harness.reorderStoryCalls.length)
+        .toBeGreaterThan(n1);
+      const n2 = harness.reorderStoryCalls.length;
+      expect(n2).toBeGreaterThan(n1);
+      expect(n2).toBeLessThan(IN_FLIGHT_PRESS_COUNT + 1);
+      await expect.poll(() => stubHarnessAnswerTimes.length).toBeGreaterThan(0);
+      const lastAnswerAt = stubHarnessAnswerTimes.at(-1) ?? lastPressAt;
+      console.log(
+        `requests=${stubHarnessRequestCount} presses=${IN_FLIGHT_PRESS_COUNT + 1} last-press-to-last-answer-ms=${lastAnswerAt - lastPressAt}`,
+      );
     }
   } finally {
     await harness.stop();
@@ -847,7 +881,9 @@ test('keeps the story document height stable while skipping off-screen rows', as
     await freshPage.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
     await freshPage.locator('.console-tab', { hasText: 'Stories' }).click();
     await expect(freshPage.locator('.console-story-list-row')).toHaveCount(60);
-    expect(resizedStoryHeight).toBe(await readStoryScrollHeight(freshPage, false));
+    expect(resizedStoryHeight).toBe(
+      await readStoryScrollHeight(freshPage, false),
+    );
     await freshPage.close();
   } finally {
     await harness.stop();

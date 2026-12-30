@@ -40,21 +40,6 @@ const taskImageUrls = (taskUrls: string[]): string[] =>
     );
   });
 
-const readStoredBodyCount = async (page: Page) =>
-  page.evaluate(async (taskUrls) => {
-    const apiCache = await caches.open('console-api-v1');
-    const keys = await apiCache.keys();
-    const bodyUrls = new Set(
-      keys
-        .filter((request) =>
-          new URL(request.url).pathname.endsWith('/api/itembody'),
-        )
-        .map((request) => new URL(request.url).searchParams.get('url'))
-        .filter((url): url is string => url !== null),
-    );
-    return taskUrls.filter((url) => bodyUrls.has(url)).length;
-  }, getConsoleE2eProductionScaleTaskUrls(PRODUCTION_SCALE_TASK_DETAIL));
-
 const readStoredImageUrls = (page: Page): Promise<string[]> =>
   page.evaluate(async () => {
     const cache = await caches.open('console-image-v1');
@@ -70,20 +55,22 @@ const waitForCacheKeyCountToStabilize = async (
   page: Page,
   cacheName: string,
 ): Promise<void> => {
-  await page.evaluate(async (name) => {
-    const deadline = performance.now() + 30_000;
-    let previousKeyCount = -1;
-    let unchangedSince = performance.now();
-    while (
-      performance.now() < deadline &&
-      performance.now() - unchangedSince < 3_000
-    ) {
-      const keyCount = (await (await caches.open(name)).keys()).length;
-      unchangedSince =
-        keyCount === previousKeyCount ? unchangedSince : performance.now();
-      previousKeyCount = keyCount;
-      await new Promise<void>((resolve) => setTimeout(resolve, 250));
-    }
+  await page.waitForFunction(async (name) => {
+    const state = window as unknown as {
+      cacheStability?: Record<
+        string,
+        { keyCount: number; unchangedSince: number }
+      >;
+    };
+    state.cacheStability ??= {};
+    const keyCount = (await (await caches.open(name)).keys()).length;
+    const previous = state.cacheStability[name];
+    const unchangedSince =
+      previous?.keyCount === keyCount
+        ? previous.unchangedSince
+        : performance.now();
+    state.cacheStability[name] = { keyCount, unchangedSince };
+    return performance.now() - unchangedSince >= 3_000;
   }, cacheName);
 };
 
@@ -258,10 +245,28 @@ const readMeasurementAfterScanSettles = async (
   baseline: PerformanceMetrics,
   observationStartedAt: number,
 ) => {
-  const observationWindowMs = 3_000;
-  const observationDeadline = observationStartedAt + observationWindowMs;
-  const remainingWindowMs = Math.max(0, observationDeadline - Date.now());
-  await new Promise<void>((resolve) => setTimeout(resolve, remainingWindowMs));
+  await page.waitForFunction((taskUrls) => {
+    const state = window as unknown as {
+      reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
+    };
+    const cacheReads = state.reloadScanCacheReadUrls ?? [];
+    const bodyUrls = new Set(
+      cacheReads
+        .filter((entry) =>
+          new URL(entry.url).pathname.endsWith('/api/itembody'),
+        )
+        .map((entry) => new URL(entry.url).searchParams.get('url'))
+        .filter((url): url is string => url !== null),
+    );
+    const latestCacheRead = Math.max(
+      ...cacheReads.map((entry) => entry.time),
+      0,
+    );
+    return (
+      taskUrls.every((taskUrl) => bodyUrls.has(taskUrl)) &&
+      performance.now() - latestCacheRead >= 3_000
+    );
+  }, getConsoleE2eProductionScaleTaskUrls(PRODUCTION_SCALE_TASK_DETAIL));
   const previousMetrics = await readPerformanceMetrics(client);
   const measurement = await readPageMeasurement(page, PRESS_COUNT);
   return {
@@ -293,16 +298,27 @@ test('measures stored prefetch scan and story move latency after reload', async 
     await page.waitForFunction(
       () => navigator.serviceWorker.controller !== null,
     );
-    await expect
-      .poll(() => readStoredBodyCount(page), {})
-      .toBe(taskUrls.length);
+    await page.waitForFunction(async (expectedTaskUrls) => {
+      const cache = await caches.open('console-api-v1');
+      const storedBodyUrls = new Set(
+        (await cache.keys())
+          .filter((request) =>
+            new URL(request.url).pathname.endsWith('/api/itembody'),
+          )
+          .map((request) => new URL(request.url).searchParams.get('url')),
+      );
+      return expectedTaskUrls.every((url) => storedBodyUrls.has(url));
+    }, taskUrls);
     const imageUrls = taskImageUrls(taskUrls);
-    await expect
-      .poll(async () => {
-        const storedImageUrls = new Set(await readStoredImageUrls(page));
-        return imageUrls.filter((url) => storedImageUrls.has(url)).length;
-      })
-      .toBe(imageUrls.length);
+    await page.waitForFunction(async (expectedImageUrls) => {
+      const cache = await caches.open('console-image-v1');
+      const storedImageUrls = new Set(
+        (await cache.keys())
+          .filter((request) => new URL(request.url).pathname === '/api/img')
+          .map((request) => new URL(request.url).searchParams.get('url')),
+      );
+      return expectedImageUrls.every((url) => storedImageUrls.has(url));
+    }, imageUrls);
     await waitForCacheKeyCountToStabilize(page, 'console-image-v1');
     const storedImageCount = (await readStoredImageUrls(page)).length;
 
