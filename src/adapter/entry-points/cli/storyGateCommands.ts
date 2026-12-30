@@ -26,6 +26,7 @@ import {
   createConsoleGithubTokenResolverByItemUrl,
 } from '../console/consoleGithubTokenResolver';
 import { ConfigFile, loadConfigFile } from './projectConfig';
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
 
 export type StoryGateCommandOutput = {
   stdout: string | null;
@@ -185,6 +186,8 @@ export const checkStoryGate = async (
   const useCase = new StoryGateCheckUseCase(
     new GithubStoryGateIssueRepository(
       githubTokenSourceOf(validated.ghToken, consoleConfig),
+      undefined,
+      createConsoleStatusChangeNotifier(consoleConfig ?? {}),
     ),
     new LocalStorageStoryGateBoardCacheRepository(
       input.boardCacheBaseDirectory ?? localStorageCacheBaseDirectory(),
@@ -229,6 +232,8 @@ export const setIssueStoryIfUnset = async (
     const result = await new IssueStorySetIfUnsetUseCase(
       new GithubStoryGateIssueRepository(
         githubTokenSourceOf(validated.ghToken, consoleConfig),
+        undefined,
+        createConsoleStatusChangeNotifier(consoleConfig ?? {}),
       ),
     ).run({
       issue: validated.issue,
@@ -253,6 +258,8 @@ export const startSpecificationTask = async (
     const result = await new SpecificationTaskStartUseCase(
       new GithubStoryGateIssueRepository(
         githubTokenSourceOf(validated.ghToken, consoleConfig),
+        undefined,
+        createConsoleStatusChangeNotifier(consoleConfig ?? {}),
       ),
     ).run({
       issue: validated.issue,

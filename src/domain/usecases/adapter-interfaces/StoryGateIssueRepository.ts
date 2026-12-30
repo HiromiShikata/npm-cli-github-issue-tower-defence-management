@@ -60,6 +60,7 @@ export type ProjectItemSingleSelectValueUpdate = {
   fieldId: string;
   optionId: string;
   issueUrl?: string;
+  isStatusField?: boolean;
 };
 
 export class StoryGateGithubRequestError extends Error {

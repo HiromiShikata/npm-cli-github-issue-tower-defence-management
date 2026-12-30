@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
 import { Command } from 'commander';
 import fs from 'fs';
 import os from 'os';
@@ -36,7 +37,11 @@ import {
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import {
   persistInboundIngestRecords,
+  askWrittenByPersonFnOf,
+  inboundStatusWakeUseCaseOf,
+  projectOf,
   readInboundOperationsConfig,
+  readInboundOwnMailboxDomains,
   runInboundTriageCheck,
   runIngestSlackInboundMessages,
   runInboundInterimReplyTimer,
@@ -44,6 +49,7 @@ import {
   inboundGithubRepositories,
   inboundReadTokenSourceOf,
 } from './inboundOperations';
+import { inboundTriageTokenListJsonPathOf } from './inboundTriageTokenListJsonPath';
 import { runScheduleInboundInterimReply } from './inboundInterimReply';
 import {
   backfillStatusTransitionsOfIssues,
@@ -870,6 +876,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
     const localCommandRunner = new NodeLocalCommandRunner();
 
@@ -1219,6 +1226,7 @@ program
           ...githubRepositoryParams,
           realSleep,
           readTokenSource,
+          createConsoleStatusChangeNotifier(config),
         );
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
@@ -1407,6 +1415,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
     const issueCommentRepository = new GitHubIssueCommentRepository(
       token,
@@ -2255,6 +2264,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(configFileValues),
     );
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
     if (!projectId) {
@@ -2440,6 +2450,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
 
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
@@ -2860,13 +2871,28 @@ program
     'optional TDPM project config YAML file containing claudeCodeOauthTokenListJsonPath; otherwise CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH is used',
   )
   .action(async (options: IngestInboundMessagesCliOptions) => {
-    const ingestConfig = readInboundOperationsConfig(
+    const operationsConfig = readInboundOperationsConfig(
       options.configFilePath,
-    ).ingest;
+    );
+    const ingestConfig = operationsConfig.ingest;
     const deferredProcessedStateRepository =
       new DeferredInboundProcessedStateRepository(
         new NodeFileInboundProcessedStateRepository(ingestConfig.stateFilePath),
       );
+    const commandRunner = new NodeLocalCommandRunner();
+    const inboundStatusWake = inboundStatusWakeUseCaseOf({
+      projectUrl: projectOf(operationsConfig, options.projectCode).operations
+        .projectUrl,
+      ownerSenderIds: operationsConfig.ownerSenderIds,
+      ownMailboxDomains: readInboundOwnMailboxDomains(options.configFilePath),
+      stateDirectoryPath: operationsConfig.operations.stateDirectoryPath,
+      askWrittenByPerson: askWrittenByPersonFnOf({
+        ingest: operationsConfig.ingest,
+        projectCode: options.projectCode,
+        runner: commandRunner,
+        tokenListJsonPath: inboundTriageTokenListJsonPathOf(options),
+      }),
+    });
     const result = await ingestInboundMessages(
       {
         configFilePath: options.configFilePath,
@@ -2876,6 +2902,8 @@ program
       },
       new NodeLocalCommandRunner(),
       deferredProcessedStateRepository,
+      undefined,
+      inboundStatusWake,
     );
     process.stdout.write(
       `${JSON.stringify({ outcomes: result.outcomes, triageUsages: result.triageUsages }, null, 2)}\n`,
@@ -2906,6 +2934,7 @@ inboundOperationCommand('wakeInboundRecordedIssues').action(
   async (options: InboundOperationCliOptions) => {
     const repositories = inboundGithubRepositories(
       inboundReadTokenSourceOf(options),
+      createConsoleStatusChangeNotifier(loadConfigFile(options.configFilePath)),
     );
     const nowIso = new Date().toISOString();
     const result = await runWakeInboundRecordedIssues(

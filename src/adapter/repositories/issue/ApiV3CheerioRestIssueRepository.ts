@@ -1,3 +1,5 @@
+import { noStatusChangeNotifier } from '../HttpConsoleStatusChangeNotifier';
+import type { StatusChangeNotifier } from '../../../domain/usecases/adapter-interfaces/StatusChangeNotifier';
 import {
   IssueRepository,
   RelatedPullRequest,
@@ -1216,6 +1218,7 @@ export class ApiV3CheerioRestIssueRepository
     readonly ghToken: string = process.env.GH_TOKEN || 'dummy',
     readonly sleep: Sleep = realSleep,
     readTokenSource: ReadTokenSource = noReadTokens,
+    readonly statusChangeNotifier: StatusChangeNotifier = noStatusChangeNotifier,
   ) {
     super(localStorageRepository, ghToken, readTokenSource);
     this.projectIssuesCacheRepository = new ProjectIssuesCacheRepository(
@@ -1520,6 +1523,7 @@ export class ApiV3CheerioRestIssueRepository
       },
     );
     if (outcome === 'skipped') return 'skipped';
+    await this.statusChangeNotifier.notifyStatusChanged(issue.url);
   };
 
   convertProjectItemToIssue = (item: ProjectItem): Issue => {

@@ -876,6 +876,9 @@ const MEDIA_RANGE_MAX_BYTES = 2097152;
 const consoleMediaFetchQueue = [];
 let consoleMediaFetchesInFlight = 0;
 
+const isPlaybackRequest = (request) =>
+  request.destination === 'video' || request.destination === 'audio';
+
 const boundedMediaRangeRequest = (request) => {
   const range =
     request.headers?.get?.('Range') ?? request.headers?.get?.('range');
@@ -968,6 +971,15 @@ const startConsoleMediaFetches = () => {
     consoleMediaFetchesInFlight += 1;
     fetchImageWithTimeoutUnqueued(entry.request, entry.prefetchId)
       .then(({ response, controller }) => {
+        if (isPlaybackRequest(entry.request)) {
+          if (entry.prefetchId !== null && entry.prefetchId !== undefined) {
+            consolePrefetchControllers.delete(entry.prefetchId);
+          }
+          entry.released = true;
+          releaseConsoleMediaFetch();
+          entry.resolve(response);
+          return;
+        }
         entry.resolve(
           responseWithCancellableBody(response, controller, () => {
             if (entry.prefetchId !== null && entry.prefetchId !== undefined) {

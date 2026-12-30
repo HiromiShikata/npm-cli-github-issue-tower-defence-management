@@ -24,12 +24,17 @@ export const inboundTriageRecordsOf = (input: {
       ...message,
       body: message.body.slice(0, INBOUND_RECORD_BODY_MAX_CHARS),
     };
+    const answer =
+      outcome.writtenByPerson === undefined
+        ? {}
+        : { writtenByPerson: outcome.writtenByPerson };
     if (outcome.outcome === 'ignored')
       records.push({
         recordedAtIso: input.recordedAtIso,
         category: 'ignore',
         issueUrl: null,
         message: cappedMessage,
+        ...answer,
       });
     else if (outcome.outcome === 'recorded')
       records.push({
@@ -37,6 +42,7 @@ export const inboundTriageRecordsOf = (input: {
         category: 'record',
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
+        ...answer,
       });
     else if (
       outcome.outcome === 'recordedWithoutDestination' ||
@@ -47,6 +53,7 @@ export const inboundTriageRecordsOf = (input: {
         category: 'record',
         issueUrl: null,
         message: cappedMessage,
+        ...answer,
       });
     else if (outcome.outcome === 'threadMatchedNotWoken')
       records.push({
@@ -54,6 +61,7 @@ export const inboundTriageRecordsOf = (input: {
         category: outcome.category,
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
+        ...answer,
       });
     else if (outcome.outcome === 'taskCreated')
       records.push({
@@ -62,6 +70,7 @@ export const inboundTriageRecordsOf = (input: {
         issueUrl: outcome.issueUrl,
         issueCreatedByTriage: true,
         message: cappedMessage,
+        ...answer,
       });
     else if (
       outcome.outcome === 'actionOnExistingTask' ||
@@ -72,6 +81,7 @@ export const inboundTriageRecordsOf = (input: {
         category: 'action',
         issueUrl: outcome.issueUrl,
         message: cappedMessage,
+        ...answer,
       });
     else if (outcome.outcome === 'ownerReplyTaskRouted')
       records.push({
@@ -79,6 +89,7 @@ export const inboundTriageRecordsOf = (input: {
         category: 'action',
         issueUrl: outcome.ownerReplyIssueUrl,
         message: cappedMessage,
+        ...answer,
       });
   }
   return records;
