@@ -17,34 +17,38 @@ const counts = (
 });
 
 describe('findNextNonEmptyTabToRight', () => {
-  it('returns the first non-empty tab to the right of the active tab', () => {
+  it('returns Awaiting Owner when Todo by human becomes empty', () => {
     expect(
-      findNextNonEmptyTabToRight('prs', counts({ 'failed-preparation': 7 })),
-    ).toBe('failed-preparation');
+      findNextNonEmptyTabToRight('todo-by-human', counts({ prs: 7 })),
+    ).toBe('prs');
   });
 
-  it('skips empty tabs and returns the next non-empty tab further right', () => {
+  it('does not advance from Awaiting Owner to another actionable tab', () => {
     expect(
       findNextNonEmptyTabToRight(
         'prs',
-        counts({ 'failed-preparation': 0, 'workflow-blocker': 4 }),
+        counts({ 'failed-preparation': 0, 'workflow-blocker': 4, queued: 3 }),
       ),
-    ).toBe('workflow-blocker');
+    ).toBeNull();
   });
 
-  it('advances from todo-by-human to workflow-blocker when it has items', () => {
+  it('does not advance from Todo by human to non-owner tabs', () => {
     expect(
       findNextNonEmptyTabToRight(
         'todo-by-human',
-        counts({ 'workflow-blocker': 5 }),
+        counts({
+          'failed-preparation': 5,
+          'workflow-blocker': 4,
+          queued: 3,
+        }),
       ),
-    ).toBe('workflow-blocker');
+    ).toBeNull();
   });
 
-  it('returns the immediately adjacent tab when it is non-empty', () => {
+  it('returns null when the only non-empty tab to the right is Queued', () => {
     expect(
-      findNextNonEmptyTabToRight('prs', counts({ 'failed-preparation': 12 })),
-    ).toBe('failed-preparation');
+      findNextNonEmptyTabToRight('prs', counts({ queued: 12 })),
+    ).toBeNull();
   });
 
   it('returns null when no tab to the right has any items', () => {

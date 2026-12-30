@@ -1,5 +1,12 @@
 export const DEFAULT_TIMER_MINUTES = 15;
 
+export const CONSOLE_OWNER_ACTED_TAB_NAMES = ['todo-by-human', 'prs'] as const;
+
+export const isConsoleOwnerActedOnTab = (tabName: string): boolean =>
+  CONSOLE_OWNER_ACTED_TAB_NAMES.some(
+    (ownerActedTabName) => ownerActedTabName === tabName,
+  );
+
 export const findNextPjcodeWithMinutes = (
   pjcodes: string[],
   currentPjcode: string | null,
@@ -219,7 +226,10 @@ export const consoleTimerLandedTabAdvanceDecide = (
     return null;
   }
   const firstNonEmptyTab = input.navigableTabItemCountsInBoardOrder.find(
-    (tab) => tab.tabName !== input.landedTabName && tab.itemCount > 0,
+    (tab) =>
+      tab.tabName !== input.landedTabName &&
+      isConsoleOwnerActedOnTab(tab.tabName) &&
+      tab.itemCount > 0,
   );
   return firstNonEmptyTab === undefined ? null : firstNonEmptyTab.tabName;
 };
