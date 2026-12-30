@@ -14,6 +14,7 @@ import {
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
   ConsoleOperationRejectedError,
+  ConsoleOperationTimeoutError,
   isNetworkError,
   setElapsedCommentFailureHandler,
 } from '../lib/consoleApi';
@@ -712,6 +713,12 @@ export const useConsoleActionQueue = (
           releasePersistedConsoleActions(
             offlinePayloads.map((payload) => String(payload.id)),
           );
+          if (cause instanceof ConsoleOperationTimeoutError) {
+            syncPersistedSubmits();
+            action.onUncommitted?.({ status: 'held_offline' });
+            setWriteState({ status: 'offline', attempt });
+            return;
+          }
           const isPartiallySent =
             cause instanceof ConsoleActionPartiallySentError;
           const sentStepCountAfterAttempt = isPartiallySent
@@ -1195,6 +1202,7 @@ export const useConsoleActionQueue = (
           autoRetryStateRef.current,
           rateLimitedSubmitIds(),
         );
+        replayRef.current();
         autoRetryRef.current('visible');
       }
     };

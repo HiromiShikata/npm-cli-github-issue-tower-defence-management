@@ -293,6 +293,13 @@ export class ConsoleNetworkError extends Error {
   }
 }
 
+export class ConsoleOperationTimeoutError extends ConsoleNetworkError {
+  constructor() {
+    super('The console operation did not respond within 15 seconds.');
+    this.name = 'ConsoleOperationTimeoutError';
+  }
+}
+
 export const isNetworkError = (error: unknown): boolean =>
   error instanceof TypeError || error instanceof ConsoleNetworkError;
 
@@ -1069,30 +1076,45 @@ const postConsoleOperationPayload = async (
   ) {
     return { ok: true, state: 'in_progress', actionId: requestBody.actionId };
   }
-  const response = await sharedConsoleRequestPriorityGate.runForegroundWrite(
-    () =>
+  const hasActionId =
+    CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(apiPath) &&
+    typeof requestBody.actionId === 'string';
+  const controller = hasActionId ? new AbortController() : undefined;
+  const timeout = hasActionId
+    ? setTimeout(() => controller?.abort(), 15_000)
+    : undefined;
+  let response: Response;
+  try {
+    response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
       fetch(apiPath, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(requestBody),
+        ...(controller === undefined ? {} : { signal: controller.signal }),
       }),
-  );
-  const raw = await readOperationRawBody(response);
-  const payload = parseJsonRecord(raw);
-  if (!response.ok || payload === null || payload.ok === false) {
-    if (payload === null && raw.length === 0 && response.ok) {
-      JSON.parse(raw);
-    }
-    throw new ConsoleOperationRejectedError(
-      operationErrorReasonFrom(raw, response.status),
-      payload !== null && typeof payload.commentPosted === 'boolean'
-        ? payload.commentPosted
-        : null,
-      response.status,
-      payload,
     );
+    const raw = await readOperationRawBody(response);
+    const payload = parseJsonRecord(raw);
+    if (!response.ok || payload === null || payload.ok === false) {
+      if (payload === null && raw.length === 0 && response.ok) {
+        JSON.parse(raw);
+      }
+      throw new ConsoleOperationRejectedError(
+        operationErrorReasonFrom(raw, response.status),
+        payload !== null && typeof payload.commentPosted === 'boolean'
+          ? payload.commentPosted
+          : null,
+        response.status,
+        payload,
+      );
+    }
+    return payload;
+  } catch (cause: unknown) {
+    if (controller?.signal.aborted) throw new ConsoleOperationTimeoutError();
+    throw cause;
+  } finally {
+    if (timeout !== undefined) clearTimeout(timeout);
   }
-  return payload;
 };
 
 export const postConsoleOperation = async <T extends Record<string, unknown>>(
