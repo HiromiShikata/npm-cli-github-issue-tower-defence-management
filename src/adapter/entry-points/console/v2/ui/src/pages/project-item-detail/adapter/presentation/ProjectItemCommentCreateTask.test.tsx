@@ -59,6 +59,15 @@ const makeScreen = (): ScreenData => ({
   },
 });
 
+type ScreenDataWithDefaultNameWithOwner = ScreenData & {
+  defaultNameWithOwner: string;
+};
+
+const makeScreenWithDefaultRepository = (): ScreenDataWithDefaultNameWithOwner => ({
+  ...makeScreen(),
+  defaultNameWithOwner: 'default-owner/default-repository',
+});
+
 const renderView = async (
   onSubmit: (action: unknown) => Promise<boolean>,
   notice: string | null = null,
@@ -74,6 +83,27 @@ const renderView = async (
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={onSubmit}
         notice={notice}
+      />,
+    );
+  });
+  return { container, root };
+};
+
+const renderViewWithScreen = async (
+  screen: ScreenData,
+  onSubmit: (action: unknown) => Promise<boolean>,
+) => {
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  await act(async () => {
+    root.render(
+      <ProjectItemDetailView
+        screen={screen}
+        projectItemId="item"
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={onSubmit}
+        notice={null}
       />,
     );
   });
@@ -143,6 +173,47 @@ describe('ProjectItemCommentCreateTask', () => {
     expect(onSubmit).toHaveBeenCalledWith({
       type: 'CreateTaskStatus',
       nameWithOwner: 'example/repository',
+      title: 'Task from comment',
+    });
+    root.unmount();
+  });
+
+  it('enqueues a CreateTaskStatus for the project default repository when created from a comment', async () => {
+    const onSubmit = vi.fn(async () => true);
+    const { container, root } = await renderViewWithScreen(
+      makeScreenWithDefaultRepository(),
+      onSubmit,
+    );
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-action="CreateTaskStatus"]')
+        ?.click();
+    });
+
+    const title = container.querySelector<HTMLInputElement>(
+      '[aria-label="Task title"]',
+    );
+    expect(title).not.toBeNull();
+    if (title) {
+      await act(async () => {
+        const setValue = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        setValue?.call(title, 'Task from comment');
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    await act(async () => {
+      Array.from(container.querySelectorAll('button'))
+        .find((button) => button.textContent === 'Create task')
+        ?.click();
+    });
+    await flush();
+
+    expect(onSubmit).toHaveBeenCalledWith({
+      type: 'CreateTaskStatus',
+      nameWithOwner: 'default-owner/default-repository',
       title: 'Task from comment',
     });
     root.unmount();
