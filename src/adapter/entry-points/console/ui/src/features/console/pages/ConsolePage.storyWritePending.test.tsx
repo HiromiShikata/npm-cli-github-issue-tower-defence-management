@@ -238,7 +238,9 @@ const rename = (container: HTMLElement, from: string, to: string): void => {
 
 // One execution per action: a hedged re-send carries the same actionId and is
 // answered by the same execution, so only the first POST for an id counts.
-const postExecutionBodies = (fetchMock: jest.Mock): Record<string, unknown>[] => {
+const postExecutionBodies = (
+  fetchMock: jest.Mock,
+): Record<string, unknown>[] => {
   const seenActionIds = new Set<string>();
   return fetchMock.mock.calls
     .filter(([, init]) => (init as RequestInit | undefined)?.method === 'POST')

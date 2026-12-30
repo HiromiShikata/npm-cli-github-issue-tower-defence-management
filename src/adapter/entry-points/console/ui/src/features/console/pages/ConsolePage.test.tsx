@@ -17116,7 +17116,9 @@ describe('ConsolePage story task row story pulldown', () => {
         typeof request.body === 'string'
           ? (JSON.parse(request.body) as { actionId?: unknown }).actionId
           : undefined;
-      executions.add(typeof actionId === 'string' ? actionId : `request-${index}`);
+      executions.add(
+        typeof actionId === 'string' ? actionId : `request-${index}`,
+      );
     });
     return executions.size;
   };
