@@ -408,4 +408,192 @@ describe('accepted operation restart recovery', () => {
     );
   });
 
+  it('recovers interrupted reopenIssueByUrl writes from current GitHub state', async () => {
+    const cases = [
+      { initialState: 'open', expectedWrites: 0 },
+      { initialState: 'closed', expectedWrites: 1 },
+    ];
+    const outcomes = [];
+    for (const testCase of cases) {
+      const queue = createFileRateLimitWriteQueue(
+        join(directory, `reopen-${testCase.initialState}.json`),
+      );
+      const args = [issueUrl];
+      queue.append({
+        id: 'accepted',
+        method: 'dispatch',
+        args: [{
+          requestPath: '/api/reopen',
+          body,
+          acceptedAt: now.toISOString(),
+          completedWrites: [],
+          attemptedWrites: [{
+            method: 'reopenIssueByUrl',
+            argsJson: JSON.stringify(args),
+            attemptedAt: now.toISOString(),
+          }],
+        }],
+        tokenKey: '/api/reopen',
+        enqueuedAt: now.toISOString(),
+        rateLimitResetAt: null,
+        resendAttempts: 0,
+      });
+      let state = testCase.initialState;
+      let writeCount = 0;
+      const github = {
+        reopenIssueByUrl: async (_url: string) => {
+          writeCount += 1;
+          state = 'open';
+        },
+        getIssueOrPullRequestState: async (_url: string) => ({ state }),
+      };
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target: github,
+        methodNames: ['reopenIssueByUrl'],
+        tokenKey: issueUrl,
+        queue: createFileRateLimitWriteQueue(join(directory, 'writes.json')),
+        now: () => now,
+        log: () => {},
+      });
+      const restarted = createConsolePressedOperationQueue({
+        queue,
+        now: () => new Date(now.getTime() + 120000),
+        log: () => {},
+        dispatch: async () => ({
+          statusCode: 200,
+          body: await wrapped.reopenIssueByUrl(issueUrl),
+        }),
+      });
+      await restarted.resend();
+      outcomes.push({
+        initialState: testCase.initialState,
+        remaining: queue.list().length,
+        state,
+        writeCount,
+      });
+    }
+    expect(outcomes).toEqual(cases.map((testCase) => ({
+      initialState: testCase.initialState,
+      remaining: 0,
+      state: 'open',
+      writeCount: testCase.expectedWrites,
+    })));
+  });
+
+  it.each([
+    { method: 'closeIssueByUrl', args: [issueUrl, 'completed'], applied: 'closed', absent: 'open' },
+    { method: 'reopenIssueByUrl', args: [issueUrl], applied: 'open', absent: 'closed' },
+  ])('reconciles interrupted $method writes including read failures', async (methodCase) => {
+    const outcomes = [];
+    for (const scenario of ['applied', 'absent', 'read error'] as const) {
+      const queue = createFileRateLimitWriteQueue(
+        join(directory, `${methodCase.method}-${scenario}.json`),
+      );
+      queue.append({
+        id: 'accepted', method: 'dispatch',
+        args: [{
+          requestPath: '/api/state', body, acceptedAt: now.toISOString(),
+          completedWrites: [],
+          attemptedWrites: [{
+            method: methodCase.method, argsJson: JSON.stringify(methodCase.args),
+            attemptedAt: now.toISOString(),
+          }],
+        }],
+        tokenKey: '/api/state', enqueuedAt: now.toISOString(),
+        rateLimitResetAt: null, resendAttempts: 0,
+      });
+      const write = jest.fn(async (..._args: string[]) => {});
+      const read = jest.fn(async (_url: string) => {
+        if (scenario === 'read error') throw new Error('state unavailable');
+        return { state: scenario === 'applied' ? methodCase.applied : methodCase.absent };
+      });
+      const github: Record<string, (...args: string[]) => Promise<unknown>> = {
+        [methodCase.method]: write, getIssueOrPullRequestState: read,
+      };
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target: github, methodNames: [methodCase.method], tokenKey: issueUrl,
+        queue: createFileRateLimitWriteQueue(join(directory, 'writes.json')),
+        now: () => now, log: () => {},
+      });
+      const restart = () => createConsolePressedOperationQueue({
+        queue, now: () => new Date(now.getTime() + 120000), log: () => {},
+        dispatch: async () => ({ statusCode: 200, body: await wrapped[methodCase.method](...methodCase.args) }),
+      });
+      await restart().resend();
+      if (scenario === 'read error') await restart().resend();
+      outcomes.push({
+        scenario, writes: write.mock.calls.length, reads: read.mock.calls.length,
+        failed: queue.list().length === 0 ? false : (queue.list()[0].args[0] as { failed?: boolean }).failed === true,
+        remaining: queue.list().length,
+      });
+    }
+    expect(outcomes).toEqual([
+      { scenario: 'applied', writes: 0, reads: 1, failed: false, remaining: 0 },
+      { scenario: 'absent', writes: 1, reads: 1, failed: false, remaining: 0 },
+      { scenario: 'read error', writes: 0, reads: 1, failed: true, remaining: 1 },
+    ]);
+  });
+
+  const issue = {
+    org: 'owner', repo: 'repo', number: 1, url: issueUrl,
+    title: 'new title', body: 'new body', labels: ['keep'], assignees: ['alice'],
+    state: 'OPEN',
+  };
+  const oldIssue = {
+    ...issue, title: 'old title', body: 'old body', labels: ['remove'], assignees: ['bob'],
+  };
+  const comment = { id: 7, author: 'alice', body: 'new body', createdAt: now };
+  const oldComment = { ...comment, body: 'old body' };
+
+  it.each([
+    { method: 'updateIssue', args: [issue], readMethod: 'getIssueByUrl', applied: issue, absent: oldIssue },
+    { method: 'updateIssueTitle', args: [issue, issue.title], readMethod: 'getIssueByUrl', applied: issue, absent: oldIssue },
+    { method: 'updateIssueBody', args: [issue, issue.body], readMethod: 'getIssueBodyByUrl', applied: issue.body, absent: oldIssue.body },
+    { method: 'updateLabels', args: [issue, issue.labels], readMethod: 'getIssueByUrl', applied: issue, absent: oldIssue },
+    { method: 'removeLabel', args: [oldIssue, 'remove'], readMethod: 'getIssueByUrl', applied: { ...oldIssue, labels: [] }, absent: oldIssue },
+    { method: 'updateAssigneeList', args: [issue, issue.assignees], readMethod: 'getIssueByUrl', applied: issue, absent: oldIssue },
+    { method: 'deleteAllCommentsByUrl', args: [issueUrl], readMethod: 'getIssueOrPullRequestComments', applied: [], absent: [oldComment] },
+  ])('reconciles interrupted $method writes against GitHub state', async (methodCase) => {
+    const outcomes = [];
+    const scenarios = methodCase.readMethod ? ['applied', 'absent', 'read error'] : ['read error'];
+    for (const scenario of scenarios) {
+      const queue = createFileRateLimitWriteQueue(join(directory, `${methodCase.method}-${scenario}.json`));
+      queue.append({
+        id: 'accepted', method: 'dispatch',
+        args: [{
+          requestPath: '/api/state', body, acceptedAt: now.toISOString(), completedWrites: [],
+          attemptedWrites: [{ method: methodCase.method, argsJson: JSON.stringify(methodCase.args), attemptedAt: now.toISOString() }],
+        }],
+        tokenKey: '/api/state', enqueuedAt: now.toISOString(), rateLimitResetAt: null, resendAttempts: 0,
+      });
+      const write = jest.fn(async (..._args: unknown[]) => {});
+      const read = jest.fn(async (..._args: unknown[]) => {
+        if (scenario === 'read error') throw new Error('state unavailable');
+        return scenario === 'applied' ? methodCase.applied : methodCase.absent;
+      });
+      const github: Record<string, (...args: unknown[]) => Promise<unknown>> = { [methodCase.method]: write };
+      if (methodCase.readMethod) github[methodCase.readMethod] = read;
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target: github, methodNames: [methodCase.method], tokenKey: issueUrl,
+        queue: createFileRateLimitWriteQueue(join(directory, 'writes.json')), now: () => now, log: () => {},
+      });
+      const restart = () => createConsolePressedOperationQueue({
+        queue, now: () => new Date(now.getTime() + 120000), log: () => {},
+        dispatch: async () => ({ statusCode: 200, body: await wrapped[methodCase.method](...methodCase.args) }),
+      });
+      await restart().resend();
+      if (scenario === 'read error') await restart().resend();
+      const unwritten = listConsoleUnwrittenOperations({
+        pressed: queue, writes: createFileRateLimitWriteQueue(join(directory, 'writes.json')),
+        running: [], nowMs: now.getTime() + 120000,
+      });
+      outcomes.push({ scenario, writes: write.mock.calls.length, remaining: queue.list().length,
+        failed: unwritten.some((entry) => entry.id === 'accepted' && entry.failed === true) });
+    }
+    expect(outcomes).toEqual(scenarios.map((scenario) => ({
+      scenario, writes: scenario === 'absent' ? 1 : 0,
+      remaining: scenario === 'read error' ? 1 : 0, failed: scenario === 'read error',
+    })));
+  });
+
 });
