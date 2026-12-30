@@ -18,10 +18,7 @@ export const findNextNonEmptyTabToRight = (
     if (tab.isNavigable === false) {
       continue;
     }
-    if (
-      isConsoleOwnerActedOnTab(tab.name) &&
-      (counts[tab.name] ?? 0) > 0
-    ) {
+    if (isConsoleOwnerActedOnTab(tab.name) && (counts[tab.name] ?? 0) > 0) {
       return tab.name;
     }
   }
