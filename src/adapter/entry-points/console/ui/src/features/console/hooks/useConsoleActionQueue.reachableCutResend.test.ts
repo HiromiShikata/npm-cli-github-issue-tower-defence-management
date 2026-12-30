@@ -303,6 +303,35 @@ describe('reachable connection cuts for action-ID paths', () => {
     ).not.toContain('The server no longer has the accepted action result.');
   });
 
+  it.each(['/api/issuebody', '/api/itembody', '/api/issuetitle'])(
+    'resends an accepted action after an unknown status for %s',
+    async (path) => {
+      const { submitSends, actionStatusRequests } = installFetch({
+        probeAnswers: true,
+        submitPath: path,
+        submitAnswer: (sendNumber) =>
+          Promise.resolve(
+            jsonResponse(200, sendNumber === 1
+              ? { ok: true, state: 'in_progress', actionId: ACTION_ID }
+              : { ok: true, state: 'completed', actionId: ACTION_ID }),
+          ),
+      });
+      setPersistedConsoleActionsForStory([
+        { ...triageSubmit, apiPath: path, sentOnce: false },
+      ]);
+      const { queue } = mountQueue();
+      await settle();
+      await advanceByMs(ACTION_TOAST_DELAY_MS * 2 + 20 * SECOND_MS, 100);
+
+      expect(actionStatusRequests).toContain(ACTION_ID);
+      expect(submitSends.map((send) => send.actionId)).toEqual([
+        ACTION_ID,
+        ACTION_ID,
+      ]);
+      expect(queue().consoleFailedSubmits[0]?.failedReason).toBeUndefined();
+    },
+  );
+
   it.each(['/api/itembody', '/api/issuetitle'])(
     'checks status promptly and resends the same actionId on unknown for %s',
     async (path) => {
