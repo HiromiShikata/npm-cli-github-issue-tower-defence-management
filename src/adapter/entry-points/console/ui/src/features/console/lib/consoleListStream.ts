@@ -7,7 +7,7 @@ import {
 import type { ConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 
 export const CONSOLE_LIST_STREAM_RETRY_MIN_MS = 1000;
-export const CONSOLE_LIST_STREAM_RETRY_MAX_MS = 30000;
+export const CONSOLE_LIST_STREAM_RETRY_MAX_MS = 4000;
 
 export const buildConsoleListStreamUrl = (
   pjcode: string,

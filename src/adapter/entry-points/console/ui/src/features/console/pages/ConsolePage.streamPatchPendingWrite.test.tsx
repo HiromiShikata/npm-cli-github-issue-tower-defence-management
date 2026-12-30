@@ -212,6 +212,8 @@ type DeferredResponse = {
   applySuccess: () => void;
 };
 
+const openPostResolvers: Array<(response: Response) => void> = [];
+
 const setup = () => {
   const postResponses: DeferredResponse[] = [];
   const streams: Array<ReturnType<typeof createStream>> = [];
@@ -259,6 +261,7 @@ const setup = () => {
     }
     if (init.method === 'POST') {
       return new Promise<Response>((resolve) => {
+        openPostResolvers.push(resolve);
         postResponses.push({
           resolve,
           applySuccess: () => undefined,
@@ -342,7 +345,16 @@ describe('ConsolePage stream patch frames and a pending story move', () => {
     forgetStoredConsoleListsMemory();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await act(async () => {
+      for (const resolve of openPostResolvers.splice(0)) {
+        resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({}),
+        } as Response);
+      }
+    });
     cleanup();
     jest.useRealTimers();
   });

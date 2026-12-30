@@ -387,6 +387,28 @@ describe('runConsoleListStream', () => {
     expect(applied).toBe(21);
   });
 
+  it('keeps retrying within five seconds however long the network is away', async () => {
+    const controller = new AbortController();
+    const waits: number[] = [];
+    await runConsoleListStream({
+      pjcode: 'acme',
+      readSinceRevision: () => 20,
+      onPatch: async () => undefined,
+      onResync: async () => undefined,
+      onUnsupported: () => undefined,
+      fetchStream: async () => {
+        throw new TypeError('Failed to fetch');
+      },
+      wait: async (ms) => {
+        waits.push(ms);
+        if (waits.length === 8) controller.abort();
+      },
+      writeGate: createWriteGate(),
+      signal: controller.signal,
+    });
+    expect(waits).toEqual([1000, 2000, 4000, 4000, 4000, 4000, 4000, 4000]);
+  });
+
   it('keeps reading after a patch handler fails and reports the failure', async () => {
     const controller = new AbortController();
     const errors: unknown[] = [];
@@ -504,14 +526,17 @@ describe('runConsoleListStream', () => {
     console.warn = (...args: unknown[]) => warnings.push(args);
     const waits: number[] = [];
     let fetchCount = 0;
+    let revision = 4;
+    const requestedUrls: string[] = [];
     try {
       const stream = runConsoleListStream({
         pjcode: 'acme',
-        readSinceRevision: () => 4,
+        readSinceRevision: () => revision,
         onPatch: async () => undefined,
         onResync: async () => undefined,
         onUnsupported: () => undefined,
-        fetchStream: async (_url, signal) => {
+        fetchStream: async (url, signal) => {
+          requestedUrls.push(url);
           fetchCount += 1;
           if (fetchCount === 1) {
             await new Promise<void>((resolve) => {
@@ -530,10 +555,15 @@ describe('runConsoleListStream', () => {
       });
       await flushAsync();
       expect(fetchCount).toBe(1);
-      const write = writeGate.runForegroundWrite(async () => undefined);
+      const write = writeGate.runForegroundWrite(async () => {
+        revision = 6;
+      });
       await write;
       await stream;
-      expect(fetchCount).toBe(2);
+      expect(requestedUrls).toEqual([
+        '/projects/acme/lists/stream?since=4',
+        '/projects/acme/lists/stream?since=6',
+      ]);
       expect(waits).toEqual([]);
       expect(warnings).toEqual([]);
     } finally {
