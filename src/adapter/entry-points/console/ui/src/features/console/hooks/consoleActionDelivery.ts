@@ -63,6 +63,7 @@ import {
 export { CREATE_ISSUE_OPERATION_PATH } from '../lib/consoleApi';
 
 const inFlightActionIds = new Set<string>();
+const actionPostNetworkErrors = new WeakSet<ConsoleNetworkError>();
 const inFlightDeliveries = new Map<string, Promise<unknown>>();
 const deliveryControllers = new Map<string, AbortController>();
 const persistSourceByActionId = new Map<string, ClientDiagnosticSource>();
@@ -806,6 +807,8 @@ export class ConsoleSubmitUnansweredError extends Error {
 
 export const SUBMIT_STATUS_POLL_INTERVAL_MS = 2_000;
 export const SUBMIT_IN_PROGRESS_MAX_WAIT_MS = 300_000;
+const CONNECTION_CUT_SEND_LIMIT = 3;
+const CONNECTION_CUT_RETRY_INTERVAL_MS = 1_000;
 
 export class ConsoleSubmitStillInProgressError extends ConsoleNetworkError {
   constructor() {
@@ -918,9 +921,11 @@ const deliverConsoleActionRequest = async (
       }),
     );
   } catch (cause: unknown) {
-    throw new ConsoleNetworkError(
+    const error = new ConsoleNetworkError(
       cause instanceof Error ? cause.message : String(cause),
     );
+    actionPostNetworkErrors.add(error);
+    throw error;
   }
   announceServerReachable(requestStartedAt);
   const payload: unknown = await readResponsePayload(response);
@@ -1095,6 +1100,12 @@ const acceptPersistedConsoleAction = async (id: string): Promise<void> => {
   try {
     await write;
     startAcceptedActionPolling(action);
+    if (
+      sendableSubmitsInPressOrder().some(
+        (entry) => deliveryKeyOf(entry) === deliveryKeyOf(action),
+      )
+    )
+      void flushPersistedConsoleActions();
   } catch (cause: unknown) {
     acceptedActions.delete(id);
     if (!persistedActions.some((entry) => entry.id === id))
@@ -1223,6 +1234,9 @@ const deliverUntilAnsweredOrOffline = async (
   signal?: AbortSignal,
 ): Promise<unknown> => {
   let unansweredSends = 0;
+  let connectionCutSends = 0;
+  let connectionCutAt = 0;
+  let connectionCut = false;
   let inProgressWaitedMs = 0;
   let sendNeeded = !acceptedActions.has(action.id);
   for (;;) {
@@ -1240,12 +1254,21 @@ const deliverUntilAnsweredOrOffline = async (
         }
         return result;
       } catch (error: unknown) {
-        if (!(error instanceof ConsoleSubmitTimeoutError)) throw error;
+        connectionCut =
+          error instanceof ConsoleNetworkError &&
+          actionPostNetworkErrors.has(error);
+        if (!connectionCut && !(error instanceof ConsoleSubmitTimeoutError))
+          throw error;
         if (
           !persistedActions.some((entry) => entry.id === action.id) &&
           !acceptedActions.has(action.id)
         )
           throw error;
+        if (connectionCut) {
+          if (navigator.onLine === false) throw error;
+          connectionCutSends += 1;
+          connectionCutAt = Date.now();
+        }
       }
       try {
         await probeConsoleOnline();
@@ -1326,6 +1349,20 @@ const deliverUntilAnsweredOrOffline = async (
       );
     sendNeeded = true;
     if (status.state === 'unknown') {
+      if (connectionCut) {
+        if (connectionCutSends >= CONNECTION_CUT_SEND_LIMIT)
+          throw new ConsoleSubmitUnansweredError();
+        await new Promise<void>((resolve) =>
+          setTimeout(
+            resolve,
+            Math.max(
+              0,
+              connectionCutAt + CONNECTION_CUT_RETRY_INTERVAL_MS - Date.now(),
+            ),
+          ),
+        );
+        continue;
+      }
       unansweredSends += 1;
       if (unansweredSends >= SUBMIT_TIMEOUTS_BEFORE_RETRYABLE_FAILURE) {
         throw new ConsoleSubmitUnansweredError();
