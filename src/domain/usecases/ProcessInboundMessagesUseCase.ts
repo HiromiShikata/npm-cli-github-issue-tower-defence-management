@@ -923,7 +923,10 @@ export class ProcessInboundMessagesUseCase {
               const counterpartyTaskUrls = [
                 ...new Set(counterpartyTasks.map((task) => task.issueUrl)),
               ];
-              if (counterpartyTaskUrls.length === 1) {
+              if (
+                counterpartyTaskUrls.length === 1 &&
+                gateJudgement.category === 'record'
+              ) {
                 await this.commentInboundMessageOnTask(
                   counterpartyTaskUrls[0],
                   message,
