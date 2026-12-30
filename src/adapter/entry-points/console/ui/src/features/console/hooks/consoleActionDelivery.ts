@@ -1393,6 +1393,7 @@ const deliverUntilAnsweredOrOffline = async (
   );
   let unansweredSends = unansweredSendCountOf(current);
   let inProgressWaitedMs = 0;
+  let statusTransportFailures = 0;
   let sendNeeded = unansweredSends === 0 && !acceptedActions.has(action.id);
   let sendError: ConsoleNetworkError | undefined;
   if (sendNeeded && action.sentOnce === false) await probeConsoleOnline();
@@ -1436,6 +1437,30 @@ const deliverUntilAnsweredOrOffline = async (
     try {
       status = await askServerActionState(action.id, signal);
     } catch (statusCause: unknown) {
+      if (
+        statusCause instanceof ConsoleActionStatusTransportError &&
+        tracksUnansweredSends &&
+        !acceptedActions.has(action.id)
+      ) {
+        try {
+          await probeConsoleOnline();
+        } catch {
+          throw statusCause;
+        }
+        statusTransportFailures += 1;
+        if (statusTransportFailures >= SUBMIT_CONNECTION_CUT_SEND_LIMIT)
+          throw new ConsoleSubmitManualRetryError(statusCause.message);
+        const controller = signal === undefined ? new AbortController() : null;
+        if (controller !== null) deliveryControllers.set(action.id, controller);
+        const waitSignal = signal ?? controller?.signal;
+        if (waitSignal !== undefined)
+          await waitForAcceptedActionPoll(waitSignal, 1_000);
+        if (controller !== null && deliveryControllers.get(action.id) === controller)
+          deliveryControllers.delete(action.id);
+        if (waitSignal?.aborted) return undefined;
+        sendNeeded = false;
+        continue;
+      }
       if (acceptedActions.has(action.id)) throw statusCause;
       if (!(statusCause instanceof ConsoleActionStatusResponseError))
         throw statusCause;
@@ -1460,6 +1485,7 @@ const deliverUntilAnsweredOrOffline = async (
       sendNeeded = true;
       continue;
     }
+    statusTransportFailures = 0;
     if (status.state === 'in_progress') {
       if (
         returnWhenAccepted &&
