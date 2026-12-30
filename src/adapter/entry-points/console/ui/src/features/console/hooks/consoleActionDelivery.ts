@@ -1068,7 +1068,10 @@ export const deliverConsoleAction = async (
         controller.signal,
         requestBody,
       ).then(
-        (requestPayload) => resolveOutcome(requestPayload),
+        (requestPayload) => {
+          resolveOutcome(requestPayload);
+          controller.abort();
+        },
         (cause: unknown) => {
           if (cause instanceof ConsoleOperationRejectedError) {
             rejectOutcome(cause);

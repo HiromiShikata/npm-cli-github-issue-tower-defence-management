@@ -1186,7 +1186,10 @@ const postConsoleOperationPayload = async (
   );
   const startRequest = (): void => {
     void sendRequest().then(
-      (payload) => resolveOutcome(payload),
+      (payload) => {
+        resolveOutcome(payload);
+        controller.abort();
+      },
       (cause: unknown) => {
         if (cause instanceof ConsoleOperationRejectedError) {
           rejectOutcome(cause);
