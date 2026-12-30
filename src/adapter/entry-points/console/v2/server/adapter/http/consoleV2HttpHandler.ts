@@ -7,7 +7,6 @@ import type { ConsoleChangeLogReadChangesAfterResult } from '../../usecase/conso
 import type { ConsoleChangeLogReadFullSnapshotResult } from '../../usecase/consoleChangeLogReadFullSnapshot';
 import type { ConsoleOperationApplyResult } from '../../usecase/consoleOperationApply';
 import type { ConsoleProjectItemDetailReadResult } from '../../usecase/consoleProjectItemDetailRead';
-import { ConsoleV2InvalidProjectCodeError } from '../repository/consoleV2ProjectStorePath';
 import {
   consoleV2AccessTokenMatches,
   consoleV2AccessTokenPresented,
