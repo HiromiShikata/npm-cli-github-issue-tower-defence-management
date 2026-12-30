@@ -426,6 +426,53 @@ describe('console owner move records used by console operations', () => {
     expect(apply).not.toHaveBeenCalled();
   });
 
+  it('keeps a successful operation and records the move once the lock is free', async () => {
+    jest.useRealTimers();
+    jest.useFakeTimers({ doNotFake: ['Date'] });
+    const nextProject = project();
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getProjectItemById.mockResolvedValue({
+      itemId: 'contended-item',
+      projectId: nextProject.id,
+      url: 'https://github.com/example-owner/repository/issues/1',
+      isPr: false,
+    });
+    issueRepository.updateStatus.mockResolvedValue(undefined);
+    const lockDirectory = path.join(outputDirectory, 'example');
+    fs.mkdirSync(lockDirectory, { recursive: true });
+    const lockPath = path.join(lockDirectory, '.console-list-write.lock');
+    fs.writeFileSync(lockPath, 'held');
+    const consoleError = jest.spyOn(console, 'error').mockImplementation();
+
+    try {
+      const response = await handleTriage(
+        operationContext(issueRepository, nextProject),
+        {
+          pjcode: 'example',
+          action: 'set_status',
+          issueUrl: 'https://github.com/example-owner/repository/issues/1',
+          projectItemId: 'contended-item',
+          statusName: 'Todo',
+        },
+      );
+
+      expect(response.statusCode).toBe(200);
+      expect(listConsoleOwnerMoves(outputDirectory, 'example')).toEqual([]);
+      expect(consoleError).toHaveBeenCalled();
+
+      fs.unlinkSync(lockPath);
+      jest.advanceTimersByTime(5000);
+
+      expect(
+        listConsoleOwnerMoves(outputDirectory, 'example').map(
+          (move) => move.projectItemId,
+        ),
+      ).toEqual(['contended-item']);
+    } finally {
+      consoleError.mockRestore();
+    }
+  }, 15000);
+
   it('continues deleting story items after one list removal fails and rejects afterward', async () => {
     const nextProject = project();
     const issueRepository = mock<IssueRepository>();
