@@ -2,6 +2,7 @@ import type {
   InboundStatusWakePendingRecord,
   InboundStatusWakePendingRepository,
 } from './adapter-interfaces/InboundStatusWakePendingRepository';
+import { UNANSWERED_EXPIRY_MILLISECONDS } from './InboundMessageStatusWakeUseCase';
 import { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import { Issue } from '../entities/Issue';
 import { FieldOption, Project } from '../entities/Project';
@@ -301,7 +302,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
     expect(fake.updateStatus).not.toHaveBeenCalled();
   });
 
-  test('moves an item without a model answer when no exclusion matches', async () => {
+  test('does not move an item without a model answer when no exclusion matches', async () => {
     const fake = fakeIssueRepositoryOf(issueOf());
     const result = await useCaseOf(fake).run({
       issueUrl: ISSUE_URL,
@@ -309,7 +310,8 @@ describe('InboundMessageStatusWakeUseCase', () => {
       personToUs: null,
       commentedAt: COMMENTED_AT,
     });
-    expect(result).toEqual({ kind: 'woken' });
+    expect(result).toEqual({ kind: 'unanswered' });
+    expect(fake.updateStatus).not.toHaveBeenCalled();
   });
 
   test('does not move an item without a model answer when a list header matches', async () => {
@@ -498,7 +500,7 @@ describe('InboundMessageStatusWakeUseCase', () => {
     expect(fake.updateStatus).not.toHaveBeenCalled();
   });
 
-  test('a person message judged as needing work moves an item with no model answer', async () => {
+  test('keeps a person message without a model answer unmoved until it is answered', async () => {
     const fake = fakeIssueRepositoryOf(issueOf());
     const result = await useCaseOf(fake).run({
       issueUrl: ISSUE_URL,
@@ -506,8 +508,8 @@ describe('InboundMessageStatusWakeUseCase', () => {
       personToUs: null,
       commentedAt: COMMENTED_AT,
     });
-    expect(result).toEqual({ kind: 'woken' });
-    expect(fake.updateStatus).toHaveBeenCalledTimes(1);
+    expect(result).toEqual({ kind: 'unanswered' });
+    expect(fake.updateStatus).not.toHaveBeenCalled();
   });
 
   test('an issue missing from the project is skipped', async () => {
@@ -737,5 +739,135 @@ describe('InboundMessageStatusWakeUseCase pending store', () => {
       }),
     ).toEqual({ kind: 'woken' });
     expect(saved).toEqual([otherRecord]);
+  });
+});
+
+describe('InboundMessageStatusWakeUseCase unanswered messages', () => {
+  const storeOf = (initial: InboundStatusWakePendingRecord[] = []) => {
+    const saved = [...initial];
+    const repository: InboundStatusWakePendingRepository = {
+      load: async () => [...saved],
+      update: async (change) => {
+        saved.splice(0, saved.length, ...change([...saved]));
+      },
+    };
+    return { saved, repository };
+  };
+  const unansweredUseCaseOf = (
+    fake: FakeIssueRepository,
+    store: ReturnType<typeof storeOf>,
+    askWrittenByPerson: (message: InboundMessage) => Promise<boolean | null>,
+    nowMs?: () => number,
+  ) =>
+    new InboundMessageStatusWakeUseCase({
+      issueRepository: fake,
+      projectOf: async () => projectOf(),
+      ownerSenderIds: [OWNER_ADDRESS],
+      ownMailboxDomains: [FLEET_DOMAIN],
+      pendingRepository: store.repository,
+      askWrittenByPerson,
+      nowMs: nowMs ?? (() => COMMENTED_AT.getTime() + 60_000),
+    });
+
+  test('does not move an automatic notice that has no model answer', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const store = storeOf();
+    const askWrittenByPerson = jest.fn(async () => true);
+    const result = await unansweredUseCaseOf(
+      fake,
+      store,
+      askWrittenByPerson,
+    ).run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ hasSenderUnsubscribeHeader: true }),
+      personToUs: null,
+      commentedAt: COMMENTED_AT,
+    });
+    expect(result).toEqual({ kind: 'skipped', reason: 'notHumanCounterparty' });
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+    expect(store.saved).toEqual([]);
+  });
+
+  test('moves a person message once a later answer says a person wrote it', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const store = storeOf();
+    const useCase = unansweredUseCaseOf(fake, store, async () => true);
+    expect(
+      await useCase.run({
+        issueUrl: ISSUE_URL,
+        message: messageOf(),
+        personToUs: null,
+        commentedAt: COMMENTED_AT,
+      }),
+    ).toEqual({ kind: 'unanswered' });
+    expect(store.saved.map((record) => record.personToUs)).toEqual([null]);
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+    await useCase.retryPending();
+    expect(fake.updateStatusCalls).toEqual([AWAITING_WORKSPACE_OPTION_ID]);
+    expect(store.saved).toEqual([]);
+  });
+
+  test('drops an unanswered message without moving the item when a later answer says no person wrote it', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const store = storeOf();
+    const useCase = unansweredUseCaseOf(fake, store, async () => false);
+    await useCase.run({
+      issueUrl: ISSUE_URL,
+      message: messageOf(),
+      personToUs: null,
+      commentedAt: COMMENTED_AT,
+    });
+    await useCase.retryPending();
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+    expect(store.saved).toEqual([]);
+  });
+
+  test('keeps two pending moves of one issue apart', async () => {
+    const fake = fakeIssueRepositoryOf(issueOf());
+    fake.updateStatusError = new Error('GitHub refused the Status write');
+    const store = storeOf();
+    const useCase = unansweredUseCaseOf(fake, store, async () => null);
+    await useCase.run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ messageId: 'message-1' }),
+      personToUs: true,
+      commentedAt: COMMENTED_AT,
+    });
+    await useCase.run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ messageId: 'message-2' }),
+      personToUs: true,
+      commentedAt: COMMENTED_AT,
+    });
+    expect(store.saved.map((record) => record.message.messageId)).toEqual([
+      'message-1',
+      'message-2',
+    ]);
+  });
+
+  test('drops an unanswered message after 24 hours and logs the issue and message id', async () => {
+    const errorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const fake = fakeIssueRepositoryOf(issueOf());
+    const store = storeOf();
+    const useCase = unansweredUseCaseOf(
+      fake,
+      store,
+      async () => null,
+      () => COMMENTED_AT.getTime() + UNANSWERED_EXPIRY_MILLISECONDS,
+    );
+    await useCase.run({
+      issueUrl: ISSUE_URL,
+      message: messageOf({ messageId: 'message-1' }),
+      personToUs: null,
+      commentedAt: COMMENTED_AT,
+    });
+    await useCase.retryPending();
+    expect(fake.updateStatus).not.toHaveBeenCalled();
+    expect(store.saved).toEqual([]);
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining(ISSUE_URL));
+    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('message-1'));
+    errorSpy.mockRestore();
   });
 });

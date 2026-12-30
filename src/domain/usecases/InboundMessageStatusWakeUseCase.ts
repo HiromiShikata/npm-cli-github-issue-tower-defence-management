@@ -2,13 +2,17 @@ import { InboundMessage } from '../entities/inboundMessage/InboundMessage';
 import { Project } from '../entities/Project';
 import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
 import {
+  humanCounterpartyVerdictOf,
   InboundStatusWakeSkipReason,
   inboundStatusWakeDecisionOf,
   PersonToUsJudgement,
 } from '../services/inboundMessage/inboundStatusWakeTrigger';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { AgentCommentWakeLogRepository } from './adapter-interfaces/AgentCommentWakeLogRepository';
-import { InboundStatusWakePendingRepository } from './adapter-interfaces/InboundStatusWakePendingRepository';
+import {
+  InboundStatusWakePendingRecord,
+  InboundStatusWakePendingRepository,
+} from './adapter-interfaces/InboundStatusWakePendingRepository';
 import { agentCommentWakeTargetStatusNamesOf } from './IssueAgentCommentWakeUseCase';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
@@ -18,7 +22,8 @@ export type InboundMessageStatusWakeResult =
       kind: 'skipped';
       reason: InboundStatusWakeSkipReason | 'issueNotFound' | 'alreadyWoken';
     }
-  | { kind: 'pending' };
+  | { kind: 'pending' }
+  | { kind: 'unanswered' };
 
 type PendingMove = {
   issueUrl: string;
@@ -26,6 +31,11 @@ type PendingMove = {
   personToUs: PersonToUsJudgement;
   commentedAt: Date;
 };
+
+export const UNANSWERED_EXPIRY_MILLISECONDS = 24 * 60 * 60 * 1000;
+
+const pendingKeyOf = (issueUrl: string, messageId: string): string =>
+  `${issueUrl}\n${messageId}`;
 
 export class InboundMessageStatusWakeUseCase {
   private readonly pendingMoves = new Map<string, PendingMove>();
@@ -45,6 +55,9 @@ export class InboundMessageStatusWakeUseCase {
       wakeLog?: AgentCommentWakeLogRepository;
       nowMs?: () => number;
       pendingRepository?: InboundStatusWakePendingRepository;
+      askWrittenByPerson?: (
+        message: InboundMessage,
+      ) => Promise<PersonToUsJudgement>;
     },
   ) {}
 
@@ -55,38 +68,77 @@ export class InboundMessageStatusWakeUseCase {
     commentedAt: Date;
   }): Promise<InboundMessageStatusWakeResult> => {
     const result = await this.attempt(params);
-    if (result.kind === 'pending')
-      this.pendingMoves.set(params.issueUrl, params);
-    else if (
-      result.kind === 'woken' ||
-      result.reason !== 'notHumanCounterparty'
-    )
-      this.pendingMoves.delete(params.issueUrl);
-    await this.persistPending(
-      result.kind === 'pending' ? [] : [params.issueUrl],
-    );
+    const key = pendingKeyOf(params.issueUrl, params.message.messageId);
+    if (result.kind === 'pending' || result.kind === 'unanswered') {
+      this.pendingMoves.set(key, params);
+      await this.persistPending([]);
+      return result;
+    }
+    if (result.kind === 'woken' || result.reason !== 'notHumanCounterparty') {
+      this.pendingMoves.delete(key);
+      await this.persistPending([key]);
+    }
     return result;
   };
 
   retryPending = async (): Promise<void> => {
     await this.loadPending();
     const resolved: string[] = [];
+    const now = (this.dependencies.nowMs ?? Date.now)();
     for (const pending of [...this.pendingMoves.values()]) {
-      const result = await this.attempt(pending);
-      if (result.kind !== 'pending') {
-        this.pendingMoves.delete(pending.issueUrl);
-        resolved.push(pending.issueUrl);
+      const key = pendingKeyOf(pending.issueUrl, pending.message.messageId);
+      let current = pending;
+      if (
+        current.personToUs === null &&
+        current.message.origin !== 'calendarDecline'
+      ) {
+        if (
+          now - current.commentedAt.getTime() >=
+          UNANSWERED_EXPIRY_MILLISECONDS
+        ) {
+          console.error(
+            `InboundMessageStatusWakeUseCase: no model answer on whether message ${current.message.messageId} on ${current.issueUrl} was written by a person for 24 hours; it is dropped and ${current.issueUrl} is not moved to ${AWAITING_WORKSPACE_STATUS_NAME}`,
+          );
+          this.pendingMoves.delete(key);
+          resolved.push(key);
+          continue;
+        }
+        const answer = await this.askSafely(current.message);
+        if (answer === null) continue;
+        current = { ...current, personToUs: answer };
+        this.pendingMoves.set(key, current);
+      }
+      const result = await this.attempt(current);
+      if (result.kind !== 'pending' && result.kind !== 'unanswered') {
+        this.pendingMoves.delete(key);
+        resolved.push(key);
       }
     }
     await this.persistPending(resolved);
+  };
+
+  private askSafely = async (
+    message: InboundMessage,
+  ): Promise<PersonToUsJudgement> => {
+    const ask = this.dependencies.askWrittenByPerson;
+    if (ask === undefined) return null;
+    try {
+      return await ask(message);
+    } catch (error) {
+      console.error(
+        `InboundMessageStatusWakeUseCase: asking again whether message ${message.messageId} was written by a person failed: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return null;
+    }
   };
 
   private loadPending = async (): Promise<void> => {
     const repository = this.dependencies.pendingRepository;
     if (repository === undefined) return;
     for (const record of await repository.load()) {
-      if (this.pendingMoves.has(record.issueUrl)) continue;
-      this.pendingMoves.set(record.issueUrl, {
+      const key = pendingKeyOf(record.issueUrl, record.message.messageId);
+      if (this.pendingMoves.has(key)) continue;
+      this.pendingMoves.set(key, {
         issueUrl: record.issueUrl,
         message: record.message,
         personToUs: record.personToUs,
@@ -96,20 +148,21 @@ export class InboundMessageStatusWakeUseCase {
   };
 
   private persistPending = async (
-    resolvedIssueUrls: readonly string[],
+    resolvedKeys: readonly string[],
   ): Promise<void> => {
     const repository = this.dependencies.pendingRepository;
     if (repository === undefined) return;
-    const owned = [...this.pendingMoves.values()];
-    const ownedIssueUrls = new Set(owned.map((pending) => pending.issueUrl));
+    const owned = [...this.pendingMoves.entries()];
+    const ownedKeys = new Set(owned.map(([key]) => key));
+    const recordKeyOf = (record: InboundStatusWakePendingRecord): string =>
+      pendingKeyOf(record.issueUrl, record.message.messageId);
     try {
       await repository.update((stored) => [
-        ...stored.filter(
-          (record) =>
-            !ownedIssueUrls.has(record.issueUrl) &&
-            !resolvedIssueUrls.includes(record.issueUrl),
-        ),
-        ...owned.map((pending) => ({
+        ...stored.filter((record) => {
+          const key = recordKeyOf(record);
+          return !ownedKeys.has(key) && !resolvedKeys.includes(key);
+        }),
+        ...owned.map(([, pending]) => ({
           issueUrl: pending.issueUrl,
           message: pending.message,
           personToUs: pending.personToUs,
@@ -141,6 +194,20 @@ export class InboundMessageStatusWakeUseCase {
   ): Promise<InboundMessageStatusWakeResult> => {
     const { issueRepository, ownerSenderIds, ownMailboxDomains } =
       this.dependencies;
+    if (
+      params.personToUs === null &&
+      params.message.origin !== 'calendarDecline'
+    ) {
+      const verdict = humanCounterpartyVerdictOf({
+        message: params.message,
+        ownerSenderIds,
+        ownMailboxDomains,
+        personToUs: null,
+      });
+      if (verdict.kind === 'notHuman')
+        return { kind: 'skipped', reason: 'notHumanCounterparty' };
+      return { kind: 'unanswered' };
+    }
     const project = await this.dependencies.projectOf();
     const issue = await issueRepository.getIssueByUrl(params.issueUrl, {
       bypassCache: true,

@@ -551,20 +551,25 @@ export class ProcessInboundMessagesUseCase {
     const statusWake = this.dependencies.inboundStatusWake;
     if (statusWake === undefined) return;
     const gateAnswer = this.gateAnswerByMessage.get(message);
+    const hasAnswer =
+      gateAnswer !== undefined && !gateAnswer.writtenByPersonMissing;
     if (gateAnswer === undefined)
       console.error(
-        `ProcessInboundMessagesUseCase: no model answer on whether message ${message.messageId} was written to us; ${issueUrl} is not moved to Awaiting Workspace`,
+        `ProcessInboundMessagesUseCase: no model answer on whether message ${message.messageId} was written to us; ${issueUrl} is not moved now and the question is asked again`,
       );
     else if (gateAnswer.writtenByPersonMissing)
       console.error(
-        `ProcessInboundMessagesUseCase: the gate reply for message ${message.messageId} has no writtenByPerson; ${issueUrl} is not moved to Awaiting Workspace`,
+        `ProcessInboundMessagesUseCase: the gate reply for message ${message.messageId} has no writtenByPerson; ${issueUrl} is not moved now and the question is asked again`,
       );
     const commentedAt = new Date();
+    const askable =
+      this.dependencies.workNeedGate !== undefined &&
+      message.origin !== 'calendarDecline';
     try {
       await statusWake.run({
         issueUrl,
         message,
-        personToUs: gateAnswer?.personToUs ?? false,
+        personToUs: hasAnswer ? gateAnswer.personToUs : askable ? null : false,
         commentedAt,
       });
     } catch (error) {

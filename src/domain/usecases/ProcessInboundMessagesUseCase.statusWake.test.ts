@@ -157,7 +157,7 @@ describe('ProcessInboundMessagesUseCase status wake after a message comment', ()
       expect(statusWakeRun).toHaveBeenCalledWith(
         expect.objectContaining({
           issueUrl: ordinaryTask.issueUrl,
-          personToUs: false,
+          personToUs: null,
         }),
       );
       expect(errorSpy).toHaveBeenCalledWith(
@@ -169,7 +169,7 @@ describe('ProcessInboundMessagesUseCase status wake after a message comment', ()
     },
   );
 
-  it('passes a null model answer through and logs it when the gate gives no usable reply', async () => {
+  it('keeps the item unanswered and logs it when the gate gives no usable reply', async () => {
     const errorSpy = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
@@ -180,7 +180,7 @@ describe('ProcessInboundMessagesUseCase status wake after a message comment', ()
     });
 
     expect(statusWakeRun).toHaveBeenCalledWith(
-      expect.objectContaining({ personToUs: false }),
+      expect.objectContaining({ personToUs: null }),
     );
     expect(errorSpy).toHaveBeenCalledWith(
       expect.stringContaining('no model answer'),

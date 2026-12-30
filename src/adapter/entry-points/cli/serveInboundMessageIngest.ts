@@ -78,6 +78,7 @@ import {
   cycleSnapshotOf,
   inboundReadTokenSourceOf,
   inboundStatusWakeUseCaseOf,
+  askWrittenByPersonFnOf,
   issueStatusRepositoryOf,
   nextActionRepositoryOf,
   projectOf,
@@ -145,6 +146,9 @@ export type ServeInboundMessageAdapterFactory = (input: {
   runner: LocalCommandRunner;
   tokenConfigFilePath?: string;
   tokenListJsonPath: string | null;
+  askWrittenByPerson?: (
+    message: InboundMessage,
+  ) => Promise<PersonToUsJudgement>;
 }) => Promise<ServeAdapters>;
 const retryableMessageOutcomeNames: ReadonlyArray<
   InboundMessageOutcome['outcome']
@@ -263,6 +267,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
   runner,
   tokenConfigFilePath,
   tokenListJsonPath,
+  askWrittenByPerson,
 }) => {
   const operationsConfig = readInboundOperationsConfig(configFilePath);
   const readTokenSource = inboundReadTokenSourceOf({
@@ -294,6 +299,7 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     ownerSenderIds: operationsConfig.ownerSenderIds ?? [],
     ownMailboxDomains: [config.gmail.mailboxAddress.split('@').at(-1) ?? ''],
     stateDirectoryPath: operationsConfig.operations.stateDirectoryPath,
+    askWrittenByPerson,
   });
   return {
     inboundStatusWake,
@@ -417,6 +423,12 @@ export const serveInboundMessageIngest = async (
     runner,
     tokenConfigFilePath: options.tokenConfigFilePath,
     tokenListJsonPath,
+    askWrittenByPerson: askWrittenByPersonFnOf({
+      ingest,
+      projectCode: options.projectCode,
+      runner,
+      tokenListJsonPath,
+    }),
   });
   const stateRepository = options.dryRun
     ? dryServeStateRepository(adapters.clock)

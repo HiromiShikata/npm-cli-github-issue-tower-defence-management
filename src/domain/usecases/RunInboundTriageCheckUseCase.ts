@@ -198,6 +198,7 @@ export class RunInboundTriageCheckUseCase {
           personToUs: boolean;
           commentedAt: Date;
         }): Promise<unknown>;
+        retryPending?(): Promise<void>;
       };
     },
   ) {}
@@ -265,6 +266,14 @@ export class RunInboundTriageCheckUseCase {
     dryRun: boolean;
     checkFingerprint: string;
   }): Promise<RunInboundTriageCheckResult> {
+    if (!input.dryRun && this.dependencies.inboundStatusWake?.retryPending)
+      await this.dependencies.inboundStatusWake
+        .retryPending()
+        .catch((error: unknown) =>
+          console.error(
+            `RunInboundTriageCheckUseCase: retrying the pending Status moves failed: ${error instanceof Error ? error.message : String(error)}`,
+          ),
+        );
     const persistedState =
       await this.dependencies.opusCheckStateRepository.read();
     let state: OpusCheckState;
