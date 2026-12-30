@@ -4382,6 +4382,7 @@ export const warmConsoleIssueCaches = async (
 };
 
 let storyWriteQueue: Promise<unknown> = Promise.resolve();
+let pendingStoryWrites = 0;
 
 type StoryMove = {
   actionId?: string;
@@ -4404,7 +4405,15 @@ type StoryReorderGroup = {
 let openStoryReorderGroup: StoryReorderGroup | null = null;
 
 const queueStoryWrite = <T>(task: () => Promise<T>): Promise<T> => {
-  const run = storyWriteQueue.then(task, task);
+  pendingStoryWrites += 1;
+  const runTask = async (): Promise<T> => {
+    try {
+      return await task();
+    } finally {
+      pendingStoryWrites -= 1;
+    }
+  };
+  const run = storyWriteQueue.then(runTask, runTask);
   storyWriteQueue = run.catch(() => undefined);
   return run;
 };
@@ -5080,6 +5089,30 @@ const enqueueStoryChange = (
   body: Record<string, unknown>,
   kind: StoryChangeKind,
 ): Promise<ConsoleOperationResponse> => {
+  if (
+    kind !== 'move' &&
+    !(kind === 'delete' && body.acceptsInProgress === true) &&
+    pendingStoryWrites === 0 &&
+    !drainingStoryChangeGroups &&
+    openStoryChangeGroups.size === 0
+  ) {
+    return runStoryWriteExclusively(() => {
+      switch (kind) {
+        case 'color':
+          return handleStoryColorUnlocked(context, body);
+        case 'sort':
+          return handleSortStoriesByColorUnlocked(context, body);
+        case 'add':
+          return handleStoryAddUnlocked(context, body);
+        case 'delete':
+          return handleDeleteStoryUnlocked(context, body);
+        case 'rename':
+          return handleStoryRenameUnlocked(context, body);
+        case 'description':
+          return handleStoryUpdateDescriptionUnlocked(context, body);
+      }
+    });
+  }
   const pjcode = storyChangePjcode(body) ?? '';
   let resolve!: (response: ConsoleOperationResponse) => void;
   let reject!: (error: unknown) => void;
