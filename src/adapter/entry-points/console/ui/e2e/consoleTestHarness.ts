@@ -699,13 +699,7 @@ export const seedConsoleE2eStoredDetails = async (
   imageBytes: number,
 ): Promise<void> => {
   await page.evaluate(
-    async ({
-      details,
-      imageSources,
-      imageSize,
-      repository,
-      boardPinGroup,
-    }) => {
+    async ({ details, imageSources, imageSize, repository, boardPinGroup }) => {
       const apiCache = await caches.open('console-api-v1');
       const imageCache = await caches.open('console-image-v1');
       const json = (payload: unknown): Response =>
