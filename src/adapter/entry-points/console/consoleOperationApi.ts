@@ -4819,11 +4819,13 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
           : { ok: false, error: result.error },
       );
     }
-    const changed = stories.some(
-      (story, index) =>
-        story.id !== fresh.story.stories[index]?.id ||
-        JSON.stringify(story) !== JSON.stringify(fresh.story.stories[index]),
-    );
+    const changed =
+      stories.length !== fresh.story.stories.length ||
+      stories.some(
+        (story, index) =>
+          story.id !== fresh.story.stories[index]?.id ||
+          JSON.stringify(story) !== JSON.stringify(fresh.story.stories[index]),
+      );
     let response: ConsoleOperationResponse | null = null;
     if (changed) {
       const saved = await repository.updateStoryList(fresh, stories);
