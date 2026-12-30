@@ -308,6 +308,8 @@ export const useConsoleActionQueue = (
   const offlineJudgedRef = useRef(false);
   const reconnectedAtRef = useRef<number | null>(null);
   const replayRef = useRef<() => void>(() => undefined);
+  const hiddenDuringDirectSendRef = useRef(false);
+  const browserOfflineRef = useRef(false);
   const autoRetryRef = useRef<(trigger: FailedSubmitAutoRetryTrigger) => void>(
     () => undefined,
   );
@@ -1205,9 +1207,14 @@ export const useConsoleActionQueue = (
       }
     };
     const onVisibilityChange = (): void => {
-      if (document.visibilityState === 'hidden') deliverPending();
+      if (document.visibilityState === 'hidden') {
+        hiddenDuringDirectSendRef.current = true;
+        deliverPending();
+      }
       if (document.visibilityState === 'visible') {
-        abortInFlightConsoleOperations();
+        const wasHidden = hiddenDuringDirectSendRef.current;
+        hiddenDuringDirectSendRef.current = false;
+        if (wasHidden) abortInFlightConsoleOperations();
         if (!connectivityRef.current.isOnline) {
           void connectivityRef.current.reportNetworkFailure();
           return;
@@ -1217,27 +1224,32 @@ export const useConsoleActionQueue = (
           rateLimitedSubmitIds(),
         );
         replayRef.current();
-        setTimeout(() => replayRef.current(), 0);
         autoRetryRef.current('visible');
       }
     };
     const onWindowOnline = (): void => {
-      abortInFlightConsoleOperations();
+      const wasOffline = browserOfflineRef.current;
+      browserOfflineRef.current = false;
+      void flushClientDiagnostics();
+      if (wasOffline) abortInFlightConsoleOperations();
       if (!connectivityRef.current.isOnline) {
         connectivityRef.current.checkNow();
         return;
       }
       replayRef.current();
-      setTimeout(() => replayRef.current(), 0);
       resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());
       autoRetryRef.current('online');
-      void flushClientDiagnostics();
+    };
+    const onWindowOffline = (): void => {
+      browserOfflineRef.current = true;
     };
     window.addEventListener('online', onWindowOnline);
+    window.addEventListener('offline', onWindowOffline);
     window.addEventListener('pagehide', deliverPending);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
       window.removeEventListener('online', onWindowOnline);
+      window.removeEventListener('offline', onWindowOffline);
       window.removeEventListener('pagehide', deliverPending);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       deliverPending();
