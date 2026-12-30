@@ -342,6 +342,7 @@ const resolveFailure = async (response: DeferredResponse): Promise<void> => {
     status: 404,
     json: async () => ({ error: 'story write failed' }),
   } as Response);
+  await act(async () => {});
   await act(async () => {
     jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 100);
     for (let index = 0; index < 10; index += 1) {
