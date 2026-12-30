@@ -61,13 +61,15 @@ describe('useConsoleActionQueue direct send timeout', () => {
     localStorage.clear();
   });
 
-  it('returns a direct send to the persistent resend queue with its actionId after no response for 15 seconds', async () => {
+  it('resends a stalled direct send after the five-second undo window and executes it once', async () => {
     const sendActionIds: unknown[] = [];
+    let executionCount = 0;
     global.fetch = jest.fn((_url: string, init?: RequestInit) => {
       sendActionIds.push(
         (JSON.parse(String(init?.body)) as { actionId?: unknown }).actionId,
       );
       if (sendActionIds.length > 1) {
+        executionCount += 1;
         return Promise.resolve({
           ok: true,
           status: 200,
@@ -99,19 +101,121 @@ describe('useConsoleActionQueue direct send timeout', () => {
     });
     await settle();
     await act(async () => {
-      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 15_000);
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 5_000);
     });
     await settle();
 
-    expect(sendActionIds).toEqual([ACTION_ID]);
-    expect(
-      (await durableSubmitQueueStore.listActions()).map((entry) => ({
-        id: entry.id,
-        actionId: entry.actionId,
-      })),
-    ).toEqual([{ id: ACTION_ID, actionId: ACTION_ID }]);
+    expect(sendActionIds).toEqual([ACTION_ID, ACTION_ID]);
+    expect(executionCount).toBe(1);
+    expect(await durableSubmitQueueStore.listActions()).toEqual([]);
+  });
+
+  it.each([6_000, 12_000])(
+    'delivers a stalled direct send once when the replacement response takes %s ms',
+    async (responseDelayMs) => {
+      const sendActionIds: unknown[] = [];
+      let executionCount = 0;
+      global.fetch = jest.fn((_url: string, init?: RequestInit) => {
+        sendActionIds.push(
+          (JSON.parse(String(init?.body)) as { actionId?: unknown }).actionId,
+        );
+        if (sendActionIds.length === 1) {
+          return new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new DOMException('aborted', 'AbortError')),
+            );
+          });
+        }
+        executionCount += 1;
+        return new Promise((resolve) => {
+          setTimeout(
+            () =>
+              resolve({
+                ok: true,
+                status: 200,
+                json: async () => ({ ok: true }),
+                text: async () => '{}',
+              } as Response),
+            responseDelayMs,
+          );
+        });
+      }) as unknown as typeof fetch;
+
+      const { result } = renderHook(() => useConsoleActionQueue());
+      act(() => {
+        result.current.enqueue({
+          message: action.message,
+          color: action.color,
+          offline: [action],
+          advance: jest.fn(),
+          commit: async () => {
+            await postConsoleOperation(OPERATION_PATH, {
+              ...action.requestBody,
+              actionId: ACTION_ID,
+            });
+          },
+        });
+      });
+      await settle();
+      await act(async () => {
+        jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 5_000);
+      });
+      await settle();
+      await act(async () => {
+        jest.advanceTimersByTime(responseDelayMs);
+      });
+      await settle();
+
+      expect(sendActionIds).toEqual([ACTION_ID, ACTION_ID]);
+      expect(executionCount).toBe(1);
+      expect(await durableSubmitQueueStore.listActions()).toEqual([]);
+    },
+  );
+
+  it('sends an unsent action within five seconds when connectivity returns', async () => {
+    const sendActionIds: unknown[] = [];
+    global.fetch = jest.fn((_url: string, init?: RequestInit) => {
+      sendActionIds.push(
+        (JSON.parse(String(init?.body)) as { actionId?: unknown }).actionId,
+      );
+      if (sendActionIds.length === 1) {
+        return new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener('abort', () =>
+            reject(new DOMException('aborted', 'AbortError')),
+          );
+        });
+      }
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        json: async () => ({ ok: true }),
+        text: async () => '{}',
+      } as Response);
+    }) as unknown as typeof fetch;
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    act(() => {
+      result.current.enqueue({
+        message: action.message,
+        color: action.color,
+        offline: [action],
+        advance: jest.fn(),
+        commit: async () => {
+          await postConsoleOperation(OPERATION_PATH, {
+            ...action.requestBody,
+            actionId: ACTION_ID,
+          });
+        },
+      });
+    });
+    await settle();
+    await act(async () => {
+      jest.advanceTimersByTime(ACTION_TOAST_DELAY_MS + 5_000);
+    });
+    await settle();
     window.dispatchEvent(new Event('online'));
     await settle();
+
     expect(sendActionIds).toEqual([ACTION_ID, ACTION_ID]);
   });
 });

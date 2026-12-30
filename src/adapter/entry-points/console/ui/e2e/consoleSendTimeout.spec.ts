@@ -146,7 +146,7 @@ test.describe('console sends direct operations after a connection returns', () =
       .click();
     await directSend;
     await setVisibility(page, 'hidden');
-    await page.waitForTimeout(16_000);
+    await page.waitForTimeout(5_000);
     proxy.restore();
     await setVisibility(page, 'visible');
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
