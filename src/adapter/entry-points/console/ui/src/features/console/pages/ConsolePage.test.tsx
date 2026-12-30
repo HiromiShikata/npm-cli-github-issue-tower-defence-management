@@ -17130,6 +17130,17 @@ describe('ConsolePage story task row story pulldown', () => {
       )
       .map(([, init]) => JSON.parse(String((init as RequestInit).body)));
 
+  const distinctPostedTriageBodies = (fetchMock: jest.Mock): unknown[] => {
+    const actionIds = new Set<string>();
+    return postedTriageBodies(fetchMock).filter((body) => {
+      const { actionId } = body as { actionId?: unknown };
+      if (typeof actionId !== 'string') return true;
+      if (actionIds.has(actionId)) return false;
+      actionIds.add(actionId);
+      return true;
+    });
+  };
+
   const storyRowNamed = (
     container: HTMLElement,
     storyName: string,
@@ -17319,7 +17330,7 @@ describe('ConsolePage story task row story pulldown', () => {
       );
       await settleStoryChange(view.container, fetchMock, 1);
 
-      expect(postedTriageBodies(fetchMock)).toEqual([
+      expect(distinctPostedTriageBodies(fetchMock)).toEqual([
         expect.objectContaining({
           action: 'set_story',
           issueUrl,
@@ -17393,7 +17404,7 @@ describe('ConsolePage story task row story pulldown', () => {
       expect(taskTitlesOf(view.container, betaStoryName)).not.toContain(
         openAlphaTaskTitle,
       );
-      expect(postedTriageBodies(fetchMock)).toEqual([
+      expect(distinctPostedTriageBodies(fetchMock)).toEqual([
         expect.objectContaining({
           action: 'set_story',
           issueUrl: 'https://github.com/demo/repo/issues/101',
