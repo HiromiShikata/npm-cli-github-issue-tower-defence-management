@@ -4208,6 +4208,7 @@ const isStoryColor = (value: unknown): value is FieldOption['color'] =>
   FIELD_OPTION_COLORS.some((c) => c === value);
 
 export type ConsoleListsRebuildOptions = {
+  itemReadStartedAt?: Record<string, number>;
   refreshIssues: boolean;
   refreshCachedList?: boolean;
 };
@@ -4314,6 +4315,7 @@ export const createConsoleListsRebuilder =
       issues,
       generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
       refreshCachedList: options.refreshCachedList,
+      itemReadStartedAt: options.itemReadStartedAt,
       workflowBlockerStoryName: settings.workflowBlockerStoryName,
       consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
       urlOfStoryView: settings.urlOfStoryView,

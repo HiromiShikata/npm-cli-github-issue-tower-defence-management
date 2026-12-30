@@ -38,6 +38,7 @@ export type ConsoleListsWriterParams = {
   urlOfStoryView?: string | null;
   generatedAt?: string;
   refreshCachedList?: boolean;
+  itemReadStartedAt?: Record<string, number>;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
 };
@@ -368,14 +369,17 @@ const filterMovedItems = (
   lists: ConsoleLists,
   moves: ConsoleOwnerMove[],
   generatedAt: string,
+  itemReadStartedAt: Record<string, number>,
 ): ConsoleLists => {
   const generatedAtMs = generatedAtMsOf(generatedAt);
-  const movedByTab = new Map<string, Set<string>>();
+  const movedByTab = new Map<string, Map<string, number>>();
   for (const move of moves) {
-    if (move.movedAtMs < generatedAtMs) continue;
     for (const tab of move.tabs) {
-      const ids = movedByTab.get(tab) ?? new Set<string>();
-      ids.add(move.projectItemId);
+      const ids = movedByTab.get(tab) ?? new Map<string, number>();
+      ids.set(
+        move.projectItemId,
+        Math.max(ids.get(move.projectItemId) ?? -Infinity, move.movedAtMs),
+      );
       movedByTab.set(tab, ids);
     }
   }
@@ -386,7 +390,12 @@ const filterMovedItems = (
       ? items
       : items.filter((item) => {
           const itemId = itemIdOf(item);
-          return itemId === null || !movedIds.has(itemId);
+          if (itemId === null) return true;
+          const movedAt = movedIds.get(itemId);
+          return (
+            movedAt === undefined ||
+            movedAt < (itemReadStartedAt[itemId] ?? generatedAtMs)
+          );
         });
   };
   return {
@@ -472,6 +481,7 @@ export const writeConsoleLists = (
       lists,
       listConsoleOwnerMoves(consoleDataOutputDir, pjcode),
       sourceReadAt,
+      params.itemReadStartedAt ?? {},
     );
     const newlyClosedCount = recordNewlyClosedItems(
       consoleDataOutputDir,

@@ -93,6 +93,7 @@ export const createConsoleStatusChangeWiring = (
       options.consoleProjectRepositories ?? null,
     )(reference.owner, reference.repo);
   };
+  const readTimes = new WeakMap<Issue, number>();
   const readIssue = async (
     pjcode: string,
     url: string,
@@ -102,12 +103,19 @@ export const createConsoleStatusChangeWiring = (
     const repository = options.resolveIssueRepository?.(url);
     if (project === null || repository === undefined)
       throw new Error(`issue repository is not configured for ${pjcode}`);
-    return repository.getIssueByUrl(url, {
+    const started = Date.now();
+    const issue = await repository.getIssueByUrl(url, {
       bypassCache: true,
       projectId: project.id,
       onRequest,
     });
+    if (issue !== null) readTimes.set(issue, started);
+    return issue;
   };
+  const itemReads = new Map<
+    string,
+    Map<string, { readStartedAt: number; snapshot: string }>
+  >();
   const writeIssue = async (
     pjcode: string,
     url: string,
@@ -125,6 +133,16 @@ export const createConsoleStatusChangeWiring = (
       return;
     }
     await cache.replaceIssue(project.id, issue);
+    const reads =
+      itemReads.get(pjcode) ??
+      new Map<string, { readStartedAt: number; snapshot: string }>();
+    const readStartedAt = readTimes.get(issue);
+    if (readStartedAt !== undefined)
+      reads.set(issue.itemId, {
+        readStartedAt,
+        snapshot: JSON.stringify(issue),
+      });
+    itemReads.set(pjcode, reads);
   };
   const cachedProjects = new Map<string, Project>();
   const rebuild = createConsoleListsRebuilder({
@@ -174,6 +192,14 @@ export const createConsoleStatusChangeWiring = (
     await rebuild(pjcode, cached.project, {
       refreshIssues: false,
       refreshCachedList: true,
+      itemReadStartedAt: Object.fromEntries(
+        cached.issues.flatMap((issue) => {
+          const read = itemReads.get(pjcode)?.get(issue.itemId);
+          return read !== undefined && read.snapshot === JSON.stringify(issue)
+            ? [[issue.itemId, read.readStartedAt]]
+            : [];
+        }),
+      ),
     });
     return 'wrote';
   };
