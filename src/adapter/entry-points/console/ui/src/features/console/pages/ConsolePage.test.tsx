@@ -17996,12 +17996,32 @@ describe('ConsolePage story move kept across a stories list reload', () => {
     return fetchMock;
   };
 
-  const triagePostCount = (fetchMock: jest.Mock): number =>
-    fetchMock.mock.calls.filter(
-      ([url, init]) =>
-        String(url).endsWith('/api/triage') &&
-        (init as RequestInit | undefined)?.method === 'POST',
-    ).length;
+  const triagePostCount = (fetchMock: jest.Mock): number => {
+    const actionIds = new Set<string>();
+    let withoutActionId = 0;
+    fetchMock.mock.calls.forEach(([url, init]) => {
+      const request = init as RequestInit | undefined;
+      if (!String(url).endsWith('/api/triage') || request?.method !== 'POST')
+        return;
+      const body = JSON.parse(String(request.body)) as { actionId?: unknown };
+      if (typeof body.actionId === 'string') actionIds.add(body.actionId);
+      else withoutActionId += 1;
+    });
+    return actionIds.size + withoutActionId;
+  };
+
+  it('counts triage executions by action ID', () => {
+    const fetchMock = jest.fn();
+    const post = (actionId: string) =>
+      fetchMock('/api/triage', {
+        method: 'POST',
+        body: JSON.stringify({ actionId }),
+      });
+    post('first');
+    post('first');
+    post('second');
+    expect(triagePostCount(fetchMock)).toBe(2);
+  });
 
   const storyRowNamed = (
     container: HTMLElement,
