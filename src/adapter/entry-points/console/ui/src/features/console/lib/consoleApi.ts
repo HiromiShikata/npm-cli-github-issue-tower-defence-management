@@ -309,6 +309,21 @@ export class ConsoleOperationTimeoutError extends ConsoleNetworkError {
 const inFlightConsoleOperationControllers = new Map<string, AbortController>();
 const inFlightConsoleOperationHedges = new Map<string, () => void>();
 
+export const registerConsoleOperationHedge = (
+  actionId: string,
+  hedge: () => void,
+): void => {
+  inFlightConsoleOperationHedges.set(actionId, hedge);
+};
+
+export const unregisterConsoleOperationHedge = (
+  actionId: string,
+  hedge: () => void,
+): void => {
+  if (inFlightConsoleOperationHedges.get(actionId) === hedge)
+    inFlightConsoleOperationHedges.delete(actionId);
+};
+
 export const abortInFlightConsoleOperations = (): void => {
   for (const controller of inFlightConsoleOperationControllers.values())
     controller.abort('foreground');
@@ -1099,8 +1114,13 @@ const postConsoleOperationPayload = async (
     typeof requestBody.actionId === 'string';
   const actionId = hasActionId ? String(requestBody.actionId) : undefined;
   const controller = hasActionId ? new AbortController() : undefined;
+  let rejectAtCeiling: ((cause: ConsoleOperationTimeoutError) => void) | null =
+    null;
   const timeout = hasActionId
-    ? setTimeout(() => controller?.abort('timeout'), SUBMIT_REQUEST_TIMEOUT_MS)
+    ? setTimeout(() => {
+        controller?.abort('timeout');
+        rejectAtCeiling?.(new ConsoleOperationTimeoutError());
+      }, SUBMIT_REQUEST_TIMEOUT_MS)
     : undefined;
   if (actionId !== undefined && controller !== undefined)
     inFlightConsoleOperationControllers.set(actionId, controller);
@@ -1157,6 +1177,18 @@ const postConsoleOperationPayload = async (
     resolveOutcome = resolve;
     rejectOutcome = reject;
   });
+  rejectAtCeiling = rejectOutcome;
+  controller.signal.addEventListener(
+    'abort',
+    () => {
+      rejectOutcome(
+        new ConsoleOperationTimeoutError(
+          controller.signal.reason === 'foreground',
+        ),
+      );
+    },
+    { once: true },
+  );
   const startRequest = (): void => {
     void sendRequest().then(
       (payload) => resolveOutcome(payload),
@@ -1173,7 +1205,7 @@ const postConsoleOperationPayload = async (
     secondStarted = true;
     startRequest();
   };
-  inFlightConsoleOperationHedges.set(actionId, hedge);
+  registerConsoleOperationHedge(actionId, hedge);
   const hedgeTimer = setTimeout(() => {
     if (typeof document === 'undefined' || document.visibilityState !== 'hidden')
       hedge();
@@ -1184,7 +1216,7 @@ const postConsoleOperationPayload = async (
   } finally {
     clearTimeout(hedgeTimer);
     if (timeout !== undefined) clearTimeout(timeout);
-    inFlightConsoleOperationHedges.delete(actionId);
+    unregisterConsoleOperationHedge(actionId, hedge);
     if (
       actionId !== undefined &&
       controller !== undefined &&

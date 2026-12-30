@@ -15,10 +15,13 @@ import {
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
   clearConsoleActionAcceptance,
-  notifyElapsedCommentFailure,
   hedgeUnansweredConsoleOperations,
+  notifyElapsedCommentFailure,
+  registerConsoleOperationHedge,
+  SUBMIT_HEDGE_DELAY_MS,
   SUBMIT_REQUEST_TIMEOUT_MS,
   subscribeConsoleActionAccepted,
+  unregisterConsoleOperationHedge,
 } from '../lib/consoleApi';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
@@ -64,8 +67,8 @@ import {
 
 export {
   CREATE_ISSUE_OPERATION_PATH,
-  SUBMIT_REQUEST_TIMEOUT_MS,
   SUBMIT_HEDGE_DELAY_MS,
+  SUBMIT_REQUEST_TIMEOUT_MS,
 } from '../lib/consoleApi';
 
 const inFlightActionIds = new Set<string>();
@@ -906,6 +909,7 @@ const deliverConsoleActionRequest = async (
   action: ConsoleOfflineQueuedAction,
   keepalive: boolean,
   signal: AbortSignal,
+  requestBody: Record<string, unknown>,
 ): Promise<unknown> => {
   let response: Response;
   let requestStartedAt: number;
@@ -915,16 +919,7 @@ const deliverConsoleActionRequest = async (
       fetch(action.apiPath, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ...action.requestBody,
-          actionId: action.id,
-          ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(action.apiPath)
-            ? { acceptsInProgress: true }
-            : {}),
-          ...(action.apiPath === CREATE_ISSUE_OPERATION_PATH
-            ? { enqueuedAgeMs: Date.now() - action.enqueuedAt }
-            : {}),
-        }),
+        body: JSON.stringify(requestBody),
         signal,
         ...(keepalive ? { keepalive: true } : {}),
       }),
@@ -1043,25 +1038,63 @@ export const deliverConsoleAction = async (
       held === null ? action : { ...action, requestBody: held.requestBody };
     const controller = new AbortController();
     deliveryControllers.set(action.id, controller);
+    const requestBody = {
+      ...deliveredAction.requestBody,
+      actionId: deliveredAction.id,
+      ...(CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(deliveredAction.apiPath)
+        ? { acceptsInProgress: true }
+        : {}),
+      ...(deliveredAction.apiPath === CREATE_ISSUE_OPERATION_PATH
+        ? { enqueuedAgeMs: Date.now() - deliveredAction.enqueuedAt }
+        : {}),
+    };
     const timeoutTimer = setTimeout(() => {
       controller.abort();
     }, SUBMIT_REQUEST_TIMEOUT_MS);
     let payload: unknown;
+    let secondStarted = false;
+    let failedRequestCount = 0;
+    let firstRequestError: unknown;
+    let resolveOutcome: (payload: unknown) => void = () => undefined;
+    let rejectOutcome: (cause: unknown) => void = () => undefined;
+    const outcome = new Promise<unknown>((resolve, reject) => {
+      resolveOutcome = resolve;
+      rejectOutcome = reject;
+    });
+    const startRequest = (): void => {
+      void deliverConsoleActionRequest(
+        deliveredAction,
+        keepalive,
+        controller.signal,
+        requestBody,
+      ).then(
+        (requestPayload) => resolveOutcome(requestPayload),
+        (cause: unknown) => {
+          failedRequestCount += 1;
+          firstRequestError ??= cause;
+          if (secondStarted && failedRequestCount === 2)
+            rejectOutcome(firstRequestError);
+        },
+      );
+    };
+    const hedge = (): void => {
+      if (secondStarted || controller.signal.aborted) return;
+      secondStarted = true;
+      startRequest();
+    };
+    registerConsoleOperationHedge(action.id, hedge);
+    const hedgeTimer = setTimeout(() => {
+      if (typeof document === 'undefined' || document.visibilityState !== 'hidden')
+        hedge();
+    }, SUBMIT_HEDGE_DELAY_MS);
     try {
-      payload = await Promise.race([
-        deliverConsoleActionRequest(
-          deliveredAction,
-          keepalive,
-          controller.signal,
-        ),
-        new Promise<never>((_resolve, reject) => {
-          controller.signal.addEventListener(
-            'abort',
-            () => reject(new ConsoleSubmitTimeoutError()),
-            { once: true },
-          );
-        }),
-      ]);
+      controller.signal.addEventListener(
+        'abort',
+        () => rejectOutcome(new ConsoleSubmitTimeoutError()),
+        { once: true },
+      );
+      startRequest();
+      payload = await outcome;
     } catch (cause: unknown) {
       if (controller.signal.aborted) {
         throw new ConsoleSubmitTimeoutError();
@@ -1069,6 +1102,8 @@ export const deliverConsoleAction = async (
       throw cause;
     } finally {
       clearTimeout(timeoutTimer);
+      clearTimeout(hedgeTimer);
+      unregisterConsoleOperationHedge(action.id, hedge);
       if (deliveryControllers.get(action.id) === controller)
         deliveryControllers.delete(action.id);
     }
