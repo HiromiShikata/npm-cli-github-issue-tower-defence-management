@@ -118,19 +118,19 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
           startTime: number;
           processingMs: number;
         }> = [];
+        const recordClickEntry = (entry: PerformanceEntry) => {
+          if (entry.name !== 'click') return;
+          const eventEntry = entry as PerformanceEntry & {
+            processingStart: number;
+            processingEnd: number;
+          };
+          clickProcessingEntries.push({
+            startTime: eventEntry.startTime,
+            processingMs: eventEntry.processingEnd - eventEntry.processingStart,
+          });
+        };
         const eventTimingObserver = new PerformanceObserver((list) => {
-          for (const entry of list.getEntries()) {
-            if (entry.name !== 'click') continue;
-            const eventEntry = entry as PerformanceEntry & {
-              processingStart: number;
-              processingEnd: number;
-            };
-            clickProcessingEntries.push({
-              startTime: eventEntry.startTime,
-              processingMs:
-                eventEntry.processingEnd - eventEntry.processingStart,
-            });
-          }
+          for (const entry of list.getEntries()) recordClickEntry(entry);
         });
         eventTimingObserver.observe({
           type: 'event',
@@ -142,6 +142,8 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
           requestAnimationFrame(() =>
             setTimeout(() => {
               const paintAt = performance.now();
+              for (const entry of eventTimingObserver.takeRecords())
+                recordClickEntry(entry);
               eventTimingObserver.disconnect();
               const nearestClickEntry = clickProcessingEntries.reduce(
                 (nearest, entry) =>
