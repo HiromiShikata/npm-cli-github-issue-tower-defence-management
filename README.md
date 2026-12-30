@@ -707,6 +707,10 @@ When `consoleAccessToken` is unset, no console server is started automatically; 
 
 To rotate the Console token, rotate `consoleAccessToken` to the new token and retain every previous token in `previousConsoleAccessTokens` until that token's own ISO 8601 UTC `expiresAt`. The grace window must be at least the interval between rotations, and each expiry must be no more than 7 days ahead of startup. The legacy `previousConsoleAccessToken` and `previousConsoleAccessTokenExpiresAt` pair remains supported. Remove the previous-token keys after the grace window.
 
+### Console Status-change Notification
+
+When both `inTmuxConsoleBaseUrl` and `inTmuxConsoleToken` are set, a command that writes a project item's Status sends `POST {inTmuxConsoleBaseUrl}/api/statuschange` with the body `{"urls":["<issue URL>"]}` and the token in the `X-PV-Token` header after GitHub accepts the write. This covers the scheduled-event handler and `startDaemon`, `notifyFinishedIssuePreparation`, the story-gate and story-object-map commands, and the inbound message commands that write Status. Each notification is awaited and abandoned after 2 seconds. A failed notification is logged without the token and does not change the command's result. When either setting is missing, nothing is sent. `serveWeb` never sends this notification.
+
 ### Slack User Token
 
 #### scope

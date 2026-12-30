@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
 import { Command } from 'commander';
 import fs from 'fs';
 import os from 'os';
@@ -870,6 +871,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
     const localCommandRunner = new NodeLocalCommandRunner();
 
@@ -1219,6 +1221,7 @@ program
           ...githubRepositoryParams,
           realSleep,
           readTokenSource,
+          createConsoleStatusChangeNotifier(config),
         );
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
@@ -1407,6 +1410,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
     const issueCommentRepository = new GitHubIssueCommentRepository(
       token,
@@ -2255,6 +2259,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(configFileValues),
     );
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
     if (!projectId) {
@@ -2440,6 +2445,7 @@ program
       ...githubRepositoryParams,
       realSleep,
       readTokenSource,
+      createConsoleStatusChangeNotifier(config),
     );
 
     const projectId = await projectRepository.findProjectIdByUrl(projectUrl);
@@ -2906,6 +2912,7 @@ inboundOperationCommand('wakeInboundRecordedIssues').action(
   async (options: InboundOperationCliOptions) => {
     const repositories = inboundGithubRepositories(
       inboundReadTokenSourceOf(options),
+      createConsoleStatusChangeNotifier(loadConfigFile(options.configFilePath)),
     );
     const nowIso = new Date().toISOString();
     const result = await runWakeInboundRecordedIssues(

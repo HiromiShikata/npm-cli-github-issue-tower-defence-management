@@ -1,5 +1,6 @@
 import YAML from 'yaml';
 import { normalizeAllowedIssueAuthors } from './normalizeAllowedIssueAuthors';
+import { createConsoleStatusChangeNotifier } from '../../repositories/HttpConsoleStatusChangeNotifier';
 import {
   queryToAddProjectExcludedAuthorsParse,
   queryToAddProjectExcludedRepositoriesParse,
@@ -590,6 +591,10 @@ export class HandleScheduledEventUseCaseHandler {
       ...githubRepositoryParams,
       undefined,
       readTokenSource,
+      createConsoleStatusChangeNotifier({
+        inTmuxConsoleBaseUrl: mergedInput.inTmuxConsoleBaseUrl,
+        inTmuxConsoleToken: mergedInput.inTmuxConsoleToken,
+      }),
     );
     const browserGitHubProjectRepository = new BrowserGitHubProjectRepository(
       process.env.GITHUB_USERNAME,
