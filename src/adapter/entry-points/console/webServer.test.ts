@@ -99,6 +99,7 @@ import { injectConsoleBundleVersionMeta } from './ui/src/features/console/lib/co
 import type { WebServerOptions } from './webServer';
 import {
   buildTokenCookie,
+  authorizeConsoleRequest,
   CONSOLE_TOKEN_COOKIE,
   CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
   CONSOLE_TOKEN_HEADER,
@@ -294,6 +295,143 @@ describe('webServer pure helpers', () => {
       { name: 'missing token', provided: undefined, expected: false },
     ])('returns $expected for $name', ({ provided, expected }) => {
       expect(isTokenValid('expected', provided ?? null)).toBe(expected);
+    });
+  });
+
+  describe('authorizeConsoleRequest', () => {
+    const now = new Date('2026-12-25T01:02:03.456Z');
+    const currentToken = 'current-console-token';
+    const previousToken = 'previous-console-token';
+    const expiredPreviousAccessToken: PreviousConsoleAccessToken = {
+      token: previousToken,
+      expiresAt: new Date('2026-12-24T01:02:03.456Z'),
+    };
+    const validPreviousAccessToken: PreviousConsoleAccessToken = {
+      token: previousToken,
+      expiresAt: new Date('2026-12-26T01:02:03.456Z'),
+    };
+
+    it.each([
+      {
+        name: 'authorizes a current cookie over an expired query token',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: undefined,
+        cookieToken: currentToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'authorizes a current cookie over an expired header token',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: null,
+        headerToken: previousToken,
+        cookieToken: currentToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'rejects an expired previous token presented alone',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: undefined,
+        cookieToken: null,
+        expected: { outcome: 'rejected' },
+      },
+      {
+        name: 'authorizes a current cookie on a non-dashboard request over an expired query token',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: undefined,
+        cookieToken: currentToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'authorizes a current query token over valid previous tokens',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: currentToken,
+        headerToken: previousToken,
+        cookieToken: previousToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'authorizes a valid previous cookie after a garbage query token',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: 'garbage-token',
+        headerToken: undefined,
+        cookieToken: previousToken,
+        expected: { outcome: 'previous', via: 'cookie' },
+      },
+      {
+        name: 'rejects when all presented tokens are invalid',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: 'garbage-query-token',
+        headerToken: 'garbage-header-token',
+        cookieToken: 'garbage-cookie-token',
+        expected: { outcome: 'rejected' },
+      },
+      {
+        name: 'rejects a valid previous cookie when secure is false',
+        secure: false,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: null,
+        headerToken: undefined,
+        cookieToken: previousToken,
+        expected: { outcome: 'rejected' },
+      },
+      {
+        name: 'authorizes two valid previous tokens without crashing',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: previousToken,
+        cookieToken: null,
+        expected: { outcome: 'previous', via: 'query' },
+      },
+    ])(
+      '$name',
+      ({
+        secure,
+        previousAccessToken,
+        queryToken,
+        headerToken,
+        cookieToken,
+        expected,
+      }) => {
+        expect(
+          authorizeConsoleRequest({
+            accessToken: currentToken,
+            previousAccessToken,
+            secure,
+            now,
+            queryToken,
+            headerToken,
+            cookieToken,
+          }),
+        ).toEqual(expected);
+      },
+    );
+
+    it('keeps the first-token description for an expired query token and current cookie', () => {
+      const queryToken = 'expired-query-token';
+      expect(
+        describePresentedConsoleToken({
+          queryToken,
+          headerToken: undefined,
+          cookieToken: currentToken,
+        }),
+      ).toEqual({
+        via: 'query',
+        tokenSha256Prefix: createHash('sha256')
+          .update(queryToken, 'utf8')
+          .digest('hex')
+          .slice(0, 8),
+      });
     });
   });
 
