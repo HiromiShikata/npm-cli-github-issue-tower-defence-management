@@ -872,11 +872,13 @@ self.addEventListener('message', (event) => {
 
 const consolePrefetchControllers = new Map();
 const CONSOLE_MEDIA_FETCH_LIMIT = 5;
-const MEDIA_RANGE_MAX_BYTES = 2097152;
+const MEDIA_RANGE_MAX_BYTES = 524288;
 const consoleMediaFetchQueue = [];
 let consoleMediaFetchesInFlight = 0;
 
 const boundedMediaRangeRequest = (request) => {
+  if (request.destination !== 'video' && request.destination !== 'audio')
+    return null;
   const range =
     request.headers?.get?.('Range') ?? request.headers?.get?.('range');
   if (range === null || range === undefined || !range.startsWith('bytes='))
