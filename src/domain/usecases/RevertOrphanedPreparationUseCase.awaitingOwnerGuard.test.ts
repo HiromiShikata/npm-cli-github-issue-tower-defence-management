@@ -148,6 +148,11 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
     getByUrl: jest.Mock;
     findProjectIdByUrl: jest.Mock;
   };
+  let mockConsoleTabsRepository: {
+    listRepositoryNamesWithOwner: jest.Mock;
+    patchIssueUpdates: jest.Mock;
+    patchIssueTabTransition: jest.Mock;
+  };
 
   beforeEach(() => {
     jest.resetAllMocks();
@@ -194,11 +199,26 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
         ),
       spawnInteractive: jest.fn(),
     };
-    useCase = new RevertOrphanedPreparationUseCase(
+    mockConsoleTabsRepository = {
+      listRepositoryNamesWithOwner: jest.fn().mockReturnValue([]),
+      patchIssueUpdates: jest.fn().mockReturnValue(false),
+      patchIssueTabTransition: jest.fn(),
+    };
+    const RevertUseCase = RevertOrphanedPreparationUseCase as unknown as new (
+      projectRepository: typeof mockProjectRepository,
+      issueRepository: typeof mockIssueRepository,
+      issueCommentRepository: typeof mockIssueCommentRepository,
+      localCommandRunner: typeof mockLocalCommandRunner,
+      sleep: undefined,
+      consoleTabsRepository: typeof mockConsoleTabsRepository,
+    ) => RevertOrphanedPreparationUseCase;
+    useCase = new RevertUseCase(
       mockProjectRepository,
       mockIssueRepository,
       mockIssueCommentRepository,
       mockLocalCommandRunner,
+      undefined,
+      mockConsoleTabsRepository,
     );
   });
 
@@ -268,6 +288,51 @@ describe('RevertOrphanedPreparationUseCase: Awaiting Owner guard', () => {
       ).toEqual([AWAITING_WORKSPACE_ID]);
     },
   );
+
+  it.each([
+    {
+      decision: 'keepAwaitingWorkspace',
+      liveStatus: 'Preparation',
+      comments: [
+        report('{}', '2026-12-29T15:06:07Z'),
+        sendBack('2026-12-29T15:17:16Z'),
+      ],
+    },
+    {
+      decision: 'keepAwaitingWorkspaceAfterStatusChanged',
+      liveStatus: 'Awaiting Workspace',
+      comments: [
+        report('{}', '2026-12-29T15:06:07Z'),
+        sendBack('2026-12-29T15:17:16Z'),
+      ],
+    },
+  ])(
+    'patches the console tab when $decision keeps Awaiting Workspace',
+    async ({ liveStatus, comments }) => {
+      await run(issue(), comments.slice(0, 1), liveStatus, comments);
+
+      expect(
+        mockConsoleTabsRepository.patchIssueTabTransition,
+      ).toHaveBeenCalledWith(
+        expect.objectContaining({
+          item: expect.objectContaining({ status: 'Awaiting Workspace' }),
+          targetTabName: null,
+        }),
+      );
+    },
+  );
+
+  it('does not patch the console tab when nothing is written because Status changed', async () => {
+    await run(
+      issue(),
+      [report('{}', '2026-12-29T15:06:07Z')],
+      'Failed Preparation',
+    );
+
+    expect(
+      mockConsoleTabsRepository.patchIssueTabTransition,
+    ).not.toHaveBeenCalled();
+  });
 
   it.each([
     {
