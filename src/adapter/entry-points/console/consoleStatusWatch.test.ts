@@ -379,8 +379,8 @@ describe('console status watch', () => {
   });
 
   it.each([
-    [true, 4_999, 0],
-    [true, 5_000, 1],
+    [true, 2_999, 0],
+    [true, 3_000, 1],
     [false, 59_999, 0],
     [false, 60_000, 1],
   ])(
@@ -414,13 +414,13 @@ describe('console status watch', () => {
       fetch: jest.fn(async () => response(304, null)),
     });
     const watch = createConsoleStatusWatch(deps);
-    for (let at = 0; at <= 60_000; at += 5_000) {
+    for (let at = 0; at <= 60_000; at += 3_000) {
       setNow(at);
       await watch.tick();
     }
     expect(jest.mocked(deps.log).mock.calls).toEqual([
       ['status watch 304 project=acme count=1'],
-      ['status watch 304 project=acme count=12'],
+      ['status watch 304 project=acme count=21'],
     ]);
   });
 
@@ -530,19 +530,46 @@ describe('console status watch', () => {
     expect(deps.rewriteLists).not.toHaveBeenCalled();
   });
 
-  it('starts on a five second interval and stops without a further request', async () => {
+  it('starts on a three second interval with timer jitter and stops without a further request', async () => {
     jest.useFakeTimers();
-    const fetchFake = jest.fn(async () => response(304, null));
-    const { deps, itemsFetch } = createDeps({
-      listPjcodes: () => ['acme'],
-      fetch: fetchFake,
-    });
-    const stop = startConsoleStatusWatch(deps);
-    await jest.advanceTimersByTimeAsync(5_000);
-    const count = fetchFake.mock.calls.length;
-    stop();
-    await jest.advanceTimersByTimeAsync(10_000);
-    expect(itemsFetch).toHaveBeenCalledTimes(count);
-    jest.useRealTimers();
+    try {
+      const { deps, itemsFetch } = createDeps({
+        listPjcodes: () => ['acme'],
+        hasOpenPage: () => true,
+        now: () => Date.now() - 1,
+      });
+      const stop = startConsoleStatusWatch(deps);
+      await jest.advanceTimersByTimeAsync(2_999);
+      expect(itemsFetch).toHaveBeenCalledTimes(0);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(itemsFetch).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(3_000);
+      expect(itemsFetch).toHaveBeenCalledTimes(2);
+      stop();
+      await jest.advanceTimersByTimeAsync(6_000);
+      expect(itemsFetch).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('keeps a closed page on a sixty second watch interval', async () => {
+    jest.useFakeTimers();
+    try {
+      const { deps, itemsFetch } = createDeps({
+        listPjcodes: () => ['acme'],
+        now: () => Date.now() - 1,
+      });
+      const stop = startConsoleStatusWatch(deps);
+      await jest.advanceTimersByTimeAsync(3_000);
+      expect(itemsFetch).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(59_999);
+      expect(itemsFetch).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(itemsFetch).toHaveBeenCalledTimes(2);
+      stop();
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

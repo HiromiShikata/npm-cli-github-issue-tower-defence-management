@@ -362,6 +362,11 @@ describe('web server status change endpoint', () => {
       expect(after).toContain(enteringUrl);
       expect(after).toContain('"commentCount":3');
       expect(after).toContain('"lastCommentId":9');
+      const cachedAfter = await cache.read(cachedProject.id);
+      expect(
+        cachedAfter?.issues.find((issue) => issue.url === enteringUrl)
+          ?.lastCommentBodies,
+      ).toEqual(['cached comment']);
       issueRepository.getIssueByUrl.mockRejectedValueOnce(
         new Error('read failed'),
       );
