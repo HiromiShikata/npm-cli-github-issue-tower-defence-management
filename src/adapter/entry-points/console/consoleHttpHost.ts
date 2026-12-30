@@ -43,6 +43,9 @@ export type ConsoleHttpRequestListener = (
 export const consoleHttpRequestPathIsV2 = (pathname: string): boolean =>
   pathname === '/v2' || pathname.startsWith('/v2/');
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
 type ConsoleV2HostInput = {
   handleV1?: ConsoleHttpRequestListener;
   projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
@@ -232,16 +235,25 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     if (input.v2.consoleDataOutputDir === undefined || input.v2.consoleDataOutputDir === null)
       return null;
     try {
-      const raw = JSON.parse(
+      const raw: unknown = JSON.parse(
         fs.readFileSync(
           path.join(input.v2.consoleDataOutputDir, projectCode, 'stories', 'list.json'),
           'utf-8',
         ),
-      ) as { defaultNameWithOwner?: unknown };
-      return typeof raw.defaultNameWithOwner === 'string' && raw.defaultNameWithOwner.length > 0
+      );
+      return isRecord(raw) &&
+        typeof raw.defaultNameWithOwner === 'string' &&
+        raw.defaultNameWithOwner.length > 0
         ? raw.defaultNameWithOwner
         : null;
-    } catch {
+    } catch (error: unknown) {
+      if (!(isRecord(error) && error.code === 'ENOENT')) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        console.error(
+          `[console-v2] failed to read stories cache for project ${projectCode}: ${errorMessage}`,
+        );
+      }
       return null;
     }
   };
