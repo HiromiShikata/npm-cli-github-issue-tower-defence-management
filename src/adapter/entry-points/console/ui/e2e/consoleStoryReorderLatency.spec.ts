@@ -189,11 +189,6 @@ const readStoredResourceUrls = (
 
 type StoryReorderMeasurement = { domMs: number; paintMs: number };
 
-type StoryReorderTraceMeasurement = StoryReorderMeasurement & {
-  clickAt: number;
-  paintAt: number;
-};
-
 const measurePress = async (
   page: import('@playwright/test').Page,
   storyName: string,
@@ -207,7 +202,7 @@ const measurePress = async (
           measureStoryReorder: (
             value: string,
             direction: 'up' | 'down',
-          ) => Promise<StoryReorderTraceMeasurement>;
+          ) => Promise<StoryReorderMeasurement>;
         }
       ).measureStoryReorder;
       return measure(name, moveDirection);
@@ -229,135 +224,6 @@ const measurePress = async (
     `${direction} #${pressNumber} ${storyName}: dom=${result.domMs.toFixed(2)}ms paint=${result.paintMs.toFixed(2)}ms`,
   );
   return result;
-};
-
-type TraceEvent = {
-  name?: string;
-  ph?: string;
-  ts?: number;
-  dur?: number;
-  tid?: number;
-  args?: {
-    name?: string;
-    data?: { functionName?: string; url?: string };
-    beginData?: { functionName?: string; url?: string };
-  };
-};
-
-const traceField = (
-  event: TraceEvent,
-  field: 'functionName' | 'url',
-): string | undefined =>
-  event.args?.data?.[field] ?? event.args?.beginData?.[field];
-
-const captureTrace = async (
-  client: import('@playwright/test').CDPSession,
-  page: import('@playwright/test').Page,
-): Promise<{
-  finish: () => Promise<TraceEvent[]>;
-  offsetUs: number;
-}> => {
-  await client.send('Performance.enable');
-  const metrics = await client.send('Performance.getMetrics');
-  const timestamp = metrics.metrics.find(
-    (metric) => metric.name === 'Timestamp',
-  )?.value;
-  if (timestamp === undefined) throw new Error('Missing CDP timestamp metric');
-  const pageNow = await page.evaluate(() => performance.now());
-  await client.send('Tracing.start', {
-    categories: 'devtools.timeline,blink,cc,v8',
-    transferMode: 'ReturnAsStream',
-  });
-  const finish = (): Promise<TraceEvent[]> =>
-    new Promise((resolve, reject) => {
-      const onComplete = async (event: { stream?: string }): Promise<void> => {
-        try {
-          if (event.stream === undefined) {
-            throw new Error('Missing tracing stream');
-          }
-          let json = '';
-          let eof = false;
-          while (!eof) {
-            const chunk = await client.send('IO.read', {
-              handle: event.stream,
-            });
-            json += chunk.data;
-            eof = chunk.eof;
-          }
-          await client.send('IO.close', { handle: event.stream });
-          client.off('Tracing.tracingComplete', onComplete);
-          resolve(
-            (JSON.parse(json) as { traceEvents: TraceEvent[] }).traceEvents,
-          );
-        } catch (error) {
-          client.off('Tracing.tracingComplete', onComplete);
-          reject(error);
-        }
-      };
-      client.on('Tracing.tracingComplete', onComplete);
-      void client.send('Tracing.end').catch((error) => {
-        client.off('Tracing.tracingComplete', onComplete);
-        reject(error);
-      });
-    });
-  return { finish, offsetUs: timestamp * 1_000_000 - pageNow * 1_000 };
-};
-
-const logLatencyAttribution = (
-  measurements: StoryReorderTraceMeasurement[],
-  traceEvents: TraceEvent[],
-  offsetUs: number,
-): void => {
-  const rendererMainThreadIds = new Set(
-    traceEvents
-      .filter(
-        (event) =>
-          event.name === 'thread_name' &&
-          event.args?.name === 'CrRendererMain' &&
-          event.tid !== undefined,
-      )
-      .map((event) => event.tid as number),
-  );
-  for (const measurement of measurements
-    .filter((value) => value.paintMs >= 90)
-    .slice(0, 3)) {
-    const events = traceEvents.filter((event) => {
-      if (
-        event.ph !== 'X' ||
-        event.tid === undefined ||
-        !rendererMainThreadIds.has(event.tid) ||
-        event.ts === undefined ||
-        event.dur === undefined ||
-        event.dur <= 0
-      ) {
-        return false;
-      }
-      const start = event.ts / 1000 - offsetUs / 1000;
-      const end = start + event.dur / 1000;
-      return start >= measurement.clickAt && end <= measurement.paintAt;
-    });
-    const totals = new Map<string, number>();
-    for (const event of events) {
-      const name = event.name ?? 'unknown';
-      totals.set(name, (totals.get(name) ?? 0) + (event.dur ?? 0) / 1000);
-    }
-    const longest = events
-      .sort((left, right) => (right.dur ?? 0) - (left.dur ?? 0))
-      .slice(0, 5)
-      .map((event) => ({
-        name: event.name ?? 'unknown',
-        ms: Number(((event.dur ?? 0) / 1000).toFixed(2)),
-        ...(traceField(event, 'functionName') === undefined
-          ? {}
-          : { functionName: traceField(event, 'functionName') }),
-        ...(traceField(event, 'url') === undefined
-          ? {}
-          : { url: traceField(event, 'url') }),
-      }));
-    console.log(
-      `latency-attribution ${JSON.stringify({ paintMs: Number(measurement.paintMs.toFixed(2)), eventsByNameMs: Object.fromEntries([...totals].map(([name, total]) => [name, Number(total.toFixed(2))])), longest })}`,
-    );
-  }
 };
 
 const logSummaries = (
@@ -594,98 +460,78 @@ test('plain presses stay under the phone CPU budget', async ({
   }
 });
 
-for (const instrumented of [false, true]) {
-  test(`presses during in-flight writes stay under the phone CPU budget (${instrumented ? 'traced' : 'bare'})`, async ({
-    page,
-    context,
-  }) => {
-    const harness = await startConsoleE2eHarness({
-      productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
-      reorderStoryDelayMs: 4000,
-    });
-    let stubHarnessRequestCount = 0;
-    const stubHarnessAnswerTimes: number[] = [];
-    const isStoryMoveHarnessRequest = (url: string): boolean =>
-      url.includes('/api/reorderstory');
-    const isStoryMoveAnswer = (url: string): boolean =>
-      url.includes('/api/reorderstory') || url.includes('/api/actionstatus');
-    page.on('response', (response) => {
-      isStoryMoveAnswer(response.url()) &&
-        stubHarnessAnswerTimes.push(Date.now());
-    });
-    page.on('request', (request) => {
-      const isStoryMoveRequest =
-        request.method() === 'POST' && isStoryMoveHarnessRequest(request.url());
-      stubHarnessRequestCount += Number(isStoryMoveRequest);
-    });
-    try {
-      await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
-      const storiesTabForRun = page.locator('.console-tab', {
-        hasText: 'Stories',
-      });
-      await expect(storiesTabForRun).not.toHaveAttribute('aria-busy', 'true');
-      await storiesTabForRun.click();
-      await expect(page.locator('.console-story-list-row')).toHaveCount(65);
-      const client = await context.newCDPSession(page);
-      await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
-      await installPressMeasurement(page);
-      const traceCapture = instrumented
-        ? await captureTrace(client, page)
-        : null;
-      if (instrumented) await installStoryOrderRecorder(page);
-      const firstReorderRequest = new Promise<void>((resolve) => {
-        const onRequest = (
-          request: import('@playwright/test').Request,
-        ): void => {
-          if (!request.url().includes('/api/reorderstory')) return;
-          page.off('request', onRequest);
-          resolve();
-        };
-        page.on('request', onRequest);
-      });
-      await measurePress(page, 'Production scale story 1', 'down', 0);
-      await firstReorderRequest;
-      const measurements: StoryReorderTraceMeasurement[] = [];
-      for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
-        measurements.push(
-          await measurePress(
-            page,
-            'Production scale story 1',
-            'down',
-            index + 1,
-          ),
-        );
-      }
-      if (traceCapture !== null) {
-        const traceEvents = await traceCapture.finish();
-        logLatencyAttribution(measurements, traceEvents, traceCapture.offsetUs);
-      }
-      logSummaries(instrumented ? 'C1-traced' : 'C1-bare', measurements);
-      console.log(`summary ${instrumented ? 'C1-traced' : 'C1-bare'}`);
-      expectAllMeasurementsUnder100Ms(measurements);
-      const lastPressAt = Date.now();
-      const n1 = harness.reorderStoryCalls.length;
-      console.log(
-        `counters ${instrumented ? 'traced' : 'bare'} stub=${stubHarnessRequestCount} github=${n1}`,
-      );
-      console.log(
-        `requests=${stubHarnessRequestCount} presses=${IN_FLIGHT_PRESS_COUNT + 1} pending-github-writes=${n1}`,
-      );
-      await expect
-        .poll(() => harness.reorderStoryCalls.length)
-        .toBeGreaterThan(n1);
-      const n2 = harness.reorderStoryCalls.length;
-      expect(n2).toBeGreaterThan(n1);
-      expect(n2).toBeLessThan(IN_FLIGHT_PRESS_COUNT + 1);
-      await expect.poll(() => stubHarnessAnswerTimes.length).toBeGreaterThan(0);
-      const lastAnswerAt = stubHarnessAnswerTimes.at(-1) ?? lastPressAt;
-      console.log(`last-press-to-last-answer-ms=${lastAnswerAt - lastPressAt}`);
-    } finally {
-      await harness.stop();
-    }
+test('presses during in-flight writes stay under the phone CPU budget', async ({
+  page,
+  context,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
+    reorderStoryDelayMs: 4000,
   });
-}
-
+  let stubHarnessRequestCount = 0;
+  const stubHarnessAnswerTimes: number[] = [];
+  const isStoryMoveHarnessRequest = (url: string): boolean =>
+    url.includes('/api/reorderstory');
+  const isStoryMoveAnswer = (url: string): boolean =>
+    url.includes('/api/reorderstory') || url.includes('/api/actionstatus');
+  page.on('response', (response) => {
+    isStoryMoveAnswer(response.url()) &&
+      stubHarnessAnswerTimes.push(Date.now());
+  });
+  page.on('request', (request) => {
+    const isStoryMoveRequest =
+      request.method() === 'POST' && isStoryMoveHarnessRequest(request.url());
+    stubHarnessRequestCount += Number(isStoryMoveRequest);
+  });
+  try {
+    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    const storiesTabForRun = page.locator('.console-tab', {
+      hasText: 'Stories',
+    });
+    await expect(storiesTabForRun).not.toHaveAttribute('aria-busy', 'true');
+    await storiesTabForRun.click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+    const client = await context.newCDPSession(page);
+    await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+    await installPressMeasurement(page);
+    const firstReorderRequest = new Promise<void>((resolve) => {
+      const onRequest = (request: import('@playwright/test').Request): void => {
+        if (!request.url().includes('/api/reorderstory')) return;
+        page.off('request', onRequest);
+        resolve();
+      };
+      page.on('request', onRequest);
+    });
+    await measurePress(page, 'Production scale story 1', 'down', 0);
+    await firstReorderRequest;
+    const measurements: StoryReorderMeasurement[] = [];
+    for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
+      measurements.push(
+        await measurePress(page, 'Production scale story 1', 'down', index + 1),
+      );
+    }
+    logSummaries('C1', measurements);
+    console.log('summary C1');
+    expectAllMeasurementsUnder100Ms(measurements);
+    const lastPressAt = Date.now();
+    const n1 = harness.reorderStoryCalls.length;
+    console.log(`counters C1 stub=${stubHarnessRequestCount} github=${n1}`);
+    console.log(
+      `requests=${stubHarnessRequestCount} presses=${IN_FLIGHT_PRESS_COUNT + 1} pending-github-writes=${n1}`,
+    );
+    await expect
+      .poll(() => harness.reorderStoryCalls.length)
+      .toBeGreaterThan(n1);
+    const n2 = harness.reorderStoryCalls.length;
+    expect(n2).toBeGreaterThan(n1);
+    expect(n2).toBeLessThan(IN_FLIGHT_PRESS_COUNT + 1);
+    await expect.poll(() => stubHarnessAnswerTimes.length).toBeGreaterThan(0);
+    const lastAnswerAt = stubHarnessAnswerTimes.at(-1) ?? lastPressAt;
+    console.log(`last-press-to-last-answer-ms=${lastAnswerAt - lastPressAt}`);
+  } finally {
+    await harness.stop();
+  }
+});
 test('untimed presses keep moving the story one row up in the bare browser', async ({
   page,
 }) => {
@@ -697,18 +543,17 @@ test('untimed presses keep moving the story one row up in the bare browser', asy
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
     await expect(page.locator('.console-story-list-row')).toHaveCount(65);
     await installStoryOrderRecorder(page);
+    const storyName = 'Production scale story 33';
     for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
       await page
         .locator('.console-story-list-row', {
-          hasText: 'Production scale story 1',
+          has: page.getByText(storyName, { exact: true }),
         })
         .getByRole('button', { name: 'Move up' })
         .click();
     }
     const orders = await readStoryOrderSamples(page);
-    const indexes = orders.map((order) =>
-      order.indexOf('Production scale story 1'),
-    );
+    const indexes = orders.map((order) => order.indexOf(storyName));
     expect(indexes).toHaveLength(IN_FLIGHT_PRESS_COUNT + 1);
     expect(
       indexes

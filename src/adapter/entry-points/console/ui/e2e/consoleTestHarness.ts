@@ -686,14 +686,20 @@ export const seedConsoleE2eStoredDetails = async (
       const apiCache = await caches.open('console-api-v1');
       const imageCache = await caches.open('console-image-v1');
       await Promise.all(
-        details.map(({ url }) =>
+        details.flatMap(({ url }) => [
           apiCache.put(
             `/api/itembody?url=${encodeURIComponent(url)}`,
             new Response(JSON.stringify({ body: '' }), {
               headers: { 'Content-Type': 'application/json' },
             }),
           ),
-        ),
+          apiCache.put(
+            `/api/comments?url=${encodeURIComponent(url)}`,
+            new Response(JSON.stringify({ comments: [] }), {
+              headers: { 'Content-Type': 'application/json' },
+            }),
+          ),
+        ]),
       );
       await Promise.all(
         imageSources.map((imageUrl) =>

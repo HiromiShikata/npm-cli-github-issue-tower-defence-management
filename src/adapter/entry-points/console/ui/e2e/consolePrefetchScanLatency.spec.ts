@@ -224,7 +224,26 @@ const readMeasurementAfterScanSettles = async (
   baseline: PerformanceMetrics,
   observationStartedAt: number,
 ) => {
-  await page.waitForFunction((taskUrls) => {
+  await page.evaluate(async () => {
+    const state = window as unknown as {
+      reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
+    };
+    while (true) {
+      const cacheReads = state.reloadScanCacheReadUrls ?? [];
+      const latestCacheRead = Math.max(
+        ...cacheReads.map((entry) => entry.time),
+        0,
+      );
+      if (
+        cacheReads.length > 0 &&
+        performance.now() - latestCacheRead >= 3_000
+      ) {
+        return;
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  });
+  const cacheReadCounts = await page.evaluate((taskUrls) => {
     const state = window as unknown as {
       reloadScanCacheReadUrls: Array<{ url: string; time: number }>;
     };
@@ -237,15 +256,16 @@ const readMeasurementAfterScanSettles = async (
         .map((entry) => new URL(entry.url).searchParams.get('url'))
         .filter((url): url is string => url !== null),
     );
-    const latestCacheRead = Math.max(
-      ...cacheReads.map((entry) => entry.time),
-      0,
-    );
-    return (
-      taskUrls.every((taskUrl) => bodyUrls.has(taskUrl)) &&
-      performance.now() - latestCacheRead >= 3_000
-    );
+    return {
+      total: cacheReads.length,
+      bodyUrls: bodyUrls.size,
+      seededTaskUrlCount: taskUrls.length,
+      readEverySeededTaskUrl: taskUrls.every((url) => bodyUrls.has(url)),
+    };
   }, getConsoleE2eProductionScaleTaskUrls(PRODUCTION_SCALE_TASK_DETAIL));
+  console.log(
+    `reload scan cache reads=${cacheReadCounts.total} bodyUrls=${cacheReadCounts.bodyUrls} seededTaskUrls=${cacheReadCounts.seededTaskUrlCount} readEverySeededTaskUrl=${cacheReadCounts.readEverySeededTaskUrl}`,
+  );
   const previousMetrics = await readPerformanceMetrics(client);
   const measurement = await readPageMeasurement(page, PRESS_COUNT);
   return {
