@@ -245,6 +245,12 @@ const pendingPatchItemId = (payload: unknown): string | null =>
     ? payload.itemId
     : null;
 
+const isReplaceIssuePayload = (payload: unknown): boolean =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  'kind' in payload &&
+  payload.kind === 'replaceIssue';
+
 export class ProjectIssuesCacheRepository {
   constructor(
     private readonly localStorageCacheRepository: ProjectIssuesCacheDependencies,
@@ -373,7 +379,10 @@ export class ProjectIssuesCacheRepository {
       const storedItemIds = storedIssueItemIds(stored);
       lastReadPendingChangesStoredItem = pending.some(({ payload }) => {
         const itemId = pendingPatchItemId(payload);
-        return itemId !== null && storedItemIds.has(itemId);
+        return (
+          itemId !== null &&
+          (storedItemIds.has(itemId) || isReplaceIssuePayload(payload))
+        );
       });
       return {
         raw: foldPendingPatches(stored, pending),
