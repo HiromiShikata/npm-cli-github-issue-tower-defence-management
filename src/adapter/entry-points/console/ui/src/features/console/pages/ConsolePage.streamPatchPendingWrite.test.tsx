@@ -401,6 +401,49 @@ describe('ConsolePage stream patch frames and a pending story move', () => {
     );
   });
 
+  it('shows a story once when the stream delivers it while its creation is still pending', async () => {
+    const { fetchMock, streams } = setup();
+    const view = await renderStories();
+    await waitFor(() => expect(streams.length).toBeGreaterThan(0));
+
+    fireEvent.click(view.getByRole('button', { name: 'Add story' }));
+    const dialog = view.getByRole('dialog', { name: 'Add story' });
+    const input = dialog.querySelector('.console-modal-input');
+    if (input === null) throw new Error('Story name input not found');
+    fireEvent.change(input, { target: { value: 'Story Delta' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Create' }));
+    await flushTimers();
+    await waitFor(() => expect(postCount(fetchMock)).toBe(1));
+
+    await act(async () => {
+      streams.at(-1)?.push(
+        storiesPatchFrame([...storyNames], 2, [
+          storyEntry('Story Alpha'),
+          storyEntry('Story Beta'),
+          { ...storyEntry('Story Gamma'), storyName: 'Story Gamma Renamed' },
+          {
+            ...storyEntry('Story Alpha'),
+            storyName: 'Story Delta',
+            storyOptionId: 'story-delta',
+          },
+        ]),
+      );
+      await Promise.resolve();
+    });
+    await flushTimers();
+
+    await waitFor(() =>
+      expect(visibleStoryNames(view.container)).toContain(
+        'Story Gamma Renamed',
+      ),
+    );
+    expect(
+      visibleStoryNames(view.container).filter(
+        (name) => name === 'Story Delta',
+      ),
+    ).toHaveLength(1);
+  });
+
   it('keeps a typed reply when a stream patch adds another item', async () => {
     const { streams } = setup();
     const view = await renderTodoByHuman();

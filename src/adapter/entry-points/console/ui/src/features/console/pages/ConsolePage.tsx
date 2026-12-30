@@ -2204,7 +2204,11 @@ export const ConsolePage = () => {
       pendingStoryWrites.reduce(
         (entries, pendingWrite) =>
           pendingWrite.write === null
-            ? pendingWrite.optimisticStory === undefined
+            ? pendingWrite.optimisticStory === undefined ||
+              entries.some(
+                (entry) =>
+                  entry.storyName === pendingWrite.optimisticStory?.storyName,
+              )
               ? entries
               : entries.concat(pendingWrite.optimisticStory)
             : applyConsoleStoryWrite(entries, pendingWrite.write),
