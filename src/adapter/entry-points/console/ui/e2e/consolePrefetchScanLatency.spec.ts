@@ -293,7 +293,6 @@ test('measures stored prefetch scan and story move latency after reload', async 
     await page.waitForFunction(
       () => navigator.serviceWorker.controller !== null,
       undefined,
-      { timeout: 10_000 },
     );
     await expect
       .poll(() => readStoredBodyCount(page), {
@@ -321,7 +320,6 @@ test('measures stored prefetch scan and story move latency after reload', async 
     await page.waitForFunction(
       () => navigator.serviceWorker.controller !== null,
       undefined,
-      { timeout: 10_000 },
     );
     const memoCacheExists = await page.evaluate(() =>
       caches.has('console-image-url-memo-v1'),

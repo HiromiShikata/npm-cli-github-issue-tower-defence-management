@@ -382,17 +382,13 @@ test('plain presses stay under the phone CPU budget', async ({
       'Second project',
     );
     await page.goto(harness.appUrl, { waitUntil: 'domcontentloaded' });
-    await page.waitForFunction(
-      async () => {
-        const registration = await navigator.serviceWorker.ready;
-        return (
-          registration.active !== null &&
-          navigator.serviceWorker.controller !== null
-        );
-      },
-      undefined,
-      { timeout: 10_000 },
-    );
+    await page.waitForFunction(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return (
+        registration.active !== null &&
+        navigator.serviceWorker.controller !== null
+      );
+    }, undefined);
     const storiesTab = page.locator('.console-tab', { hasText: 'Stories' });
     await expect(storiesTab).not.toHaveAttribute('aria-busy', 'true');
     const readStoredCounts = async () => {

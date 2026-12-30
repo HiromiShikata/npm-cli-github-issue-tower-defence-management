@@ -342,11 +342,63 @@ describe('story reorder HTTP contract', () => {
   it('applies an add pressed before a move in press order', async () => {
     let release: (() => void) | undefined;
     let writeStarted = 0;
-    const writeOrder: string[] = [];
+    const writes: { id: string | null; name: string }[][] = [];
+    const expectedWrites: { id: string | null; name: string }[][] = [];
+    let expectedStories: (Omit<FieldOption, 'id'> & { id: string | null })[] =
+      options();
+    const recordExpectedWrite = (): void => {
+      expectedWrites.push(
+        expectedStories.map(({ id, name }) => ({
+          id,
+          name,
+        })),
+      );
+    };
+    expectedStories.splice(3, 0, {
+      id: null,
+      name: 'Added story',
+      color: 'RED',
+      description: '',
+    });
+    recordExpectedWrite();
+    expectedStories = expectedStories.map((story, index) => ({
+      ...story,
+      id: story.id ?? `new-option-${index}`,
+    }));
+    expectedStories.sort(
+      (left, right) =>
+        [
+          'RED',
+          'YELLOW',
+          'BLUE',
+          'GREEN',
+          'ORANGE',
+          'PINK',
+          'PURPLE',
+          'GRAY',
+        ].indexOf(left.color) -
+        [
+          'RED',
+          'YELLOW',
+          'BLUE',
+          'GREEN',
+          'ORANGE',
+          'PINK',
+          'PURPLE',
+          'GRAY',
+        ].indexOf(right.color),
+    );
+    recordExpectedWrite();
+    const movedStory = expectedStories.splice(2, 1)[0];
+    expectedStories.splice(3, 0, movedStory);
+    recordExpectedWrite();
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       writeStarted += 1;
-      writeOrder.push(
-        stories.some((story) => story.name === 'Added story') ? 'add' : 'move',
+      writes.push(
+        stories.map(({ id, name }) => ({
+          id,
+          name,
+        })),
       );
       if (release === undefined)
         await new Promise<void>((resolve) => (release = resolve));
@@ -357,12 +409,7 @@ describe('story reorder HTTP contract', () => {
       return currentStories;
     });
     try {
-      const firstReorder = post(
-        port(),
-        move('ordered-first-move', 'option-a', 'down'),
-      );
-      await waitFor(() => writeStarted === 1);
-      const add = await post(
+      const add = post(
         port(),
         {
           pjcode: 'demo',
@@ -373,18 +420,35 @@ describe('story reorder HTTP contract', () => {
         },
         '/api/addstory',
       );
-      expect(add.body).toMatchObject({
+      await waitFor(() => writeStarted === 1);
+      expect((await add).body).toMatchObject({
         state: 'in_progress',
         actionId: 'ordered-add',
       });
-      const reorder = post(port(), move('ordered-move', 'option-a', 'down'));
+      const sort = await post(
+        port(),
+        { pjcode: 'demo', actionId: 'ordered-sort', acceptsInProgress: true },
+        '/api/sortstoriesbycolor',
+      );
+      expect(sort.body).toMatchObject({
+        state: 'in_progress',
+        actionId: 'ordered-sort',
+      });
+      const reorder = await post(
+        port(),
+        move('ordered-move', 'option-a', 'down'),
+      );
+      expect(reorder.body).toMatchObject({
+        state: 'in_progress',
+        actionId: 'ordered-move',
+      });
       release?.();
-      await Promise.all([firstReorder, reorder]);
       await Promise.all([
         waitForResult(port(), 'ordered-add'),
+        waitForResult(port(), 'ordered-sort'),
         waitForResult(port(), 'ordered-move'),
       ]);
-      expect(writeOrder).toEqual(['move', 'add', 'move']);
+      expect(writes).toEqual(expectedWrites);
     } finally {
       release?.();
     }
