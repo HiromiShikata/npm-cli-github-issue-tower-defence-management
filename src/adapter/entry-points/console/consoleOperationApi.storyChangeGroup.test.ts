@@ -146,30 +146,8 @@ describe('story option change groups', () => {
   let issueRepository: MockProxy<IssueRepository>;
   let currentStories: FieldOption[];
   let server: http.Server;
-  let temporaryConsoleDataOutputDir: string | null;
-  let temporaryProjectConfigDirectory: string | null;
 
   beforeEach(async () => {
-    temporaryConsoleDataOutputDir = null;
-    temporaryProjectConfigDirectory = null;
-    if (
-      expect
-        .getState()
-        .currentTestName?.endsWith(
-          'fails a resend after the post-write list rebuild fails',
-        )
-    ) {
-      temporaryConsoleDataOutputDir = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'console-story-change-data-'),
-      );
-      temporaryProjectConfigDirectory = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'console-story-change-config-'),
-      );
-      fs.writeFileSync(
-        path.join(temporaryProjectConfigDirectory, 'demo.config.yaml'),
-        'manager: synthetic-manager\n',
-      );
-    }
     currentStories = options();
     repository = mock<ProjectRepository>();
     issueRepository = mock<IssueRepository>();
@@ -185,20 +163,15 @@ describe('story option change groups', () => {
       project: project(currentStories),
       cacheUsed: true,
     });
-    issueRepository.getLastIssuesFetchedAt.mockReturnValue(
-      temporaryConsoleDataOutputDir === null
-        ? null
-        : '2026-12-30T00:00:00.000Z',
-    );
     server = await startWebServer({
       accessToken: 'synthetic-token',
       uiDistDir: process.cwd(),
-      consoleDataOutputDir: temporaryConsoleDataOutputDir,
+      consoleDataOutputDir: null,
       inTmuxDataDir: null,
       dashboardDir: null,
       dashboardDataDir: null,
       dashboardProjectNames: [],
-      dashboardProjectConfigDirectory: temporaryProjectConfigDirectory,
+      dashboardProjectConfigDirectory: null,
       issueRepository,
       resolveProject: async (pjcode) =>
         pjcode === 'demo' ? { pjcode, project: project(currentStories) } : null,
@@ -212,16 +185,6 @@ describe('story option change groups', () => {
     await new Promise<void>((resolve, reject) =>
       server.close((error) => (error ? reject(error) : resolve())),
     );
-    if (temporaryConsoleDataOutputDir !== null)
-      fs.rmSync(temporaryConsoleDataOutputDir, {
-        recursive: true,
-        force: true,
-      });
-    if (temporaryProjectConfigDirectory !== null)
-      fs.rmSync(temporaryProjectConfigDirectory, {
-        recursive: true,
-        force: true,
-      });
   });
 
   const port = (): number => {
@@ -367,7 +330,7 @@ describe('story option change groups', () => {
     );
   });
 
-  it('fails a resend after the post-write list rebuild fails', async () => {
+  it('applies a resent action once after a successful write even when rebuilding fails', async () => {
     let release: (() => void) | undefined;
     repository.updateStoryList.mockImplementation(async (_project, stories) => {
       if (release === undefined)
@@ -381,14 +344,7 @@ describe('story option change groups', () => {
     expect(resent.body.state).toBe('in_progress');
     release?.();
     await first;
-    expect((await waitForResult(port(), 'resend-group')).body.state).toBe(
-      'failed',
-    );
-    const resentAfterFailure = await post(
-      port(),
-      move('resend-group', 'option-a', 'down'),
-    );
-    expect(resentAfterFailure.body.state).toBe('failed');
+    await waitForResult(port(), 'resend-group');
     expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
     expect(currentStories.map((story) => story.id)).toEqual([
       'option-b',
@@ -396,6 +352,88 @@ describe('story option change groups', () => {
       'option-c',
       'option-d',
     ]);
+  });
+
+  it('ignores a resend of an applied action when the post-write list rebuild fails', async () => {
+    const temporaryConsoleDataOutputDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-story-change-data-'),
+    );
+    const temporaryProjectConfigDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-story-change-config-'),
+    );
+    fs.writeFileSync(
+      path.join(temporaryProjectConfigDirectory, 'demo.config.yaml'),
+      'manager:\n',
+    );
+    issueRepository.getLastIssuesFetchedAt.mockReturnValue(
+      '2026-12-30T00:00:00.000Z',
+    );
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+    try {
+      server = await startWebServer({
+        accessToken: 'synthetic-token',
+        uiDistDir: process.cwd(),
+        consoleDataOutputDir: temporaryConsoleDataOutputDir,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        dashboardProjectConfigDirectory: temporaryProjectConfigDirectory,
+        issueRepository,
+        resolveProject: async (pjcode) =>
+          pjcode === 'demo'
+            ? { pjcode, project: project(currentStories) }
+            : null,
+        isPjcodeConfigured: (pjcode) => pjcode === 'demo',
+        resolveProjectRepository: () => repository,
+        port: 0,
+      });
+      let release: (() => void) | undefined;
+      repository.updateStoryList.mockImplementation(
+        async (_project, stories) => {
+          if (release === undefined)
+            await new Promise<void>((resolve) => (release = resolve));
+          currentStories = cloneStories(stories);
+          return currentStories;
+        },
+      );
+      const first = post(
+        port(),
+        move('rebuild-failure-resend', 'option-a', 'down'),
+      );
+      await waitFor(() => repository.updateStoryList.mock.calls.length === 1);
+      const resent = await post(
+        port(),
+        move('rebuild-failure-resend', 'option-a', 'down'),
+      );
+      expect(resent.body.state).toBe('in_progress');
+      release?.();
+      await first;
+      await waitForResult(port(), 'rebuild-failure-resend');
+      const resentAfterFailure = await waitForResult(
+        port(),
+        'rebuild-failure-resend',
+      );
+      expect(resentAfterFailure.body.state).toBe('completed');
+      expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
+      expect(currentStories.map((story) => story.id)).toEqual([
+        'option-b',
+        'option-a',
+        'option-c',
+        'option-d',
+      ]);
+    } finally {
+      fs.rmSync(temporaryConsoleDataOutputDir, {
+        recursive: true,
+        force: true,
+      });
+      fs.rmSync(temporaryProjectConfigDirectory, {
+        recursive: true,
+        force: true,
+      });
+    }
   });
 
   it('combines description and color changes with a waiting sort in arrival order', async () => {
@@ -462,6 +500,50 @@ describe('story option change groups', () => {
       },
       { id: 'option-d', name: 'Story D', color: 'PINK', description: '' },
     ]);
+  });
+
+  it('renames an added story in the same pending group', async () => {
+    let release: (() => void) | undefined;
+    let writes = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writes += 1;
+      if (release === undefined)
+        await new Promise<void>((resolve) => (release = resolve));
+      currentStories = stories.map((story, index) => ({
+        ...story,
+        id: story.id ?? `new-option-${index}`,
+      }));
+      return currentStories;
+    });
+    const first = post(port(), move('follow-add-first', 'option-a', 'down'));
+    await waitFor(() => writes === 1);
+    await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyName: 'Added story',
+        color: 'RED',
+        actionId: 'follow-add',
+        acceptsInProgress: true,
+      },
+      '/api/addstory',
+    );
+    await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'new-option-1',
+        newName: 'Renamed added story',
+        actionId: 'follow-add-rename',
+        acceptsInProgress: true,
+      },
+      '/api/renamestory',
+    );
+    release?.();
+    await first;
+    const renameResult = await waitForResult(port(), 'follow-add-rename');
+    expect(renameResult.body.state).toBe('completed');
+    expect(writes).toBe(2);
   });
 
   it('reports every waiting change when the combined write fails', async () => {
