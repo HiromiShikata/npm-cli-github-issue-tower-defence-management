@@ -641,12 +641,14 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
     await storyRow.getByRole('menuitem', { name: 'Change color' }).click();
     const storyColorResponsePromise = page.waitForResponse(
       (response) =>
-        response.url().endsWith('/api/storycolor') &&
-        response.status() === 200,
+        response.url().endsWith('/api/storycolor') && response.status() === 200,
     );
-    await page.getByRole('dialog', {
-      name: 'Change color for Production scale story 1',
-    }).getByRole('button', { name: 'RED' }).click();
+    await page
+      .getByRole('dialog', {
+        name: 'Change color for Production scale story 1',
+      })
+      .getByRole('button', { name: 'RED' })
+      .click();
     const storyColorResponse = await storyColorResponsePromise;
     expect(storyColorResponse.status()).toBe(200);
     expect(storyColorResponse.ok()).toBe(true);

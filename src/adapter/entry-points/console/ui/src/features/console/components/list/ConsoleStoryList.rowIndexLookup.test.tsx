@@ -148,11 +148,13 @@ describe('ConsoleStoryList row index lookup', () => {
     }
 
     expect(onReorderStory.mock.calls).toEqual(
-      visibleStories.slice(0, -1).map((story, index) => [
-        story.storyOptionId,
-        'down',
-        visibleStories[index + 1]?.storyOptionId,
-      ]),
+      visibleStories
+        .slice(0, -1)
+        .map((story, index) => [
+          story.storyOptionId,
+          'down',
+          visibleStories[index + 1]?.storyOptionId,
+        ]),
     );
   });
 });
