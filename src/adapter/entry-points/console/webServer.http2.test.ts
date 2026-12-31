@@ -668,7 +668,10 @@ describe('console HTTPS protocol negotiation', () => {
       await Promise.race([
         stopWebServer(server),
         new Promise<never>((_, reject) => {
-          timer = setTimeout(() => reject(new Error('stop exceeded timeout')), 2200);
+          timer = setTimeout(
+            () => reject(new Error('stop exceeded timeout')),
+            2200,
+          );
         }),
       ]);
       expect(['error', 'closed']).toContain(await outcome);
