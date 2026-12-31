@@ -172,8 +172,9 @@ export const consoleV2ProjectItemDetailDtoOf = (
   options: { issueOperationsEnabled?: boolean } = {},
 ) => ({
   ...detail,
-  issueOperationsEnabled:
-    options.issueOperationsEnabled ?? detail.issueOperationsEnabled ?? false,
+  ...(options.issueOperationsEnabled === undefined
+    ? {}
+    : { issueOperationsEnabled: options.issueOperationsEnabled }),
   pullRequest:
     detail.pullRequest === null
       ? null

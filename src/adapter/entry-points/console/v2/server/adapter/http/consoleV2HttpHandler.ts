@@ -186,16 +186,6 @@ export const createConsoleV2HttpHandler =
           request.headers['idempotency-key'] ?? null,
         );
         if (operation === null) return consoleV2Error('invalidOperation', 400);
-        if (
-          dependencies.issueOperationsEnabled !== true &&
-          (operation.kind === 'IssueRename' ||
-            operation.kind === 'IssueBodyUpdate' ||
-            operation.kind === 'IssueCommentBodyUpdate')
-        )
-          return consoleV2Json(501, {
-            kind: 'unsupportedKind',
-            operationKind: operation.kind,
-          });
         try {
           const apply = dependencies.operationApply;
           const result = await runWithoutRateLimitWait(() =>
