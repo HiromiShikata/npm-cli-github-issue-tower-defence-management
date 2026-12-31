@@ -2,7 +2,6 @@ import { execFileSync } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
-import * as https from 'https';
 import * as net from 'net';
 import * as os from 'os';
 import * as path from 'path';
@@ -281,27 +280,43 @@ describe('webServer HTTPS startup certificate renewal', () => {
     const acmeDataDirectory = path.join(tmpDir, 'acme');
     const port = await reservePort();
     const httpsPort = await reservePort();
-    let deferredHttpsListen: (() => void) | undefined;
+    let deferredHttpsListenCallback: (() => void) | undefined;
+    let httpServer: http.Server | undefined;
     let stopPromise: Promise<void> | undefined;
+    let resolveHttpsListenInterception: (() => void) | undefined;
+    const httpsListenInterception = new Promise<void>((resolve) => {
+      resolveHttpsListenInterception = resolve;
+    });
+    const originalListen: net.Server['listen'] = Reflect.get(
+      net.Server.prototype,
+      'listen',
+    );
+    const captureHttpServer = (server: http.Server): void => {
+      httpServer = server;
+    };
     const listenSpy = jest
       .spyOn(net.Server.prototype, 'listen')
       .mockImplementation(function (
         this: http.Server,
         ...args: Parameters<net.Server['listen']>
       ) {
-        if (this instanceof http.Server && !(this instanceof https.Server))
-          stopPromise = stopWebServer(this);
         const listenCallback = listenCallbackOf(args.at(-1));
-        if (this instanceof https.Server && listenCallback !== undefined) {
+        if (this instanceof http.Server && !(this instanceof tls.Server)) {
+          captureHttpServer(this);
+        }
+        if (this instanceof tls.Server && listenCallback !== undefined) {
           const deferredListenCallback = listenCallback;
-          args[args.length - 1] = () => {
-            deferredHttpsListen = deferredListenCallback;
-          };
-          const result = net.Server.prototype.listen.bind(this)(...args);
-          setImmediate(deferredListenCallback);
+          deferredHttpsListenCallback = deferredListenCallback;
+          args[args.length - 1] = () => undefined;
+          const result = originalListen.apply(this, args);
+          resolveHttpsListenInterception?.();
+          if (httpServer === undefined) {
+            throw new Error('HTTP server was not intercepted before HTTPS');
+          }
+          stopPromise = stopWebServer(httpServer);
           return result;
         }
-        return net.Server.prototype.listen.bind(this)(...args);
+        return originalListen.apply(this, args);
       });
     const runLegoCommand = jest.fn(async (): Promise<LegoResult> => {
       writeCertificateFiles(acmeDataDirectory, obtainedCertificate);
@@ -311,12 +326,15 @@ describe('webServer HTTPS startup certificate renewal', () => {
       startOptions(acmeDataDirectory, port, httpsPort, runLegoCommand),
     );
     try {
-      await serverPromise;
+      await httpsListenInterception;
+      expect(deferredHttpsListenCallback).toBeDefined();
       expect(stopPromise).toBeDefined();
+      deferredHttpsListenCallback?.();
+      await serverPromise;
       await stopPromise;
       await expectHttpsToFail(httpsPort, obtainedCertificate);
     } finally {
-      deferredHttpsListen?.();
+      deferredHttpsListenCallback?.();
       await serverPromise.catch(() => undefined);
       listenSpy.mockRestore();
       fs.rmSync(tmpDir, { recursive: true, force: true });
