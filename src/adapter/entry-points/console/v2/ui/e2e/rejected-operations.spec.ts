@@ -235,13 +235,13 @@ test('manages rejected operations through the dialog online and offline', async 
   const dialogUrl = page.url();
   const dialogTab = await page
     .locator('nav[aria-label="Console tabs"]')
-    .innerText();
+    .textContent();
   await dialog
     .getByRole('button', { name: 'Close rejected operations', exact: true })
     .click();
   await expect(page).toHaveURL(dialogUrl);
   await expect(page.locator('nav[aria-label="Console tabs"]')).toHaveText(
-    dialogTab,
+    dialogTab ?? '',
   );
 
   await page.reload();
