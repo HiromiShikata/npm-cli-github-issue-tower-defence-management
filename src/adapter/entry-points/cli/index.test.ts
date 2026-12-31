@@ -5383,6 +5383,50 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       },
     );
 
+    it('logs an error and does not warn when a previous token list entry expires more than 7 days ahead', async () => {
+      jest.useFakeTimers().setSystemTime(new Date('2026-11-29T00:00:00.000Z'));
+      const listClampWarning =
+        'previousConsoleAccessTokenExpiresAt is more than 7 days ahead of startup and was shortened to 7 days after startup.';
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      const consoleWarnSpy = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => {});
+
+      try {
+        writeConfig({
+          ...defaultConfig,
+          consoleAccessToken: 'config-token',
+          previousConsoleAccessTokens: [
+            {
+              token: 'previous-list-config-token',
+              expiresAt: new Date(
+                Date.now() + 8 * 24 * 60 * 60 * 1000,
+              ).toISOString(),
+            },
+          ],
+        });
+
+        await program.parseAsync([
+          'node',
+          'test',
+          'serveWeb',
+          '--configFilePath',
+          configFilePath,
+          '--dashboardProjectNames',
+          'acme',
+        ]);
+
+        expect(consoleErrorSpy).toHaveBeenCalledWith(listClampWarning);
+        expect(consoleWarnSpy).not.toHaveBeenCalledWith(listClampWarning);
+      } finally {
+        consoleWarnSpy.mockRestore();
+        consoleErrorSpy.mockRestore();
+        jest.useRealTimers();
+      }
+    });
+
     it('should treat a repository owned by the configured project as configured when consoleProjects is omitted', async () => {
       writeConfig({ ...defaultConfig, consoleAccessToken: 'config-token' });
 

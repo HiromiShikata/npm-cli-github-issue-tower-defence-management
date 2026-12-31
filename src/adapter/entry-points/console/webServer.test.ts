@@ -509,6 +509,52 @@ describe('webServer pure helpers', () => {
 
     it.each([
       {
+        name: 'a revoked current token with a replaced header token',
+        headerToken: previousToken,
+        cookieToken: null,
+        revokedConsoleAccessTokenSha256: [sha256Hex(currentToken)],
+      },
+      {
+        name: 'a revoked current token with a replaced cookie token',
+        headerToken: undefined,
+        cookieToken: previousToken,
+        revokedConsoleAccessTokenSha256: [sha256Hex(currentToken)],
+      },
+      {
+        name: 'a revoked replaced token',
+        headerToken: previousToken,
+        cookieToken: null,
+        revokedConsoleAccessTokenSha256: [sha256Hex(previousToken)],
+      },
+    ])(
+      'rejects $name',
+      ({ headerToken, cookieToken, revokedConsoleAccessTokenSha256 }) => {
+        expect(
+          authorizeConsoleRequest({
+            accessToken: currentToken,
+            previousAccessToken: null,
+            secure: true,
+            now,
+            queryToken: null,
+            headerToken,
+            cookieToken,
+            consoleAccessTokenReplacementRecord: {
+              currentTokenSha256: sha256Hex(currentToken),
+              replacedTokens: [
+                {
+                  tokenSha256: sha256Hex(previousToken),
+                  replacedAt: new Date(now.getTime() - 1),
+                },
+              ],
+            },
+            revokedConsoleAccessTokenSha256,
+          }),
+        ).toEqual({ outcome: 'rejected' });
+      },
+    );
+
+    it.each([
+      {
         name: 'current token',
         token: currentToken,
         previousAccessToken: null,
