@@ -1,14 +1,9 @@
-import {
-  existsSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createFileRateLimitWriteQueue } from '../../repositories/issue/rateLimitWriteQueue';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import { readConsoleActionRecords } from './consoleActionResultStore';
 import { createConsolePressedOperationQueue } from './consolePressedOperationQueue';
 
 const first = { actionId: 'earlier', acceptsInProgress: true };
@@ -29,17 +24,8 @@ describe('pressed operation predecessor evidence', () => {
   });
   afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
-  const readStoredActionRecord = (actionId: string) => {
-    const path = join(directory, '.console-action-results.json');
-    if (!existsSync(path)) return null;
-    // The fixture is written by this test in the expected record format.
-    // eslint-disable-next-line @typescript-eslint/no-unsafe-assignment
-    const records: Record<
-      string,
-      { body: Record<string, unknown>; recordedAtMs: number }
-    > = JSON.parse(readFileSync(path, 'utf8'));
-    return records[actionId] ?? null;
-  };
+  const readStoredActionRecord = (actionId: string) =>
+    readConsoleActionRecords(directory, now.getTime())[actionId] ?? null;
   const storedRecordReader = { readStoredActionRecord };
 
   it.each([
