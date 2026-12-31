@@ -13105,6 +13105,36 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(result?.isPassedAllCiJob).toBe(false);
     });
 
+    it('does not pass a pull request from a disk-cached empty context list when the combined status is rate-limited', async () => {
+      mockFetchRoutes({
+        slimPullRequest: () => buildSlimPullRequestResponse(),
+        checkRuns: () => ({ total_count: 0, check_runs: [] }),
+        combinedStatus: () =>
+          new Response(
+            JSON.stringify({ message: 'secondary rate limit exceeded' }),
+            {
+              status: 403,
+              headers: { 'x-ratelimit-remaining': '0' },
+            },
+          ),
+      });
+
+      const { repository, localStorageCacheRepository } =
+        createApiV3CheerioRestIssueRepository();
+      localStorageCacheRepository.getSingle.mockResolvedValue({
+        etag: null,
+        combinedStatusEtag: null,
+        contexts: [],
+        fetchedAt: '2026-09-05T06:00:00.000Z',
+      });
+
+      const result = await repository.getOpenPullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/31',
+      );
+
+      expect(result?.isPassedAllCiJob).toBe(false);
+    });
+
     it('makes only one check-runs HTTP call for two getOpenPullRequest calls with the same commit SHA', async () => {
       const fetchSpy = mockFetchRoutes({
         slimPullRequest: () => buildSlimPullRequestResponse(),

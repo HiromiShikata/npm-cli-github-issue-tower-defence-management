@@ -3879,13 +3879,15 @@ export class ApiV3CheerioRestIssueRepository
           console.warn(
             `Rate limited fetching CI context page ${page} for ${owner}/${repo}@${commitSha}; returning cached state from ${ageSeconds}s ago`,
           );
+          const cachedStateUnreadable =
+            diskCache.unreadable === true || diskCache.contexts.length === 0;
           this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
             contexts: diskCache.contexts,
-            unreadable: diskCache.unreadable,
+            unreadable: cachedStateUnreadable,
           });
           return {
             contexts: diskCache.contexts,
-            unreadable: diskCache.unreadable === true,
+            unreadable: cachedStateUnreadable,
           };
         }
         const formatted = await this.formatGitHubErrorWithStatus(pageResponse);
@@ -3963,13 +3965,15 @@ export class ApiV3CheerioRestIssueRepository
         console.warn(
           `Rate limited fetching combined status for ${owner}/${repo}@${commitSha}; returning cached state from ${ageSeconds}s ago`,
         );
+        const cachedStateUnreadable =
+          diskCache.unreadable === true || diskCache.contexts.length === 0;
         this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
           contexts: diskCache.contexts,
-          unreadable: diskCache.unreadable,
+          unreadable: cachedStateUnreadable,
         });
         return {
           contexts: diskCache.contexts,
-          unreadable: diskCache.unreadable === true,
+          unreadable: cachedStateUnreadable,
         };
       }
       const formatted = await this.formatGitHubErrorWithStatus(
