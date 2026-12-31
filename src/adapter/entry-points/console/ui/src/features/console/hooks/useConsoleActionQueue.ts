@@ -765,9 +765,10 @@ export const useConsoleActionQueue = (
         })
         .catch((cause: unknown) => {
           releaseReloadHoldFor(action);
-          releasePersistedConsoleActions(
-            offlinePayloads.map((payload) => String(payload.id)),
-          );
+          releasePersistedConsoleActions([
+            ...offlinePayloads.map((payload) => String(payload.id)),
+            ...(action.persistedSubmitIds ?? []),
+          ]);
           if (cause instanceof ConsoleOperationTimeoutError) {
             syncPersistedSubmits();
             action.onUncommitted?.({ status: 'held_offline' });
@@ -1052,9 +1053,6 @@ export const useConsoleActionQueue = (
               });
               return;
             }
-            releasePersistedConsoleActions(
-              persisted.map((submit) => submit.id),
-            );
             releaseReloadHoldFor(entryAction);
             const directEntryAction: ConsoleQueuedAction = {
               ...action,
