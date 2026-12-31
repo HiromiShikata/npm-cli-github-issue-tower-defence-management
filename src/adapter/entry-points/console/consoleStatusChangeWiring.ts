@@ -93,6 +93,17 @@ export const createConsoleStatusChangeWiring = (
       options.consoleProjectRepositories ?? null,
     )(reference.owner, reference.repo);
   };
+  const resolveUrlOfItemId = async (itemId: string): Promise<string | null> => {
+    for (const pjcode of options.dashboardProjectNames) {
+      const project = await projectFor(pjcode);
+      const cache = cacheFor(pjcode);
+      if (project === null || cache === null) continue;
+      const cached = await cache.read(project.id);
+      const issue = cached?.issues.find((item) => item.itemId === itemId);
+      if (issue !== undefined) return issue.url;
+    }
+    return null;
+  };
   const readTimes = new WeakMap<Issue, number>();
   const readIssue = async (
     pjcode: string,
@@ -213,6 +224,7 @@ export const createConsoleStatusChangeWiring = (
   });
   const processor = createConsoleStatusChangeProcessor({
     resolvePjcodeOfUrl,
+    resolveUrlOfItemId,
     readIssue,
     writeIssue,
     rewriteLists: rewriteQueue.rewrite,

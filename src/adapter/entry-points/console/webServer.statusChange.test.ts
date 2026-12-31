@@ -185,22 +185,56 @@ describe('web server status change endpoint', () => {
     });
     try {
       await expect(
-        request(server, 'POST', '/api/statuschange', { itemIds: ['item-1', 'item-2'] }, 'auth-value'),
-      ).resolves.toEqual({ statusCode: 202, body: JSON.stringify({ accepted: 2 }) });
+        request(
+          server,
+          'POST',
+          '/api/statuschange',
+          { itemIds: ['item-1', 'item-2'] },
+          'auth-value',
+        ),
+      ).resolves.toEqual({
+        statusCode: 202,
+        body: JSON.stringify({ accepted: 2 }),
+      });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(submitItemIds).toHaveBeenCalledWith(['item-1', 'item-2'], 'api');
       expect(submit).not.toHaveBeenCalled();
       await expect(
-        request(server, 'POST', '/api/statuschange', { urls: ['url'], itemIds: ['id'] }, 'auth-value'),
-      ).resolves.toEqual({ statusCode: 202, body: JSON.stringify({ accepted: 2 }) });
+        request(
+          server,
+          'POST',
+          '/api/statuschange',
+          { urls: ['url'], itemIds: ['id'] },
+          'auth-value',
+        ),
+      ).resolves.toEqual({
+        statusCode: 202,
+        body: JSON.stringify({ accepted: 2 }),
+      });
       await new Promise((resolve) => setTimeout(resolve, 0));
       expect(submit).toHaveBeenCalledWith(['url'], 'api');
       expect(submitItemIds).toHaveBeenCalledWith(['id'], 'api');
       expect(
-        (await request(server, 'POST', '/api/statuschange', { itemIds: [1] }, 'auth-value')).body,
-      ).toBe('invalid status change body');
+        (
+          await request(
+            server,
+            'POST',
+            '/api/statuschange',
+            { itemIds: [1] },
+            'auth-value',
+          )
+        ).body,
+      ).toBe(JSON.stringify({ error: 'invalid status change body' }));
       expect(
-        (await request(server, 'POST', '/api/statuschange', { itemIds: [1] }, 'auth-value')).statusCode,
+        (
+          await request(
+            server,
+            'POST',
+            '/api/statuschange',
+            { itemIds: [1] },
+            'auth-value',
+          )
+        ).statusCode,
       ).toBe(400);
     } finally {
       if (server.listening) await stopWebServer(server);

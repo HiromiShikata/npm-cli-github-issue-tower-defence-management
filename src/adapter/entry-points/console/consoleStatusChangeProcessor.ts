@@ -4,6 +4,7 @@ import type { ConsoleGithubRateLimitPause } from './consoleGithubRateLimitPause'
 export type ConsoleStatusChangeTrigger = 'api' | 'watch';
 export type ConsoleStatusChangeProcessorDeps = {
   resolvePjcodeOfUrl: (url: string) => Promise<string | null>;
+  resolveUrlOfItemId: (itemId: string) => Promise<string | null>;
   readIssue: (
     pjcode: string,
     url: string,
@@ -106,21 +107,52 @@ export const createConsoleStatusChangeProcessor = (
       if (pending.get(url) === entry) pending.delete(url);
     }
   };
+  const submit = async (
+    urls: string[],
+    trigger: ConsoleStatusChangeTrigger,
+  ): Promise<boolean> => {
+    const results = await Promise.all(
+      urls.map(async (url) => {
+        try {
+          return await process(url, trigger);
+        } catch {
+          return false;
+        }
+      }),
+    );
+    return results.every(Boolean);
+  };
   return {
-    submit: async (
-      urls: string[],
+    submit,
+    submitItemIds: async (
+      itemIds: string[],
       trigger: ConsoleStatusChangeTrigger,
     ): Promise<boolean> => {
-      const results = await Promise.all(
-        urls.map(async (url) => {
-          try {
-            return await process(url, trigger);
-          } catch {
-            return false;
+      const urls: string[] = [];
+      let succeeded = true;
+      for (const itemId of itemIds) {
+        try {
+          const url = await deps.resolveUrlOfItemId(itemId);
+          if (url === null) {
+            deps.log(`status change dropped: uncached itemId ${itemId}`);
+          } else {
+            urls.push(url);
           }
-        }),
-      );
-      return results.every(Boolean);
+        } catch (error) {
+          succeeded = false;
+          const message =
+            error instanceof Error
+              ? error.message.replace(
+                  /token\s*[=:]\s*\S+/gi,
+                  'token=[redacted]',
+                )
+              : 'unknown error';
+          deps.log(
+            `status change dropped: itemId resolver failed ${itemId} ${message}`,
+          );
+        }
+      }
+      return (await submit(urls, trigger)) && succeeded;
     },
   };
 };
