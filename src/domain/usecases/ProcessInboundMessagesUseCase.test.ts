@@ -1064,7 +1064,10 @@ describe('ProcessInboundMessagesUseCase', () => {
           category: expectedCategory,
         },
       ]);
-      expect([...fakes.processed]).toEqual(['gmail:m1']);
+      expect([...fakes.processed]).toEqual([
+        'inbound-body-commented:gmail:m1:https://github.com/o/r/issues/1',
+        'gmail:m1',
+      ]);
     },
   );
 
@@ -1162,7 +1165,11 @@ describe('ProcessInboundMessagesUseCase', () => {
         },
       ]),
     );
-    expect([...fakes.processed]).toEqual(['gmail:m1']);
+    expect([...fakes.processed]).toEqual([
+      'inbound-body-commented:gmail:m1:https://github.com/o/r/issues/1',
+      'inbound-body-commented:gmail:m1:https://github.com/o/r/issues/1001',
+      'gmail:m1',
+    ]);
   });
 
   it('routes an inbound reply to both in-window sent-record tasks, not a later quote', async () => {
@@ -1678,7 +1685,10 @@ describe('ProcessInboundMessagesUseCase', () => {
         createdTask: false,
       },
     ]);
-    expect([...fakes.processed]).toEqual(['gmail:m1']);
+    expect([...fakes.processed]).toEqual([
+      'inbound-body-commented:gmail:m1:https://github.com/o/r/issues/1',
+      'gmail:m1',
+    ]);
   });
 
   it('sends unmatched messages to one triage call and acts on the judgement', async () => {
@@ -1724,7 +1734,13 @@ describe('ProcessInboundMessagesUseCase', () => {
       },
       { messageKey: 'gmail:m2', outcome: 'ignored' },
     ]);
-    expect([...fakes.processed].sort()).toEqual(['gmail:m1', 'gmail:m2']);
+    expect([...fakes.processed].sort()).toEqual(
+      [
+        'gmail:m1',
+        'gmail:m2',
+        'inbound-body-commented:gmail:m1:https://github.com/o/r/issues/2',
+      ].sort(),
+    );
   });
 
   it('AC1 excludes free-text candidates for a Gmail delivery-failure notice', async () => {

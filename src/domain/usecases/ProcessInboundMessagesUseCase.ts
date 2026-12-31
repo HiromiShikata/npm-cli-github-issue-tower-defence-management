@@ -1243,7 +1243,13 @@ export class ProcessInboundMessagesUseCase {
               onGithubWritten,
             );
             outcomes.push({ messageKey, ...body });
-            if (body.outcome === 'rateLimited') continue;
+            if (
+              body.outcome === 'failed' ||
+              body.outcome === 'rateLimited' ||
+              body.outcome === 'searchRateLimited' ||
+              body.outcome === 'unjudged'
+            )
+              continue;
             if ('issueUrl' in body && message.conversationId !== '')
               calendarDeclineTaskUrlByConversationId.set(
                 message.conversationId,

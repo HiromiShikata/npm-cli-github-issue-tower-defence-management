@@ -7,6 +7,8 @@ type InboundOutcomeRecorderOfFilesFunction =
   typeof import('./inboundOperations').inboundOutcomeRecorderOfFiles;
 type PersistInboundIngestRecordsFunction =
   typeof import('./inboundOperations').persistInboundIngestRecords;
+type ReadInboundOperationsConfigFunction =
+  typeof import('./inboundOperations').readInboundOperationsConfig;
 
 const mockIngestInboundMessages = jest.fn<
   ReturnType<IngestInboundMessagesFunction>,
@@ -19,6 +21,10 @@ const mockInboundOutcomeRecorderOfFiles = jest.fn<
 const mockPersistInboundIngestRecords = jest.fn<
   ReturnType<PersistInboundIngestRecordsFunction>,
   Parameters<PersistInboundIngestRecordsFunction>
+>();
+const mockReadInboundOperationsConfig = jest.fn<
+  ReturnType<ReadInboundOperationsConfigFunction>,
+  Parameters<ReadInboundOperationsConfigFunction>
 >();
 
 jest.mock('./ingestInboundMessages', () => ({
@@ -42,9 +48,17 @@ jest.mock('./inboundOperations', () => ({
     ...args: Parameters<PersistInboundIngestRecordsFunction>
   ): ReturnType<PersistInboundIngestRecordsFunction> =>
     mockPersistInboundIngestRecords(...args),
+  readInboundOperationsConfig: (
+    ...args: Parameters<ReadInboundOperationsConfigFunction>
+  ): ReturnType<ReadInboundOperationsConfigFunction> =>
+    mockReadInboundOperationsConfig(...args),
+  readInboundOwnMailboxDomains: () => [],
 }));
 jest.mock('../../repositories/NodeLocalCommandRunner', () => ({
   NodeLocalCommandRunner: jest.fn(),
+}));
+jest.mock('./inboundTriageTokenListJsonPath', () => ({
+  inboundTriageTokenListJsonPathOf: () => '/tmp/tokens.json',
 }));
 
 describe('ingestInboundMessages CLI command', () => {
@@ -69,6 +83,52 @@ describe('ingestInboundMessages CLI command', () => {
   beforeEach(() => {
     jest.clearAllMocks();
     process.exitCode = undefined;
+    mockReadInboundOperationsConfig.mockReturnValue({
+      operations: {
+        stateDirectoryPath: '/tmp/state',
+        opusCheck: {
+          model: 'model',
+          rulesFilePath: '/tmp/rules',
+        },
+        slack: null,
+        projects: [
+          {
+            projectCode: 'example',
+            projectUrl: 'https://github.com/example-owner/example-project',
+          },
+        ],
+      },
+      ingest: {
+        stateFilePath: '/tmp/processed.json',
+        triageModel: 'model',
+        counterpartyKeyRules: {
+          serviceDomains: [],
+          notificationPlatformDomains: [],
+          portalRelayDomains: [],
+          dealNumberSubjectPatterns: [],
+          dealNumberTextPattern: null,
+          dealCodePattern: null,
+          platformRoomNoticeSubjectPattern: null,
+          platformRoomIdTextPattern: null,
+          platformRoomIdBodyPattern: null,
+        },
+        projects: [
+          {
+            projectCode: 'example',
+            taskRepository: 'example-owner/example-tasks',
+            projectUrl: 'https://github.com/orgs/example/projects/1',
+            criteriaFilePath: '/tmp/criteria',
+            skipLabelIds: [],
+            newTaskLabelNames: [],
+            newTaskLabelRules: [],
+          },
+        ],
+      },
+      ownerSenderIds: [],
+      ownerReplyTaskBodyNote: null,
+      interimReplyDueCommentTemplate: null,
+      interimReplyLive: false,
+    });
     mockInboundOutcomeRecorderOfFiles.mockImplementation(
       (recorderOptions: { nowIso: string }) => {
         recorderNowIso = recorderOptions.nowIso;
