@@ -18,11 +18,6 @@ export const writeStderrLineSynchronously = (line: string): void => {
   writeSync(2, `${line}\n`);
 };
 
-/**
- * A closed reader of the CLI's own standard streams (EPIPE) is an ordinary
- * end of the reader, not a CLI defect: it exits 1 without an error report.
- * Any other error on those streams keeps going to onUnexpectedStreamError.
- */
 export const installStandardStreamErrorGuards = (
   options: StandardStreamErrorGuardOptions,
 ): void => {

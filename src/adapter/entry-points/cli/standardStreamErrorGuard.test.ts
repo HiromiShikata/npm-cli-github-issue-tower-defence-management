@@ -109,6 +109,27 @@ describe('installStandardStreamErrorGuards', () => {
     expect(() => stdout.emit('error', errorWithCode('EPIPE'))).not.toThrow();
     expect(exit).toHaveBeenCalledWith(1);
   });
+
+  it('rethrows a non-EPIPE error from the stderr line write without exiting', () => {
+    const stdout = new EventEmitter();
+    const stderr = new EventEmitter();
+    const exit = jest.fn();
+    const writeError = errorWithCode('EIO');
+    installStandardStreamErrorGuards({
+      stdout,
+      stderr,
+      exit,
+      writeStderrLine: () => {
+        throw writeError;
+      },
+      onUnexpectedStreamError: jest.fn(),
+    });
+
+    expect(() => stdout.emit('error', errorWithCode('EPIPE'))).toThrow(
+      writeError,
+    );
+    expect(exit).not.toHaveBeenCalled();
+  });
 });
 
 describe('stdout reader closed in a real child process', () => {
