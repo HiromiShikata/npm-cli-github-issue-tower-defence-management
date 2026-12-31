@@ -1,4 +1,5 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
+import { forwardedSmsOriginOf } from './inboundForwardedSms';
 
 export type InboundCandidateSearchTerms = {
   conversationId: string | null;
@@ -128,7 +129,8 @@ const expandedCorporateNameOf = (displayName: string): string =>
 export const senderFollowUpSearchTermsOf = (
   message: InboundMessage,
 ): string[] => {
-  if (message.channel !== 'gmail') return [];
+  if (message.channel !== 'gmail' || forwardedSmsOriginOf(message) !== null)
+    return [];
   const terms =
     message.senderAddress.trim() === '' ? [] : [message.senderAddress];
   const displayName = senderDisplayNameOf(message);

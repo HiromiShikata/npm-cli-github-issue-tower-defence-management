@@ -36,7 +36,9 @@ import {
   inboundNewTaskBodyOf,
   inboundNewTaskTitleOf,
   inboundTaskCommentBodyOf,
+  inboundTaskCommentHeaderOf,
 } from '../services/inboundMessage/inboundTaskComment';
+import { forwardedSmsOriginOf } from '../services/inboundMessage/inboundForwardedSms';
 import { newTaskLabelNamesOf } from '../services/inboundMessage/inboundNewTaskLabelNames';
 import {
   buildInboundTriagePrompt,
@@ -553,10 +555,20 @@ export class ProcessInboundMessagesUseCase {
     issueUrl: string,
     message: InboundMessage,
   ): Promise<void> {
-    await this.dependencies.taskRepository.commentOnTask(
-      issueUrl,
-      inboundTaskCommentBodyOf(message),
-    );
+    const taskText =
+      (await this.dependencies.taskRepository.findTaskTextByIssueUrl?.(
+        issueUrl,
+      )) ?? null;
+    const headerOfMessage = inboundTaskCommentHeaderOf(message);
+    const alreadyWritten =
+      taskText?.inboundWrittenComments.some((comment) =>
+        comment.startsWith(headerOfMessage),
+      ) === true;
+    if (!alreadyWritten)
+      await this.dependencies.taskRepository.commentOnTask(
+        issueUrl,
+        inboundTaskCommentBodyOf(message),
+      );
     const statusWake = this.dependencies.inboundStatusWake;
     if (statusWake === undefined) return;
     const gateAnswer = this.gateAnswerByMessage.get(message);
@@ -1902,7 +1914,8 @@ export class ProcessInboundMessagesUseCase {
       message.senderAddress.trim() !== '' &&
       !isRelayedSender &&
       !isNotificationPlatformSenderOf(message, configuredPlatformDomains) &&
-      !isOwnDomainSenderOf(message, ownDomains)
+      !isOwnDomainSenderOf(message, ownDomains) &&
+      forwardedSmsOriginOf(message) === null
     )
       groups.push(
         withMatchedKey(
@@ -2428,6 +2441,7 @@ export class ProcessInboundMessagesUseCase {
       return matchingTasks;
     };
     const senderFollowUpCandidates = async (): Promise<CandidateTask[]> => {
+      if (forwardedSmsOriginOf(message) !== null) return [];
       const taskRepository = this.dependencies.taskRepository;
       const nextActionRepository = this.dependencies.nextActionRepository;
       if (nextActionRepository?.findIssueUrlsWithNextActionSet === undefined) {
