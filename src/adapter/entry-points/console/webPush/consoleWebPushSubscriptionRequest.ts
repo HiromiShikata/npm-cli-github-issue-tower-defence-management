@@ -1,6 +1,11 @@
 import type * as http from 'node:http';
+import { finished, type Readable } from 'node:stream';
 import type { ConsoleWebPushSubscriptionStore } from './consoleWebPushSubscriptionStore';
 import { readConsoleWebPushCurrentRevision } from './consoleWebPushRevision';
+import {
+  isClientDisconnect,
+  logClientDisconnect,
+} from '../../../http/clientDisconnect';
 
 const maximumSubscriptionBodyBytes = 16_384;
 const maximumP256dhCharacters = 128;
@@ -15,7 +20,7 @@ export class ConsoleWebPushRequestBodyTooLargeError extends Error {
 }
 
 export const readConsoleWebPushSubscriptionBody = (
-  request: http.IncomingMessage,
+  request: Readable,
 ): Promise<string> =>
   new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -38,7 +43,11 @@ export const readConsoleWebPushSubscriptionBody = (
     };
     request.on('data', onData);
     request.on('end', onEnd);
-    request.on('error', reject);
+    finished(request, (error) => {
+      if (error != null) {
+        reject(error);
+      }
+    });
   });
 
 const allowedPushServiceHostnames = new Set([
@@ -95,6 +104,10 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
   } catch (error) {
     if (error instanceof ConsoleWebPushRequestBodyTooLargeError) {
       input.sendJson(input.response, 413, { error: 'request body too large' });
+      return;
+    }
+    if (isClientDisconnect(error, input.request)) {
+      logClientDisconnect(error, input.request.url);
       return;
     }
     input.sendJson(input.response, 400, { error: 'invalid JSON body' });

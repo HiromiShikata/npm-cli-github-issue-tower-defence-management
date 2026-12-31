@@ -86,6 +86,7 @@ jobs:
               consoleUncontrolledItemDetailPrefetch.spec.ts
               consoleStoryWrites.spec.ts
               consoleOfflineFirstListPaintLatency.spec.ts
+              consoleV2ItemTabParity.spec.ts
               consoleMarkdownWideTable.spec.ts
           - shard: 4
             files: >-

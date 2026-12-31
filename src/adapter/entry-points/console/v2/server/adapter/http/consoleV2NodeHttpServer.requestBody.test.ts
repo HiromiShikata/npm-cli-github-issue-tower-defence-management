@@ -1,4 +1,5 @@
 import http from 'node:http';
+import net from 'node:net';
 import type { ConsoleV2HttpRequest } from './consoleV2HttpRequest';
 import { createConsoleV2NodeHttpServer } from './consoleV2NodeHttpServer';
 
@@ -79,6 +80,68 @@ describe('console v2 node HTTP server request body limit', () => {
       expect(result.connection).toBe('close');
       expect(handle).not.toHaveBeenCalled();
     } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
+  });
+});
+
+describe('console v2 node HTTP server client disconnect while the body is read', () => {
+  it('logs a client cut mid body as a disconnect, without calling logError or the handler', async () => {
+    const handle = jest.fn((_request: ConsoleV2HttpRequest) =>
+      Promise.resolve({
+        kind: 'json' as const,
+        statusCode: 200,
+        body: { ok: true },
+      }),
+    );
+    const logError = jest.fn();
+    const consoleInfoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => undefined);
+    const server = createConsoleV2NodeHttpServer({
+      handle,
+      logError,
+      accessToken,
+      requestBodyMaxBytes,
+    });
+    await new Promise<void>((resolve) => {
+      server.listen(0, '127.0.0.1', () => resolve());
+    });
+    try {
+      const address = server.address();
+      if (address === null || typeof address === 'string') {
+        throw new Error('unexpected server address');
+      }
+      await new Promise<void>((resolve, reject) => {
+        const socket = net.createConnection(address.port, '127.0.0.1', () => {
+          socket.write(
+            [
+              `POST /v2/api/operations?k=${accessToken} HTTP/1.1`,
+              'Host: 127.0.0.1',
+              'Content-Type: application/json',
+              'Content-Length: 1000',
+              '',
+              '{"partial"',
+            ].join('\r\n'),
+          );
+          setTimeout(() => {
+            socket.destroy();
+            resolve();
+          }, 150);
+        });
+        socket.on('error', reject);
+      });
+      await new Promise((resolve) => setTimeout(resolve, 200));
+
+      expect(handle).not.toHaveBeenCalled();
+      expect(logError).not.toHaveBeenCalled();
+      expect(consoleInfoSpy).toHaveBeenCalledWith(
+        expect.stringContaining('console request: client disconnected ('),
+        `/v2/api/operations?k=${accessToken}`,
+      );
+    } finally {
+      consoleInfoSpy.mockRestore();
+      server.closeAllConnections();
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }
   });
