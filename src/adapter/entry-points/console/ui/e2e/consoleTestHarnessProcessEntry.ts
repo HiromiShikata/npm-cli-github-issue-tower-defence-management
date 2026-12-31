@@ -83,7 +83,9 @@ const handleCall = async (
   request: Extract<ConsoleE2eReorderHarnessChildRequest, { type: 'call' }>,
 ): Promise<void> => {
   if (harness === null || !isExposedMember(request.member)) {
-    throw new Error(`console E2E harness member is not exposed: ${request.member}`);
+    throw new Error(
+      `console E2E harness member is not exposed: ${request.member}`,
+    );
   }
   const value = await exposedMembers[request.member](harness, request.args);
   send({ type: 'result', id: request.id, value });

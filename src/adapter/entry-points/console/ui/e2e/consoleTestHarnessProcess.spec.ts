@@ -8,12 +8,18 @@ const TYPESCRIPT_LOADER_PATH = path.join(
   __dirname,
   'consoleTestHarnessTypeScriptLoader.js',
 );
-const PROCESS_MODULE_PATH = path.join(__dirname, 'consoleTestHarnessProcess.ts');
+const PROCESS_MODULE_PATH = path.join(
+  __dirname,
+  'consoleTestHarnessProcess.ts',
+);
 
 const isChildRunning = (pid: number): boolean => {
   try {
     const stat = fs.readFileSync(`/proc/${pid}/stat`, 'utf8');
-    const state = stat.slice(stat.lastIndexOf(')') + 2, stat.lastIndexOf(')') + 3);
+    const state = stat.slice(
+      stat.lastIndexOf(')') + 2,
+      stat.lastIndexOf(')') + 3,
+    );
     return state !== 'Z';
   } catch {
     return false;
@@ -29,7 +35,9 @@ const readStartedChildPid = (parent: ChildProcess): Promise<number> =>
       if (match?.[1] !== undefined) resolve(Number(match[1]));
     });
     parent.once('exit', (code) => {
-      reject(new Error(`parent exited with code ${code} before its child started`));
+      reject(
+        new Error(`parent exited with code ${code} before its child started`),
+      );
     });
   });
 

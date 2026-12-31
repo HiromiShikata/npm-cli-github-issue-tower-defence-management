@@ -547,21 +547,21 @@ export const runHeldWritePressScenario = async (
     ];
     presses.push({ storyName, direction });
     await harness.waitForReorderStoryWriteStart();
-    expect((await harness.reorderStoryWritesStarted())).toBe(1);
+    expect(await harness.reorderStoryWritesStarted()).toBe(1);
     pressWriteCounts.push({
-      started: (await harness.reorderStoryWritesStarted()),
-      completed: (await harness.reorderStoryWritesCompleted()),
+      started: await harness.reorderStoryWritesStarted(),
+      completed: await harness.reorderStoryWritesCompleted(),
     });
     expect(pressWriteCounts.at(-1)?.completed).toBe(0);
     for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
       measurements.push(await measurePress(page, storyName, direction, true));
       presses.push({ storyName, direction });
       pressWriteCounts.push({
-        started: (await harness.reorderStoryWritesStarted()),
-        completed: (await harness.reorderStoryWritesCompleted()),
+        started: await harness.reorderStoryWritesStarted(),
+        completed: await harness.reorderStoryWritesCompleted(),
       });
-      expect((await harness.reorderStoryWritesStarted())).toBeGreaterThan(
-        (await harness.reorderStoryWritesCompleted()),
+      expect(await harness.reorderStoryWritesStarted()).toBeGreaterThan(
+        await harness.reorderStoryWritesCompleted(),
       );
       expect(pressWriteCounts.at(-1)?.completed).toBe(0);
     }
@@ -598,12 +598,14 @@ export const runHeldWritePressScenario = async (
     const storyColorResponse = await storyColorResponsePromise;
     expect(storyColorResponse.status()).toBe(200);
     expect(storyColorResponse.ok()).toBe(true);
-    expect((await harness.reorderStoryWritesCompleted())).toBe(0);
+    expect(await harness.reorderStoryWritesCompleted()).toBe(0);
     await harness.releaseHeldReorderStoryWrites();
     await harness.waitForReorderStoryWritesCompleted(2);
-    expect((await harness.reorderStoryWritesCompleted())).toBeGreaterThanOrEqual(2);
-    expect((await harness.reorderStoryWritesCompleted())).toBe(
-      (await harness.reorderStoryWritesStarted()),
+    expect(await harness.reorderStoryWritesCompleted()).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(await harness.reorderStoryWritesCompleted()).toBe(
+      await harness.reorderStoryWritesStarted(),
     );
     const expectedOrder = [...initialOrder];
     for (const press of presses) {
@@ -620,9 +622,9 @@ export const runHeldWritePressScenario = async (
       return `prodscale${String(Number(match?.[1]) - 1).padStart(3, '0')}`;
     });
     await harness.waitForReorderStoryOrder(expectedStoryOptionIds);
-    expect((await harness.reorderStoryCalls()).at(-1)?.storyOptionIds ?? []).toEqual(
-      expectedStoryOptionIds,
-    );
+    expect(
+      (await harness.reorderStoryCalls()).at(-1)?.storyOptionIds ?? [],
+    ).toEqual(expectedStoryOptionIds);
   } finally {
     await harness.stop();
   }
@@ -651,7 +653,7 @@ export const runBlockedSyncWriteClickScenario = async ({
     }
     await harness.blockSyncWrites(0);
     await harness.waitForReorderStoryWritesCompleted(3);
-    expect((await harness.reorderStoryWritesStarted())).toBe(3);
+    expect(await harness.reorderStoryWritesStarted()).toBe(3);
   } finally {
     await harness.stop();
   }

@@ -50,10 +50,14 @@ export const startConsoleE2eReorderHarness = (
   startOptions: { entryPath?: string } = {},
 ): Promise<ConsoleE2eReorderHarness> =>
   new Promise((resolve, reject) => {
-    const child = fork(startOptions.entryPath ?? HARNESS_PROCESS_ENTRY_PATH, [], {
-      execArgv: ['--require', TYPESCRIPT_LOADER_PATH],
-      silent: true,
-    });
+    const child = fork(
+      startOptions.entryPath ?? HARNESS_PROCESS_ENTRY_PATH,
+      [],
+      {
+        execArgv: ['--require', TYPESCRIPT_LOADER_PATH],
+        silent: true,
+      },
+    );
     liveChildren.add(child);
     const exited = new Promise<void>((resolveExit) => {
       child.once('exit', () => resolveExit());
@@ -68,7 +72,9 @@ export const startConsoleE2eReorderHarness = (
     child.stdout?.on('data', (chunk: Buffer) => process.stdout.write(chunk));
     child.stderr?.on('data', (chunk: Buffer) => {
       process.stderr.write(chunk);
-      stderrTail = `${stderrTail}${chunk.toString()}`.slice(-STDERR_TAIL_LENGTH);
+      stderrTail = `${stderrTail}${chunk.toString()}`.slice(
+        -STDERR_TAIL_LENGTH,
+      );
     });
 
     const send = (request: ConsoleE2eReorderHarnessChildRequest): void => {
@@ -99,12 +105,17 @@ export const startConsoleE2eReorderHarness = (
           reorderStoryWritesCompleted: async () =>
             (await call('reorderStoryWritesCompleted', [])) as number,
           reorderStoryCalls: async () =>
-            (await call('reorderStoryCalls', [])) as ConsoleE2eReorderStoryCall[],
+            (await call(
+              'reorderStoryCalls',
+              [],
+            )) as ConsoleE2eReorderStoryCall[],
           waitForReorderStoryWriteStart: async () => {
             await call('waitForReorderStoryWriteStart', []);
           },
           waitForReorderStoryWritesCompleted: async (minimumCompleted) => {
-            await call('waitForReorderStoryWritesCompleted', [minimumCompleted]);
+            await call('waitForReorderStoryWritesCompleted', [
+              minimumCompleted,
+            ]);
           },
           waitForReorderStoryOrder: async (expectedStoryOptionIds) => {
             await call('waitForReorderStoryOrder', [expectedStoryOptionIds]);
