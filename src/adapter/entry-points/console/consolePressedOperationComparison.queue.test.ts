@@ -5,6 +5,7 @@ import { mock } from 'jest-mock-extended';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
   createFileRateLimitWriteQueue,
+  RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
   type RateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import { createLiveIssueReplayGuard } from './consoleRateLimitWriteRouting';
@@ -18,7 +19,6 @@ import type { ProjectRepository } from '../../../domain/usecases/adapter-interfa
 import {
   createConsolePressedOperationComparison,
   ConsoleReplayContinueAfterFailedCheckError,
-  ConsoleReplayRecordCommentError,
   type ConsolePressedOperationComparison,
   type ConsolePressedOperationComparisonSources,
 } from './consolePressedOperationComparison';
@@ -36,6 +36,7 @@ describe('console pressed operation queue with a comparison', () => {
   let limited: boolean;
   let dispatched: string[];
   let compared: string[];
+  let logs: string[];
   let liveIssue: Issue | undefined;
 
   beforeEach(() => {
@@ -44,6 +45,7 @@ describe('console pressed operation queue with a comparison', () => {
     limited = true;
     dispatched = [];
     compared = [];
+    logs = [];
   });
 
   afterEach(() => {
@@ -69,15 +71,17 @@ describe('console pressed operation queue with a comparison', () => {
     const queue = createFileRateLimitWriteQueue(
       join(directory, 'pressed.json'),
     );
+    const pressed = createConsolePressedOperationQueue({
+      queue,
+      now: () => now,
+      log: (line) => logs.push(line),
+      dispatch,
+      comparison,
+    });
     return {
       queue,
-      ...createConsolePressedOperationQueue({
-        queue,
-        now: () => now,
-        log: () => undefined,
-        dispatch,
-        comparison,
-      }),
+      run: (...args: Parameters<typeof pressed.run>) => pressed.run(...args),
+      resend: () => pressed.resend(),
     };
   };
 
@@ -145,81 +149,92 @@ describe('console pressed operation queue with a comparison', () => {
     });
   });
 
-  it('marks a persistent comparison read failure failed at the cap and sends later operations', async () => {
-    const comparisonRead = jest.fn<
-      Promise<boolean>,
-      [
-        Parameters<
-          NonNullable<ConsolePressedOperationComparison['shouldSend']>
-        >[0],
-      ]
-    >((operation) =>
-      operation.requestPath === '/api/renameissue'
-        ? Promise.reject(new Error('HTTP 403 Forbidden'))
-        : Promise.resolve(true),
+  it('records one cap comment for a persistent comparison read failure and sends later operations', async () => {
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueByUrl.mockRejectedValue(
+      new Error('HTTP 403 Forbidden'),
     );
-    const { run, resend, queue } = create({
-      captureSeen: async () => ({}),
-      shouldSend: comparisonRead,
+    issueRepository.createCommentByUrl.mockResolvedValue({
+      id: 1,
+      author: 'example',
+      body: '',
+      createdAt: new Date(resetAt),
     });
-    await run('/api/renameissue', {});
-    await run('/api/issuebody', {});
+    const comparison = createConsolePressedOperationComparison({
+      resolveIssueRepository: () => issueRepository,
+      resolveProject: async () => null,
+      readLiveProject: async (project) => project,
+      readMaxPreparingIssuesCount: async () => null,
+      log: () => undefined,
+    });
+    const { run, resend, queue } = create(comparison);
+    await run('/api/renameissue', {
+      issueUrl,
+      newTitle: 'B',
+      seenTitle: 'A',
+    });
+    await run('/api/issuebody', { issueUrl, body: 'later' });
     release();
 
-    for (let attempt = 0; attempt < 5; attempt += 1) await resend();
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt += 1
+    )
+      await resend();
 
-    const failedOperation = queue
-      .list()
-      .find((entry) => entry.args[0] && typeof entry.args[0] === 'object');
-    expect(
-      comparisonRead.mock.calls.filter(
-        ([operation]) => operation.requestPath === '/api/renameissue',
-      ),
-    ).toHaveLength(5);
-    expect(dispatched).toEqual(['/api/issuebody']);
-    expect(failedOperation?.args[0]).toEqual(
-      expect.objectContaining({ failed: true }),
+    expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+    expect(issueRepository.createCommentByUrl.mock.calls[0]?.[0]).toBe(
+      issueUrl,
     );
+    expect(issueRepository.createCommentByUrl.mock.calls[0]?.[1]).toEqual(
+      expect.stringMatching(
+        /queued operation was not sent because it could not be checked.*Route: \/api\/renameissue.*intended request.*press time.*HTTP 403 Forbidden/s,
+      ),
+    );
+    expect(dispatched).toEqual(['/api/issuebody']);
+    expect(queue.list()).toHaveLength(0);
 
     await resend();
-    expect(
-      comparisonRead.mock.calls.filter(
-        ([operation]) => operation.requestPath === '/api/renameissue',
-      ),
-    ).toHaveLength(5);
+    expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
     expect(dispatched).toEqual(['/api/issuebody']);
   });
 
   it('stops retrying a record post failure at the cap and sends later operations', async () => {
-    const recordPost = jest.fn<
-      Promise<boolean>,
-      [
-        Parameters<
-          NonNullable<ConsolePressedOperationComparison['shouldSend']>
-        >[0],
-      ]
-    >((operation) =>
-      operation.requestPath === '/api/renameissue'
-        ? Promise.reject(
-            new ConsoleReplayRecordCommentError(new Error('HTTP 404')),
-          )
-        : Promise.resolve(true),
-    );
-    const { run, resend, queue } = create({
-      captureSeen: async () => ({}),
-      shouldSend: recordPost,
+    const issueRepository = mock<IssueRepository>();
+    const liveIssueForComparison = mock<Issue>();
+    liveIssueForComparison.title = 'live';
+    issueRepository.getIssueByUrl.mockResolvedValue(liveIssueForComparison);
+    issueRepository.createCommentByUrl.mockRejectedValue(new Error('HTTP 404'));
+    const comparison = createConsolePressedOperationComparison({
+      resolveIssueRepository: () => issueRepository,
+      resolveProject: async () => null,
+      readLiveProject: async (project) => project,
+      readMaxPreparingIssuesCount: async () => null,
+      log: () => undefined,
     });
-    await run('/api/renameissue', {});
-    await run('/api/issuebody', {});
+    const { run, resend, queue } = create(comparison);
+    await run('/api/renameissue', {
+      issueUrl,
+      newTitle: 'desired',
+      seenTitle: 'before',
+    });
+    await run('/api/issuebody', { issueUrl, body: 'later' });
     release();
 
-    for (let attempt = 0; attempt < 5; attempt += 1) await resend();
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt += 1
+    )
+      await resend();
 
-    expect(
-      recordPost.mock.calls.filter(
-        ([operation]) => operation.requestPath === '/api/renameissue',
-      ),
-    ).toHaveLength(5);
+    expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(
+      RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS + 1,
+    );
+    expect(issueRepository.createCommentByUrl.mock.calls[0]?.[0]).toBe(
+      issueUrl,
+    );
     expect(dispatched).toEqual(['/api/issuebody']);
     expect(queue.list()).toHaveLength(1);
     expect(queue.list()[0]?.args[0]).toEqual(
@@ -227,11 +242,9 @@ describe('console pressed operation queue with a comparison', () => {
     );
 
     await resend();
-    expect(
-      recordPost.mock.calls.filter(
-        ([operation]) => operation.requestPath === '/api/renameissue',
-      ),
-    ).toHaveLength(5);
+    expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(
+      RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS + 1,
+    );
   });
 
   it('sends later operations when a changed item has no story record target', async () => {
@@ -268,6 +281,12 @@ describe('console pressed operation queue with a comparison', () => {
     ).toHaveLength(1);
     expect(dispatched).toEqual(['/api/issuebody']);
     expect(queue.list()).toHaveLength(1);
+    expect(queue.list()[0]?.args[0]).toEqual(
+      expect.objectContaining({ failed: true }),
+    );
+    expect(logs.join('\n')).toContain(
+      'changed-item comment target unavailable',
+    );
   });
 
   it('waits for the reset when reading for the comparison is rate limited', async () => {
@@ -484,9 +503,7 @@ describe('console pressed operation queue with a comparison', () => {
   it('records a permanently missing item and sends the later operation when recording fails', async () => {
     const issueRepository = mock<IssueRepository>();
     issueRepository.getIssueOrPullRequestComments.mockRejectedValue(
-      new Error(
-        `Failed to fetch comments for ${issueUrl}: HTTP 404 Not Found`,
-      ),
+      new Error(`Failed to fetch comments for ${issueUrl}: HTTP 404 Not Found`),
     );
     issueRepository.createCommentByUrl.mockRejectedValue(
       new Error('record unavailable'),
