@@ -16,6 +16,7 @@ type ConsoleTabsRepositoryIssueUpdateSync = Pick<
 
 export class ConsoleListItemIssueUpdateSyncUseCase {
   private readonly fallbackSinceByRepository = new Map<string, Date>();
+  private readonly settledWatermarkByRepository = new Map<string, Date>();
 
   constructor(
     private readonly resolveIssueRepository: (
@@ -46,7 +47,6 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
     settle: (repositoryNameWithOwner: string) => void = () => undefined,
   ): Promise<void> => {
     const repositories = this.listConsoleTabsRepositories();
-    const advancedWatermarks = new Map<string, Date>();
     const failedRepositories: string[] = [];
     try {
       await Promise.all(
@@ -57,7 +57,10 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
               repositoryNameWithOwner,
             );
             if (watermark !== null) {
-              advancedWatermarks.set(repositoryNameWithOwner, watermark);
+              this.settledWatermarkByRepository.set(
+                repositoryNameWithOwner,
+                watermark,
+              );
             }
           } catch {
             failedRepositories.push(repositoryNameWithOwner);
@@ -67,26 +70,32 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
         }),
       );
     } finally {
-      if (advancedWatermarks.size > 0) {
-        for (const repository of repositories) {
-          if (typeof repository.writeIssueUpdateWatermarks === 'function') {
-            const boardNames = new Set(
-              repository.listRepositoryNamesWithOwner(),
-            );
-            const boardWatermarks = new Map(
-              [...advancedWatermarks].filter(([name]) => boardNames.has(name)),
-            );
-            if (boardWatermarks.size > 0) {
-              repository.writeIssueUpdateWatermarks(boardWatermarks);
-            }
-          }
-        }
-      }
+      this.writeSettledWatermarks(repositories);
     }
     if (failedRepositories.length > 0) {
       throw new Error(
         `Issue update listing failed or patch failed for repositories: ${failedRepositories.join(', ')}`,
       );
+    }
+  };
+
+  private writeSettledWatermarks = (
+    repositories: ConsoleTabsRepositoryIssueUpdateSync[],
+  ): void => {
+    const settled = new Map(this.settledWatermarkByRepository);
+    if (settled.size === 0) return;
+    for (const repository of repositories) {
+      if (typeof repository.writeIssueUpdateWatermarks !== 'function') continue;
+      const boardNames = new Set(repository.listRepositoryNamesWithOwner());
+      const boardWatermarks = new Map(
+        [...settled].filter(([name]) => boardNames.has(name)),
+      );
+      if (boardWatermarks.size > 0) {
+        repository.writeIssueUpdateWatermarks(boardWatermarks);
+      }
+    }
+    for (const repositoryNameWithOwner of settled.keys()) {
+      this.settledWatermarkByRepository.delete(repositoryNameWithOwner);
     }
   };
 
@@ -107,6 +116,7 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
       null,
     );
     const since =
+      this.settledWatermarkByRepository.get(repositoryNameWithOwner) ??
       storedSince ??
       this.fallbackSinceByRepository.get(repositoryNameWithOwner) ??
       new Date(this.now().getTime() - 2 * 60 * 60 * 1000);
