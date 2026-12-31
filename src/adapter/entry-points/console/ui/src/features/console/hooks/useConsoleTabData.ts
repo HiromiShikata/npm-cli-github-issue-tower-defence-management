@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { recordClientDiagnostic } from '../lib/clientDiagnostics';
 import {
+  announceServerReachable,
   fetchResponseOrNetworkError,
   runWithNetworkTimeout,
 } from '../lib/consoleApi';
@@ -251,6 +252,18 @@ export const fetchConsoleProjectCreateOptions = async (
   };
 };
 
+const readReachableJson = async (
+  url: string,
+  signal: AbortSignal,
+): Promise<unknown> => {
+  const requestStartedAt = performance.now();
+  const response = await fetchResponseOrNetworkError(url, signal);
+  if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  const payload = await response.json();
+  announceServerReachable(requestStartedAt);
+  return payload;
+};
+
 const fetchListsResponse = (
   pjcode: string,
   sinceRevision: number | null,
@@ -259,12 +272,10 @@ const fetchListsResponse = (
   runWithNetworkTimeout(
     async (requestSignal) => {
       const query = sinceRevision === null ? '' : `?since=${sinceRevision}`;
-      const response = await fetchResponseOrNetworkError(
+      return readReachableJson(
         `/projects/${encodeURIComponent(pjcode)}/lists${query}`,
         requestSignal,
       );
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
     },
     CONSOLE_LIST_READ_TIMEOUT_MS,
     signal,
@@ -283,12 +294,10 @@ const fetchDetailPage = (
       if (request.sinceRevision !== null) {
         parameters.set('since', String(request.sinceRevision));
       }
-      const response = await fetchResponseOrNetworkError(
+      return readReachableJson(
         `/projects/${encodeURIComponent(request.pjcode)}/details?${parameters.toString()}`,
         requestSignal,
       );
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return response.json();
     },
     CONSOLE_LIST_READ_TIMEOUT_MS,
     signal,
