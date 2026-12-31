@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { request as createHttpRequest, createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
@@ -1854,6 +1856,10 @@ const observeGithubRepositoryCalls = <Repository extends object>(
 
 export type ConsoleE2eHarness = {
   loadStats: () => ConsoleE2eLoadStats;
+  certificatePem: string | null;
+  imageReadsInFlight: () => number;
+  actionArrivalAt: () => number | null;
+  releaseImageReads: () => void;
   baseUrl: string;
   appUrl: string;
   appRootUrl: string;
@@ -1897,6 +1903,7 @@ export type ConsoleE2eHarness = {
 };
 
 export const startConsoleE2eHarness = async (options?: {
+  https?: boolean;
   itemBody?: string;
   commentBody?: string;
   mediaResponse?: { body: Buffer; contentType: string };
@@ -2233,7 +2240,50 @@ export const startConsoleE2eHarness = async (options?: {
   };
 
   const load = createConsoleE2eLoadCounter();
-  const server = await startWebServer({
+  let imageReadsInFlight = 0;
+  let actionArrivalAt: number | null = null;
+  let releaseImageReads = (): void => {};
+  const imageReadsGate = new Promise<void>((resolve) => {
+    releaseImageReads = resolve;
+  });
+  let networkCut = false;
+  const droppedRequests: { method: string; url: string }[] = [];
+  let certificatePem: string | null = null;
+  let httpsPort: number | undefined;
+  const originalConsoleInfo = console.info;
+  if (options?.https === true) {
+    const certificateDirectory = path.join(tmpRoot, 'acme', 'certificates');
+    fs.mkdirSync(certificateDirectory, { recursive: true });
+    const key = path.join(certificateDirectory, '127.0.0.1.key');
+    const certificate = path.join(certificateDirectory, '127.0.0.1.crt');
+    execFileSync('openssl', ['ecparam', '-genkey', '-name', 'prime256v1', '-out', key]);
+    execFileSync('openssl', ['req', '-new', '-x509', '-key', key, '-out', certificate, '-days', '1', '-subj', '/CN=127.0.0.1', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1']);
+    certificatePem = fs.readFileSync(certificate, 'utf8');
+    const probe = createTcpServer();
+    await new Promise<void>((resolve, reject) => {
+      probe.once('error', reject);
+      probe.listen(0, '127.0.0.1', resolve);
+    });
+    const probeAddress = probe.address();
+    if (probeAddress === null || typeof probeAddress === 'string') throw new Error('Port reservation failed');
+    httpsPort = probeAddress.port;
+    await new Promise<void>((resolve, reject) => probe.close((error) => error ? reject(error) : resolve()));
+    console.info = (...args: Parameters<typeof console.info>): void => {
+      originalConsoleInfo(...args);
+      const message = args[0];
+      if (
+        actionArrivalAt === null &&
+        typeof message === 'string' &&
+        /consoleRequest: method=POST path=\/api\/triage(?: |\?)/.test(message)
+      ) {
+        actionArrivalAt = Date.parse(message.split(' ')[0]);
+      }
+    };
+  }
+  let server: Awaited<ReturnType<typeof startWebServer>>;
+  try {
+    server = await startWebServer({
+    ...(httpsPort === undefined ? {} : { httpsPort, acmeIpAddress: '127.0.0.1', acmeDataDirectory: path.join(tmpRoot, 'acme'), runLegoCommand: async () => ({ exitCode: 0, output: '' }) }),
     accessToken: CONSOLE_E2E_TOKEN,
     ...(options?.consoleWebPush === undefined
       ? {}
@@ -2252,9 +2302,9 @@ export const startConsoleE2eHarness = async (options?: {
       ? async (_url: string, _headers: Record<string, string>) => {
           const endImageFetch = load.beginImageFetch();
           try {
-            await new Promise<void>((resolve) =>
-              setTimeout(resolve, imageResponseDelayMs.value),
-            );
+            imageReadsInFlight += 1;
+            if (options?.https === true) await imageReadsGate;
+            else await new Promise<void>((resolve) => setTimeout(resolve, imageResponseDelayMs.value));
             return {
               status: 200,
               contentType: 'image/png',
@@ -2267,6 +2317,7 @@ export const startConsoleE2eHarness = async (options?: {
               ]),
             };
           } finally {
+            imageReadsInFlight -= 1;
             endImageFetch();
           }
         }
@@ -2412,10 +2463,12 @@ export const startConsoleE2eHarness = async (options?: {
     dashboardProjectNames: [CONSOLE_E2E_PJCODE, CONSOLE_E2E_SECOND_PJCODE],
     fleetTaskCreateUrl: options?.fleetTaskCreateUrl ?? null,
     port: 0,
-  });
+    });
+  } catch (error) {
+    if (options?.https === true) console.info = originalConsoleInfo;
+    throw error;
+  }
   server.on('request', load.observeRequest);
-  let networkCut = false;
-  const droppedRequests: { method: string; url: string }[] = [];
   const requestListeners = server.listeners('request');
   server.removeAllListeners('request');
   server.on('request', (request, response) => {
@@ -2453,7 +2506,7 @@ export const startConsoleE2eHarness = async (options?: {
   const baseUrl = `http://127.0.0.1:${address.port}`;
   let proxyServer: ReturnType<typeof createServer> | null = null;
   let mediaTcpProxyBytesPerSecond = options?.mediaTcpProxy?.bytesPerSecond;
-  let appBaseUrl = baseUrl;
+  let appBaseUrl = httpsPort === undefined ? baseUrl : `https://127.0.0.1:${httpsPort}`;
   let proxyInFlightRequests = 0;
   let proxyInFlightMediaRequests = 0;
   let proxyConnectionsAtLastCommentPost = 0;
@@ -2565,6 +2618,10 @@ export const startConsoleE2eHarness = async (options?: {
 
   return {
     baseUrl,
+    certificatePem,
+    imageReadsInFlight: () => imageReadsInFlight,
+    actionArrivalAt: () => actionArrivalAt,
+    releaseImageReads,
     appUrl,
     appRootUrl,
     consoleDataOutputDir,
@@ -2687,6 +2744,7 @@ export const startConsoleE2eHarness = async (options?: {
       )?.releaseHeldCommentPosts?.();
     },
     stop: async (): Promise<void> => {
+      if (options?.https === true) console.info = originalConsoleInfo;
       if (proxyServer !== null) {
         proxyServer.closeAllConnections();
         await new Promise<void>((resolve) =>
