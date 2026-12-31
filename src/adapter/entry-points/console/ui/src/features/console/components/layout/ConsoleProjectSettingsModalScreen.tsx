@@ -49,14 +49,14 @@ export const ConsoleProjectSettingsModalScreen = ({
       className="console-settings-modal"
       role="dialog"
       aria-modal="true"
-      aria-label="Max settings"
+      aria-label="Settings"
     >
       <div className="console-settings-modal-bar">
-        <span className="console-settings-modal-title">Max settings</span>
+        <h2 className="console-settings-modal-title">Settings</h2>
         <button
           type="button"
           className="console-settings-modal-close"
-          aria-label="Close max settings"
+          aria-label="Close settings"
           onClick={onClose}
         >
           ✕
@@ -66,8 +66,12 @@ export const ConsoleProjectSettingsModalScreen = ({
         {isLoading ? (
           <p className="console-settings-modal-loading">Loading…</p>
         ) : (
-          <ul className="console-settings-modal-project-list">
-            {pjcodes.map((pjcode) => {
+          <div className="console-settings-modal-section">
+            <h3 className="console-settings-modal-section-heading">
+              Maximum preparing issues count
+            </h3>
+            <ul className="console-settings-modal-project-list">
+              {pjcodes.map((pjcode) => {
               const nameWithOwner = nameWithOwnerByPjcode?.[pjcode] ?? null;
               return (
                 <li key={pjcode} className="console-settings-modal-project-row">
@@ -102,8 +106,9 @@ export const ConsoleProjectSettingsModalScreen = ({
                   )}
                 </li>
               );
-            })}
-          </ul>
+              })}
+            </ul>
+          </div>
         )}
         {!isLoading && (
           <div className="console-settings-modal-row">
@@ -181,12 +186,16 @@ export const ConsoleProjectSettingsModalScreen = ({
         )}
         {!isLoading && (
           <div className="console-settings-modal-actions">
+            <label htmlFor="console-settings-save" hidden>
+              Save max settings
+            </label>
             <button
               type="button"
+              id="console-settings-save"
               className="console-settings-modal-save"
               onClick={onSave}
               disabled={isSaveDisabled}
-              aria-label="Save max settings"
+              aria-label="Save"
             >
               {isSaving ? 'Saving…' : 'Save'}
             </button>

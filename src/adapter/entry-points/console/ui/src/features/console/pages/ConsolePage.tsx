@@ -151,6 +151,7 @@ import {
   subscribeConsoleCreateTaskDelivered,
 } from '../logic/consoleCreateTaskDelivered';
 import { isDependedIssueSubmissionAction } from '../logic/consoleDependedIssueSubmission';
+import { prefetchConsoleProjectSettings } from '../logic/consoleProjectSettings';
 import { consoleStoryEntriesWithClosedOverlay } from '../logic/consoleStoryClosedOverlay';
 import {
   CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
@@ -982,6 +983,9 @@ export const ConsolePage = () => {
   );
 
   const projectSettings = useConsoleProjectSettings(pjcodes);
+  useEffect(() => {
+    void prefetchConsoleProjectSettings(pjcodes);
+  }, [pjcodes]);
   const awaitingOwnerListVisibilitySettings =
     useConsoleAwaitingOwnerListVisibilitySettings(projectSettings.isOpen);
   const commentFoldSettings = useConsoleCommentFoldSettings(
