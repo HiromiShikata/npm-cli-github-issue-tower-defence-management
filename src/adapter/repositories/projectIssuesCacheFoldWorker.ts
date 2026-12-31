@@ -5,7 +5,10 @@ import {
   ProjectCacheLockBusyError,
 } from './LocalStorageCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
-import { ProjectIssuesCacheRepository } from './ProjectIssuesCacheRepository';
+import {
+  ProjectIssuesCacheDependencies,
+  ProjectIssuesCacheRepository,
+} from './ProjectIssuesCacheRepository';
 
 export type FoldOutcome =
   | { status: 'folded'; appliedFileNames: string[] }
@@ -23,14 +26,10 @@ export const resolveFoldWorkerPath = (moduleFileName: string): string =>
     'projectIssuesCacheFoldWorker' + path.extname(moduleFileName),
   );
 
-export const runProjectCacheFold = async ({
-  cachePath,
-  key,
-}: FoldOptions): Promise<FoldOutcome> => {
-  const storage = new LocalStorageCacheRepository(
-    new LocalStorageRepository(),
-    cachePath,
-  );
+export const runFoldWithStorage = async (
+  storage: ProjectIssuesCacheDependencies,
+  key: string,
+): Promise<FoldOutcome> => {
   const repository = new ProjectIssuesCacheRepository(storage);
   try {
     return await storage.withLock(
@@ -59,6 +58,15 @@ export const runProjectCacheFold = async ({
     throw error;
   }
 };
+
+export const runProjectCacheFold = ({
+  cachePath,
+  key,
+}: FoldOptions): Promise<FoldOutcome> =>
+  runFoldWithStorage(
+    new LocalStorageCacheRepository(new LocalStorageRepository(), cachePath),
+    key,
+  );
 
 const options: unknown = workerData;
 if (

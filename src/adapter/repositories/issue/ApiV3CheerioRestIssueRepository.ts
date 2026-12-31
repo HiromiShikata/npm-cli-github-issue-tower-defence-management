@@ -93,6 +93,10 @@ import { fetchConditionallyCachedIssueRead } from './conditionalIssueReadCache';
 export const FULL_ISSUE_FETCH_INTERVAL_MS = 60 * 60 * 1000;
 export const INCREMENTAL_FETCH_SKEW_BUFFER_MS = 5 * 60 * 1000;
 export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
+// A light sync with no changed item still advances the stored fetch time at
+// this interval, so the incremental query window does not grow while the
+// board is quiet. Between those advances an unchanged sync writes nothing.
+export const LIGHT_SYNC_LAST_FETCHED_AT_PERSIST_INTERVAL_MS = 10 * 60 * 1000;
 export const REQUIRED_CHECKS_CACHE_TTL_MS = 10 * 60 * 1000;
 export const RELATED_OPEN_PRS_CACHE_TTL_MS = 10 * 60 * 1000;
 
@@ -1220,6 +1224,9 @@ export class ApiV3CheerioRestIssueRepository
     readonly sleep: Sleep = realSleep,
     readTokenSource: ReadTokenSource = noReadTokens,
     readonly statusChangeNotifier: StatusChangeNotifier = noStatusChangeNotifier,
+    // Only the console server sets this. It hands the light-sync cache write
+    // to the fold worker; CLI and scheduled runs keep the inline write.
+    readonly syncWritesOffloadedToFoldWorker: boolean = false,
   ) {
     super(localStorageRepository, ghToken, readTokenSource);
     this.projectIssuesCacheRepository = new ProjectIssuesCacheRepository(
@@ -2077,25 +2084,59 @@ export class ApiV3CheerioRestIssueRepository
               { ...(freshCache ?? cache), issues: mergedIssues },
               pendingFileNamesBeforeFetch,
             ).issues;
-          await session.write({
-            lastFetchedAt:
-              lightFetchInconsistencyMessage === null
-                ? nowIso
-                : cache.lastFetchedAt,
-            lastFullFetchAt:
-              freshCache?.lastFullFetchAt ?? cache.lastFullFetchAt,
-            project: mergedProject,
-            issues: issuesWithChangesMadeSinceFetchStarted,
-            storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-              issuesWithChangesMadeSinceFetchStarted,
-              project.story?.stories ?? [],
-            ),
-            storyOptions: buildStoryOptions(project),
-            itemUpdatedAtByItemId: {
-              ...(freshCache ?? cache).itemUpdatedAtByItemId,
-              ...observedUpdatedAtByDetailFetchedItemId,
-            },
-          });
+          const persistedProject = freshCache?.project ?? cache.project;
+          const projectChanged =
+            JSON.stringify(mergedProject) !== JSON.stringify(persistedProject);
+          const lastFetchedAtAdvances =
+            lightFetchInconsistencyMessage === null &&
+            now.getTime() - new Date(cache.lastFetchedAt).getTime() >=
+              LIGHT_SYNC_LAST_FETCHED_AT_PERSIST_INTERVAL_MS;
+          const hasPersistableChange =
+            changedItems.length > 0 || projectChanged || lastFetchedAtAdvances;
+          if (!this.syncWritesOffloadedToFoldWorker) {
+            await session.write({
+              lastFetchedAt:
+                lightFetchInconsistencyMessage === null
+                  ? nowIso
+                  : cache.lastFetchedAt,
+              lastFullFetchAt:
+                freshCache?.lastFullFetchAt ?? cache.lastFullFetchAt,
+              project: mergedProject,
+              issues: issuesWithChangesMadeSinceFetchStarted,
+              storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
+                issuesWithChangesMadeSinceFetchStarted,
+                project.story?.stories ?? [],
+              ),
+              storyOptions: buildStoryOptions(project),
+              itemUpdatedAtByItemId: {
+                ...(freshCache ?? cache).itemUpdatedAtByItemId,
+                ...observedUpdatedAtByDetailFetchedItemId,
+              },
+            });
+          } else if (hasPersistableChange) {
+            try {
+              await this.projectIssuesCacheRepository.recordSyncedChanges(
+                projectId,
+                pendingFileNamesBeforeFetch,
+                {
+                  issues: changedItems.map((item) =>
+                    this.convertProjectItemToIssue(item),
+                  ),
+                  project: projectChanged ? mergedProject : null,
+                  lastFetchedAt:
+                    lightFetchInconsistencyMessage === null ? nowIso : null,
+                  itemUpdatedAtByItemId: observedUpdatedAtByDetailFetchedItemId,
+                },
+              );
+            } catch (error) {
+              // The stored cache is left as it was, so the watermark does not
+              // move and the next sync fetches these items again.
+              console.error(
+                `Failed to record synced changes for board ${projectId}; the next sync retries`,
+                error,
+              );
+            }
+          }
           return {
             mergedIssues: issuesWithChangesMadeSinceFetchStarted,
             mergedProject,

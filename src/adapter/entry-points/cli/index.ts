@@ -1708,6 +1708,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     ...githubRepositoryParams,
     realSleep,
     readTokenSource,
+    undefined,
+    true,
   );
 
   const resolveGithubToken = createConsoleGithubTokenResolver(
@@ -1778,6 +1780,10 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       ),
       new SystemDateRepository(),
       ...repositoryParams,
+      undefined,
+      undefined,
+      undefined,
+      true,
     );
     issueRepositoryByToken.set(repositoryToken, built);
     return built;
