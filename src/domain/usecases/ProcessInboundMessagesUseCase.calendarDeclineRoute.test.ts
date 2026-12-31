@@ -289,7 +289,8 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
     expect(besideDecline.commentOnTask.mock.calls).toEqual(
       alone.commentOnTask.mock.calls,
     );
-    expect(besideDecline.createTask).toHaveBeenCalledTimes(1);
+    // The normal message is a gate-true record without a destination, which now becomes its own new task.
+    expect(besideDecline.createTask).toHaveBeenCalledTimes(2);
   });
 
   it('delivers a decline when triage throws', async () => {

@@ -83,7 +83,9 @@ const fakesWith = (input: {
           candidateIssueUrl:
             input.category === 'record' && input.existingTask
               ? issueUrl
-              : 'new',
+              : input.category === 'record'
+                ? 'none'
+                : 'new',
         },
       ],
     }),
