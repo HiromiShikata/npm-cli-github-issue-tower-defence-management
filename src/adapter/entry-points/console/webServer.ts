@@ -2707,9 +2707,10 @@ const handleTokenedRequest = async (
         sendNotFound(response);
         return;
       }
-      const responseClosed = secure
-        ? new Promise<void>((resolve) => response.once('close', resolve))
-        : null;
+      const responseClosed =
+        secure && request.httpVersionMajor === 2
+          ? new Promise<void>((resolve) => response.once('close', resolve))
+          : null;
       const pending = handleLiveSessionCreate(
         options,
         options.liveSessionRepository,
