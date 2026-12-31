@@ -768,11 +768,10 @@ export const useConsoleActionQueue = (
         })
         .catch((cause: unknown) => {
           releaseReloadHoldFor(action);
+          releasePersistedConsoleActions(
+            offlinePayloads.map((payload) => String(payload.id)),
+          );
           if (cause instanceof ConsoleOperationTimeoutError) {
-            releasePersistedConsoleActions([
-              ...offlinePayloads.map((payload) => String(payload.id)),
-              ...(action.persistedSubmitIds ?? []),
-            ]);
             syncPersistedSubmits();
             action.onUncommitted?.({ status: 'held_offline' });
             setWriteState({ status: 'offline', attempt });
@@ -846,7 +845,10 @@ export const useConsoleActionQueue = (
                   ),
               ),
             );
-            if (offersDirectRetry) {
+            if (!(
+              isSilentTransientAttachmentFailure(unsentRequestFailure) &&
+              keepsPersistedEntry
+            )) {
               applyError({
                 message: action.message,
                 reason,
