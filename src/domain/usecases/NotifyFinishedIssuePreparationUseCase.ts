@@ -658,6 +658,76 @@ export class NotifyFinishedIssuePreparationUseCase {
       );
     };
 
+    const resolveRepetition = (): ReturnType<
+      typeof resolveDispatchRepetition
+    > =>
+      resolveDispatchRepetition({
+        agentFieldValue: issue.agent,
+        currentDispatchHasNoReportRejection: hasNoReportRejection,
+        comments,
+        isTrustedAuthor,
+        thresholdForAutoReject: params.thresholdForAutoReject,
+        thresholdForDispatchLoop:
+          params.thresholdForDispatchLoop ??
+          DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP,
+        dependedIssueUrls: issue.dependedIssueUrls,
+        latestReopenedAt,
+        sessionEndedWithoutCompletingTurn:
+          params.sessionEndedWithoutCompletingTurn ?? false,
+      });
+    const escalateRepetitionCeiling = async (
+      repetition: ReturnType<typeof resolveDispatchRepetition>,
+    ): Promise<boolean> => {
+      if (repetition.type === 'escalateSilentRedispatch') {
+        issue.status = FAILED_PREPARATION_STATUS_NAME;
+        await this.issueRepository.update(issue, project);
+        await this.issueRepository.updateStatus(
+          project,
+          issue,
+          failedPreparationStatusOption.id,
+        );
+        await this.patchConsoleTab(issue);
+        await this.createCommentWithDedup(issue, repetition.comment);
+        await this.sendWorkflowBlockerNotification(
+          params.issueUrl,
+          params.workflowBlockerResolvedWebhookUrl,
+          project,
+        );
+        return true;
+      }
+      if (repetition.type === 'escalateReportingLoop') {
+        issue.status = FAILED_PREPARATION_STATUS_NAME;
+        await this.issueRepository.update(issue, project);
+        await this.issueRepository.updateStatus(
+          project,
+          issue,
+          failedPreparationStatusOption.id,
+        );
+        await this.patchConsoleTab(issue);
+        await this.createCommentWithDedup(issue, repetition.comment);
+        return true;
+      }
+      if (repetition.type === 'escalateDispatchLoop') {
+        issue.status = FAILED_PREPARATION_STATUS_NAME;
+        await this.issueRepository.update(issue, project);
+        await this.issueRepository.updateStatus(
+          project,
+          issue,
+          failedPreparationStatusOption.id,
+        );
+        await this.patchConsoleTab(issue);
+        await this.createCommentWithDedup(issue, repetition.comment);
+        await this.sendWorkflowBlockerNotification(
+          params.issueUrl,
+          params.workflowBlockerResolvedWebhookUrl,
+          project,
+        );
+        return true;
+      }
+
+      return false;
+    };
+
     if (
       params.sessionTerminatedBySignal === true &&
       workflowError === null &&
@@ -672,6 +742,9 @@ export class NotifyFinishedIssuePreparationUseCase {
           `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
           false,
         );
+        return;
+      }
+      if (await escalateRepetitionCeiling(resolveRepetition())) {
         return;
       }
       issue.status = AWAITING_WORKSPACE_STATUS_NAME;
@@ -723,66 +796,10 @@ export class NotifyFinishedIssuePreparationUseCase {
       return;
     }
 
-    const repetition = resolveDispatchRepetition({
-      agentFieldValue: issue.agent,
-      currentDispatchHasNoReportRejection: hasNoReportRejection,
-      comments,
-      isTrustedAuthor,
-      thresholdForAutoReject: params.thresholdForAutoReject,
-      thresholdForDispatchLoop:
-        params.thresholdForDispatchLoop ?? DEFAULT_THRESHOLD_FOR_DISPATCH_LOOP,
-      dependedIssueUrls: issue.dependedIssueUrls,
-      latestReopenedAt,
-      sessionEndedWithoutCompletingTurn:
-        params.sessionEndedWithoutCompletingTurn ?? false,
-    });
-    if (repetition.type === 'escalateSilentRedispatch') {
-      issue.status = FAILED_PREPARATION_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        failedPreparationStatusOption.id,
-      );
-      await this.patchConsoleTab(issue);
-      await this.createCommentWithDedup(issue, repetition.comment);
-      await this.sendWorkflowBlockerNotification(
-        params.issueUrl,
-        params.workflowBlockerResolvedWebhookUrl,
-        project,
-      );
+    const repetition = resolveRepetition();
+    if (await escalateRepetitionCeiling(repetition)) {
       return;
     }
-    if (repetition.type === 'escalateReportingLoop') {
-      issue.status = FAILED_PREPARATION_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        failedPreparationStatusOption.id,
-      );
-      await this.patchConsoleTab(issue);
-      await this.createCommentWithDedup(issue, repetition.comment);
-      return;
-    }
-    if (repetition.type === 'escalateDispatchLoop') {
-      issue.status = FAILED_PREPARATION_STATUS_NAME;
-      await this.issueRepository.update(issue, project);
-      await this.issueRepository.updateStatus(
-        project,
-        issue,
-        failedPreparationStatusOption.id,
-      );
-      await this.patchConsoleTab(issue);
-      await this.createCommentWithDedup(issue, repetition.comment);
-      await this.sendWorkflowBlockerNotification(
-        params.issueUrl,
-        params.workflowBlockerResolvedWebhookUrl,
-        project,
-      );
-      return;
-    }
-
     if (repetition.type === 'sessionInterruptedBeforeCompletion') {
       const interruptedFailure = nextDispatchFailureOf(
         failureContext,
