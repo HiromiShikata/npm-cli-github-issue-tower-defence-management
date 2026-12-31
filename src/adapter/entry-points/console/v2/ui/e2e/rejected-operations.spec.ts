@@ -1,0 +1,255 @@
+import { expect, type Page, test } from '@playwright/test';
+
+test.use({ serviceWorkers: 'block' });
+
+const projectCode = 'fictional-project';
+const projectPath = `/v2/projects/${projectCode}/todo-by-human`;
+const operationFailureTime = '2026-12-24T01:00:00.000Z';
+
+const waitForLocalDatabase = async (page: Page) => {
+  await page.waitForFunction(async () => {
+    const databases = await indexedDB.databases();
+    return databases.some(({ name }) => name === 'tdpm-console-v2');
+  });
+};
+
+const seedLocalDatabase = async (page: Page) => {
+  await page.goto('/v2/icon.svg');
+  await page.evaluate(() => {
+    localStorage.setItem('tdpm-console-version', 'v2');
+    localStorage.setItem('tdpm-console-v2-token', 'fictional-token');
+  });
+  await page.goto('./');
+  await waitForLocalDatabase(page);
+  await page.evaluate(
+    async ({ seededProjectCode, failureTime }) => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('tdpm-console-v2');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(
+            ['projects', 'projectItems', 'pendingOperations', 'stories'],
+            'readwrite',
+          );
+          const pendingOperations =
+            transaction.objectStore('pendingOperations');
+          const pendingRequest = pendingOperations.getAll();
+          pendingRequest.onsuccess = () => {
+            pendingRequest.result
+              .filter((row) => row.pjcode === seededProjectCode)
+              .forEach((row) => {
+                pendingOperations.delete([row.pjcode, row.operationId]);
+              });
+          };
+          transaction.objectStore('projects').put({
+            pjcode: seededProjectCode,
+            name: 'Fictional Project',
+            githubProjectUrl: 'https://github.com/example/fictitious',
+          });
+          transaction.objectStore('stories').put({
+            pjcode: seededProjectCode,
+            storyOptionId: 'fictional-story',
+            name: 'Fictional story',
+            color: 'BLUE',
+            description: 'Fictional story option',
+            order: 0,
+          });
+          transaction.objectStore('projectItems').put({
+            pjcode: seededProjectCode,
+            projectItemId: 'fictional-issue',
+            kind: 'Issue',
+            number: 42,
+            title: 'Fictional issue',
+            status: 'In Progress',
+            storyOptionId: 'fictional-story',
+            agent: null,
+            nextActionDate: null,
+            nextActionHour: null,
+            updatedAt: '2026-12-25T00:00:00.000Z',
+            isClosed: false,
+            assigneeLogins: [],
+            dependedIssueUrls: [],
+            statusLabelTargetStatus: null,
+            hasStatusLabelMismatch: false,
+          });
+          for (const operationId of [
+            'rejected-resend-online',
+            'rejected-discard-online',
+            'rejected-resend-offline',
+            'rejected-discard-offline',
+          ])
+            pendingOperations.put({
+              pjcode: seededProjectCode,
+              operationId,
+              kind: 'Status',
+              projectItemId: 'fictional-issue',
+              valueJson: JSON.stringify({
+                kind: 'Status',
+                statusName: 'Preparation',
+                commentBody: null,
+              }),
+              state: 'Rejected',
+              attemptCount: 1,
+              rejectionReason: `Reason for ${operationId}`,
+              rejectedAt: failureTime,
+              createdAt: '2026-12-24T00:00:00.000Z',
+            });
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      });
+    },
+    { seededProjectCode: projectCode, failureTime: operationFailureTime },
+  );
+};
+
+const installSubmitMeasurement = async (page: Page) => {
+  await page.evaluate(() => {
+    const measurements: number[] = [];
+    (
+      window as Window & { rejectedOperationMeasurements?: number[] }
+    ).rejectedOperationMeasurements = measurements;
+    const observer = new MutationObserver(() => {
+      const start = (
+        window as Window & { rejectedOperationMeasurementStart?: number }
+      ).rejectedOperationMeasurementStart;
+      const recordReflection = (measurementStart: number) => {
+        measurements.push(performance.now() - measurementStart);
+        delete (
+          window as Window & { rejectedOperationMeasurementStart?: number }
+        ).rejectedOperationMeasurementStart;
+      };
+      start !== undefined && recordReflection(start);
+    });
+    [
+      document.querySelector('[role="dialog"]'),
+      document.querySelector('[data-testid="rejected-operation-count"]'),
+    ]
+      .filter((target): target is Element => target !== null)
+      .forEach((target) => {
+        observer.observe(target, {
+          childList: true,
+          subtree: true,
+          characterData: true,
+        });
+      });
+    const recordMeasurement = () => {
+      (
+        window as Window & { rejectedOperationMeasurementStart?: number }
+      ).rejectedOperationMeasurementStart = performance.now();
+    };
+    document.addEventListener(
+      'click',
+      (event) => {
+        event.target instanceof HTMLElement &&
+          ['Resend', 'Discard'].includes(
+            event.target.closest('button')?.textContent?.trim() ?? '',
+          ) &&
+          recordMeasurement();
+      },
+      { capture: true },
+    );
+  });
+};
+
+const latestMeasurement = async (page: Page) =>
+  page.evaluate(
+    () =>
+      (
+        window as Window & { rejectedOperationMeasurements?: number[] }
+      ).rejectedOperationMeasurements?.at(-1) ?? Number.POSITIVE_INFINITY,
+  );
+
+test('manages rejected operations through the dialog online and offline', async ({
+  context,
+  page,
+}) => {
+  await seedLocalDatabase(page);
+  await page.goto(projectPath);
+  await expect(page.getByTestId('rejected-operation-count')).toContainText('4');
+  await expect(
+    page.getByRole('button', { name: /Rejected operations.*4/ }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('button', { name: /Rejected operations.*0/ }),
+  ).toHaveCount(0);
+
+  await page.getByRole('button', { name: /Rejected operations.*4/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toHaveRole('dialog');
+  await expect(
+    dialog.getByRole('heading', { name: 'Rejected operations (4)' }),
+  ).toBeVisible();
+  await expect(dialog).toContainText('#42 Fictional issue');
+  await expect(dialog).toContainText('Status');
+  await expect(dialog).toContainText('Reason for rejected-resend-online');
+  await expect(dialog).toContainText('2026');
+  await expect(
+    dialog.getByRole('button', { name: 'Resend', exact: true }),
+  ).toHaveCount(4);
+  await expect(
+    dialog.getByRole('button', { name: 'Discard', exact: true }),
+  ).toHaveCount(4);
+  await installSubmitMeasurement(page);
+
+  await dialog
+    .getByRole('button', { name: 'Resend', exact: true })
+    .first()
+    .click();
+  await expect(dialog).toContainText('Queued');
+  await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
+  expect(await latestMeasurement(page)).toBeLessThan(50);
+
+  await dialog
+    .getByRole('button', { name: 'Discard', exact: true })
+    .first()
+    .click();
+  await expect(page.getByTestId('rejected-operation-count')).toContainText('2');
+  expect(await latestMeasurement(page)).toBeLessThan(50);
+
+  await context.setOffline(true);
+  await dialog
+    .getByRole('button', { name: 'Resend', exact: true })
+    .first()
+    .click();
+  await expect(dialog).toContainText('Queued');
+  await expect(page.getByTestId('rejected-operation-count')).toContainText('1');
+  expect(await latestMeasurement(page)).toBeLessThan(50);
+  await dialog
+    .getByRole('button', { name: 'Discard', exact: true })
+    .first()
+    .click();
+  await expect(page.getByTestId('rejected-operation-count')).not.toContainText(
+    '1',
+  );
+  await expect(
+    page.getByRole('button', { name: /Rejected operations.*0/ }),
+  ).toHaveCount(0);
+  expect(await latestMeasurement(page)).toBeLessThan(50);
+
+  const dialogUrl = page.url();
+  const dialogTab = await page
+    .locator('nav[aria-label="Console tabs"]')
+    .innerText();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page).toHaveURL(dialogUrl);
+  await expect(page.locator('nav[aria-label="Console tabs"]')).toHaveText(
+    dialogTab,
+  );
+
+  await page.reload();
+  await expect(page.getByTestId('rejected-operation-count')).not.toContainText(
+    '1',
+  );
+  await page.getByTestId('rejected-operation-count').click();
+  await expect(
+    page.getByRole('heading', { name: 'Rejected operations (0)' }),
+  ).toBeVisible();
+  await expect(
+    page.getByRole('dialog').getByText('#42 Fictional issue', { exact: false }),
+  ).toHaveCount(0);
+});
