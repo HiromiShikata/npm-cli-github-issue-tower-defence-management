@@ -60,6 +60,7 @@ jobs:
           path: src/adapter/entry-points/console/ui/storybook-static
 
   console-ui-e2e:
+    name: "console-ui-e2e (${{ matrix.shard }})"
     runs-on: ubuntu-latest
     timeout-minutes: 7
     strategy:
@@ -171,7 +172,7 @@ jobs:
       - name: Check every console UI spec file is assigned to a shard
         run: |
           find src/adapter/entry-points/console/ui/e2e -name '*.spec.ts' -exec basename {} \; | while read -r f; do
-            grep -qF "$f" .github/workflows/console-ui.yml || { echo "::error::$f is not assigned to a console UI E2E shard"; exit 1; }
+            awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' .github/workflows/console-ui.yml || { echo "::error::$f is not assigned to a console UI E2E shard"; exit 1; }
           done
 
       - name: Ensure Ubuntu apt archive source (console UI E2E)
