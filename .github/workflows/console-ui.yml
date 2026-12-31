@@ -73,25 +73,19 @@ jobs:
           - shard: 2
             files: >-
               consoleStoryReorderLatency.spec.ts
-              consoleStoredVideoDisplayTime.spec.ts
-              consoleOfflineSubmitBarHeaderPlacement.spec.ts
-              consoleItemCommentsInstantDisplay.spec.ts
-              consoleContentSecurityPolicy.spec.ts
-              consoleTimerLandingTab.spec.ts
-              consoleAttachmentVideoBody.spec.ts
-              consoleCommentDiffPhoneWidth.spec.ts
+              consoleSavedCopyOffline.spec.ts
+              consoleOfflineRelatedPullRequestBodyImage.spec.ts
           - shard: 3
             files: >-
+              consoleAttachmentVideoBody.spec.ts
               consoleActionSendFirst.spec.ts
               consoleStoryMoveRevert.spec.ts
               consoleCommentOnlySync.spec.ts
               consoleCachedVideoRenderLatency.spec.ts
-              consoleActionIdempotentReplay.spec.ts
-              consoleOfflineNeverOpenedTaskDetail.spec.ts
-              consolePendingSubmitDirectUrl.spec.ts
-              consoleOfflineTaskAttachment.spec.ts
-              consoleOfflineIssueRelatedPullRequests.spec.ts
-              consoleStoriesSearchBoxLayout.spec.ts
+              consoleUncontrolledItemDetailPrefetch.spec.ts
+              consoleStoryWrites.spec.ts
+              consoleOfflineFirstListPaintLatency.spec.ts
+              consoleMarkdownWideTable.spec.ts
           - shard: 4
             files: >-
               consoleSendTimeout.spec.ts
@@ -100,52 +94,58 @@ jobs:
               consoleOpenedItemPriority.spec.ts
               consoleCachedImageRenderLatency.spec.ts
               consoleTimerModeTurnOn.spec.ts
-              consoleUncontrolledItemDetailPrefetch.spec.ts
-              consoleDevEnvironment.spec.ts
-              consoleOfflineFirstListLayout.spec.ts
+              consoleStoredImageDisplayTime.spec.ts
+              consoleOfflineDirectDetailStoredCopy.spec.ts
           - shard: 5
             files: >-
+              consoleCommentDiffPhoneWidth.spec.ts
+              consoleOfflineNeverOpenedTaskDetail.spec.ts
+              consoleActionIdempotentReplay.spec.ts
+              consoleStoriesSearchBoxLayout.spec.ts
               consoleOfflineProductionScaleImageStore.spec.ts
               consoleDurableSubmitQueue.spec.ts
               consoleCachedProductionMediaFirstFrame.spec.ts
               consoleStoredVideoFirstFramePriority.spec.ts
-              consoleActionArrivalWhileReadsOpen.spec.ts
-              consoleQueuedRowOneLine.spec.ts
-              consoleStoredImagePriority.spec.ts
-              consoleStoredImageDisplayTime.spec.ts
-              consoleConditionalListRefresh.spec.ts
+              consoleAttachmentVideo.spec.ts
+              consoleOpenedItemFreshComments.spec.ts
+              consoleTabListRender.spec.ts
+              consoleWebPushListSync.spec.ts
           - shard: 6
             files: >-
+              consoleStoredVideoDisplayTime.spec.ts
+              consoleTimerLandingTab.spec.ts
+              consolePendingSubmitDirectUrl.spec.ts
+              consoleOfflineTaskAttachment.spec.ts
+              consoleDevEnvironment.spec.ts
+              consoleConditionalListRefresh.spec.ts
               consoleAttachmentUpload.spec.ts
               consoleQueuedSubmitAuditReload.spec.ts
               consoleActionPersistence.spec.ts
-              consoleStoryWrites.spec.ts
-              consoleSavedCopyOffline.spec.ts
-              consoleHeldIndicatorHeaderPlacement.spec.ts
-              consoleAttachmentVideo.spec.ts
-              consoleOpenedItemFreshComments.spec.ts
           - shard: 7
             files: >-
+              consoleOfflineSubmitBarHeaderPlacement.spec.ts
+              consoleContentSecurityPolicy.spec.ts
+              consoleQueuedRowOneLine.spec.ts
+              consoleStoredImagePriority.spec.ts
               consoleOfflineProductionScaleTaskDetail.spec.ts
               consoleOfflineServerRestartRefetch.spec.ts
               consoleOfflineStatusSubmit.spec.ts
               consoleImageCacheRetention.spec.ts
               consoleOfflineNavigation.spec.ts
               consoleVersionSkewReload.spec.ts
-              consoleOfflineFirstListPaintLatency.spec.ts
-              consoleOfflineRelatedPullRequestBodyImage.spec.ts
-              consoleTabListRender.spec.ts
           - shard: 8
             files: >-
+              consoleItemCommentsInstantDisplay.spec.ts
+              consoleOfflineIssueRelatedPullRequests.spec.ts
+              consoleOfflineFirstListLayout.spec.ts
+              consoleActionArrivalWhileReadsOpen.spec.ts
+              consoleHeldIndicatorHeaderPlacement.spec.ts
               consolePrefetchScanLatency.spec.ts
               consoleLocalFirstDetail.spec.ts
               consoleActionQueueLatency.spec.ts
               consolePermanentAttachmentFailure.spec.ts
               consoleAttachmentRateLimitWait.spec.ts
-              consoleMarkdownWideTable.spec.ts
               consoleOfflineStartUrlLaunch.spec.ts
-              consoleWebPushListSync.spec.ts
-              consoleOfflineDirectDetailStoredCopy.spec.ts
 
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
