@@ -210,6 +210,7 @@ const createHarness = ({
     reserveTokenLaunchSlot,
   };
   const writeSelectedTokenFingerprint = jest.fn().mockReturnValue(null);
+  const writeApiErrorTokenFingerprint = jest.fn().mockReturnValue(null);
   const previousDispatchOauthTokenRepository: jest.Mocked<PreviousDispatchOauthTokenRepository> =
     {
       fingerprintOfToken: jest.fn(
@@ -220,6 +221,7 @@ const createHarness = ({
           previousRecordsBySessionName[sessionName] ?? previousRecord,
       ),
       writeSelectedTokenFingerprint,
+      writeApiErrorTokenFingerprint,
     };
   const takeOwnershipSpawnRepository: Mocked<TakeOwnershipSpawnRepository> = {
     listSpawns: jest.fn().mockReturnValue([]),
@@ -248,6 +250,7 @@ const createHarness = ({
     issueRepository,
     previousDispatchOauthTokenRepository,
     writeSelectedTokenFingerprint,
+    writeApiErrorTokenFingerprint,
     reserveTokenLaunchSlot,
   };
 };
@@ -1056,6 +1059,40 @@ describe('StartPreparationUseCase token choice after an API error', () => {
       expect.objectContaining({ token: TOKEN_B }),
     );
   });
+
+  it.each([
+    {
+      name: 'the last dispatch end carries an API error token fingerprint',
+      issueComments: [apiErrorEndComment(FINGERPRINT_BY_TOKEN[TOKEN_B])],
+      expectedFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+    },
+    {
+      name: 'the last dispatch end carries no API error token fingerprint',
+      issueComments: [],
+      expectedFingerprint: null,
+    },
+  ])(
+    'writes the API error fingerprint of the issue comments into this host record when $name',
+    async ({ issueComments, expectedFingerprint }) => {
+      const harness = createHarness({
+        previousRecord: {
+          tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+          lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
+          diagnostic: null,
+        },
+        reservationResults: [true, true],
+        issueComments,
+      });
+
+      await runPreparation(harness.useCase);
+
+      expect(harness.writeApiErrorTokenFingerprint).toHaveBeenCalledWith(
+        expect.stringContaining('/'),
+        expectedFingerprint,
+        NOW_EPOCH_SECONDS,
+      );
+    },
+  );
 
   it('leaves the task in Awaiting Workspace when the failed token is the only usable one', async () => {
     const harness = createHarness({

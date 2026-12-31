@@ -205,9 +205,10 @@ export const writeSelectedTokenFingerprint = (
   });
 };
 
-export const markApiErrorTokenFingerprint = (
+export const writeApiErrorTokenFingerprint = (
   recordPath: string,
   sessionName: string,
+  apiErrorTokenFingerprint: string | null,
   nowEpochSeconds: number,
 ): string | null => {
   return withRecordFileLock(recordPath, () => {
@@ -216,14 +217,28 @@ export const markApiErrorTokenFingerprint = (
     const records = pruneRecords(result.records, nowEpochSeconds);
     const record = records[sessionName];
     if (record === undefined) {
-      return `No token selection is recorded for session name ${sessionName}.`;
+      if (apiErrorTokenFingerprint === null) return null;
+      records[sessionName] = {
+        tokenFingerprint: apiErrorTokenFingerprint,
+        selectedAtEpochSeconds: nowEpochSeconds,
+        lastDispatchEndedAtEpochSeconds: null,
+        apiErrorTokenFingerprint,
+      };
+      return writeRecordsAtomically(recordPath, records);
     }
     records[sessionName] = {
       ...record,
-      apiErrorTokenFingerprint: record.tokenFingerprint,
+      apiErrorTokenFingerprint,
     };
     return writeRecordsAtomically(recordPath, records);
   });
+};
+
+export const dispatchTokenFingerprintFromEnvironment = (
+  environment: NodeJS.ProcessEnv,
+): string | null => {
+  const token = environment.CLAUDE_CODE_OAUTH_TOKEN;
+  return token === undefined || token === '' ? null : tokenFingerprintOf(token);
 };
 
 export const recordDispatchEnd = (

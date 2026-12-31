@@ -132,9 +132,7 @@ type NotifyFinishedIssuePreparationParams = {
   dispatchStartedAt?: Date | null;
   noWorkerAdmitted?: boolean | null;
   apiErrorEnded?: boolean | null;
-  readDispatchTokenFingerprint?:
-    ((sessionName: string) => string | null) | null;
-  markDispatchApiErrorToken?: ((sessionName: string) => void) | null;
+  readDispatchTokenFingerprint?: (() => string | null) | null;
 };
 
 const parseOrgRepo = (
@@ -274,19 +272,10 @@ export class NotifyFinishedIssuePreparationUseCase {
       return;
     }
     const apiErrorTokenLine = apiErrorTokenLineOf(
-      params.apiErrorEnded === true &&
-        params.readDispatchTokenFingerprint &&
-        issue.agent !== null
-        ? params.readDispatchTokenFingerprint(`${issue.url}/${issue.agent}`)
+      params.apiErrorEnded === true && params.readDispatchTokenFingerprint
+        ? params.readDispatchTokenFingerprint()
         : null,
     );
-    if (
-      params.apiErrorEnded === true &&
-      params.markDispatchApiErrorToken &&
-      issue.agent !== null
-    ) {
-      params.markDispatchApiErrorToken(`${issue.url}/${issue.agent}`);
-    }
 
     const statusAtRunStart = issue.status;
 

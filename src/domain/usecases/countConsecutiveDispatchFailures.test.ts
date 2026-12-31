@@ -153,11 +153,44 @@ describe('countConsecutiveDispatchFailures', () => {
       expected: 1,
     },
     {
-      name: 'a rejection after a progress report is a separate failure',
+      name: 'an orphaned rejection after a progress report is one failure of the next dispatch',
       comments: [
         interrupted(1),
         progressReport(2),
         rejected(3, 'ORPHANED_PREPARATION'),
+      ],
+      expected: 1,
+    },
+    {
+      name: 'a progress report followed by an interrupted end, an orphaned rejection and a no-report end counts two',
+      comments: [
+        noReportAgain(1, 1),
+        progressReport(2),
+        interrupted(3),
+        rejected(4, 'ORPHANED_PREPARATION'),
+        noReportAgain(5, 2),
+      ],
+      expected: 2,
+    },
+    {
+      name: 'a no-report rejection after a progress report does not reject the report',
+      comments: [
+        noReportAgain(1, 1),
+        progressReport(2),
+        rejected(3, 'NO_REPORT_FROM_AGENT_BOT'),
+      ],
+      expected: 1,
+    },
+    {
+      name: 'a content reason among several reasons still rejects the report',
+      comments: [
+        noReportAgain(1, 1),
+        progressReport(2),
+        comment(
+          3,
+          BOT,
+          'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION\n- ANY_CI_JOB_FAILED_OR_IN_PROGRESS: https://github.com/o/r/pull/1',
+        ),
       ],
       expected: 2,
     },

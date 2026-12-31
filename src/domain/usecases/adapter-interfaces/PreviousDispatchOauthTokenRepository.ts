@@ -12,4 +12,9 @@ export interface PreviousDispatchOauthTokenRepository {
     tokenFingerprint: string,
     nowEpochSeconds: number,
   ): string | null;
+  writeApiErrorTokenFingerprint(
+    sessionName: string,
+    apiErrorTokenFingerprint: string | null,
+    nowEpochSeconds: number,
+  ): string | null;
 }

@@ -906,6 +906,35 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     );
   });
 
+  it('should record the fingerprint of the token the dispatch ran with when it ended with an API error', async () => {
+    const fingerprintOfUsedToken = 'f'.repeat(16);
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Preparation',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://github.com/user/repo/issues/1' }),
+      expect.stringContaining(
+        `API_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`,
+      ),
+    );
+  });
+
   it('should move to Failed Preparation on third dispatch without report', async () => {
     const issue = createMockIssue({
       url: 'https://github.com/user/repo/issues/1',

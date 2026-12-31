@@ -199,6 +199,7 @@ export class StartPreparationUseCase {
         diagnostic: null,
       }),
       writeSelectedTokenFingerprint: () => null,
+      writeApiErrorTokenFingerprint: () => null,
     },
     private readonly workerHostName: string = 'unknown host',
     private readonly dispatchHostLoadRepository: DispatchHostLoadRepository | null = null,
@@ -1557,6 +1558,15 @@ export class StartPreparationUseCase {
             createdAt: comment.createdAt,
           })),
         );
+        const apiErrorTokenWriteDiagnostic =
+          this.previousDispatchOauthTokenRepository.writeApiErrorTokenFingerprint(
+            sessionName,
+            apiErrorFingerprint,
+            nowEpochSeconds,
+          );
+        if (apiErrorTokenWriteDiagnostic !== null) {
+          console.error(apiErrorTokenWriteDiagnostic);
+        }
         if (apiErrorFingerprint !== null) {
           for (const candidate of selectedTokensWithLimits) {
             if (

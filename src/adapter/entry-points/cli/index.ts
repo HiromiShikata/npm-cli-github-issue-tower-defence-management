@@ -221,9 +221,8 @@ import {
   resolveCacheDirectory,
 } from '../handlers/OauthTokenSelectHandler';
 import {
+  dispatchTokenFingerprintFromEnvironment,
   previousDispatchRecordPathOf,
-  markApiErrorTokenFingerprint,
-  readPreviousDispatchRecord,
   recordDispatchEnd,
 } from '../handlers/previousDispatchOauthToken';
 import {
@@ -1339,20 +1338,16 @@ program
             sessionTerminatedBySignal:
               sessionEndFlags.sessionTerminatedBySignal,
             apiErrorEnded: sessionEndFlags.apiErrorEnded,
-            readDispatchTokenFingerprint: (sessionName: string) =>
-              readPreviousDispatchRecord(
-                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
-                sessionName,
-              ).tokenFingerprint,
-            markDispatchApiErrorToken: (sessionName: string) => {
-              const markDiagnostic = markApiErrorTokenFingerprint(
-                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
-                sessionName,
-                Math.floor(Date.now() / 1000),
+            readDispatchTokenFingerprint: () => {
+              const fingerprint = dispatchTokenFingerprintFromEnvironment(
+                process.env,
               );
-              if (markDiagnostic !== null) {
-                console.warn(markDiagnostic);
+              if (fingerprint === null) {
+                console.warn(
+                  'notifyFinishedIssuePreparation: the token this dispatch ran with is not in the environment, so no API error token fingerprint is recorded.',
+                );
               }
+              return fingerprint;
             },
             tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
             projectName: config.projectName ?? null,

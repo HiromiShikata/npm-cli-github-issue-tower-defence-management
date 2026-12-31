@@ -2,6 +2,7 @@ import type { PreviousDispatchOauthTokenRepository } from '../../domain/usecases
 import {
   readPreviousDispatchRecord,
   tokenFingerprintOf,
+  writeApiErrorTokenFingerprint,
   writeSelectedTokenFingerprint,
 } from '../entry-points/handlers/previousDispatchOauthToken';
 
@@ -22,6 +23,18 @@ export class FileSystemPreviousDispatchOauthTokenRepository implements PreviousD
       this.recordPath,
       sessionName,
       tokenFingerprint,
+      nowEpochSeconds,
+    );
+
+  writeApiErrorTokenFingerprint = (
+    sessionName: string,
+    apiErrorTokenFingerprint: string | null,
+    nowEpochSeconds: number,
+  ): string | null =>
+    writeApiErrorTokenFingerprint(
+      this.recordPath,
+      sessionName,
+      apiErrorTokenFingerprint,
       nowEpochSeconds,
     );
 }

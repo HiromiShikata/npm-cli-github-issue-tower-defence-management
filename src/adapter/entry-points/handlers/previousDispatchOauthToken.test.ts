@@ -4,11 +4,13 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import {
+  dispatchTokenFingerprintFromEnvironment,
   LIVE_SESSION_OAUTH_TOKEN_BY_SESSION_FILE_NAME,
   previousDispatchRecordPathOf,
   readPreviousDispatchRecord,
   recordDispatchEnd,
   tokenFingerprintOf,
+  writeApiErrorTokenFingerprint,
   writeSelectedTokenFingerprint,
 } from './previousDispatchOauthToken';
 
@@ -415,5 +417,158 @@ describe('previousDispatchOauthToken', () => {
     expect(Object.keys(records)).toEqual(
       expect.arrayContaining(['session-a', 'session-b']),
     );
+  });
+});
+
+const SESSION_NAME =
+  'https://github.com/example-org/example-repo/issues/1/developer';
+const NOW_EPOCH_SECONDS = 1_800_000_000;
+
+describe('dispatchTokenFingerprintFromEnvironment', () => {
+  it.each([
+    {
+      name: 'the environment names a token',
+      environment: { CLAUDE_CODE_OAUTH_TOKEN: 'fake-token-used' },
+      expected: tokenFingerprintOf('fake-token-used'),
+    },
+    {
+      name: 'the token variable is absent',
+      environment: {},
+      expected: null,
+    },
+    {
+      name: 'the token variable is empty',
+      environment: { CLAUDE_CODE_OAUTH_TOKEN: '' },
+      expected: null,
+    },
+  ])(
+    'returns the TDPM fingerprint of the token when $name',
+    ({ environment, expected }) => {
+      expect(dispatchTokenFingerprintFromEnvironment(environment)).toEqual(
+        expected,
+      );
+    },
+  );
+});
+
+describe('API error token fingerprint across two hosts with separate records', () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'tdpm-previous-dispatch-token-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('marks the token that ended the dispatch on the starting host record from the environment fingerprint', () => {
+    const classifyingRecordPath = path.join(
+      directory,
+      'classifying',
+      'record.json',
+    );
+    const startingRecordPath = path.join(directory, 'starting', 'record.json');
+    expect(
+      writeSelectedTokenFingerprint(
+        classifyingRecordPath,
+        SESSION_NAME,
+        tokenFingerprintOf('fake-token-stale-on-classifying-host'),
+        NOW_EPOCH_SECONDS - 3600,
+      ),
+    ).toBeNull();
+    expect(
+      writeSelectedTokenFingerprint(
+        startingRecordPath,
+        SESSION_NAME,
+        tokenFingerprintOf('fake-token-selected-on-starting-host'),
+        NOW_EPOCH_SECONDS - 60,
+      ),
+    ).toBeNull();
+
+    const commentFingerprint = dispatchTokenFingerprintFromEnvironment({
+      CLAUDE_CODE_OAUTH_TOKEN: 'fake-token-used',
+    });
+    expect(commentFingerprint).toEqual(tokenFingerprintOf('fake-token-used'));
+
+    expect(
+      writeApiErrorTokenFingerprint(
+        startingRecordPath,
+        SESSION_NAME,
+        commentFingerprint,
+        NOW_EPOCH_SECONDS,
+      ),
+    ).toBeNull();
+    expect(
+      readPreviousDispatchRecord(startingRecordPath, SESSION_NAME)
+        .apiErrorTokenFingerprint,
+    ).toEqual(tokenFingerprintOf('fake-token-used'));
+    expect(
+      readPreviousDispatchRecord(classifyingRecordPath, SESSION_NAME)
+        .apiErrorTokenFingerprint,
+    ).toBeUndefined();
+  });
+
+  it('clears the mark when the last dispatch end carries no API error token fingerprint', () => {
+    const recordPath = previousDispatchRecordPathOf(directory);
+    writeSelectedTokenFingerprint(
+      recordPath,
+      SESSION_NAME,
+      tokenFingerprintOf('fake-token-selected'),
+      NOW_EPOCH_SECONDS - 60,
+    );
+    writeApiErrorTokenFingerprint(
+      recordPath,
+      SESSION_NAME,
+      tokenFingerprintOf('fake-token-failed'),
+      NOW_EPOCH_SECONDS - 30,
+    );
+
+    writeApiErrorTokenFingerprint(
+      recordPath,
+      SESSION_NAME,
+      null,
+      NOW_EPOCH_SECONDS,
+    );
+
+    expect(
+      readPreviousDispatchRecord(recordPath, SESSION_NAME)
+        .apiErrorTokenFingerprint,
+    ).toBeUndefined();
+  });
+
+  it('records the failed token as the mark when this host holds no record for the session', () => {
+    const recordPath = previousDispatchRecordPathOf(directory);
+    const failedFingerprint = tokenFingerprintOf('fake-token-failed');
+
+    expect(
+      writeApiErrorTokenFingerprint(
+        recordPath,
+        SESSION_NAME,
+        failedFingerprint,
+        NOW_EPOCH_SECONDS,
+      ),
+    ).toBeNull();
+
+    const read = readPreviousDispatchRecord(recordPath, SESSION_NAME);
+    expect(read.apiErrorTokenFingerprint).toEqual(failedFingerprint);
+    expect(read.lastDispatchEndedAtEpochSeconds).toBeNull();
+  });
+
+  it('writes nothing when this host holds no record and the last dispatch end has no API error', () => {
+    const recordPath = previousDispatchRecordPathOf(directory);
+
+    expect(
+      writeApiErrorTokenFingerprint(
+        recordPath,
+        SESSION_NAME,
+        null,
+        NOW_EPOCH_SECONDS,
+      ),
+    ).toBeNull();
+
+    expect(fs.existsSync(recordPath)).toBe(false);
   });
 });

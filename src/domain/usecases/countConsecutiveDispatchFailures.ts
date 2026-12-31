@@ -95,6 +95,25 @@ const reopenedBoundaryIndex = (
         -1,
       );
 
+const rejectionReasonsOf = (content: string): string[] =>
+  bodyOf(content)
+    .split('\n')
+    .filter((line) => line.startsWith('- '))
+    .map((line) => line.slice('- '.length).split(':')[0].trim());
+
+const LATER_DISPATCH_REJECTION_REASONS = [
+  'ORPHANED_PREPARATION',
+  'NO_REPORT_FROM_AGENT_BOT',
+];
+
+const isReportContentRejectionComment = (content: string): boolean => {
+  const reasons = rejectionReasonsOf(content);
+  return (
+    reasons.length === 0 ||
+    reasons.some((reason) => !LATER_DISPATCH_REJECTION_REASONS.includes(reason))
+  );
+};
+
 const acceptedReportBoundaryIndex = (
   comments: FailureCommentLike[],
   isTrustedAuthor: (author: string) => boolean,
@@ -115,7 +134,8 @@ const acceptedReportBoundaryIndex = (
       .some(
         (comment) =>
           isTrustedAuthor(comment.author) &&
-          failureMarkerKindOf(comment.content) === 'rejected',
+          failureMarkerKindOf(comment.content) === 'rejected' &&
+          isReportContentRejectionComment(comment.content),
       );
     if (!rejectedAfterReport) {
       accepted = reportIndex;
