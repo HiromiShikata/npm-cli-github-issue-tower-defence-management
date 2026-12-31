@@ -59,10 +59,22 @@ describe('claimPendingUploads', () => {
     );
   });
 
-  it('refuses a placeholder that has no pending upload instead of posting it literally', () => {
-    expect(() =>
-      claimPendingUploads('scope-missing', uploadingPlaceholderFor('lost.png')),
-    ).toThrow('the upload is no longer pending');
+  it('accepts a completed upload placeholder after the pending registration is released', async () => {
+    const upload = Promise.resolve(
+      uploadedResult('![lost](https://example.test/lost.png)'),
+    );
+    const release = registerPendingUploadBatch(
+      'scope-missing',
+      ['lost.png'],
+      upload,
+    );
+    release();
+    await expect(
+      claimPendingUploads(
+        'scope-missing',
+        uploadingPlaceholderFor('lost.png'),
+      ).resolve(),
+    ).resolves.toBe('![lost](https://example.test/lost.png)');
   });
 
   it('does not claim an upload registered under a different item scope', () => {

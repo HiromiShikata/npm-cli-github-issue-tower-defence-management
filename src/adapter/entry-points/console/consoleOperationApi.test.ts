@@ -6844,6 +6844,52 @@ describe('consoleOperationApi', () => {
   });
 
   describe('handleComment', () => {
+    it('posts the comment immediately while its attachment remains pending', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-comment-immediate-'),
+      );
+      const uploadAttachment = jest.fn(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => undefined),
+      );
+      const attachmentOutbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      try {
+        const stored = await attachmentOutbox.storeUpload(
+          {
+            issueOrPullRequestUrl: 'https://github.com/o/r/issues/1',
+            fileName: 'image.png',
+            content: new Uint8Array([1, 2, 3]),
+          },
+          uploadAttachment,
+        );
+        issueRepository.createCommentByUrl.mockResolvedValue({
+          id: 41,
+          author: 'HiromiShikata',
+          body: `Text before image\n${stored.markdown}`,
+          createdAt: new Date('2026-12-31T00:00:00.000Z'),
+        });
+
+        const response = await handleComment(
+          { ...context, attachmentOutbox },
+          {
+            pjcode: 'acme',
+            url: 'https://github.com/o/r/issues/1',
+            body: `Text before image\n${stored.markdown}`,
+          },
+        );
+
+        expect(response.body).not.toHaveProperty('deferred', true);
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+          'https://github.com/o/r/issues/1',
+          `Text before image\n${stored.markdown}`,
+        );
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
     it('posts a comment and returns the created comment from the API response', async () => {
       issueRepository.createCommentByUrl.mockResolvedValue({
         id: 1,
