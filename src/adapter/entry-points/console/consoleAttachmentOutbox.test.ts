@@ -397,7 +397,8 @@ describe('console attachment outbox', () => {
       });
 
       const [writeFile] = await fs.readdir(join(directory, 'writes'));
-      if (writeFile === undefined) throw new Error('deferred write was removed');
+      if (writeFile === undefined)
+        throw new Error('deferred write was removed');
       const storedWrite: unknown = JSON.parse(
         await fs.readFile(join(directory, 'writes', writeFile), 'utf8'),
       );
