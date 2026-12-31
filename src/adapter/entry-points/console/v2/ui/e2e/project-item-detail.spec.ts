@@ -1808,7 +1808,12 @@ test('shows disabled body and comment checkboxes with their server state, and se
       ),
     });
   });
-  await seedLocalDatabase(page, writeFlagBody, writeFlagComment, false);
+  await seedLocalDatabase(
+    page,
+    '- [ ] Fictional task\n- [x] Completed fictional task',
+    '* [x] Completed fictional comment task',
+    false,
+  );
   await page.goto(detailUrl);
   await expect(page.locator('h1.console-detail-title')).toContainText(
     'Fictional pull request',

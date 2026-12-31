@@ -811,6 +811,7 @@ describe('createConsoleV2HttpHandler item detail route', () => {
       jsonResponse(200, {
         ...detail,
         updatedAt: '2026-12-24T01:02:03.000Z',
+        issueOperationsEnabled: false,
       }),
     );
     expect(readProjectItemDetail).toHaveBeenCalledWith(

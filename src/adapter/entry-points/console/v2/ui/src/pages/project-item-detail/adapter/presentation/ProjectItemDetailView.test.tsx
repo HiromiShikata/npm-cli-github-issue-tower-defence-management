@@ -178,6 +178,7 @@ describe('ProjectItemDetailView', () => {
         <ProjectItemDetailView
           screen={makeScreen({ body })}
           projectItemId="item"
+          issueOperationsEnabled={true}
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
           notice={null}
@@ -240,6 +241,7 @@ describe('ProjectItemDetailView', () => {
           <ProjectItemDetailView
             screen={makeScreen()}
             projectItemId="item"
+            issueOperationsEnabled={true}
             foldSettings={{ oldestCount: 2, latestCount: 2 }}
             onSubmit={onSubmit}
             notice={null}
@@ -296,6 +298,7 @@ describe('ProjectItemDetailView', () => {
         <ProjectItemDetailView
           screen={makeScreen({ commentCount })}
           projectItemId="item"
+          issueOperationsEnabled={true}
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
           notice={null}
@@ -324,6 +327,7 @@ describe('ProjectItemDetailView', () => {
         <ProjectItemDetailView
           screen={makeScreen({ body: `[click](${target})` })}
           projectItemId="item"
+          issueOperationsEnabled={true}
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
           notice={null}
@@ -362,6 +366,7 @@ describe('ProjectItemDetailView', () => {
       <ProjectItemDetailView
         screen={makeScreen(options)}
         projectItemId="item"
+        issueOperationsEnabled={true}
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
         notice={null}
@@ -401,6 +406,7 @@ describe('ProjectItemDetailView', () => {
           ],
         })}
         projectItemId="item"
+        issueOperationsEnabled={true}
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
         notice={null}
@@ -457,6 +463,7 @@ describe('ProjectItemDetailView', () => {
               <ProjectItemDetailView
                 screen={makeScreen({ body: input })}
                 projectItemId="item"
+                issueOperationsEnabled={true}
                 foldSettings={{ oldestCount: 2, latestCount: 2 }}
                 onSubmit={async () => true}
                 notice={null}
@@ -560,6 +567,7 @@ describe('ProjectItemDetailView', () => {
       <ProjectItemDetailView
         screen={makeScreen({ body })}
         projectItemId="item"
+        issueOperationsEnabled={true}
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
         notice={null}
@@ -624,6 +632,7 @@ describe('ProjectItemDetailView', () => {
         <ProjectItemDetailView
           screen={makeScreen({ body: `![alt](${source})` })}
           projectItemId="item"
+          issueOperationsEnabled={true}
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
           notice={null}
@@ -665,6 +674,7 @@ describe('ProjectItemDetailView', () => {
       <ProjectItemDetailView
         screen={makeScreen({ body })}
         projectItemId="item"
+        issueOperationsEnabled={true}
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
         notice={null}
@@ -969,18 +979,16 @@ describe('ProjectItemDetailView editing affordances', () => {
       bodyView.container.remove();
 
       const commentBase = makeScreen({ commentCount: 1 });
+      if (!commentBase.itemDetail) throw new Error('missing item detail');
       const commentScreen: ScreenData = {
         ...commentBase,
-        itemDetail:
-          commentBase.itemDetail === null
-            ? null
-            : {
-                ...commentBase.itemDetail,
-                comments: commentBase.itemDetail.comments.map((comment) => ({
-                  ...comment,
-                  body: '- [x] comment task',
-                })),
-              },
+        itemDetail: {
+          ...commentBase.itemDetail,
+          comments: commentBase.itemDetail.comments.map((comment) => ({
+            ...comment,
+            body: '- [x] comment task',
+          })),
+        },
       };
       const commentView = renderView(
         commentScreen,
