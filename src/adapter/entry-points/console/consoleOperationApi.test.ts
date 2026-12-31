@@ -8,6 +8,7 @@ import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { IssueAttachmentUploadResult } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import type {
+  IssueComment,
   IssueRepository,
   PostedTextTarget,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
@@ -18485,6 +18486,66 @@ describe('consoleOperationApi', () => {
         expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
           { org: 'o', repo: 'r', commentId: 301 },
           'before\n![image](https://github.com/user-attachments/image)\nafter',
+        );
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it('replaces a pending image line after a queued comment is posted', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-pending-queued-comment-'),
+      );
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const url = 'https://github.com/o/r/issues/1';
+      const upload = await createPendingAttachment(outbox, url);
+      const initialBody = `before\n${upload.markdown}\nafter`;
+      issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        org: 'o',
+        repo: 'r',
+        number: 1,
+        url,
+        labels: [],
+      });
+      issueRepository.createCommentByUrl.mockResolvedValue(
+        Object.assign(mock<IssueComment>(), {
+          ok: true,
+          queued: true,
+          queueEntryId: 'q1',
+        }),
+      );
+      try {
+        const response = await handleComment(
+          { ...context, attachmentOutbox: outbox },
+          { pjcode: 'acme', url, body: initialBody },
+        );
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toEqual({ ok: true, queued: true });
+
+        issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+          {
+            id: 303,
+            author: 'HiromiShikata',
+            body: initialBody,
+            createdAt: new Date(0),
+          },
+        ]);
+        upload.resolveUpload([
+          {
+            fileName: 'image.png',
+            status: 'uploaded',
+            markdown: '![image](https://github.com/user-attachments/queued)',
+          },
+        ]);
+        await processPendingWrites(outbox, upload.upload);
+
+        expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+          { org: 'o', repo: 'r', commentId: 303 },
+          'before\n![image](https://github.com/user-attachments/queued)\nafter',
         );
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });

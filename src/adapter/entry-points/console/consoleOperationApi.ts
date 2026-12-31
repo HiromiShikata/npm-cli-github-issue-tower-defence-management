@@ -1523,7 +1523,7 @@ const handleReviewImpl = async (
         body.commentBody,
         typeof postedComment?.id === 'number'
           ? [{ kind: 'issue', id: postedComment.id }]
-          : [],
+          : [{ kind: 'issue' }],
       );
       commentPosted = true;
     }
@@ -1666,7 +1666,7 @@ const handleReviewImpl = async (
         body.issueCommentBody,
         typeof postedIssueComment?.id === 'number'
           ? [{ kind: 'issue', id: postedIssueComment.id }]
-          : [],
+          : [{ kind: 'issue' }],
       );
     }
     await context.resolveIssueRepository(prUrl).closePullRequest(prUrl);
@@ -1886,7 +1886,9 @@ const handleReviewImpl = async (
       context,
       prUrl,
       commentBody,
-      targets,
+      Array.isArray(targets) && targets.length > 0
+        ? targets
+        : [{ kind: changedFilePath === null ? 'issue' : 'review' }],
     );
     const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
@@ -2834,7 +2836,7 @@ const handleCommentImpl = async (
       url,
       commentBody,
       queued || typeof posted.id !== 'number'
-        ? []
+        ? [{ kind: 'issue' }]
         : [{ kind: 'issue', id: posted.id }],
     );
     if (queued) return { statusCode: 200, body: { ok: true, queued: true } };
@@ -2852,12 +2854,9 @@ const handleCommentImpl = async (
     rethrowPressedRateLimit(error);
     const errorMessage = error instanceof Error ? error.message : String(error);
     if (isQueuedRateLimitWriteError(error)) {
-      await deferPostedTextTargetAttachmentUpdates(
-        context,
-        url,
-        commentBody,
-        [],
-      );
+      await deferPostedTextTargetAttachmentUpdates(context, url, commentBody, [
+        { kind: 'issue' },
+      ]);
       return { statusCode: 200, body: { ok: true, queued: true } };
     }
     console.error(
@@ -4406,7 +4405,7 @@ export const handleReviewComment = async (
       context,
       url,
       commentBody,
-      target === null ? [] : [target],
+      target === null ? [{ kind: 'review' }] : [target],
     );
   } catch (error) {
     rethrowPressedRateLimit(error);
