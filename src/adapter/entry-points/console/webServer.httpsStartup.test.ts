@@ -196,6 +196,16 @@ const expectHttpToFail = async (port: number): Promise<void> => {
   await expect(requestHttp(port)).rejects.toThrow();
 };
 
+const waitForConsoleError = async (
+  errorSpy: jest.SpyInstance,
+): Promise<void> => {
+  const deadline = Date.now() + STARTUP_RESOLUTION_TIMEOUT_MS;
+  while (errorSpy.mock.calls.length === 0 && Date.now() < deadline) {
+    await new Promise<void>((resolve) => setTimeout(resolve, 10));
+  }
+  expect(errorSpy).toHaveBeenCalled();
+};
+
 const createDeferredLego = (
   directory: string,
   certificate: Certificate,
@@ -369,7 +379,12 @@ describe('webServer HTTPS startup certificate renewal', () => {
       server = await startWebServer(
         startOptions(acmeDataDirectory, port, httpsPort, runLegoCommand),
       );
-      expect(errorSpy).toHaveBeenCalled();
+      await Promise.all(
+        runLegoCommand.mock.results.map(({ value }) =>
+          Promise.resolve(value).then(() => undefined),
+        ),
+      );
+      await waitForConsoleError(errorSpy);
       await expectHttpsToFail(httpsPort, certificate);
     } finally {
       if (server !== undefined) await stopWebServer(server);
@@ -386,10 +401,6 @@ describe('webServer HTTPS startup certificate renewal', () => {
     const mismatchedKey = createCertificate(tmpDir, 'mismatched-key');
     const acmeDataDirectory = path.join(tmpDir, 'acme');
     writeCertificateFiles(acmeDataDirectory, certificate);
-    let renewalFinished: () => void = () => undefined;
-    const renewalFinishedPromise = new Promise<void>((resolve) => {
-      renewalFinished = resolve;
-    });
     const runLegoCommand = jest.fn(
       async (args: string[]): Promise<LegoResult> => {
         if (!args.includes('chown')) {
@@ -397,7 +408,6 @@ describe('webServer HTTPS startup certificate renewal', () => {
             certificate: certificate.certificate,
             key: mismatchedKey.key,
           });
-          renewalFinished();
         }
         return { exitCode: 0, output: '' };
       },
@@ -412,8 +422,12 @@ describe('webServer HTTPS startup certificate renewal', () => {
       server = await startWebServer(
         startOptions(acmeDataDirectory, port, httpsPort, runLegoCommand),
       );
-      await renewalFinishedPromise;
-      expect(errorSpy).toHaveBeenCalled();
+      await Promise.all(
+        runLegoCommand.mock.results.map(({ value }) =>
+          Promise.resolve(value).then(() => undefined),
+        ),
+      );
+      await waitForConsoleError(errorSpy);
       const socket = await connectHttps(httpsPort, certificate);
       expect(socket.getPeerCertificate().fingerprint256).toBe(
         certificateFingerprint(certificate),
@@ -657,6 +671,54 @@ describe('webServer HTTPS startup certificate renewal', () => {
       lego.finish();
       if (server !== undefined) await stopWebServer(server);
       await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('resolves startup when HTTPS listen fails after obtaining a missing certificate', async () => {
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-https-obtain-listen-failure-'),
+    );
+    const obtainedCertificate = createCertificate(tmpDir, 'obtained');
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    const runLegoCommand = jest.fn(async (): Promise<LegoResult> => {
+      writeCertificateFiles(acmeDataDirectory, obtainedCertificate);
+      return { exitCode: 0, output: '' };
+    });
+    const errorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const unhandledRejections: unknown[] = [];
+    const unhandledRejectionListener = (reason: unknown): void => {
+      unhandledRejections.push(reason);
+    };
+    process.on('unhandledRejection', unhandledRejectionListener);
+    const port = await reservePort();
+    const httpsPort = await reservePort();
+    const blocker = net.createServer();
+    let server: http.Server | undefined;
+    await new Promise<void>((resolve, reject) => {
+      blocker.once('error', reject);
+      blocker.listen(httpsPort, '127.0.0.1', () => resolve());
+    });
+    try {
+      server = await startWebServer(
+        startOptions(acmeDataDirectory, port, httpsPort, runLegoCommand),
+      );
+      await requestHttp(port);
+      await Promise.all(
+        runLegoCommand.mock.results.map(({ value }) =>
+          Promise.resolve(value).then(() => undefined),
+        ),
+      );
+      await waitForConsoleError(errorSpy);
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      expect(unhandledRejections).toHaveLength(0);
+    } finally {
+      if (server !== undefined) await stopWebServer(server);
+      await new Promise<void>((resolve) => blocker.close(() => resolve()));
+      process.removeListener('unhandledRejection', unhandledRejectionListener);
+      errorSpy.mockRestore();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
