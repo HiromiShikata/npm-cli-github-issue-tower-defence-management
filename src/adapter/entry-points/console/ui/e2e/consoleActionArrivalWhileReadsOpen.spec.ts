@@ -1,9 +1,18 @@
 import { createHash, X509Certificate } from 'node:crypto';
-import { chromium, expect, type Request, test } from '@playwright/test';
+import { chromium, expect, test } from '@playwright/test';
 import {
+  CONSOLE_E2E_PJCODE,
   CONSOLE_E2E_TOKEN,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
+
+// The service worker keeps at most CONSOLE_MEDIA_FETCH_LIMIT (5) image reads on the wire.
+// The sixth read is the list stream, which the service worker does not limit and which
+// stays open until it is aborted, so the six reads fill six HTTP/1.1 connections.
+const HELD_IMAGE_READ_COUNT = 5;
+
+type HeldRead = { done: boolean };
+type HeldReadWindow = Window & { __heldReads?: HeldRead[] };
 
 test('sends a pressed action from a real browser while six reads are open', async () => {
   const harness = await startConsoleE2eHarness({
@@ -31,12 +40,13 @@ test('sends a pressed action from a real browser while six reads are open', asyn
   try {
     const context = await browser.newContext();
     const page = await context.newPage();
-    const openReads = new Set<Request>();
-    page.on('request', (request) => {
-      if (request.url().includes('/api/img?')) openReads.add(request);
-    });
-    page.on('requestfinished', (request) => openReads.delete(request));
-    page.on('requestfailed', (request) => openReads.delete(request));
+    const countOpenHeldReads = (): Promise<number> =>
+      page.evaluate(
+        () =>
+          ((window as HeldReadWindow).__heldReads ?? []).filter(
+            (held) => !held.done,
+          ).length,
+      );
     await page.addInitScript(() => {
       const nativeFetch = window.fetch.bind(window);
       window.fetch = (input, init) => {
@@ -73,36 +83,61 @@ test('sends a pressed action from a real browser while six reads are open', asyn
       .click();
     await page.getByTitle('Change agent or story').click();
     await page.evaluate(
-      ({ token }) => {
-        for (let index = 0; index < 6; index += 1) {
+      ({ token, pjcode, imageReadCount }) => {
+        const heldReads: { done: boolean }[] = [];
+        (window as Window & { __heldReads?: { done: boolean }[] }).__heldReads =
+          heldReads;
+        const itemUrl = encodeURIComponent(
+          'https://github.com/example-owner/example-repo/issues/1',
+        );
+        const urls: string[] = [];
+        for (let index = 0; index < imageReadCount; index += 1) {
           const readUrl = encodeURIComponent(
             `https://github.com/user-attachments/assets/slow-image-${index}`,
           );
-          const itemUrl = encodeURIComponent(
-            'https://github.com/example-owner/example-repo/issues/1',
-          );
-          void fetch(`/api/img?url=${readUrl}&itemUrl=${itemUrl}`, {
-            headers: { 'x-pv-token': token },
-          }).catch(() => undefined);
+          urls.push(`/api/img?url=${readUrl}&itemUrl=${itemUrl}`);
+        }
+        urls.push(`/projects/${pjcode}/lists/stream`);
+        for (const url of urls) {
+          const held = { done: false };
+          heldReads.push(held);
+          void fetch(url, { headers: { 'x-pv-token': token } })
+            .then(async (response) => {
+              const reader = response.body?.getReader();
+              if (reader === undefined) return;
+              for (;;) {
+                const { done } = await reader.read();
+                if (done) break;
+              }
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              held.done = true;
+            });
         }
       },
-      { token: CONSOLE_E2E_TOKEN },
+      {
+        token: CONSOLE_E2E_TOKEN,
+        pjcode: CONSOLE_E2E_PJCODE,
+        imageReadCount: HELD_IMAGE_READ_COUNT,
+      },
     );
+    await expect
+      .poll(countOpenHeldReads, { timeout: 3000 })
+      .toBeGreaterThanOrEqual(6);
     const action = page.getByRole('button', {
       name: 'Awaiting Workspace',
       exact: true,
     });
-    await expect
-      .poll(() => openReads.size, { timeout: 3000 })
-      .toBeGreaterThanOrEqual(6);
+    await action.click();
     const sentRequest = page.waitForRequest(
       (request) =>
         request.method() === 'POST' &&
         new URL(request.url()).pathname === '/api/triage',
       { timeout: 8000 },
     );
-    await action.click();
     await sentRequest;
+    expect(await countOpenHeldReads()).toBeGreaterThanOrEqual(6);
     const browserSentAt = Number(
       await page.evaluate(
         () => (window as Window & { __actionSentAt?: number }).__actionSentAt,
@@ -115,6 +150,7 @@ test('sends a pressed action from a real browser while six reads are open', asyn
     const latencyMs =
       serverArrivalAt === null ? null : serverArrivalAt - browserSentAt;
     console.info(`pressed action arrival latency ms: ${latencyMs}`);
+    harness.releaseImageReads();
     expect(latencyMs).not.toBeNull();
     expect(latencyMs ?? Infinity).toBeLessThanOrEqual(200);
   } finally {

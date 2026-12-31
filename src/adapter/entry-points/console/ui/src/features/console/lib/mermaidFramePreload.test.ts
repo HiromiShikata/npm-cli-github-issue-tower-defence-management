@@ -52,6 +52,34 @@ describe('preloadMermaidFrame', () => {
     expect(findPreloadFrames()).toHaveLength(0);
   });
 
+  it.each(['pointerdown', 'keydown'] as const)(
+    'reschedules without loading after %s activity',
+    (eventType) => {
+      const loadDocument = jest
+        .spyOn(mermaidFrameDocumentLoader, 'loadMermaidFrameDocument')
+        .mockResolvedValue('<html></html>');
+      const scheduled: { callback: () => void; delayMs: number }[] = [];
+      preloadMermaidFrame({
+        document,
+        isOnline: () => true,
+        schedule: (callback, delayMs) => scheduled.push({ callback, delayMs }),
+      });
+
+      document.dispatchEvent(new Event(eventType));
+      scheduled[0].callback();
+
+      expect(loadDocument).not.toHaveBeenCalled();
+      expect(findPreloadFrames()).toHaveLength(0);
+      expect(scheduled).toHaveLength(2);
+      expect(scheduled[1].delayMs).toBe(MERMAID_FRAME_PRELOAD_DELAY_MS);
+
+      scheduled[1].callback();
+
+      expect(loadDocument).toHaveBeenCalledTimes(1);
+      expect(findPreloadFrames()).toHaveLength(1);
+    },
+  );
+
   it('reschedules while a Mermaid diagram is mounted and appends after it is removed', () => {
     const loadDocument = jest
       .spyOn(mermaidFrameDocumentLoader, 'loadMermaidFrameDocument')

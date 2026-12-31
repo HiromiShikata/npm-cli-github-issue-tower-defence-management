@@ -1765,6 +1765,8 @@ export type ConsoleReorderStoryRequest = {
   storyOptionId: string;
   direction: 'up' | 'down';
   targetStoryOptionId?: string;
+  actionId?: string;
+  acceptsInProgress?: boolean;
 };
 
 export const postConsoleReorderStory = async (

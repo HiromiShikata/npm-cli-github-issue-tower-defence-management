@@ -323,8 +323,8 @@ export const awaitPersistedConsoleAction = (id: string): Promise<void> =>
 
 const refreshPersistedConsoleActions = async (): Promise<void> => {
   for (;;) {
-    await whenPersistedWritesSettled();
     const versionBeforeRead = queueVersion;
+    await whenPersistedWritesSettled();
     const stored = await durableSubmitQueueStore.listActions();
     if (versionBeforeRead === queueVersion) {
       persistedActions = stored.filter(

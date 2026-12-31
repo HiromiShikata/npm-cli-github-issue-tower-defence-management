@@ -446,13 +446,6 @@ export const storedIssueItemIds = (raw: unknown): ReadonlySet<string> => {
   );
 };
 
-const issueWithDecodedNextActionDate = (issue: Issue): Issue => {
-  const nextActionDate: unknown = issue.nextActionDate;
-  return typeof nextActionDate === 'string'
-    ? { ...issue, nextActionDate: readValidDate(nextActionDate) }
-    : issue;
-};
-
 const cachedIssueDateKeys: readonly (keyof CachedIssueDateFields)[] = [
   'nextActionDate',
   'completionDate50PercentConfidence',
@@ -474,6 +467,11 @@ const restoredCachedDateFields = (
   }
   return restored;
 };
+
+const issueWithRestoredCachedDateFields = (issue: Issue): Issue => ({
+  ...issue,
+  ...restoredCachedDateFields(issue),
+});
 
 const pendingPatchItemId = (payload: unknown): string | null =>
   typeof payload === 'object' &&
@@ -839,10 +837,7 @@ export class ProjectIssuesCacheRepository {
         lastFetchedAt: raw.lastFetchedAt,
         lastFullFetchAt: raw.lastFullFetchAt,
         project: raw.project,
-        issues: raw.issues.map((issue) => ({
-          ...issue,
-          ...restoredCachedDateFields(issue),
-        })),
+        issues: raw.issues.map(issueWithRestoredCachedDateFields),
         storyIssueUrlByOptionName: deserializeStoryIssueUrlByOptionName(raw),
         storyOptions: deserializeStoryOptions(raw),
         itemUpdatedAtByItemId: deserializeItemUpdatedAtByItemId(raw),
@@ -895,7 +890,7 @@ export class ProjectIssuesCacheRepository {
       ) {
         return cached;
       }
-      const issues = raw.issues.map(issueWithDecodedNextActionDate);
+      const issues = raw.issues.map(issueWithRestoredCachedDateFields);
       return {
         ...cached,
         issues,
@@ -984,7 +979,7 @@ export class ProjectIssuesCacheRepository {
     }
     await session.write({
       ...cached,
-      issues: cached.issues.map(issueWithDecodedNextActionDate),
+      issues: cached.issues.map(issueWithRestoredCachedDateFields),
     });
   };
 

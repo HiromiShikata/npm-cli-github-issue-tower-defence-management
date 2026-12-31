@@ -568,6 +568,8 @@ export type ConsoleE2eProductionScaleTaskDetailOptions = {
   commentDelayMs: number;
   imageDelayMs: number;
   imageBytes: number;
+  bodyBytes?: number;
+  commentBytes?: number;
 };
 
 const productionScaleStoryName = (index: number): string =>
@@ -635,6 +637,148 @@ const productionScaleTasks = (
 export const getConsoleE2eProductionScaleTaskUrls = (
   options: ConsoleE2eProductionScaleTaskDetailOptions,
 ): string[] => productionScaleTasks(options).map((item) => item.url);
+
+export const getConsoleE2eProductionScaleTaskDetails = (
+  options: ConsoleE2eProductionScaleTaskDetailOptions,
+): ConsoleFixtureListItem[] => productionScaleTasks(options);
+
+const consoleE2eTaskSignature = (item: ConsoleFixtureListItem): string => {
+  const itemRecord = item as unknown as Record<string, unknown>;
+  const values = [
+    item.number,
+    item.title,
+    item.status,
+    item.story,
+    item.agent,
+    item.nextActionDate,
+    item.nextActionHour,
+    item.labels,
+    item.isClosed,
+    itemRecord.bodyDigest,
+    itemRecord.commentCount,
+    itemRecord.lastCommentId,
+    itemRecord.lastCommentUpdatedAt,
+    item.relatedOpenPullRequestUrls,
+    item.dependedIssueUrls,
+    item.isPr,
+  ];
+  const text = JSON.stringify(values);
+  let hash = 5381;
+  for (let index = 0; index < text.length; index += 1)
+    hash = ((hash << 5) + hash + text.charCodeAt(index)) >>> 0;
+  return `fields:${hash.toString(36)}:${text.length}`;
+};
+
+export const getConsoleE2eProductionScaleTaskSignatures = (
+  options: ConsoleE2eProductionScaleTaskDetailOptions,
+): Array<{ url: string; signature: string }> =>
+  productionScaleTasks(options).map((item) => ({
+    url: item.url,
+    signature: consoleE2eTaskSignature(item),
+  }));
+
+export const getConsoleE2eProductionScaleStoredDetails = (
+  options: ConsoleE2eProductionScaleTaskDetailOptions,
+): Array<{ url: string; signature: string; body: string }> =>
+  productionScaleTasks(options).map((item) => ({
+    url: item.url,
+    signature: consoleE2eTaskSignature(item),
+    body: buildProductionScaleMarkdown(
+      item.number,
+      Array.from(
+        { length: options.imagesPerItem },
+        (_, index) =>
+          `https://github.com/user-attachments/assets/priority-${item.number}-${index}`,
+      ),
+      options.bodyBytes ?? 0,
+    ),
+  }));
+
+export const seedConsoleE2eStoredDetails = async (
+  page: import('@playwright/test').Page,
+  taskDetails: Array<{ url: string; signature: string; body?: string }>,
+  imageUrls: string[],
+  imageBytes: number,
+): Promise<void> => {
+  await page.evaluate(
+    async ({ details, imageSources, imageSize, repository, boardPinGroup }) => {
+      const apiCache = await caches.open('console-api-v1');
+      const imageCache = await caches.open('console-image-v1');
+      const json = (payload: unknown): Response =>
+        new Response(JSON.stringify(payload), {
+          headers: { 'Content-Type': 'application/json' },
+        });
+      await Promise.all(
+        details.flatMap(({ url, body }) => {
+          const query = `?url=${encodeURIComponent(url)}`;
+          const issueNumber = url.slice(url.lastIndexOf('/') + 1);
+          return [
+            apiCache.put(`/api/itembody${query}`, json({ body: body ?? '' })),
+            apiCache.put(
+              `/api/comments${query}`,
+              json({
+                comments: [
+                  {
+                    id: 1,
+                    author: 'HiromiShikata',
+                    body: `Console E2E fixture comment ${issueNumber}.`,
+                    createdAt: '2026-06-17T06:12:40.000Z',
+                  },
+                ],
+              }),
+            ),
+            apiCache.put(
+              `/api/issuetitle${query}`,
+              json({
+                state: 'open',
+                merged: false,
+                isPullRequest: false,
+                title: 'Console E2E fixture issue',
+                stateReason: '',
+              }),
+            ),
+          ];
+        }),
+      );
+      const pinCache = await caches.open('console-image-pins-v1');
+      await Promise.all(
+        imageSources.flatMap((imageUrl) => {
+          const imageKey = `/api/img?url=${encodeURIComponent(imageUrl)}&repo=${encodeURIComponent(repository)}`;
+          return [
+            imageCache.put(
+              imageKey,
+              new Response(new Uint8Array(imageSize), {
+                headers: { 'Content-Type': 'image/png' },
+              }),
+            ),
+            pinCache.put(
+              `${imageKey}&pinClient=${encodeURIComponent(boardPinGroup)}`,
+              new Response(null),
+            ),
+          ];
+        }),
+      );
+      localStorage.setItem(
+        'console-item-detail-signatures',
+        JSON.stringify(
+          Object.fromEntries(
+            details.flatMap(({ url, signature }) => [
+              [url, signature],
+              [`essentials:${url}`, signature],
+            ]),
+          ),
+        ),
+      );
+    },
+    {
+      details: taskDetails,
+      imageSources: imageUrls,
+      imageSize: imageBytes,
+      repository: CONSOLE_E2E_REPO_NAME_WITH_OWNER,
+      boardPinGroup: `board:${CONSOLE_E2E_PJCODE}`,
+    },
+  );
+};
 
 const buildProductionScaleStoriesSnapshot = (
   options: ConsoleE2eProductionScaleTaskDetailOptions,
@@ -988,7 +1132,9 @@ export const buildConsoleE2eExtraGithubIssue = (
   assignees: fixture.assignees,
 });
 
-const buildE2eProject = (): Project => ({
+const buildE2eProject = (
+  storyOptions: readonly ConsoleFixtureFieldOption[] = STORY_OPTIONS,
+): Project => ({
   id: 'PVT_console_e2e',
   url: `https://github.com/orgs/HiromiShikata/projects/1`,
   databaseId: 1,
@@ -1013,7 +1159,7 @@ const buildE2eProject = (): Project => ({
     name: 'Story',
     fieldId: 'PVTSSF_story',
     databaseId: 2,
-    stories: STORY_OPTIONS.map((option) => ({
+    stories: storyOptions.map((option) => ({
       id: option.id,
       name: option.name,
       color: option.color as Project['status']['statuses'][number]['color'],
@@ -1158,6 +1304,20 @@ const buildDeterministicCommentBody = (
   }).join(' ');
 };
 
+const buildProductionScaleMarkdown = (
+  issueNumber: number,
+  imageUrls: string[],
+  targetBytes: number,
+): string =>
+  [
+    ...Array.from({ length: Math.ceil(targetBytes / 1000) + 1 }, (_, index) =>
+      buildDeterministicCommentBody(issueNumber, index),
+    ),
+    ...imageUrls.map(
+      (imageUrl, index) => `![production-scale-${index}](${imageUrl})`,
+    ),
+  ].join('\n');
+
 type ConsoleE2eOpenedItemPriorityLoad = {
   itemCount: number;
   commentDelayMs: number;
@@ -1170,6 +1330,8 @@ type ConsoleE2eOpenedItemPriorityLoad = {
   slowCommentsIssueNumber?: number;
   slowCommentsDelayMs?: number;
   slowCommentsCount?: number;
+  bodyBytes?: number;
+  commentBytes?: number;
 };
 
 const waitForGithubWrite = async (
@@ -1202,6 +1364,20 @@ const buildE2eCommentBodies = (
   issueNumber: number,
   openedItemPriorityLoad: ConsoleE2eOpenedItemPriorityLoad | undefined,
 ): string[] => {
+  if (openedItemPriorityLoad?.commentBytes !== undefined) {
+    const issueNumberImages = Array.from(
+      { length: openedItemPriorityLoad.imagesPerItem },
+      (_, index) =>
+        `https://github.com/user-attachments/assets/comment-${issueNumber}-${index}`,
+    );
+    return [
+      buildProductionScaleMarkdown(
+        issueNumber,
+        issueNumberImages,
+        openedItemPriorityLoad.commentBytes,
+      ),
+    ];
+  }
   const isSlowCommentsIssue =
     openedItemPriorityLoad?.slowCommentsIssueNumber === issueNumber;
   const hasRealisticCommentsPayload =
@@ -1252,6 +1428,8 @@ const createStubIssueRepository = (
     slowCommentsIssueNumber?: number;
     slowCommentsDelayMs?: number;
     slowCommentsCount?: number;
+    bodyBytes?: number;
+    commentBytes?: number;
   },
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions,
   relatedPullRequestBodyImage = false,
@@ -1266,6 +1444,7 @@ const createStubIssueRepository = (
     error?: Error;
     order?: ConsoleE2eGithubWrite[];
   },
+  reorderStoryDelayMs = 0,
   extraGithubIssues: readonly Issue[] = [],
 ): IssueRepository => ({
   listRecentlyUpdatedIssues: async (_repositoryNameWithOwner, since) => {
@@ -1325,7 +1504,8 @@ const createStubIssueRepository = (
         }
       : null;
   },
-  getLastIssuesFetchedAt: (): string => '2026-11-30T00:00:00.000Z',
+  getLastIssuesFetchedAt: (): string | null =>
+    reorderStoryDelayMs > 0 ? null : '2026-11-30T00:00:00.000Z',
   readCachedIssues: async (): Promise<{
     issues: Issue[];
     lastFetchedAt: string;
@@ -1574,6 +1754,13 @@ const createStubIssueRepository = (
         ...images,
         ...videos.flatMap((video) => ['', video]),
       ].join('\n');
+    }
+    if (openedItemPriorityLoad?.bodyBytes !== undefined) {
+      return buildProductionScaleMarkdown(
+        parseIssueOrPullNumberFromUrl(url),
+        images.map((image) => image.match(/\(([^)]+)\)/)?.[1] ?? image),
+        openedItemPriorityLoad.bodyBytes,
+      );
     }
     if (itemBody !== undefined) return itemBody;
     return [
@@ -1872,6 +2059,14 @@ export type ConsoleE2eHarness = {
   setGithubWriteError: (error: Error | undefined) => void;
   addServerComment: (body: string) => void;
   reorderStoryCalls: ConsoleE2eReorderStoryCall[];
+  reorderStoryWritesStarted: number;
+  reorderStoryWritesCompleted: number;
+  waitForReorderStoryWriteStart: () => Promise<void>;
+  waitForReorderStoryWritesCompleted: (
+    minimumCompleted?: number,
+  ) => Promise<void>;
+  waitForReorderStoryOrder: (expectedStoryOptionIds: string[]) => Promise<void>;
+  releaseHeldReorderStoryWrites: () => void;
   addStoryCalls: ConsoleE2eAddStoryCall[];
   deleteStoryCalls: ConsoleE2eDeleteStoryCall[];
   renameStoryCalls: ConsoleE2eRenameStoryCall[];
@@ -1950,6 +2145,8 @@ export const startConsoleE2eHarness = async (options?: {
   secondProjectAwaitingOwnerItemTitle?: string;
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions;
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
+  holdReorderStoryWrites?: boolean;
+  reorderStoryDelayMs?: number;
   relatedPullRequestBodyImage?: boolean;
   offlineFirstListLayout?: boolean;
   offlineFirstListExecutiveSummaryLength?: number;
@@ -1967,6 +2164,14 @@ export const startConsoleE2eHarness = async (options?: {
     options?.offlineFirstListLayout === true,
   );
   const productionScale = options?.productionScaleTaskDetail;
+  const projectStoryOptions =
+    productionScale === undefined
+      ? STORY_OPTIONS
+      : Array.from({ length: productionScale.storyCount }, (_, index) => ({
+          id: `prodscale${String(index).padStart(3, '0')}`,
+          name: productionScaleStoryName(index),
+          color: 'BLUE',
+        }));
   const openedItemPriorityLoad =
     options?.openedItemPriorityLoad ??
     (productionScale === undefined
@@ -1978,7 +2183,10 @@ export const startConsoleE2eHarness = async (options?: {
           imagesPerItem: productionScale.imagesPerItem,
           imageDelayMs: productionScale.imageDelayMs,
           imageBytes: productionScale.imageBytes,
-          compactBody: true,
+          compactBody: productionScale.bodyBytes === undefined,
+          bodyBytes: productionScale.bodyBytes,
+          commentBytes: productionScale.commentBytes,
+          backgroundTabItemCount: undefined,
         });
   const openedItemBodyDelayMs = {
     value: openedItemPriorityLoad?.bodyDelayMs ?? 0,
@@ -2116,7 +2324,7 @@ export const startConsoleE2eHarness = async (options?: {
     options?.relatedPullRequestBodyImage === true;
   const uiDistDir = path.resolve(__dirname, '..', '..', 'ui-dist');
 
-  const project = buildE2eProject();
+  const project = buildE2eProject(projectStoryOptions);
   const resolveProject = async (
     pjcode: string,
   ): Promise<ConsoleProjectBinding | null> =>
@@ -2146,6 +2354,54 @@ export const startConsoleE2eHarness = async (options?: {
           latestUpdatedAt: null as Date | null,
         };
   const reorderStoryCalls: ConsoleE2eReorderStoryCall[] = [];
+  let reorderStoryWritesStarted = 0;
+  let reorderStoryWritesCompleted = 0;
+  let reorderStoryWritesReleased = options?.holdReorderStoryWrites !== true;
+  const heldReorderStoryWrites = new Set<() => void>();
+  const releaseHeldReorderStoryWrites = (): void => {
+    reorderStoryWritesReleased = true;
+    for (const release of heldReorderStoryWrites) release();
+    heldReorderStoryWrites.clear();
+  };
+  const reorderStateWaiters = new Set<() => void>();
+  const notifyReorderStateWaiters = (): void => {
+    for (const waiter of [...reorderStateWaiters]) waiter();
+  };
+  const waitForReorderState = (predicate: () => boolean): Promise<void> => {
+    if (predicate()) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const check = (): void => {
+        if (!predicate()) return;
+        reorderStateWaiters.delete(check);
+        resolve();
+      };
+      reorderStateWaiters.add(check);
+    });
+  };
+  const waitForReorderStoryWriteStart = (): Promise<void> =>
+    waitForReorderState(() => reorderStoryWritesStarted >= 1);
+  const waitForReorderStoryWritesCompleted = (
+    minimumCompleted = 1,
+  ): Promise<void> =>
+    waitForReorderState(
+      () =>
+        reorderStoryWritesCompleted >= minimumCompleted &&
+        reorderStoryWritesCompleted === reorderStoryWritesStarted,
+    );
+  const waitForReorderStoryOrder = (
+    expectedStoryOptionIds: string[],
+  ): Promise<void> =>
+    waitForReorderState(() => {
+      const lastCall = reorderStoryCalls.at(-1);
+      return (
+        lastCall !== undefined &&
+        lastCall.storyOptionIds.length === expectedStoryOptionIds.length &&
+        lastCall.storyOptionIds.every(
+          (id, index) => id === expectedStoryOptionIds[index],
+        )
+      );
+    });
+  let storyListWriteQueue: Promise<void> = Promise.resolve();
   const addStoryCalls: ConsoleE2eAddStoryCall[] = [];
   const deleteStoryCalls: ConsoleE2eDeleteStoryCall[] = [];
   const renameStoryCalls: ConsoleE2eRenameStoryCall[] = [];
@@ -2422,6 +2678,7 @@ export const startConsoleE2eHarness = async (options?: {
           options?.relatedPullRequestBodyImage === true,
           commentSync,
           githubWriteControl,
+          options?.reorderStoryDelayMs ?? 0,
           options?.extraGithubIssues,
         ),
         ...(options?.mergePullRequest !== undefined
@@ -2443,48 +2700,69 @@ export const startConsoleE2eHarness = async (options?: {
       }),
       resolveProjectRepository: (_projectUrl) => ({
         getProject: async (_projectId) => project,
-        updateStoryList: async (_updatedProject, stories) => {
-          const currentStories = project.story?.stories ?? [];
-          const currentCount = currentStories.length;
-          if (stories.length > currentCount) {
-            const newStory = stories.find((s) => s.id === null);
-            if (newStory !== undefined) {
-              addStoryCalls.push({ storyName: newStory.name });
-            }
-          } else if (stories.length < currentCount) {
-            const deleted = currentStories.find(
-              (s) => !stories.some((ns) => ns.id === s.id),
-            );
-            if (deleted !== undefined && deleted.id !== null) {
-              deleteStoryCalls.push({ storyOptionId: deleted.id });
-            }
-          } else {
-            const isRename =
-              stories.every((s, i) => s.id === currentStories[i]?.id) &&
-              stories.some((s, i) => s.name !== currentStories[i]?.name);
-            if (isRename) {
-              const changed = stories.find(
-                (s, i) => s.name !== currentStories[i]?.name,
+        updateStoryList: (_updatedProject, stories) => {
+          const write = storyListWriteQueue.then(async () => {
+            const currentStories = project.story?.stories ?? [];
+            const currentCount = currentStories.length;
+            if (stories.length > currentCount) {
+              const newStory = stories.find((s) => s.id === null);
+              if (newStory !== undefined) {
+                addStoryCalls.push({ storyName: newStory.name });
+              }
+            } else if (stories.length < currentCount) {
+              const deleted = currentStories.find(
+                (s) => !stories.some((ns) => ns.id === s.id),
               );
-              if (changed !== undefined && changed.id !== null) {
-                renameStoryCalls.push({
-                  storyOptionId: changed.id,
-                  newName: changed.name,
-                });
+              if (deleted !== undefined && deleted.id !== null) {
+                deleteStoryCalls.push({ storyOptionId: deleted.id });
               }
             } else {
-              reorderStoryCalls.push({
-                storyOptionIds: stories
-                  .map((s) => s.id)
-                  .filter((id): id is string => id !== null),
-              });
+              const isRename =
+                stories.every((s, i) => s.id === currentStories[i]?.id) &&
+                stories.some((s, i) => s.name !== currentStories[i]?.name);
+              if (isRename) {
+                const changed = stories.find(
+                  (s, i) => s.name !== currentStories[i]?.name,
+                );
+                if (changed !== undefined && changed.id !== null) {
+                  renameStoryCalls.push({
+                    storyOptionId: changed.id,
+                    newName: changed.name,
+                  });
+                }
+              } else {
+                reorderStoryWritesStarted += 1;
+                notifyReorderStateWaiters();
+                if (!reorderStoryWritesReleased) {
+                  await new Promise<void>((resolve) => {
+                    heldReorderStoryWrites.add(resolve);
+                  });
+                } else {
+                  await new Promise<void>((resolve) =>
+                    setTimeout(resolve, options?.reorderStoryDelayMs ?? 0),
+                  );
+                }
+                reorderStoryWritesCompleted += 1;
+                notifyReorderStateWaiters();
+                reorderStoryCalls.push({
+                  storyOptionIds: stories
+                    .map((s) => s.id)
+                    .filter((id): id is string => id !== null),
+                });
+                notifyReorderStateWaiters();
+              }
             }
-          }
-          const result = stories as FieldOption[];
-          if (project.story !== null) {
-            project.story.stories = result;
-          }
-          return result;
+            const result = stories as FieldOption[];
+            if (project.story !== null) {
+              project.story.stories = result;
+            }
+            return result;
+          });
+          storyListWriteQueue = write.then(
+            () => undefined,
+            () => undefined,
+          );
+          return write;
         },
       }),
       resolveProject,
@@ -2688,6 +2966,16 @@ export const startConsoleE2eHarness = async (options?: {
       commentSync.latestUpdatedAt = nextUpdatedAt;
     },
     reorderStoryCalls,
+    get reorderStoryWritesStarted(): number {
+      return reorderStoryWritesStarted;
+    },
+    get reorderStoryWritesCompleted(): number {
+      return reorderStoryWritesCompleted;
+    },
+    waitForReorderStoryWriteStart,
+    waitForReorderStoryWritesCompleted,
+    waitForReorderStoryOrder,
+    releaseHeldReorderStoryWrites,
     addStoryCalls,
     deleteStoryCalls,
     renameStoryCalls,

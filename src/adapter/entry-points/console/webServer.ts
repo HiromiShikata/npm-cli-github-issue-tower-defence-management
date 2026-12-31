@@ -1971,21 +1971,13 @@ const dispatchOperation = (
     case '/api/actionstatus':
       return handleActionStatus(context, body);
     case '/api/reorderstory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleReorderStory(context, body),
-      );
+      return handleReorderStory(context, body);
     case '/api/sortstoriesbycolor':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleSortStoriesByColor(context, body),
-      );
+      return handleSortStoriesByColor(context, body);
     case '/api/addstory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryAdd(context, body),
-      );
+      return handleStoryAdd(context, body);
     case '/api/storycolor':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryColor(context, body),
-      );
+      return handleStoryColor(context, body);
     case '/api/renameissue':
       return queueConsoleItemOperation(context, requestPath, body, () =>
         handleIssueRename(context, body),
@@ -2003,17 +1995,11 @@ const dispatchOperation = (
         handleSetDependedIssueUrl(context, body),
       );
     case '/api/deletestory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleDeleteStory(context, body),
-      );
+      return handleDeleteStory(context, body);
     case '/api/renamestory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryRename(context, body),
-      );
+      return handleStoryRename(context, body);
     case '/api/storydescription':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryUpdateDescription(context, body),
-      );
+      return handleStoryUpdateDescription(context, body);
     case '/api/timer':
       return Promise.resolve(handleTimer(context, body));
     case '/api/projectsettings':
