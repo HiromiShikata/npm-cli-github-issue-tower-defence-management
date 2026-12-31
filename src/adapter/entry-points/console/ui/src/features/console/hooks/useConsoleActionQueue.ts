@@ -14,6 +14,7 @@ import {
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
   ConsoleOperationRejectedError,
+  ConsoleOperationTimeoutError,
   isNetworkError,
   setElapsedCommentFailureHandler,
 } from '../lib/consoleApi';
@@ -49,6 +50,7 @@ import {
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
   hasPendingPersistedConsoleActionsAhead,
+  hedgeUnansweredDirectSends,
   holdPersistedConsoleActions,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
@@ -712,6 +714,12 @@ export const useConsoleActionQueue = (
           releasePersistedConsoleActions(
             offlinePayloads.map((payload) => String(payload.id)),
           );
+          if (cause instanceof ConsoleOperationTimeoutError) {
+            syncPersistedSubmits();
+            action.onUncommitted?.({ status: 'held_offline' });
+            setWriteState({ status: 'offline', attempt });
+            return;
+          }
           const isPartiallySent =
             cause instanceof ConsoleActionPartiallySentError;
           const sentStepCountAfterAttempt = isPartiallySent
@@ -1189,23 +1197,33 @@ export const useConsoleActionQueue = (
       }
     };
     const onVisibilityChange = (): void => {
-      if (document.visibilityState === 'hidden') deliverPending();
+      if (document.visibilityState === 'hidden') {
+        deliverPending();
+      }
       if (document.visibilityState === 'visible') {
+        hedgeUnansweredDirectSends();
+        if (!connectivityRef.current.isOnline) {
+          void connectivityRef.current.reportNetworkFailure();
+          return;
+        }
         resetAutoRetryAttempts(
           autoRetryStateRef.current,
           rateLimitedSubmitIds(),
         );
+        replayRef.current();
         autoRetryRef.current('visible');
       }
     };
     const onWindowOnline = (): void => {
+      hedgeUnansweredDirectSends();
+      void flushClientDiagnostics();
       if (!connectivityRef.current.isOnline) {
         connectivityRef.current.checkNow();
+        return;
       }
       replayRef.current();
       resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());
       autoRetryRef.current('online');
-      void flushClientDiagnostics();
     };
     window.addEventListener('online', onWindowOnline);
     window.addEventListener('pagehide', deliverPending);

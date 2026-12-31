@@ -189,6 +189,7 @@ const pendingActionResults = new Map<
   string,
   Promise<ConsoleOperationResponse>
 >();
+const reservedActionIds = new Set<string>();
 const isHttpStatusError = (error: unknown): error is { status: number } =>
   error !== null &&
   typeof error === 'object' &&
@@ -2831,7 +2832,8 @@ export const runConsoleOperationOnce = async (
         : stored.body,
     };
   }
-  const pending = pendingActionResults.get(actionId);
+  const reserved = reservedActionIds.delete(actionId);
+  const pending = reserved ? undefined : pendingActionResults.get(actionId);
   if (pending !== undefined) {
     const pendingResponse = await pending;
     return options.markDuplicate
@@ -2875,6 +2877,27 @@ export const runConsoleOperationOnce = async (
       pendingActionResults.delete(actionId);
     }
   }
+};
+
+export const reserveConsoleOperation = (
+  context: ConsoleOperationContext,
+  actionId: unknown,
+): boolean => {
+  if (!isNonEmptyString(actionId)) return false;
+  if (pendingActionResults.has(actionId)) return false;
+  const stored = readStoredActionRecordFor(context, actionId);
+  if (
+    stored !== null &&
+    stored.body.elapsedCommentFailed !== true &&
+    stored.statusCode >= 200 &&
+    stored.statusCode < 300 &&
+    stored.body.ok !== false
+  ) {
+    return false;
+  }
+  if (reservedActionIds.has(actionId)) return false;
+  reservedActionIds.add(actionId);
+  return true;
 };
 
 const requireOperationResponse = (

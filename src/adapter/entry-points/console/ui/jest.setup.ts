@@ -8,6 +8,7 @@ import {
 import { durableSubmitQueueStore } from './src/features/console/lib/durableSubmitQueueStore';
 import { clearConsoleDeviceStore } from './src/features/console/lib/consoleDeviceStore';
 import { forgetInFlightConsoleListRequests } from './src/features/console/lib/consoleInFlightRequests';
+import { forgetInFlightConsoleOperations } from './src/features/console/lib/consoleApi';
 
 if (typeof globalThis.structuredClone === 'undefined') {
   Object.defineProperty(globalThis, 'structuredClone', {
@@ -25,6 +26,7 @@ afterEach(async () => {
 
 beforeEach(async () => {
   forgetInFlightConsoleListRequests();
+  forgetInFlightConsoleOperations();
   await clearConsoleDeviceStore();
   await whenPersistedWritesSettled();
   const stored = await durableSubmitQueueStore.listActions();
