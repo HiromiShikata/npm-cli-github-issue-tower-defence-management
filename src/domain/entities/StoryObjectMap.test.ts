@@ -1,4 +1,4 @@
-import { buildStoryObjectMap } from './StoryObjectMap';
+import { buildStoryObjectMap, findStoryIssueForOption } from './StoryObjectMap';
 import { Issue } from './Issue';
 import { Project } from './Project';
 
@@ -306,6 +306,68 @@ describe('buildStoryObjectMap', () => {
       )) {
         expect(result.get(optionId)?.storyIssue?.url ?? null).toBe(
           expectedStoryIssueUrl,
+        );
+      }
+    },
+  );
+
+  const strictPrefixAmbiguityCases: {
+    name: string;
+    storyOptionNames: string[];
+    issueTitle: string;
+    expectedIssueUrlsByOptionId: Record<string, string | null>;
+  }[] = [
+    {
+      name: 'rejects a strict prefix shared by same-length-class options',
+      storyOptionNames: [
+        'umino / Close Monthly Accounting for 202610',
+        'umino / Close Monthly Accounting for 202611',
+      ],
+      issueTitle: 'umino / Close Monthly Accounting',
+      expectedIssueUrlsByOptionId: {
+        'story-0': null,
+        'story-1': null,
+      },
+    },
+    {
+      name: 'keeps resolving a strict prefix with one matching option',
+      storyOptionNames: ['feature / Alpha'],
+      issueTitle: 'feature / Alp',
+      expectedIssueUrlsByOptionId: {
+        'story-0': 'https://github.com/org/repo/issues/1',
+      },
+    },
+  ];
+
+  it.each(strictPrefixAmbiguityCases)(
+    '$name',
+    ({ storyOptionNames, issueTitle, expectedIssueUrlsByOptionId }) => {
+      const matchingIssue = createBasicIssue({
+        title: issueTitle,
+        labels: ['story'],
+      });
+      const project = createProjectWithStoryOptionNames(storyOptionNames);
+
+      storyOptionNames.forEach((optionName, index) => {
+        const optionId = `story-${index}`;
+        expect(
+          findStoryIssueForOption({
+            optionName,
+            allOptionNames: storyOptionNames,
+            candidateIssues: [matchingIssue],
+          })?.url ?? null,
+        ).toBe(expectedIssueUrlsByOptionId[optionId]);
+      });
+
+      const result = buildStoryObjectMap({
+        project,
+        issues: [matchingIssue],
+      });
+      for (const [optionId, expectedIssueUrl] of Object.entries(
+        expectedIssueUrlsByOptionId,
+      )) {
+        expect(result.get(optionId)?.storyIssue?.url ?? null).toBe(
+          expectedIssueUrl,
         );
       }
     },

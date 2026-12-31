@@ -2977,6 +2977,47 @@ describe('HandleScheduledEventUseCase', () => {
           );
         });
 
+        it('adds the open judged issue and ignores the closed board duplicate', async () => {
+          const openIssue = buildStoryIssue({
+            number: 77,
+            itemId: '',
+            storyOptionId: null,
+            story: null,
+          });
+          const closedBoardIssue = buildClosedStoryIssue({
+            number: 78,
+            itemId: 'item-78',
+          });
+          const world: StoryIssueWorld = {
+            remoteIssues: [openIssue],
+            projectCache: [closedBoardIssue],
+          };
+          const { reopenedIssueUrls, createdIssueTitles } =
+            installStoryIssueWorld(
+              buildProjectWithStories(blueStoryOptions([storyOneName])),
+              world,
+            );
+          mockIssueRepository.addIssueToProject.mockResolvedValue(
+            'added-project-item-77',
+          );
+
+          await runCycle(buildUseCaseWithRealClosedStoryIssueReopen());
+
+          expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledWith(
+            expect.objectContaining({ id: 'proj-1' }),
+            openIssue.url,
+          );
+          expect(
+            mockIssueRepository.updateStoryByProjectItemId,
+          ).toHaveBeenCalledWith(
+            expect.anything(),
+            'added-project-item-77',
+            'story-1',
+          );
+          expect(reopenedIssueUrls).not.toContain(closedBoardIssue.url);
+          expect(createdIssueTitles).toEqual([]);
+        });
+
         it('keeps processing other Stories when adding a judged open issue to the board fails', async () => {
           const distinctiveAddFailure = 'distinctive-add-failure-5b2e';
           const judgedIssueUrl = issueUrlOfNumber(77);

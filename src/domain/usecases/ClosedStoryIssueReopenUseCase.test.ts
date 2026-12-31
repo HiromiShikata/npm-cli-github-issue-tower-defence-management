@@ -523,6 +523,53 @@ describe('ClosedStoryIssueReopenUseCase', () => {
       expect(storyIssueOf(storyObjectMap, 'feature / X')).toBeNull();
     });
 
+    const openStorySummaryPreventsReopenCases: Array<{
+      description: string;
+      open: StoryIssueSummary[];
+      expectedReopenCallCount: number;
+    }> = [
+      {
+        description: 'an exact open story issue summary already exists',
+        open: [
+          {
+            url: 'https://github.com/owner/repo/issues/43',
+            title: 'feature / X',
+          },
+        ],
+        expectedReopenCallCount: 0,
+      },
+      {
+        description: 'no exact open story issue summary exists',
+        open: [],
+        expectedReopenCallCount: 1,
+      },
+    ];
+
+    it.each(openStorySummaryPreventsReopenCases)(
+      'handles a closed board issue when $description',
+      async ({ open, expectedReopenCallCount }) => {
+        serveStoryIssueLists({
+          open,
+          closed: [{ url: closedStoryIssueUrl, title: 'feature / X' }],
+        });
+        serveLiveIssues(
+          new Map([[closedStoryIssueUrl, buildClosedStoryIssue()]]),
+        );
+
+        const { storyObjectMap } = await runWithStories(
+          ['feature / X'],
+          [buildClosedStoryIssue()],
+        );
+
+        expect(mockRepository.reopenIssueByUrl).toHaveBeenCalledTimes(
+          expectedReopenCallCount,
+        );
+        expect(storyIssueOf(storyObjectMap, 'feature / X')?.isClosed).toBe(
+          expectedReopenCallCount === 1 ? false : true,
+        );
+      },
+    );
+
     it('looks up the open story list once and the closed story list once and never checks getIssueByUrl or reopenIssueByUrl when there is no cache match and neither list holds the story', async () => {
       serveStoryIssueLists({ open: [], closed: [] });
 
