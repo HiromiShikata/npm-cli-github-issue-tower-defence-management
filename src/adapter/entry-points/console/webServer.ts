@@ -2390,12 +2390,7 @@ const handleOperationApi = async (
           acceptedAt: new Date(Date.now()).toISOString(),
         });
       }
-      const operationPromise =
-        requestPath.includes('story') ||
-        requestPath === '/api/sortstoriesbycolor'
-          ? executeOperation()
-          : null;
-      const operation = (operationPromise ?? executeOperation())
+      const operation = executeOperation()
         .then(async (result) => {
           if (result === null) return;
           const writeCompletion = async (): Promise<void> => {

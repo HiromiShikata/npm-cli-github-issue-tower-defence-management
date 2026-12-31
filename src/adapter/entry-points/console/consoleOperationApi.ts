@@ -5924,15 +5924,6 @@ export const handleStoryUpdateDescription = (
 ): Promise<ConsoleOperationResponse> =>
   enqueueStoryChange(context, body, 'description');
 
-void [
-  handleStoryColorUnlocked,
-  handleSortStoriesByColorUnlocked,
-  handleStoryAddUnlocked,
-  handleDeleteStoryUnlocked,
-  handleStoryRenameUnlocked,
-  handleStoryUpdateDescriptionUnlocked,
-];
-
 export const handleTimer = (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,

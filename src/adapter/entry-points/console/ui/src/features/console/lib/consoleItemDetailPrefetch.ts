@@ -728,18 +728,18 @@ export const createItemDetailPrefetcher = (options: {
     try {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
-        if (prepareImageUrls) {
-          for (const markdownSource of markdownSources) {
-            imageUrlMemo.imageUrls(markdownSource);
-            await yieldIfSliceExhausted();
-          }
-        }
         rememberStoredItemMarkdownSources(target.url, markdownSources);
         const body = markdownSources[0];
         if (body !== undefined) {
           seedConsoleItemDetailBodyMemory(target.url, body);
         }
         deliverMarkdown(target)(target.url, markdownSources);
+        if (prepareImageUrls) {
+          for (const markdownSource of markdownSources) {
+            imageUrlMemo.imageUrls(markdownSource);
+            await yieldIfSliceExhausted();
+          }
+        }
       }
       const storedDetail = await readLocalItemDetailCopies(target.url);
       if (storedDetail !== null) {
