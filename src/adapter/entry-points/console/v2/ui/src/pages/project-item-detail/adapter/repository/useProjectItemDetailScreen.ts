@@ -116,6 +116,28 @@ const takeCreatedTaskUrls = async (
   return notices.map((notice) => notice.createdIssueUrl);
 };
 
+const sendCreatedTasks = async (
+  repositories: LocalStoreRepositories,
+  pjcode: string,
+  projectItemId: string,
+  sendQueue: (
+    repositories: LocalStoreRepositories,
+  ) => Promise<PendingOperationSendQueueResult>,
+  onUrls: (urls: string[]) => void,
+): Promise<void> => {
+  try {
+    await sendQueue(repositories);
+  } catch (caught) {
+    console.error(caught);
+  }
+  try {
+    const urls = await takeCreatedTaskUrls(repositories, pjcode, projectItemId);
+    if (urls.length > 0) onUrls(urls);
+  } catch (caught) {
+    console.error(caught);
+  }
+};
+
 export const createActionDraft = (
   action: ProjectItemAction,
   item: ProjectItem,
@@ -430,31 +452,12 @@ export const useProjectItemDetailScreen = (
           projectItemId,
         ),
       );
-      if (action.type === 'CreateTaskStatus') {
-        const sendQueue =
-          dependencies.sendQueue ??
-          ((localStore: LocalStoreRepositories) =>
-            pendingOperationSendQueue({
-              localStore,
-              serverGateway: createHttpServerGateway({
-                baseUrl: window.location.origin,
-                fetch,
-              }),
-              clock: { now: () => new Date() },
-            })(pjcode));
-        await sendQueue(repositories);
-      }
       const commentOperationIds = new Set(
         drafts
           .filter((draft) => draft.kind === 'Comment')
           .map((draft) => draft.operationId),
       );
-      const createdUrls =
-        action.type === 'CreateTaskStatus'
-          ? await takeCreatedTaskUrls(repositories, pjcode, projectItemId)
-          : null;
       if (!mountedRef.current) return true;
-      if (createdUrls !== null) setCreatedTaskUrls(createdUrls);
       setScreen(
         commentOperationIds.size === 0 || latest.itemDetail === undefined
           ? latest
@@ -468,6 +471,28 @@ export const useProjectItemDetailScreen = (
               },
             },
       );
+      if (action.type === 'CreateTaskStatus') {
+        const sendQueue =
+          dependencies.sendQueue ??
+          ((localStore: LocalStoreRepositories) =>
+            pendingOperationSendQueue({
+              localStore,
+              serverGateway: createHttpServerGateway({
+                baseUrl: window.location.origin,
+                fetch,
+              }),
+              clock: { now: () => new Date() },
+            })(pjcode));
+        void sendCreatedTasks(
+          repositories,
+          pjcode,
+          projectItemId,
+          sendQueue,
+          (urls) => {
+            if (mountedRef.current) setCreatedTaskUrls(urls);
+          },
+        );
+      }
       return true;
     } catch (caught) {
       const message =
