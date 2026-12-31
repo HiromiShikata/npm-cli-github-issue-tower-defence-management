@@ -31,13 +31,18 @@ export const findStoryIssueForOption = <
   candidateIssues: readonly IssueLike[];
 }): IssueLike | undefined =>
   input.candidateIssues.find((issue) => issue.title === input.optionName) ??
-  input.candidateIssues.find((issue) =>
-    isStoryOptionOwnedByIssueTitle({
-      optionName: input.optionName,
-      issueTitle: issue.title,
-      allOptionNames: input.allOptionNames,
-    }),
-  );
+  input.candidateIssues.find((issue) => {
+    const ownerOptionNames = input.allOptionNames.filter((optionName) =>
+      isStoryOptionOwnedByIssueTitle({
+        optionName,
+        issueTitle: issue.title,
+        allOptionNames: input.allOptionNames,
+      }),
+    );
+    return (
+      ownerOptionNames.length === 1 && ownerOptionNames[0] === input.optionName
+    );
+  });
 
 export const buildStoryObjectMap = (input: {
   project: Project;

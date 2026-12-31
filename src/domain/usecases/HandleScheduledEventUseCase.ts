@@ -435,23 +435,10 @@ export class HandleScheduledEventUseCase {
         });
       }
       if (
-        storyObject.storyIssue ||
+        (storyObject.storyIssue !== null && !storyObject.storyIssue.isClosed) ||
         storyObject.story.name.startsWith('regular / ') ||
         storyObject.story.color === 'GRAY'
       ) {
-        continue;
-      }
-      const hasClosedStoryIssue = issues.some(
-        (issue) =>
-          isStoryOptionOwnedByIssueTitle({
-            optionName: storyObject.story.name,
-            issueTitle: issue.title,
-            allOptionNames,
-          }) &&
-          issue.isClosed &&
-          issue.labels.includes('story'),
-      );
-      if (hasClosedStoryIssue) {
         continue;
       }
       if (openStoryIssueSummaries === null) {
@@ -469,9 +456,31 @@ export class HandleScheduledEventUseCase {
         candidateIssues: openStoryIssueSummaries,
       });
       if (matchedOpenStoryIssue) {
-        const matchedIssueState = await this.issueRepository.getIssueByUrl(
-          matchedOpenStoryIssue.url,
+        const closedBoardStoryIssue = issues.find(
+          (issue) =>
+            isStoryOptionOwnedByIssueTitle({
+              optionName: storyObject.story.name,
+              issueTitle: issue.title,
+              allOptionNames,
+            }) &&
+            issue.isClosed &&
+            issue.labels.includes('story'),
         );
+        const matchedIssueState: Issue | null =
+          closedBoardStoryIssue === undefined
+            ? await this.issueRepository.getIssueByUrl(
+                matchedOpenStoryIssue.url,
+              )
+            : {
+                ...closedBoardStoryIssue,
+                title: matchedOpenStoryIssue.title,
+                url: matchedOpenStoryIssue.url,
+                storyOptionId: null,
+                itemId: '',
+                isClosed: false,
+                state: 'OPEN',
+                stateReason: 'REOPENED',
+              };
         if (matchedIssueState) {
           let projectItemId = matchedIssueState.itemId;
           if (!projectItemId) {
@@ -507,6 +516,19 @@ export class HandleScheduledEventUseCase {
           storyObject.storyIssue = matchedIssueState;
           storyObject.issues.push(matchedIssueState);
         }
+        continue;
+      }
+      const hasClosedStoryIssue = issues.some(
+        (issue) =>
+          isStoryOptionOwnedByIssueTitle({
+            optionName: storyObject.story.name,
+            issueTitle: issue.title,
+            allOptionNames,
+          }) &&
+          issue.isClosed &&
+          issue.labels.includes('story'),
+      );
+      if (hasClosedStoryIssue) {
         continue;
       }
       const storyStartTime = Date.now();

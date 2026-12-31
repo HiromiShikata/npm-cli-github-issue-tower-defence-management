@@ -1,6 +1,7 @@
 import { Issue } from '../entities/Issue';
 import { IssueSummary } from '../entities/IssueSummary';
 import {
+  findStoryIssueForOption,
   isStoryOptionOwnedByIssueTitle,
   StoryObjectMap,
 } from '../entities/StoryObjectMap';
@@ -41,6 +42,27 @@ export class ClosedStoryIssueReopenUseCase {
         continue;
       }
       if (storyObject.story.name.startsWith('regular / ')) {
+        continue;
+      }
+      const openStoryIssue = findStoryIssueForOption({
+        optionName: storyObject.story.name,
+        allOptionNames,
+        candidateIssues: await loadOpenStoryIssueSummaries(),
+      });
+      if (openStoryIssue) {
+        const closedBoardStoryIssue = params.issues.find(
+          (issue) =>
+            isStoryOptionOwnedByIssueTitle({
+              optionName: storyObject.story.name,
+              issueTitle: issue.title,
+              allOptionNames,
+            }) &&
+            issue.isClosed &&
+            issue.labels.includes('story'),
+        );
+        if (closedBoardStoryIssue) {
+          storyObject.storyIssue = closedBoardStoryIssue;
+        }
         continue;
       }
       const closedStoryIssue =
