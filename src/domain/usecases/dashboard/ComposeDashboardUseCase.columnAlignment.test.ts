@@ -131,7 +131,7 @@ describe('ComposeDashboardUseCase token column alignment', () => {
   const bobRow = lines.find((line) => line.includes('3d00h00')) ?? '';
   const aliceRow = lines.find((line) => line.includes('5d00h00')) ?? '';
   const codexRow = lines.find((line) => line.includes('6d12h34')) ?? '';
-  const totalLine = lines[lines.indexOf(bobRow) - 1] ?? '';
+  const totalLine = lines[lines.indexOf(bobRow) - 2] ?? '';
 
   const rowCases: {
     name: string;
@@ -171,7 +171,7 @@ describe('ComposeDashboardUseCase token column alignment', () => {
     expect(row).not.toBe('');
   });
 
-  it('places the total line directly above the first token row', () => {
+  it('places the total line above the token header and first token row', () => {
     expect(totalLine).toContain('63');
     expect(totalLine).toContain('44');
     expect(totalLine).toContain('41');
@@ -275,7 +275,7 @@ describe('ComposeDashboardUseCase token column alignment with single-digit total
   const bobRow = lines.find((line) => line.includes('3d00h00')) ?? '';
   const aliceRow = lines.find((line) => line.includes('5d00h00')) ?? '';
   const codexRow = lines.find((line) => line.includes('6d12h34')) ?? '';
-  const totalLine = lines[lines.indexOf(bobRow) - 1] ?? '';
+  const totalLine = lines[lines.indexOf(bobRow) - 2] ?? '';
 
   const rowCases: {
     name: string;
