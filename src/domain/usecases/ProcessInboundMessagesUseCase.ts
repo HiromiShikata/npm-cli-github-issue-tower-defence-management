@@ -3167,14 +3167,12 @@ export class ProcessInboundMessagesUseCase {
     judgements = judgements.map((judgement) => {
       const message = messageById.get(judgement.messageId);
       if (message === undefined) return judgement;
+      if (judgement.category !== 'ignore') return judgement;
       const converted = judgementWithWorkNeed(
         judgement,
         gateWorkNeededByMessageKey.get(inboundMessageKeyOf(message)) ?? null,
       );
-      if (
-        converted.category !== judgement.category &&
-        judgement.category !== 'action'
-      )
+      if (converted.category !== judgement.category)
         triageCategoryBeforeWorkNeedByKey.set(
           inboundMessageKeyOf(message),
           judgement.category,
