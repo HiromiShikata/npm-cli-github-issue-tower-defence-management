@@ -17,6 +17,8 @@ import type { IssueRepository } from '../../../domain/usecases/adapter-interface
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import {
   createConsolePressedOperationComparison,
+  ConsoleReplayContinueAfterFailedCheckError,
+  ConsoleReplayRecordCommentError,
   type ConsolePressedOperationComparison,
   type ConsolePressedOperationComparisonSources,
 } from './consolePressedOperationComparison';
@@ -141,6 +143,131 @@ describe('console pressed operation queue with a comparison', () => {
       dispatched: ['/api/issuebody'],
       queued: 1,
     });
+  });
+
+  it('marks a persistent comparison read failure failed at the cap and sends later operations', async () => {
+    const comparisonRead = jest.fn<
+      Promise<boolean>,
+      [
+        Parameters<
+          NonNullable<ConsolePressedOperationComparison['shouldSend']>
+        >[0],
+      ]
+    >((operation) =>
+      operation.requestPath === '/api/renameissue'
+        ? Promise.reject(new Error('HTTP 403 Forbidden'))
+        : Promise.resolve(true),
+    );
+    const { run, resend, queue } = create({
+      captureSeen: async () => ({}),
+      shouldSend: comparisonRead,
+    });
+    await run('/api/renameissue', {});
+    await run('/api/issuebody', {});
+    release();
+
+    for (let attempt = 0; attempt < 5; attempt += 1) await resend();
+
+    const failedOperation = queue
+      .list()
+      .find((entry) => entry.args[0] && typeof entry.args[0] === 'object');
+    expect(
+      comparisonRead.mock.calls.filter(
+        ([operation]) => operation.requestPath === '/api/renameissue',
+      ),
+    ).toHaveLength(5);
+    expect(dispatched).toEqual(['/api/issuebody']);
+    expect(failedOperation?.args[0]).toEqual(
+      expect.objectContaining({ failed: true }),
+    );
+
+    await resend();
+    expect(
+      comparisonRead.mock.calls.filter(
+        ([operation]) => operation.requestPath === '/api/renameissue',
+      ),
+    ).toHaveLength(5);
+    expect(dispatched).toEqual(['/api/issuebody']);
+  });
+
+  it('stops retrying a record post failure at the cap and sends later operations', async () => {
+    const recordPost = jest.fn<
+      Promise<boolean>,
+      [
+        Parameters<
+          NonNullable<ConsolePressedOperationComparison['shouldSend']>
+        >[0],
+      ]
+    >((operation) =>
+      operation.requestPath === '/api/renameissue'
+        ? Promise.reject(
+            new ConsoleReplayRecordCommentError(new Error('HTTP 404')),
+          )
+        : Promise.resolve(true),
+    );
+    const { run, resend, queue } = create({
+      captureSeen: async () => ({}),
+      shouldSend: recordPost,
+    });
+    await run('/api/renameissue', {});
+    await run('/api/issuebody', {});
+    release();
+
+    for (let attempt = 0; attempt < 5; attempt += 1) await resend();
+
+    expect(
+      recordPost.mock.calls.filter(
+        ([operation]) => operation.requestPath === '/api/renameissue',
+      ),
+    ).toHaveLength(5);
+    expect(dispatched).toEqual(['/api/issuebody']);
+    expect(queue.list()).toHaveLength(1);
+    expect(queue.list()[0]?.args[0]).toEqual(
+      expect.objectContaining({ failed: true }),
+    );
+
+    await resend();
+    expect(
+      recordPost.mock.calls.filter(
+        ([operation]) => operation.requestPath === '/api/renameissue',
+      ),
+    ).toHaveLength(5);
+  });
+
+  it('sends later operations when a changed item has no story record target', async () => {
+    const noTarget = jest.fn<
+      Promise<boolean>,
+      [
+        Parameters<
+          NonNullable<ConsolePressedOperationComparison['shouldSend']>
+        >[0],
+      ]
+    >((operation) =>
+      operation.requestPath === '/api/storycolor'
+        ? Promise.reject(
+            new ConsoleReplayContinueAfterFailedCheckError(
+              'changed-item comment target unavailable',
+            ),
+          )
+        : Promise.resolve(true),
+    );
+    const { run, resend, queue } = create({
+      captureSeen: async () => ({}),
+      shouldSend: noTarget,
+    });
+    await run('/api/storycolor', {});
+    await run('/api/issuebody', {});
+    release();
+
+    await resend();
+
+    expect(
+      noTarget.mock.calls.filter(
+        ([operation]) => operation.requestPath === '/api/storycolor',
+      ),
+    ).toHaveLength(1);
+    expect(dispatched).toEqual(['/api/issuebody']);
+    expect(queue.list()).toHaveLength(1);
   });
 
   it('waits for the reset when reading for the comparison is rate limited', async () => {
