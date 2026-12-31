@@ -268,9 +268,11 @@ export const createConsolePressedOperationQueue = (params: {
       typeof actionId === 'string' &&
       params.queue.list().some((item) => {
         const operation = operationOf(item);
-        return operation.body.actionId === actionId &&
+        return (
+          operation.body.actionId === actionId &&
           typeof operation.body.predecessorActionId === 'string' &&
-          operation.body.predecessorActionId.length > 0;
+          operation.body.predecessorActionId.length > 0
+        );
       }),
     status: (actionId: unknown): ConsoleOperationResponse | null => {
       if (typeof actionId !== 'string') return null;
@@ -317,7 +319,10 @@ export const createConsolePressedOperationQueue = (params: {
         })
       )
         return typeof body.predecessorActionId === 'string'
-          ? { statusCode: 200, body: { ok: true, state: 'in_progress', actionId: body.actionId } }
+          ? {
+              statusCode: 200,
+              body: { ok: true, state: 'in_progress', actionId: body.actionId },
+            }
           : { statusCode: 200, body: { ok: true, queued: true } };
       const entry = accepted ?? accept(requestPath, body);
       const storedEntry = params.queue
@@ -340,7 +345,10 @@ export const createConsolePressedOperationQueue = (params: {
           typeof predecessor === 'string' ? active.get(predecessor) : undefined;
         inFlight.delete(entry.id);
         if (predecessorTask === undefined)
-          return { statusCode: 200, body: { ok: true, state: 'in_progress', actionId: body.actionId } };
+          return {
+            statusCode: 200,
+            body: { ok: true, state: 'in_progress', actionId: body.actionId },
+          };
         const backgroundTask = predecessorTask
           .catch(() => {})
           .then(async () => {
@@ -447,10 +455,7 @@ export const createConsolePressedOperationQueue = (params: {
         const operation = operationOf(entry);
         if (entry.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS)
           recordOutcome(entry, 'failed');
-        if (
-          operation.failed ||
-          predecessorStateOf(operation) === 'failed'
-        ) {
+        if (operation.failed || predecessorStateOf(operation) === 'failed') {
           operation.failed = true;
           entry.args[0] = operation;
           params.queue.update(entry);
@@ -486,7 +491,8 @@ export const createConsolePressedOperationQueue = (params: {
               );
               await response.backgroundTask;
             } catch (error) {
-              if (!isGitHubRateLimitError(error)) recordOutcome(entry, 'failed');
+              if (!isGitHubRateLimitError(error))
+                recordOutcome(entry, 'failed');
               if (error instanceof UnknownConsoleWriteOutcomeError) {
                 operation.failed = true;
                 entry.args[0] = operation;

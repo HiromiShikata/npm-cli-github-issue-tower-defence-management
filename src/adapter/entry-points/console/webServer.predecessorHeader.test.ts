@@ -80,11 +80,13 @@ describe('predecessor action HTTP header', () => {
   const createRuntime = pressedOperations.createPressedOperationRuntime;
   let issues: ReturnType<typeof mock<IssueRepository>>;
   beforeEach(async () => {
-    jest.spyOn(pressedOperations, 'createPressedOperationRuntime').mockImplementation((...args) => {
-      const runtime = createRuntime(...args);
-      pressedStatus = jest.fn(runtime.status);
-      return { ...runtime, status: pressedStatus };
-    });
+    jest
+      .spyOn(pressedOperations, 'createPressedOperationRuntime')
+      .mockImplementation((...args) => {
+        const runtime = createRuntime(...args);
+        pressedStatus = jest.fn(runtime.status);
+        return { ...runtime, status: pressedStatus };
+      });
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-predecessor-'));
     issues = mock<IssueRepository>();
     const projects = mock<ProjectRepository>();
@@ -134,10 +136,19 @@ describe('predecessor action HTTP header', () => {
 
   it('uses only the legacy action status handler for a plain action id', async () => {
     const legacy = jest.spyOn(operationApi, 'handleActionStatus');
-    const response = await request(server, '/api/actionstatus', { actionId: 'never-pressed' });
-    expect(legacy).toHaveBeenCalledWith(expect.anything(), { actionId: 'never-pressed' });
+    const response = await request(server, '/api/actionstatus', {
+      actionId: 'never-pressed',
+    });
+    expect(legacy).toHaveBeenCalledWith(expect.anything(), {
+      actionId: 'never-pressed',
+    });
     const expected: unknown = await legacy.mock.results[0].value;
-    if (typeof expected !== 'object' || expected === null || !('statusCode' in expected) || !('body' in expected)) {
+    if (
+      typeof expected !== 'object' ||
+      expected === null ||
+      !('statusCode' in expected) ||
+      !('body' in expected)
+    ) {
       throw new Error('Invalid action status response');
     }
     expect(response.statusCode).toBe(expected.statusCode);
