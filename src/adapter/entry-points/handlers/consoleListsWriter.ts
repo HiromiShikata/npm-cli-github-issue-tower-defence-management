@@ -300,12 +300,21 @@ const writeLists = (
       const temporaryPath = `${filePath}.tmp.${process.pid}`;
       const backupPath = `${filePath}.bak.${process.pid}`;
       fs.mkdirSync(path.dirname(filePath), { recursive: true });
+      removeFileIfExists(backupPath);
       let hadOriginal = true;
       try {
-        fs.copyFileSync(filePath, backupPath);
+        fs.linkSync(filePath, backupPath);
       } catch (error) {
-        if (errorCode(error) !== 'ENOENT') throw error;
-        hadOriginal = false;
+        if (errorCode(error) === 'ENOENT') {
+          hadOriginal = false;
+        } else {
+          try {
+            fs.copyFileSync(filePath, backupPath);
+          } catch (copyError) {
+            if (errorCode(copyError) !== 'ENOENT') throw copyError;
+            hadOriginal = false;
+          }
+        }
       }
       staged.push({ filePath, temporaryPath, backupPath, hadOriginal });
       fs.writeFileSync(
