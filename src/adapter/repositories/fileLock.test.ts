@@ -4,7 +4,8 @@ import { join } from 'path';
 import * as fsPromises from 'fs/promises';
 
 jest.mock('fs/promises', () => {
-  const actual = jest.requireActual('fs/promises');
+  const actual =
+    jest.requireActual<typeof import('fs/promises')>('fs/promises');
   return {
     ...actual,
     utimes: jest.fn(actual.utimes),

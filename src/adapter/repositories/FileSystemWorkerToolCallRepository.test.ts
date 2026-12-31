@@ -12,7 +12,8 @@ import { tmpdir } from 'os';
 import { join } from 'path';
 
 jest.mock('fs/promises', () => {
-  const actual = jest.requireActual('fs/promises');
+  const actual =
+    jest.requireActual<typeof import('fs/promises')>('fs/promises');
   return {
     ...actual,
     unlink: jest.fn(actual.unlink),
