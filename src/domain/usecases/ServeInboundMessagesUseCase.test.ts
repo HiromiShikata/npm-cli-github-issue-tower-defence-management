@@ -1632,7 +1632,7 @@ describe('ServeInboundMessagesUseCase calendar attachment failures', () => {
       expect.objectContaining({ messageId: 'mail-1' }),
     );
     expect(state.state.gmailHistoryId).toBe('h1');
-    expect(deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
+    expect(deps.pushSubscription.acknowledge).toHaveBeenCalledTimes(1);
     await expect(
       new ServeInboundMessagesUseCase(deps).handleChatDeliveries([]),
     ).resolves.toBeUndefined();
