@@ -24,7 +24,10 @@ const unwrap = (body: string): string[] =>
     .split('\n')
     .filter((line) => line.length > 0)
     .map((line) =>
-      line.replace(/^<tt>/, '').replace(/<\/tt><br>$/, '').replace(/&nbsp;/g, ' '),
+      line
+        .replace(/^<tt>/, '')
+        .replace(/<\/tt><br>$/, '')
+        .replace(/&nbsp;/g, ' '),
     );
 
 type WorkerColumnsMachineStatus = ComposeDashboardMachineStatus & {
@@ -109,7 +112,9 @@ const token: TokenStatus = {
 
 describe('dashboard worker columns', () => {
   it('renders the worker columns and exact server rows', () => {
-    expect(formatMachineStatusLines(mainStatus, [remoteMachine], composedAtMs)).toEqual([
+    expect(
+      formatMachineStatusLines(mainStatus, [remoteMachine], composedAtMs),
+    ).toEqual([
       '09:00   M  D  S  LA        rn ra io wk  tl',
       '🔴2603 64 88 91 199 191 205 0 14 43 65  5K',
       '🟡2610 55 83  - 680 742 660 0 53 30 47 10K',
@@ -141,7 +146,14 @@ describe('dashboard worker columns', () => {
     expect(
       formatMachineStatusLines(
         mainStatus,
-        [{ ...remoteMachine, reachable: false, hostname: null, capturedAtMs: null }],
+        [
+          {
+            ...remoteMachine,
+            reachable: false,
+            hostname: null,
+            capturedAtMs: null,
+          },
+        ],
         composedAtMs,
       )[2],
     ).toBe('🔴remo  ?  ?  -   ?   ?   ? ?  ?  ?  ?   ?');
@@ -163,12 +175,20 @@ describe('dashboard worker columns', () => {
       nowMs: composedAtMs,
     };
 
-    expect(unwrap(new ComposeDashboardUseCase().run(input)).every((line) => displayWidth(line) <= 42)).toBe(true);
+    expect(
+      unwrap(new ComposeDashboardUseCase().run(input)).every(
+        (line) => displayWidth(line) <= 42,
+      ),
+    ).toBe(true);
   });
 });
 
 describe('dashboard token total ordering', () => {
-  const aggregate = { usedPercent: 43, includedTokenCount: 1, totalTokenCount: 1 };
+  const aggregate = {
+    usedPercent: 43,
+    includedTokenCount: 1,
+    totalTokenCount: 1,
+  };
   const cases: {
     name: string;
     input: ComposeDashboardInput;
@@ -176,39 +196,66 @@ describe('dashboard token total ordering', () => {
   }[] = [
     {
       name: 'aggregate and session total',
-      input: { projects: [], machineStatus: null, tokens: [token], sevenDayWindowAggregate: aggregate, codexRunningWorkerCount: 1 },
+      input: {
+        projects: [],
+        machineStatus: null,
+        tokens: [token],
+        sevenDayWindowAggregate: aggregate,
+        codexRunningWorkerCount: 1,
+      },
       totalLine: '43',
     },
     {
       name: 'aggregate only',
-      input: { projects: [], machineStatus: null, tokens: [], sevenDayWindowAggregate: aggregate, codexRunningWorkerCount: null },
+      input: {
+        projects: [],
+        machineStatus: null,
+        tokens: [],
+        sevenDayWindowAggregate: aggregate,
+        codexRunningWorkerCount: null,
+      },
       totalLine: '43',
     },
     {
       name: 'session total only',
-      input: { projects: [], machineStatus: null, tokens: [token], sevenDayWindowAggregate: null, codexRunningWorkerCount: 1 },
+      input: {
+        projects: [],
+        machineStatus: null,
+        tokens: [token],
+        sevenDayWindowAggregate: null,
+        codexRunningWorkerCount: 1,
+      },
       totalLine: formatTokenSessionTotalLine([token], 1),
     },
     {
       name: 'neither total',
-      input: { projects: [], machineStatus: null, tokens: [], sevenDayWindowAggregate: null, codexRunningWorkerCount: null },
+      input: {
+        projects: [],
+        machineStatus: null,
+        tokens: [],
+        sevenDayWindowAggregate: null,
+        codexRunningWorkerCount: null,
+      },
       totalLine: null,
     },
   ];
 
-  it.each(cases)('places $name before the token header', ({ input, totalLine }) => {
-    const lines = unwrap(new ComposeDashboardUseCase().run(input));
-    const headerIndex = lines.indexOf(formatTokenSectionHeaderLine());
-    if (totalLine === null) {
-      expect(headerIndex).toBe(-1);
-      return;
-    }
-    expect(headerIndex).toBeGreaterThan(0);
-    const totalIndex =
-      totalLine === '43'
-        ? lines.findIndex((line) => line.includes('43'))
-        : lines.indexOf(totalLine);
-    expect(totalIndex).toBeGreaterThanOrEqual(0);
-    expect(totalIndex).toBeLessThan(headerIndex);
-  });
+  it.each(cases)(
+    'places $name before the token header',
+    ({ input, totalLine }) => {
+      const lines = unwrap(new ComposeDashboardUseCase().run(input));
+      const headerIndex = lines.indexOf(formatTokenSectionHeaderLine());
+      if (totalLine === null) {
+        expect(headerIndex).toBe(-1);
+        return;
+      }
+      expect(headerIndex).toBeGreaterThan(0);
+      const totalIndex =
+        totalLine === '43'
+          ? lines.findIndex((line) => line.includes('43'))
+          : lines.indexOf(totalLine);
+      expect(totalIndex).toBeGreaterThanOrEqual(0);
+      expect(totalIndex).toBeLessThan(headerIndex);
+    },
+  );
 });
