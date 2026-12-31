@@ -89,6 +89,17 @@ const CreatedTaskUrlsHarness = ({
   return children(state.createdTaskUrls);
 };
 
+const SubmitCapture = ({
+  latest,
+  sendQueue,
+}: {
+  latest: { state: ProjectItemDetailScreenState | null };
+  sendQueue: () => Promise<never>;
+}) => {
+  latest.state = useProjectItemDetailScreen('project', 'item', { sendQueue });
+  return null;
+};
+
 const NotFoundAwareHarness = ({
   children,
 }: {
@@ -98,7 +109,12 @@ const NotFoundAwareHarness = ({
   return children(state.screen, state.notFound);
 };
 
-import { useProjectItemDetailScreen } from './useProjectItemDetailScreen';
+import { createInMemoryLocalStore } from '../../../../usecase/inMemoryLocalStore';
+import type { ProjectItemDetailSubmitAction } from '../../domain/projectItemDetailSubmitNotice';
+import {
+  type ProjectItemDetailScreenState,
+  useProjectItemDetailScreen,
+} from './useProjectItemDetailScreen';
 
 describe('useProjectItemDetailScreen', () => {
   afterEach(() => {
@@ -176,6 +192,82 @@ describe('useProjectItemDetailScreen', () => {
     await vi.waitFor(() => expect(container.textContent).toBe(createdIssueUrl));
     expect(listByProjectItem).toHaveBeenCalledWith('project', 'item');
     expect(deleteByProjectItem).toHaveBeenCalledWith('project', 'item');
+    root.unmount();
+  });
+
+  it('resolves a create task submit without waiting for the server send', async () => {
+    openStore.mockResolvedValue({
+      close: vi.fn(),
+      repositories: createInMemoryLocalStore(),
+    });
+    reload.mockReturnValue(async () => ({
+      kind: 'reloaded',
+      screen: makeScreen('body'),
+    }));
+    sync.mockReturnValue(async () => 'found');
+    const sendQueue = vi.fn(() => new Promise<never>(() => undefined));
+    const latest: {
+      state: ProjectItemDetailScreenState | null;
+    } = { state: null };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<SubmitCapture latest={latest} sendQueue={sendQueue} />);
+    });
+    await vi.waitFor(() => expect(latest.state?.screen).not.toBeNull());
+
+    const submitted = latest.state?.submit({
+      type: 'CreateTaskStatus',
+      nameWithOwner: 'owner/repository',
+      title: 'Task from comment',
+    } as ProjectItemDetailSubmitAction);
+    const result = await Promise.race([
+      submitted,
+      new Promise<'still waiting'>((resolve) =>
+        setTimeout(() => resolve('still waiting'), 1000),
+      ),
+    ]);
+
+    expect(result).toBe(true);
+    expect(sendQueue).toHaveBeenCalledTimes(1);
+    root.unmount();
+  });
+
+  it('keeps the create task submit successful when the background send rejects', async () => {
+    openStore.mockResolvedValue({
+      close: vi.fn(),
+      repositories: createInMemoryLocalStore(),
+    });
+    reload.mockReturnValue(async () => ({
+      kind: 'reloaded',
+      screen: makeScreen('body'),
+    }));
+    sync.mockReturnValue(async () => 'found');
+    const sendQueue = vi.fn(() => Promise.reject(new Error('offline')));
+    const latest: {
+      state: ProjectItemDetailScreenState | null;
+    } = { state: null };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(<SubmitCapture latest={latest} sendQueue={sendQueue} />);
+    });
+    await vi.waitFor(() => expect(latest.state?.screen).not.toBeNull());
+
+    let result: boolean | undefined;
+    await act(async () => {
+      result = await latest.state?.submit({
+        type: 'CreateTaskStatus',
+        nameWithOwner: 'owner/repository',
+        title: 'Task from comment',
+      } as ProjectItemDetailSubmitAction);
+    });
+
+    expect(result).toBe(true);
+    expect(sendQueue).toHaveBeenCalledTimes(1);
+    expect(latest.state?.error).toBeNull();
     root.unmount();
   });
 
