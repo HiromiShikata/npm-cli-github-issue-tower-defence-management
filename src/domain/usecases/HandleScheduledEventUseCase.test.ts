@@ -2977,6 +2977,47 @@ describe('HandleScheduledEventUseCase', () => {
           );
         });
 
+        it('keeps processing other Stories when adding a judged open issue to the board fails', async () => {
+          const distinctiveAddFailure = 'distinctive-add-failure-5b2e';
+          const judgedIssueUrl = issueUrlOfNumber(77);
+          const world: StoryIssueWorld = {
+            remoteIssues: [
+              buildStoryIssue({
+                number: 77,
+                itemId: null as unknown as string,
+                storyOptionId: null,
+                story: null,
+              }),
+            ],
+            projectCache: [],
+          };
+          const { createdIssueTitles } = installStoryIssueWorld(
+            buildProjectWithStories(
+              blueStoryOptions([storyOneName, 'feature / StoryTwo']),
+            ),
+            world,
+          );
+          mockIssueRepository.addIssueToProject.mockImplementation(
+            async (_project, issueUrl) => {
+              if (issueUrl === judgedIssueUrl) {
+                throw new Error(distinctiveAddFailure);
+              }
+              return 'added-project-item';
+            },
+          );
+
+          const runPromise = runCycle(
+            buildUseCaseWithRealClosedStoryIssueReopen(),
+          );
+          await expect(runPromise).resolves.not.toBeNull();
+          const result = await runPromise;
+
+          expect(createdIssueTitles).toContain('feature / StoryTwo');
+          expect(result?.storyOptionWriteFailures).toEqual([
+            expect.stringContaining(distinctiveAddFailure),
+          ]);
+        });
+
         it('does not add anything to the project when no judged open issue exists', async () => {
           const world: StoryIssueWorld = {
             remoteIssues: [buildClosedStoryIssue({ number: 77 })],
