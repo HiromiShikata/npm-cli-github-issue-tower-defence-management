@@ -10,6 +10,7 @@ import {
   sha256Hex,
   updateConsoleAccessTokenReplacementRecord,
   applyConsoleAccessTokenReplacementRecordAtStartup,
+  createConsoleAccessTokenReplacementStore,
 } from './consoleAccessTokenReplacementRecord';
 
 describe('sha256Hex', () => {
@@ -509,5 +510,290 @@ describe('defaultConsoleAccessTokenReplacementRecordFilePath', () => {
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
     }
+  });
+});
+
+const dayMilliseconds = 24 * 60 * 60 * 1000;
+
+describe('replacement grace uses the later of replacement and last acceptance', () => {
+  const now = new Date('2026-12-31T00:00:00.000Z');
+  const daysBefore = (days: number): Date =>
+    new Date(now.getTime() - days * dayMilliseconds);
+  const tokenSha256 = sha256Hex('grace-token');
+
+  it.each([
+    {
+      name: 'replaced 8 days ago and accepted 1 day ago',
+      replacedAt: daysBefore(8),
+      lastAcceptedAt: daysBefore(1),
+      expected: true,
+    },
+    {
+      name: 'replaced 1 day ago and never accepted',
+      replacedAt: daysBefore(1),
+      lastAcceptedAt: undefined,
+      expected: true,
+    },
+    {
+      name: 'replaced 8 days ago and never accepted',
+      replacedAt: daysBefore(8),
+      lastAcceptedAt: undefined,
+      expected: false,
+    },
+    {
+      name: 'replaced 8 days ago and last accepted 8 days ago',
+      replacedAt: daysBefore(8),
+      lastAcceptedAt: daysBefore(8),
+      expected: false,
+    },
+  ])('returns $expected for $name', ({ replacedAt, lastAcceptedAt, expected }) => {
+    expect(
+      isConsoleAccessTokenInReplacementGrace({
+        record: {
+          currentTokenSha256: null,
+          replacedTokens: [{ tokenSha256, replacedAt, lastAcceptedAt }],
+        },
+        presentedTokenSha256: tokenSha256,
+        now,
+      }),
+    ).toBe(expected);
+  });
+
+  it('keeps an entry used within seven days even when it was replaced eight days ago', () => {
+    const lastAcceptedAt = daysBefore(1);
+    expect(
+      updateConsoleAccessTokenReplacementRecord({
+        record: {
+          currentTokenSha256: sha256Hex('new-current'),
+          replacedTokens: [
+            { tokenSha256, replacedAt: daysBefore(8), lastAcceptedAt },
+          ],
+        },
+        currentToken: 'new-current',
+        now,
+      }).replacedTokens,
+    ).toEqual([{ tokenSha256, replacedAt: daysBefore(8), lastAcceptedAt }]);
+  });
+
+  it('does not record or keep a revoked token', () => {
+    const revokedToken = 'revoked-previous';
+    expect(
+      updateConsoleAccessTokenReplacementRecord({
+        record: {
+          currentTokenSha256: sha256Hex(revokedToken),
+          replacedTokens: [],
+        },
+        currentToken: 'new-current',
+        now,
+        revokedTokenSha256s: [sha256Hex(revokedToken)],
+      }).replacedTokens,
+    ).toEqual([]);
+  });
+});
+
+describe('replacement record file keeps last accepted time', () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-last-accepted-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('writes lastAcceptedAt as an ISO string or null and reads it back', () => {
+    const filePath = path.join(directory, 'record.json');
+    const acceptedAt = new Date('2026-12-30T12:00:00.000Z');
+    const replacedAt = new Date('2026-12-20T00:00:00.000Z');
+    const record = {
+      currentTokenSha256: sha256Hex('current'),
+      replacedTokens: [
+        { tokenSha256: sha256Hex('used'), replacedAt, lastAcceptedAt: acceptedAt },
+        { tokenSha256: sha256Hex('unused'), replacedAt, lastAcceptedAt: undefined },
+      ],
+    };
+    expect(
+      saveConsoleAccessTokenReplacementRecord({
+        filePath,
+        record,
+        reportError: jest.fn(),
+      }),
+    ).toBe(true);
+    const saved = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    expect(saved.replacedTokens.map((entry: { lastAcceptedAt: unknown }) => entry.lastAcceptedAt)).toEqual([
+      '2026-12-30T12:00:00.000Z',
+      null,
+    ]);
+    expect(
+      loadConsoleAccessTokenReplacementRecord({
+        filePath,
+        now: new Date('2026-12-31T00:00:00.000Z'),
+        reportError: jest.fn(),
+      }).replacedTokens,
+    ).toEqual(record.replacedTokens);
+  });
+});
+
+describe('createConsoleAccessTokenReplacementStore', () => {
+  let directory: string;
+  let clock: Date;
+  const readSavedLastAcceptedAt = (filePath: string, token: string): unknown =>
+    JSON.parse(fs.readFileSync(filePath, 'utf8')).replacedTokens.find(
+      (entry: { tokenSha256: string }) => entry.tokenSha256 === sha256Hex(token),
+    ).lastAcceptedAt;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-store-'),
+    );
+    clock = new Date('2026-12-31T00:00:00.000Z');
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  const createStore = (filePath: string, reportError = jest.fn()) =>
+    createConsoleAccessTokenReplacementStore({
+      filePath,
+      record: {
+        currentTokenSha256: sha256Hex('current'),
+        replacedTokens: [{ tokenSha256: sha256Hex('old'), replacedAt: clock }],
+      },
+      now: () => clock,
+      reportError,
+    });
+
+  it('writes the first acceptance of a token at once', () => {
+    const filePath = path.join(directory, 'record.json');
+    const store = createStore(filePath);
+    store.recordAcceptance(sha256Hex('old'));
+    expect(readSavedLastAcceptedAt(filePath, 'old')).toBe(
+      clock.toISOString(),
+    );
+  });
+
+  it('updates memory on every acceptance but writes a token at most once an hour', () => {
+    const filePath = path.join(directory, 'record.json');
+    const store = createStore(filePath);
+    store.recordAcceptance(sha256Hex('old'));
+    clock = new Date(clock.getTime() + 30 * 60 * 1000);
+    store.recordAcceptance(sha256Hex('old'));
+    expect(
+      store.snapshot().replacedTokens.find(
+        (entry) => entry.tokenSha256 === sha256Hex('old'),
+      )?.lastAcceptedAt,
+    ).toEqual(clock);
+    expect(readSavedLastAcceptedAt(filePath, 'old')).toBe(
+      new Date(clock.getTime() - 30 * 60 * 1000).toISOString(),
+    );
+    clock = new Date(clock.getTime() + 31 * 60 * 1000);
+    store.recordAcceptance(sha256Hex('old'));
+    expect(readSavedLastAcceptedAt(filePath, 'old')).toBe(
+      clock.toISOString(),
+    );
+  });
+
+  it('adds a token that is not in the record with its acceptance time as replacedAt', () => {
+    const filePath = path.join(directory, 'record.json');
+    const store = createStore(filePath);
+    store.recordAcceptance(sha256Hex('configured-previous'));
+    expect(
+      store
+        .snapshot()
+        .replacedTokens.find(
+          (entry) => entry.tokenSha256 === sha256Hex('configured-previous'),
+        ),
+    ).toEqual({
+      tokenSha256: sha256Hex('configured-previous'),
+      replacedAt: clock,
+      lastAcceptedAt: clock,
+    });
+  });
+
+  it('reports a write failure and keeps serving from memory', () => {
+    const blocker = path.join(directory, 'blocker');
+    fs.writeFileSync(blocker, 'not a directory');
+    const reportError = jest.fn();
+    const store = createStore(path.join(blocker, 'record.json'), reportError);
+    expect(() => store.recordAcceptance(sha256Hex('old'))).not.toThrow();
+    expect(reportError).toHaveBeenCalled();
+    expect(
+      store.snapshot().replacedTokens.find(
+        (entry) => entry.tokenSha256 === sha256Hex('old'),
+      )?.lastAcceptedAt,
+    ).toEqual(clock);
+  });
+});
+
+describe('startup keeps in-memory acceptance and applies revocations', () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-merge-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('keeps a later in-memory lastAcceptedAt than the saved one', () => {
+    const filePath = path.join(directory, 'record.json');
+    const now = new Date('2026-12-31T06:00:00.000Z');
+    const replacedAt = new Date('2026-12-30T00:00:00.000Z');
+    saveConsoleAccessTokenReplacementRecord({
+      filePath,
+      record: {
+        currentTokenSha256: sha256Hex('startup-current'),
+        replacedTokens: [
+          { tokenSha256: sha256Hex('kept'), replacedAt, lastAcceptedAt: new Date('2026-12-30T01:00:00.000Z') },
+        ],
+      },
+      reportError: jest.fn(),
+    });
+    const record = applyConsoleAccessTokenReplacementRecordAtStartup({
+      filePath,
+      currentToken: 'startup-current',
+      now,
+      reportError: jest.fn(),
+      inMemoryRecord: {
+        currentTokenSha256: sha256Hex('startup-current'),
+        replacedTokens: [
+          { tokenSha256: sha256Hex('kept'), replacedAt, lastAcceptedAt: new Date('2026-12-31T05:00:00.000Z') },
+        ],
+      },
+    });
+    expect(record.replacedTokens).toEqual([
+      { tokenSha256: sha256Hex('kept'), replacedAt, lastAcceptedAt: new Date('2026-12-31T05:00:00.000Z') },
+    ]);
+  });
+
+  it('drops a revoked digest at startup even when it is in the saved record', () => {
+    const filePath = path.join(directory, 'record.json');
+    const now = new Date('2026-12-31T00:00:00.000Z');
+    saveConsoleAccessTokenReplacementRecord({
+      filePath,
+      record: {
+        currentTokenSha256: sha256Hex('startup-current'),
+        replacedTokens: [
+          { tokenSha256: sha256Hex('revoked'), replacedAt: now },
+        ],
+      },
+      reportError: jest.fn(),
+    });
+    expect(
+      applyConsoleAccessTokenReplacementRecordAtStartup({
+        filePath,
+        currentToken: 'startup-current',
+        now,
+        reportError: jest.fn(),
+        revokedTokenSha256s: [sha256Hex('revoked')],
+      }).replacedTokens,
+    ).toEqual([]);
   });
 });

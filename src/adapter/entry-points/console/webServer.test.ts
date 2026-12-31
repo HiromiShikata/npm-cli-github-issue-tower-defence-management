@@ -9584,3 +9584,83 @@ describe('console status label sync wiring in the web server', () => {
     }
   });
 });
+
+describe('authorizeConsoleRequest acceptance callback', () => {
+  const now = new Date('2026-12-31T01:00:00.000Z');
+  const currentToken = 'callback-current-token';
+  const previousToken = 'callback-previous-token';
+  const replacementRecord = {
+    currentTokenSha256: sha256Hex(currentToken),
+    replacedTokens: [
+      {
+        tokenSha256: sha256Hex(previousToken),
+        replacedAt: new Date(now.getTime() - 60 * 60 * 1000),
+      },
+    ],
+  };
+
+  it.each([
+    {
+      name: 'a replaced token accepted from the record',
+      input: {
+        accessToken: currentToken,
+        previousAccessToken: null,
+        headerToken: previousToken,
+        cookieToken: null,
+        consoleAccessTokenReplacementRecord: replacementRecord,
+      },
+      expectedCalls: [sha256Hex(previousToken)],
+    },
+    {
+      name: 'a configured previous token that is past its expiry and only in the record',
+      input: {
+        accessToken: currentToken,
+        previousAccessToken: {
+          token: previousToken,
+          expiresAt: new Date(now.getTime() - 1),
+        },
+        headerToken: undefined,
+        cookieToken: previousToken,
+        consoleAccessTokenReplacementRecord: replacementRecord,
+      },
+      expectedCalls: [sha256Hex(previousToken)],
+    },
+    {
+      name: 'the current token',
+      input: {
+        accessToken: currentToken,
+        previousAccessToken: null,
+        headerToken: currentToken,
+        cookieToken: null,
+        consoleAccessTokenReplacementRecord: replacementRecord,
+      },
+      expectedCalls: [],
+    },
+    {
+      name: 'an unknown token',
+      input: {
+        accessToken: currentToken,
+        previousAccessToken: null,
+        headerToken: 'unknown-token',
+        cookieToken: null,
+        consoleAccessTokenReplacementRecord: replacementRecord,
+      },
+      expectedCalls: [],
+    },
+  ])(
+    'reports the accepted previous token sha256 only for $name',
+    ({ input, expectedCalls }) => {
+      const onPreviousAccepted = jest.fn();
+      authorizeConsoleRequest({
+        ...input,
+        queryToken: null,
+        secure: true,
+        now,
+        onPreviousAccepted,
+      });
+      expect(onPreviousAccepted.mock.calls).toEqual(
+        expectedCalls.map((tokenSha256) => [tokenSha256]),
+      );
+    },
+  );
+});
