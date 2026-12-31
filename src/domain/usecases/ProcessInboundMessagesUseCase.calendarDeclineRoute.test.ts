@@ -7,6 +7,7 @@ import type { InboundProcessedStateRepository } from './adapter-interfaces/Inbou
 import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import type { InboundWorkNeedGateRepository } from './adapter-interfaces/InboundWorkNeedGateRepository';
+import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 
 const project: InboundIngestProjectConfig = {
@@ -97,6 +98,7 @@ type RunOptions = {
   digest?: CandidateTask | null;
   processed?: Set<string>;
   triageError?: Error;
+  recordingSearchError?: Error;
   createTask?: InboundTaskRepository['createTask'];
   reserveNewTask?: () => boolean;
 };
@@ -109,6 +111,7 @@ const runBatch = async (
     digest = null,
     processed = new Set<string>(),
     triageError,
+    recordingSearchError,
     createTask = jest.fn(async () => createdTask),
     reserveNewTask = () => true,
   }: RunOptions = {},
@@ -148,7 +151,10 @@ const runBatch = async (
   });
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: jest.fn(async () => candidates),
-    searchOpenTasksRecordingConversation: jest.fn(async () => recordingTasks),
+    searchOpenTasksRecordingConversation: jest.fn(async () => {
+      if (recordingSearchError) throw recordingSearchError;
+      return recordingTasks;
+    }),
     findTaskByExactTitleUpdatedSince: findDigest,
     commentOnTask,
     createTask,
@@ -348,6 +354,72 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
     });
     expect(second.result.outcomes[0]?.outcome).toBe('taskCreated');
     expect(createTask).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not save a failed decline and retries it', async () => {
+    const processed = new Set<string>();
+    const message = declineMessage();
+    const createTask = jest
+      .fn<
+        ReturnType<InboundTaskRepository['createTask']>,
+        Parameters<InboundTaskRepository['createTask']>
+      >()
+      .mockRejectedValueOnce(new Error('create failed'))
+      .mockResolvedValueOnce(createdTask);
+    const first = await runBatch(
+      [
+        {
+          message,
+          judgement: { messageId: message.messageId, category: 'record' },
+        },
+      ],
+      { processed, createTask },
+    );
+    expect(first.result.outcomes[0]?.outcome).toBe('failed');
+    expect(processed).not.toContain(`gmail:${message.messageId}`);
+
+    const second = await runBatch(
+      [
+        {
+          message,
+          judgement: { messageId: message.messageId, category: 'record' },
+        },
+      ],
+      { processed, createTask },
+    );
+    expect(second.result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(processed).toContain(`gmail:${message.messageId}`);
+  });
+
+  it('does not save a search-rate-limited decline and retries it', async () => {
+    const processed = new Set<string>();
+    const message = declineMessage();
+    const first = await runBatch(
+      [
+        {
+          message,
+          judgement: { messageId: message.messageId, category: 'record' },
+        },
+      ],
+      {
+        processed,
+        recordingSearchError: new InboundSearchRateLimitError('limited', 10),
+      },
+    );
+    expect(first.result.outcomes[0]?.outcome).toBe('searchRateLimited');
+    expect(processed).not.toContain(`gmail:${message.messageId}`);
+
+    const second = await runBatch(
+      [
+        {
+          message,
+          judgement: { messageId: message.messageId, category: 'record' },
+        },
+      ],
+      { processed },
+    );
+    expect(second.result.outcomes[0]?.outcome).toBe('taskCreated');
+    expect(processed).toContain(`gmail:${message.messageId}`);
   });
 
   it('does nothing for a processed decline read again', async () => {
