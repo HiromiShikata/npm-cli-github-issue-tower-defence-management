@@ -689,7 +689,7 @@ describe('consoleOperationApi', () => {
         .mockRejectedValueOnce(new Error('temporary failure'))
         .mockResolvedValueOnce({
           id: 1,
-          author: 'test-user',
+          author: 'HiromiShikata',
           body: '',
           createdAt: new Date(0),
         });
@@ -18155,6 +18155,216 @@ describe('consoleOperationApi', () => {
         expect.any(Error),
       );
       errorLog.mockRestore();
+    });
+  });
+
+  describe('pending attachment operation contracts', () => {
+    const createPendingAttachment = async (
+      outbox: ConsoleAttachmentOutbox,
+      url: string,
+    ): Promise<{
+      markdown: string;
+      upload: jest.MockedFunction<
+        NonNullable<
+          ConsoleOperationContext['issueAttachmentRepository']
+        >['uploadAttachment']
+      >;
+      resolveUpload: (result: IssueAttachmentUploadResult[]) => void;
+    }> => {
+      let resolveUpload!: (result: IssueAttachmentUploadResult[]) => void;
+      const upload = jest.fn(
+        () =>
+          new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+            resolveUpload = resolve;
+          }),
+      ) as jest.MockedFunction<
+        NonNullable<
+          ConsoleOperationContext['issueAttachmentRepository']
+        >['uploadAttachment']
+      >;
+      const stored = await outbox.storeUpload(
+        {
+          issueOrPullRequestUrl: url,
+          fileName: 'image.png',
+          content: new Uint8Array([1, 2, 3]),
+        },
+        upload,
+      );
+      return { markdown: stored.markdown, upload, resolveUpload };
+    };
+
+    const processPendingWrites = async (
+      outbox: ConsoleAttachmentOutbox,
+      upload: NonNullable<
+        ConsoleOperationContext['issueAttachmentRepository']
+      >['uploadAttachment'],
+    ): Promise<void> => {
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: async (requestPath, body) => {
+          if (requestPath === '/api/comment')
+            return handleComment(
+              { ...context, attachmentOutbox: outbox },
+              body,
+            );
+          if (requestPath === '/api/triage')
+            return handleTriage({ ...context, attachmentOutbox: outbox }, body);
+          return handleReview({ ...context, attachmentOutbox: outbox }, body);
+        },
+      });
+    };
+
+    it('replaces one pending image line in a new comment without reposting it', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-pending-comment-'),
+      );
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const url = 'https://github.com/o/r/issues/1';
+      const upload = await createPendingAttachment(outbox, url);
+      const initialBody = `before\n${upload.markdown}\nafter`;
+      issueRepository.createCommentByUrl.mockResolvedValue({
+        id: 301,
+        author: 'test-user',
+        body: initialBody,
+        createdAt: new Date(0),
+      });
+      try {
+        const response = await handleComment(
+          { ...context, attachmentOutbox: outbox },
+          { pjcode: 'acme', url, body: initialBody },
+        );
+        expect(response.statusCode).toBe(200);
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+
+        upload.resolveUpload([
+          {
+            fileName: 'image.png',
+            status: 'uploaded',
+            markdown: '![image](https://github.com/user-attachments/image)',
+          },
+        ]);
+        await processPendingWrites(outbox, upload.upload);
+
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+        expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+          { org: 'o', repo: 'r', commentId: 301 },
+          'before\n![image](https://github.com/user-attachments/image)\nafter',
+        );
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it.each(['close', 'close_not_planned'] as const)(
+      'posts the %s triage comment and closes before replacing its image line',
+      async (action) => {
+        const directory = fs.mkdtempSync(
+          path.join(os.tmpdir(), `console-pending-triage-${action}-`),
+        );
+        const outbox = new ConsoleAttachmentOutbox({
+          directory,
+          inlineUploadWaitMs: 0,
+        });
+        const url = 'https://github.com/o/r/issues/1';
+        const upload = await createPendingAttachment(outbox, url);
+        const body = `close ${action}\n${upload.markdown}`;
+        issueRepository.createCommentByUrl.mockResolvedValue({
+          id: 302,
+          author: 'test-user',
+          body,
+          createdAt: new Date(0),
+        });
+        try {
+          const response = await handleTriage(
+            { ...context, attachmentOutbox: outbox },
+            {
+              pjcode: 'acme',
+              action,
+              issueUrl: url,
+              projectItemId: 'PVTI_close_contract',
+              commentBody: body,
+            },
+          );
+          expect(response.statusCode).toBe(200);
+          expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+          if (action === 'close_not_planned')
+            expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+              url,
+              'not_planned',
+            );
+          else
+            expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(url);
+          upload.resolveUpload([
+            {
+              fileName: 'image.png',
+              status: 'uploaded',
+              markdown: '![image](https://github.com/user-attachments/triage)',
+            },
+          ]);
+          await processPendingWrites(outbox, upload.upload);
+          expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+          expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+            { org: 'o', repo: 'r', commentId: 302 },
+            `close ${action}\n![image](https://github.com/user-attachments/triage)`,
+          );
+        } finally {
+          fs.rmSync(directory, { recursive: true, force: true });
+        }
+      },
+    );
+
+    it('replaces a pending review comment after a restart and preserves the posted object', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-pending-review-restart-'),
+      );
+      const first = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const url = 'https://github.com/o/r/pull/1';
+      const upload = await createPendingAttachment(first, url);
+      const body = `review\n${upload.markdown}`;
+      issueRepository.requestChangesWithInlineComment.mockResolvedValue([
+        { kind: 'reviewSummary', id: 401 },
+        { kind: 'issue', id: 402 },
+      ]);
+      try {
+        const response = await handleReview(
+          { ...context, attachmentOutbox: first },
+          {
+            pjcode: 'acme',
+            action: 'request_changes',
+            prUrl: url,
+            projectItemId: 'PVTI_b',
+            commentBody: body,
+            changedFilePath: 'src/index.ts',
+            line: 9,
+            side: 'RIGHT',
+          },
+        );
+        expect(response.statusCode).toBe(200);
+        upload.resolveUpload([
+          {
+            fileName: 'image.png',
+            status: 'uploaded',
+            markdown: '![image](https://github.com/user-attachments/review)',
+          },
+        ]);
+        const restarted = new ConsoleAttachmentOutbox({ directory });
+        await processPendingWrites(restarted, upload.upload);
+        expect(
+          issueRepository.requestChangesWithInlineComment,
+        ).toHaveBeenCalledTimes(1);
+        expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+          expect.objectContaining({ commentId: 402 }),
+          'review\n![image](https://github.com/user-attachments/review)',
+        );
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
     });
   });
 });
