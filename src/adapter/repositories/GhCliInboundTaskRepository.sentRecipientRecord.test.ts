@@ -1,6 +1,7 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
+import { withBatchedGraphqlFallback } from './batchedGraphqlTestRunner';
 
 const sentMessage: SentMessage = {
   sentMessageId: 'sent-message-1',
@@ -53,7 +54,10 @@ const searchRunner = (comments: { body: string }[], body: string) =>
 const repository = (comments: { body: string }[], body: string) =>
   new GhCliInboundTaskRepository(
     {
-      runCommand: searchRunner(comments, body),
+      runCommand: withBatchedGraphqlFallback({
+        runCommand: searchRunner(comments, body),
+        spawnInteractive: () => undefined,
+      }).runCommand,
       spawnInteractive: () => undefined,
     } satisfies LocalCommandRunner,
     'hs-test-login',

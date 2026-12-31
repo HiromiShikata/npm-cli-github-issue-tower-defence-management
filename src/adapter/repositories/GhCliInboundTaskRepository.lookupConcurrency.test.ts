@@ -1,6 +1,7 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
+import { InboundSearchRateLimitError } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
   GITHUB_SEARCH_REQUEST_INTERVAL_MILLISECONDS,
   GitHubSearchPacer,
@@ -62,8 +63,8 @@ const sleep = (milliseconds: number): Promise<void> =>
 type LookupRecorder = {
   runner: LocalCommandRunner;
   maxInFlight: () => number;
-  commentLookups: () => number[];
-  bodyEditLookups: () => number[];
+  batchLookups: () => number[][];
+  perIssueLookups: () => number[];
 };
 
 const recorderFor = (
@@ -73,8 +74,9 @@ const recorderFor = (
 ): LookupRecorder => {
   let inFlight = 0;
   let maxInFlight = 0;
-  const commentLookups: number[] = [];
-  const bodyEditLookups: number[] = [];
+  const batchLookups: number[][] = [];
+  const perIssueLookups: number[] = [];
+  let searchCalls = 0;
   const tracked = async <T>(work: () => Promise<T>): Promise<T> => {
     inFlight += 1;
     maxInFlight = Math.max(maxInFlight, inFlight);
@@ -88,6 +90,9 @@ const recorderFor = (
     spawnInteractive: () => undefined,
     runCommand: async (_program: string, args: string[]) => {
       if (args.includes('search/issues')) {
+        searchCalls += 1;
+        if (searchCalls > 20)
+          throw new Error(`too many search calls: ${searchCalls}`);
         const items = Array.from({ length: taskCount }, (_, index) => {
           const issueNumber = index + 1;
           return {
@@ -97,16 +102,72 @@ const recorderFor = (
             body: `Recipient recipient${issueNumber}@example.com`,
           };
         });
+        const pageArgument = args.find((arg) => arg.startsWith('page='));
+        const page = Number(pageArgument?.slice('page='.length) ?? 1);
+        const pageItems = items.slice((page - 1) * 100, page * 100);
         return {
-          stdout: JSON.stringify({ total_count: items.length, items }),
+          stdout: JSON.stringify({
+            total_count: items.length,
+            items: pageItems,
+          }),
           stderr: '',
           exitCode: 0,
         };
       }
+      const query = args
+        .find((arg) => arg.startsWith('query='))
+        ?.slice('query='.length);
+      if (query?.includes('i0: repository(')) {
+        const issueNumbers = [
+          ...query.matchAll(
+            /i\d+: repository\([^)]*\)\{issue\(number:(\d+)\)/g,
+          ),
+        ].map((match) => Number(match[1]));
+        batchLookups.push(issueNumbers);
+        if (issueNumbers.includes(failingCommentsIssueNumber ?? -1))
+          return {
+            stdout: '',
+            stderr: 'boom',
+            exitCode: 1,
+          };
+        return tracked(async () => {
+          await sleep(delayOf(issueNumbers[0] ?? 1));
+          return {
+            stdout: JSON.stringify({
+              data: Object.fromEntries(
+                issueNumbers.map((issueNumber, index) => [
+                  `i${index}`,
+                  {
+                    issue: {
+                      comments: {
+                        totalCount: 1,
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [
+                          {
+                            body: `Sent at 2026-12-24T07:${twoDigits(issueNumber)}:00Z`,
+                            createdAt: '2026-12-25T00:00:00Z',
+                          },
+                        ],
+                      },
+                      userContentEdits: {
+                        totalCount: 0,
+                        pageInfo: { hasNextPage: false, endCursor: null },
+                        nodes: [],
+                      },
+                    },
+                  },
+                ]),
+              ),
+            }),
+            stderr: '',
+            exitCode: 0,
+          };
+        });
+      }
       if (args.includes('graphql')) {
         const numberArgument = args.find((arg) => arg.startsWith('number='));
         const issueNumber = Number(numberArgument?.slice('number='.length));
-        bodyEditLookups.push(issueNumber);
+        perIssueLookups.push(issueNumber);
         return tracked(async () => {
           await sleep(delayOf(issueNumber));
           return {
@@ -125,7 +186,7 @@ const recorderFor = (
       const commentsArgument = args.find((arg) => arg.endsWith('/comments'));
       if (commentsArgument !== undefined) {
         const issueNumber = Number(commentsArgument.split('/')[4]);
-        commentLookups.push(issueNumber);
+        perIssueLookups.push(issueNumber);
         return tracked(async () => {
           await sleep(delayOf(issueNumber));
           if (issueNumber === failingCommentsIssueNumber)
@@ -148,8 +209,8 @@ const recorderFor = (
   return {
     runner,
     maxInFlight: () => maxInFlight,
-    commentLookups: () => commentLookups,
-    bodyEditLookups: () => bodyEditLookups,
+    batchLookups: () => batchLookups,
+    perIssueLookups: () => perIssueLookups,
   };
 };
 
@@ -160,6 +221,103 @@ const repositoryWith = (
 
 const issueNumbersOf = (urls: { issueUrl: string }[]): number[] =>
   urls.map(({ issueUrl }) => Number(issueUrl.split('/').pop()));
+
+const twoIssueSearchRunner = (batchResult: {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}): LocalCommandRunner => ({
+  spawnInteractive: () => undefined,
+  runCommand: async (_program, args) => {
+    if (args.includes('search/issues'))
+      return {
+        stdout: JSON.stringify({
+          total_count: 2,
+          items: [1, 2].map((issueNumber) => ({
+            html_url: taskUrl(issueNumber),
+            title: `Task ${issueNumber}`,
+            state: 'open',
+            body: `Recipient recipient${issueNumber}@example.com`,
+          })),
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    if (args.find((arg) => arg.startsWith('query='))?.includes('i0:'))
+      return batchResult;
+    if (args.includes('graphql'))
+      return {
+        stdout: JSON.stringify({
+          data: { repository: { issue: { userContentEdits: null } } },
+        }),
+        stderr: '',
+        exitCode: 0,
+      };
+    if (args.some((arg) => arg.endsWith('/comments')))
+      return {
+        stdout: JSON.stringify([
+          {
+            body: 'Sent at 2026-12-24T07:01:00Z sent-message-1 sent-message-2',
+            created_at: '2026-12-25T00:00:00Z',
+          },
+        ]),
+        stderr: '',
+        exitCode: 0,
+      };
+    return { stdout: '[]', stderr: '', exitCode: 0 };
+  },
+});
+
+const paginatedBatchRunner = (batchResult: {
+  stdout: string;
+  stderr: string;
+  exitCode: number;
+}) => {
+  const calls: string[][] = [];
+  const runner: LocalCommandRunner = {
+    spawnInteractive: () => undefined,
+    runCommand: async (_program, args) => {
+      calls.push(args);
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: 2,
+            items: [1, 2].map((issueNumber) => ({
+              html_url: taskUrl(issueNumber),
+              title: `Task ${issueNumber}`,
+              state: 'open',
+              body: `Recipient recipient${issueNumber}@example.com`,
+            })),
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.find((arg) => arg.startsWith('query='))?.includes('i0:'))
+        return batchResult;
+      if (args.some((arg) => arg.endsWith('/comments')))
+        return {
+          stdout: JSON.stringify([
+            {
+              body: 'sent-message-1',
+              created_at: '2026-12-25T00:00:00Z',
+            },
+          ]),
+          stderr: '',
+          exitCode: 0,
+        };
+      if (args.includes('graphql'))
+        return {
+          stdout: JSON.stringify({
+            data: { repository: { issue: { userContentEdits: null } } },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '[]', stderr: '', exitCode: 0 };
+    },
+  };
+  return { runner, calls };
+};
 
 describe('GhCliInboundTaskRepository candidate lookups', () => {
   it('returns candidates in search order when lookups complete in reverse order', async () => {
@@ -175,20 +333,25 @@ describe('GhCliInboundTaskRepository candidate lookups', () => {
     expect(issueNumbersOf(candidates)).toEqual([1, 2, 3, 4, 5]);
   });
 
-  it('looks up the comments and the body edits of each candidate exactly once', async () => {
-    const recorder = recorderFor(12, () => 1);
+  it('fetches candidate comments and body edits in batches of at most 40 without per-issue lookups', async () => {
+    const recorder = recorderFor(101, () => 0);
 
     await repositoryWith(recorder.runner).searchOpenTasksMentioningSentMessages(
       searchScope,
-      sentMessages,
+      sentMessages.slice(0, 1),
     );
 
-    expect([...recorder.commentLookups()].sort((a, b) => a - b)).toEqual(
-      Array.from({ length: 12 }, (_, index) => index + 1),
+    expect(recorder.batchLookups()).toHaveLength(3);
+    expect(recorder.batchLookups().every((batch) => batch.length <= 40)).toBe(
+      true,
     );
-    expect([...recorder.bodyEditLookups()].sort((a, b) => a - b)).toEqual(
-      Array.from({ length: 12 }, (_, index) => index + 1),
-    );
+    expect(
+      recorder
+        .batchLookups()
+        .flat()
+        .sort((a, b) => a - b),
+    ).toEqual(Array.from({ length: 101 }, (_, index) => index + 1));
+    expect(recorder.perIssueLookups()).toEqual([]);
   });
 
   it('rejects with the failed comment lookup error', async () => {
@@ -202,12 +365,158 @@ describe('GhCliInboundTaskRepository candidate lookups', () => {
     ).rejects.toThrow('boom');
   });
 
+  it('maps a batched rate-limit failure to InboundSearchRateLimitError', async () => {
+    const repository = repositoryWith(
+      twoIssueSearchRunner({
+        stdout: '',
+        stderr: 'API rate limit exceeded; refusing until 2026-12-29T16:30:00Z',
+        exitCode: 1,
+      }),
+    );
+
+    await expect(
+      repository.searchOpenTasksMentioningSentMessages(
+        searchScope,
+        sentMessages.slice(0, 2),
+      ),
+    ).rejects.toBeInstanceOf(InboundSearchRateLimitError);
+  });
+
+  it('rejects a batched response with a missing issue instead of using partial data', async () => {
+    const repository = repositoryWith(
+      twoIssueSearchRunner({
+        stdout: JSON.stringify({
+          data: {
+            i0: { issue: null },
+            i1: { issue: { comments: null, userContentEdits: null } },
+          },
+        }),
+        stderr: '',
+        exitCode: 0,
+      }),
+    );
+
+    await expect(
+      repository.searchOpenTasksMentioningSentMessages(
+        searchScope,
+        sentMessages.slice(0, 2),
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('uses per-issue pagination fallbacks after the first batched page', async () => {
+    const paginated = paginatedBatchRunner({
+      stdout: JSON.stringify({
+        data: {
+          i0: {
+            issue: {
+              comments: {
+                totalCount: 101,
+                pageInfo: { hasNextPage: true, endCursor: 'comments-cursor' },
+                nodes: [
+                  {
+                    body: 'sent-message-1',
+                    createdAt: '2026-12-25T00:00:00Z',
+                  },
+                ],
+              },
+              userContentEdits: null,
+            },
+          },
+          i1: {
+            issue: {
+              comments: {
+                totalCount: 1,
+                pageInfo: { hasNextPage: false, endCursor: null },
+                nodes: [],
+              },
+              userContentEdits: {
+                totalCount: 101,
+                pageInfo: { hasNextPage: true, endCursor: 'edits-cursor' },
+                nodes: [],
+              },
+            },
+          },
+        },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+
+    await repositoryWith(
+      paginated.runner,
+    ).searchOpenTasksMentioningSentMessages(
+      searchScope,
+      sentMessages.slice(0, 2),
+    );
+
+    expect(
+      paginated.calls.filter((args) =>
+        args.some((arg) => arg.endsWith('/comments')),
+      ),
+    ).toHaveLength(1);
+    expect(
+      paginated.calls.some((args) => args.includes('comments-cursor')),
+    ).toBe(true);
+    expect(paginated.calls.some((args) => args.includes('edits-cursor'))).toBe(
+      true,
+    );
+  });
+
+  it('rejects a batched response with malformed nodes instead of using partial data', async () => {
+    const repository = repositoryWith(
+      twoIssueSearchRunner({
+        stdout: JSON.stringify({
+          data: {
+            i0: {
+              issue: {
+                comments: {
+                  totalCount: 1,
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [{ body: 42, createdAt: '2026-12-25T00:00:00Z' }],
+                },
+                userContentEdits: null,
+              },
+            },
+            i1: { issue: { comments: null, userContentEdits: null } },
+          },
+        }),
+        stderr: '',
+        exitCode: 0,
+      }),
+    );
+
+    await expect(
+      repository.searchOpenTasksMentioningSentMessages(
+        searchScope,
+        sentMessages.slice(0, 2),
+      ),
+    ).rejects.toThrow();
+  });
+
+  it('does not replace a non-rate-limit batched failure with partial data', async () => {
+    const repository = repositoryWith(
+      twoIssueSearchRunner({
+        stdout: '',
+        stderr: 'transport failed',
+        exitCode: 1,
+      }),
+    );
+
+    await expect(
+      repository.searchOpenTasksMentioningSentMessages(
+        searchScope,
+        sentMessages.slice(0, 2),
+      ),
+    ).rejects.toThrow('transport failed');
+  });
+
   it(`keeps up to ${LOOKUP_CONCURRENCY_LIMIT} candidate lookups in flight at the same time and never more`, async () => {
-    const recorder = recorderFor(40, () => 20);
+    const recorder = recorderFor(16, () => 1);
 
     await repositoryWith(recorder.runner).searchOpenTasksMentioningSentMessages(
       searchScope,
-      sentMessages,
+      sentMessages.slice(0, 1),
     );
 
     expect(recorder.maxInFlight()).toBe(LOOKUP_CONCURRENCY_LIMIT);
