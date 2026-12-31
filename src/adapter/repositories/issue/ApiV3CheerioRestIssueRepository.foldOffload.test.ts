@@ -536,7 +536,7 @@ describe('console full-board worker write', () => {
     },
   );
 
-  it('keeps worker results in memory without re-reading', async () => {
+  it('reads the cache file once after a full-board write and reuses the loaded copy', async () => {
     harness = await buildRepository();
     workerGate.resolve();
     await settle(harness.repository.getAllIssues(project.id));
@@ -545,14 +545,17 @@ describe('console full-board worker write', () => {
       harness.repository.getAllIssues(project.id, { refresh: true }),
     );
 
-    expect(
-      harness.reads.mock.calls.filter(([file]) => file === harness.filename),
-    ).toHaveLength(0);
+    harness.reads.mockClear();
     expect(
       await harness.repository['projectIssuesCacheRepository'].read(project.id),
     ).toMatchObject({
       issues: [expect.objectContaining({ title: 'Fetched issue' })],
     });
+    expect(
+      harness.reads.mock.calls.filter(([file]) => file === harness.filename),
+    ).toHaveLength(1);
+    harness.reads.mockClear();
+    await harness.repository['projectIssuesCacheRepository'].read(project.id);
     expect(
       harness.reads.mock.calls.filter(([file]) => file === harness.filename),
     ).toHaveLength(0);
