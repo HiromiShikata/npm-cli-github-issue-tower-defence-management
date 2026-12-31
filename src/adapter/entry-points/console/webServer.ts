@@ -9,7 +9,14 @@ import {
   isClientDisconnect,
   logClientDisconnect,
 } from '../../http/clientDisconnect';
-import { createHash, randomUUID, timingSafeEqual } from 'crypto';
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  randomUUID,
+  timingSafeEqual,
+  X509Certificate,
+} from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as http2 from 'http2';
@@ -3698,6 +3705,8 @@ export const createWebServer = (
   }
   webServerResources.set(server, {
     httpsServer: null,
+    pendingHttpsServers: new Set(),
+    stopped: false,
     renewalTimer: null,
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
@@ -3729,6 +3738,8 @@ export type StartWebServerOptions = WebServerOptions & {
 type WebServerResources = {
   flushProjectCacheFolds: () => Promise<void>;
   httpsServer: http2.Http2SecureServer | null;
+  pendingHttpsServers: Set<http2.Http2SecureServer>;
+  stopped: boolean;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
@@ -3782,6 +3793,77 @@ const listenHttpsServer = (
     });
   });
 
+const readCertificateCredentials = (paths: {
+  certificatePath: string;
+  keyPath: string;
+}): { key: Buffer; cert: Buffer } => ({
+  key: fs.readFileSync(paths.keyPath),
+  cert: fs.readFileSync(paths.certificatePath),
+});
+
+const readUsableCertificateCredentials = (paths: {
+  certificatePath: string;
+  keyPath: string;
+}): Pick<https.ServerOptions, 'key' | 'cert'> | null => {
+  try {
+    const credentials = readCertificateCredentials(paths);
+    const certificate = new X509Certificate(credentials.cert);
+    if (Date.parse(certificate.validTo) <= Date.now()) {
+      console.error('HTTPS certificate is expired');
+      return null;
+    }
+    const key = createPrivateKey(credentials.key);
+    const certificatePublicKey = certificate.publicKey.export({
+      format: 'der',
+      type: 'spki',
+    });
+    const keyPublicKey = createPublicKey(key).export({
+      format: 'der',
+      type: 'spki',
+    });
+    if (!certificatePublicKey.equals(keyPublicKey)) {
+      console.error('HTTPS certificate and key do not match');
+      return null;
+    }
+    return { key: credentials.key, cert: credentials.cert };
+  } catch (error) {
+    console.error(
+      'Failed to read usable HTTPS certificate credentials:',
+      error,
+    );
+    return null;
+  }
+};
+
+const certificateFilesExist = (paths: {
+  certificatePath: string;
+  keyPath: string;
+}): boolean =>
+  fs.existsSync(paths.certificatePath) && fs.existsSync(paths.keyPath);
+
+const createListeningHttpsServer = async (
+  options: StartWebServerOptions,
+  credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
+  listenHost: string | undefined,
+  registerServer: (server: http2.Http2SecureServer) => void,
+  isStopped: () => boolean,
+): Promise<http2.Http2SecureServer | null> => {
+  if (options.httpsPort === undefined || isStopped()) return null;
+  const server = createSecureConsoleServer(credentials, options);
+  registerServer(server);
+  try {
+    await listenHttpsServer(server, options.httpsPort, listenHost);
+    if (isStopped()) {
+      server.close();
+      return null;
+    }
+    return server;
+  } catch (error) {
+    server.close();
+    throw error;
+  }
+};
+
 const handBackAcmeDataDirectory = async (
   options: StartWebServerOptions,
   acmeDataDirectory: string,
@@ -3810,6 +3892,9 @@ const certificateAcquisition = async (
   options: StartWebServerOptions,
   httpsServer: http2.Http2SecureServer | null,
   listenHost?: string,
+  isStopped: () => boolean = () => false,
+  registerPendingServer: (server: http2.Http2SecureServer) => void = () =>
+    undefined,
 ): Promise<http2.Http2SecureServer | null> => {
   const acmeIpAddress = options.acmeIpAddress;
   if (
@@ -3819,6 +3904,7 @@ const certificateAcquisition = async (
   ) {
     return httpsServer;
   }
+  if (isStopped()) return httpsServer;
   const paths = certificateFilePaths(options.acmeDataDirectory, acmeIpAddress);
   try {
     fs.mkdirSync(options.acmeDataDirectory, { recursive: true, mode: 0o700 });
@@ -3826,9 +3912,7 @@ const certificateAcquisition = async (
     console.error(error);
     return httpsServer;
   }
-  const mode = selectCertificateAcquisitionMode(
-    fs.existsSync(paths.certificatePath) && fs.existsSync(paths.keyPath),
-  );
+  const mode = selectCertificateAcquisitionMode(certificateFilesExist(paths));
   const command = buildLegoDockerArgs({
     mode,
     acmeDataDirectory: options.acmeDataDirectory,
@@ -3839,41 +3923,46 @@ const certificateAcquisition = async (
   });
   try {
     let result: LegoCommandResult;
+    const runLegoCommand = options.runLegoCommand ?? runDockerLegoCommand;
+    const commandPromise = runLegoCommand(command);
+    if (httpsServer !== null && certificateFilesExist(paths))
+      readUsableCertificateCredentials(paths);
     try {
-      result = await (options.runLegoCommand ?? runDockerLegoCommand)(command);
+      result = await commandPromise;
     } finally {
       await handBackAcmeDataDirectory(options, options.acmeDataDirectory);
     }
     if (result.exitCode !== 0) {
       console.error(result.output);
-      if (
-        httpsServer === null &&
-        fs.existsSync(paths.certificatePath) &&
-        fs.existsSync(paths.keyPath)
-      ) {
-        const credentials = {
-          key: fs.readFileSync(paths.keyPath),
-          cert: fs.readFileSync(paths.certificatePath),
-        };
-        const createdServer = createSecureConsoleServer(credentials, options);
-        if (options.httpsPort === undefined) return httpsServer;
-        await listenHttpsServer(createdServer, options.httpsPort, listenHost);
-        return createdServer;
+      if (httpsServer === null && certificateFilesExist(paths)) {
+        try {
+          return await createListeningHttpsServer(
+            options,
+            readCertificateCredentials(paths),
+            listenHost,
+            registerPendingServer,
+            isStopped,
+          );
+        } catch (error) {
+          console.error(error);
+        }
       }
       return httpsServer;
     }
-    const credentials = {
-      key: fs.readFileSync(paths.keyPath),
-      cert: fs.readFileSync(paths.certificatePath),
-    };
+    const credentials = readUsableCertificateCredentials(paths);
+    if (credentials === null) return httpsServer;
+    if (isStopped()) return httpsServer;
     if (httpsServer !== null) {
       httpsServer.setSecureContext(credentialsWithHttpsTlsOptions(credentials));
       return httpsServer;
     }
-    const createdServer = createSecureConsoleServer(credentials, options);
-    if (options.httpsPort === undefined) return httpsServer;
-    await listenHttpsServer(createdServer, options.httpsPort, listenHost);
-    return createdServer;
+    return createListeningHttpsServer(
+      options,
+      credentials,
+      listenHost,
+      registerPendingServer,
+      isStopped,
+    );
   } catch (error) {
     console.error(error);
     return httpsServer;
@@ -4142,22 +4231,69 @@ export const startWebServer = async (
   const stopConsoleListItemUpdateSync =
     startConsoleListItemUpdateSyncForWebServer(options);
   let httpsServer: http2.Http2SecureServer | null = null;
-  if (shouldScheduleCertificateRenewal(options)) {
-    httpsServer = await certificateAcquisition(
+  let certificateAcquisitionInFlight = false;
+  const resources = webServerResources.get(server);
+  const isStopped = (): boolean =>
+    webServerResources.get(server)?.stopped === true;
+  const registerPendingServer = (pendingServer: http2.Http2SecureServer) => {
+    webServerResources.get(server)?.pendingHttpsServers.add(pendingServer);
+  };
+  const runCertificateAcquisition = (): Promise<void> => {
+    if (certificateAcquisitionInFlight) return Promise.resolve();
+    certificateAcquisitionInFlight = true;
+    return certificateAcquisition(
       options,
       httpsServer,
       listenHost,
-    );
+      isStopped,
+      registerPendingServer,
+    )
+      .then((updatedServer) => {
+        const currentResources = webServerResources.get(server);
+        if (updatedServer !== null)
+          currentResources?.pendingHttpsServers.delete(updatedServer);
+        if (isStopped()) {
+          updatedServer?.close();
+          return;
+        }
+        httpsServer = updatedServer;
+        if (currentResources !== undefined)
+          currentResources.httpsServer = updatedServer;
+      })
+      .finally(() => {
+        certificateAcquisitionInFlight = false;
+      });
+  };
+  if (shouldScheduleCertificateRenewal(options)) {
+    const acmeDataDirectory = options.acmeDataDirectory;
+    const acmeIpAddress = options.acmeIpAddress;
+    if (acmeDataDirectory !== undefined && acmeIpAddress !== undefined) {
+      const paths = certificateFilePaths(acmeDataDirectory, acmeIpAddress);
+      const currentCredentials = readUsableCertificateCredentials(paths);
+      if (currentCredentials === null) {
+        await runCertificateAcquisition();
+      } else {
+        try {
+          httpsServer = await createListeningHttpsServer(
+            options,
+            currentCredentials,
+            listenHost,
+            registerPendingServer,
+            isStopped,
+          );
+          if (httpsServer !== null)
+            resources?.pendingHttpsServers.delete(httpsServer);
+          if (resources !== undefined) resources.httpsServer = httpsServer;
+        } catch (error) {
+          console.error(error);
+        }
+        void runCertificateAcquisition();
+      }
+    }
   }
   const renewalTimer = shouldScheduleCertificateRenewal(options)
     ? setInterval(() => {
-        void certificateAcquisition(options, httpsServer, listenHost).then(
-          (updatedServer) => {
-            httpsServer = updatedServer;
-            const resources = webServerResources.get(server);
-            if (resources !== undefined) resources.httpsServer = updatedServer;
-          },
-        );
+        void runCertificateAcquisition().catch((error) => console.error(error));
       }, CERTIFICATE_RENEWAL_INTERVAL_MS)
     : null;
   const consoleWebPushTimer =
@@ -4182,6 +4318,8 @@ export const startWebServer = async (
   renewalTimer?.unref();
   webServerResources.set(server, {
     httpsServer,
+    pendingHttpsServers: resources?.pendingHttpsServers ?? new Set(),
+    stopped: resources?.stopped ?? false,
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
@@ -4207,6 +4345,7 @@ export const startWebServer = async (
 
 export const stopWebServer = async (server: http.Server): Promise<void> => {
   const resources = webServerResources.get(server);
+  if (resources !== undefined) resources.stopped = true;
   if (resources?.renewalTimer !== null && resources?.renewalTimer !== undefined)
     clearInterval(resources.renewalTimer);
   if (
@@ -4231,6 +4370,9 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
       closeConnections();
     });
   const secureServer = resources?.httpsServer;
+  const pendingSecureServers = [
+    ...(resources?.pendingHttpsServers ?? []),
+  ].filter((pendingServer) => pendingServer !== secureServer);
   await Promise.all([
     closeServer(server, () => server.closeAllConnections()),
     ...(secureServer == null
@@ -4241,6 +4383,12 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
               socket.destroy();
           }),
         ]),
+    ...pendingSecureServers.map((pendingServer) =>
+      closeServer(pendingServer, () => {
+        for (const socket of secureServerSockets.get(pendingServer) ?? [])
+          socket.destroy();
+      }),
+    ),
   ]);
   const flushed = await Promise.allSettled([
     Promise.resolve().then(() => resources?.consoleSyncService.flush()),
