@@ -300,6 +300,31 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     );
   });
 
+  it('does not rewrite an unchanged issue update watermark', () => {
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const watermark = new Date('2026-12-28T00:03:00.000Z');
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermark('acme/repo', watermark);
+    repository.writeIssueUpdateWatermark('acme/repo', watermark);
+
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(repository.readIssueUpdateWatermark('acme/repo')).toEqual(watermark);
+  });
+
+  it('persists a changed issue update watermark', () => {
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const first = new Date('2026-12-28T00:03:00.000Z');
+    const second = new Date('2026-12-28T00:04:00.000Z');
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermark('acme/repo', first);
+    repository.writeIssueUpdateWatermark('acme/repo', second);
+
+    expect(repository.readIssueUpdateWatermark('acme/repo')).toEqual(second);
+    expect(rename).toHaveBeenCalledTimes(2);
+  });
+
   it('does not interleave a comment patch with a live full-list writer lock', () => {
     const listPath = path.join(directory, 'board', 'prs', 'list.json');
     const lockPath = path.join(directory, 'board', '.console-list-write.lock');

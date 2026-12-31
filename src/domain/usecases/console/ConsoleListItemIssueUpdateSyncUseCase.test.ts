@@ -75,6 +75,38 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     );
   });
 
+  it('does not advance any board watermark when issue listing rejects', async () => {
+    const saveFirst = jest.fn();
+    const saveSecond = jest.fn();
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({
+        listRecentlyUpdatedIssues: jest
+          .fn()
+          .mockRejectedValue(new Error('listing failed')),
+      }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: jest.fn(),
+          writeIssueUpdateWatermark: saveFirst,
+        },
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: jest.fn(),
+          writeIssueUpdateWatermark: saveSecond,
+        },
+      ],
+      () => now,
+    );
+
+    await expect(useCase.syncRepository('acme/one')).rejects.toThrow(
+      'listing failed',
+    );
+
+    expect(saveFirst).not.toHaveBeenCalled();
+    expect(saveSecond).not.toHaveBeenCalled();
+  });
+
   it('patches an update beyond the first page when no watermark exists', async () => {
     const updates = Array.from({ length: 101 }, (_, index) =>
       update('acme/one', index + 1),
@@ -148,6 +180,40 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
 
     expect(patch).toHaveBeenCalledWith([update('acme/one', 1)]);
     expect(saveWatermark).not.toHaveBeenCalled();
+  });
+
+  it('does not save any watermark when one of multiple projects cannot patch updates', async () => {
+    const firstPatch = jest.fn();
+    const secondPatch = jest.fn().mockReturnValue(false);
+    const firstSave = jest.fn();
+    const secondSave = jest.fn();
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({
+        listRecentlyUpdatedIssues: jest
+          .fn()
+          .mockResolvedValue([update('acme/one', 1)]),
+      }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: firstPatch,
+          writeIssueUpdateWatermark: firstSave,
+        },
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: secondPatch,
+          writeIssueUpdateWatermark: secondSave,
+        },
+      ],
+      () => now,
+    );
+
+    await useCase.syncRepository('acme/one');
+
+    expect(firstPatch).toHaveBeenCalledWith([update('acme/one', 1)]);
+    expect(secondPatch).toHaveBeenCalledWith([update('acme/one', 1)]);
+    expect(firstSave).not.toHaveBeenCalled();
+    expect(secondSave).not.toHaveBeenCalled();
   });
 
   it('reuses the fallback watermark after an empty poll when the clock advances', async () => {
