@@ -113,6 +113,16 @@ type ProjectV2ItemNode = {
   };
   content: ProjectV2ItemContentNode | null;
 };
+type ProjectV2ItemByIdNode = ProjectV2ItemNode & {
+  type: string;
+  project: { id: string };
+};
+export type ProjectItemByIdOutcome =
+  | { itemId: string; outcome: 'issue'; item: ProjectItem }
+  | {
+      itemId: string;
+      outcome: 'deleted' | 'draft' | 'otherProject' | 'unreadable';
+    };
 type ProjectV2ItemFieldValuesOnlyNode = {
   id: string;
   fieldValues: {
@@ -1534,6 +1544,82 @@ query GetProjectItemsByIds($ids: [ID!]!) {
       }
     }
     return items;
+  };
+  fetchProjectItemOutcomesByIds = async (
+    projectId: string,
+    ids: string[],
+    onRequest: () => void,
+  ): Promise<ProjectItemByIdOutcome[]> => {
+    if (ids.length === 0) {
+      return [];
+    }
+    const graphqlQueryString = `
+query GetProjectItemOutcomesByIds($ids: [ID!]!) {
+  nodes(ids: $ids) {
+    ... on ProjectV2Item {
+      id
+      type
+      isArchived
+      project {
+        id
+      }${PROJECT_V2_ITEM_FIELD_VALUES_AND_CONTENT_SELECTION}
+    }
+  }
+}
+`;
+    const response = await callWithRateLimitRetry(async () => {
+      onRequest();
+      const result = await postGithubGraphqlJson<{
+        data: { nodes: (ProjectV2ItemByIdNode | null)[] } | null;
+        errors?: GraphqlError[];
+      }>({
+        ghToken: this.ghToken,
+        query: graphqlQueryString,
+        variables: { ids },
+      });
+      throwIfGraphqlRateLimitError(result);
+      return result;
+    });
+    if (response.errors && response.errors.length > 0) {
+      const allTolerated = response.errors.every(
+        (error) =>
+          isForbiddenNodesBatchContentError(error) ||
+          isNotFoundNodesBatchError(error),
+      );
+      if (!allTolerated || !response.data) {
+        throw new Error(
+          `GitHub GraphQL errors: ${stringifyGraphqlErrorsForLog(response.errors)}`,
+        );
+      }
+    }
+    if (!response.data) {
+      throw new Error('No data returned from GitHub API');
+    }
+    const nodes = response.data.nodes;
+    const outcomes: ProjectItemByIdOutcome[] = [];
+    for (const [index, itemId] of ids.entries()) {
+      const node = nodes[index] ?? null;
+      if (node === null || node.isArchived) {
+        outcomes.push({ itemId, outcome: 'deleted' });
+        continue;
+      }
+      if (node.project.id !== projectId) {
+        outcomes.push({ itemId, outcome: 'otherProject' });
+        continue;
+      }
+      if (node.type === 'DRAFT_ISSUE') {
+        outcomes.push({ itemId, outcome: 'draft' });
+        continue;
+      }
+      const projectItem = this.mapProjectV2ItemNodeToProjectItem(node);
+      if (projectItem === null) {
+        outcomes.push({ itemId, outcome: 'unreadable' });
+        continue;
+      }
+      await this.widenProjectItemSummaryWindow(projectItem, node);
+      outcomes.push({ itemId, outcome: 'issue', item: projectItem });
+    }
+    return outcomes;
   };
   getProjectItemFieldsFromIssueUrl = async (
     issueUrl: string,

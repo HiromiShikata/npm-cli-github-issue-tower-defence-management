@@ -1206,6 +1206,7 @@ export class ApiV3CheerioRestIssueRepository
       | 'fetchProjectItems'
       | 'fetchProjectItemsLight'
       | 'fetchProjectItemsByIds'
+      | 'fetchProjectItemOutcomesByIds'
       | 'fetchProjectItemByUrl'
       | 'getProjectItemById'
       | 'updateProjectField'
@@ -1329,6 +1330,28 @@ export class ApiV3CheerioRestIssueRepository
 
   getProjectItemById = (projectItemId: string) =>
     this.graphqlProjectItemRepository.getProjectItemById(projectItemId);
+
+  readProjectItemOutcomesByIds = async (
+    projectId: string,
+    itemIds: string[],
+    onRequest: () => void,
+  ) => {
+    const outcomes =
+      await this.graphqlProjectItemRepository.fetchProjectItemOutcomesByIds(
+        projectId,
+        itemIds,
+        onRequest,
+      );
+    return outcomes.map((outcome) =>
+      outcome.outcome === 'issue'
+        ? {
+            itemId: outcome.itemId,
+            outcome: 'issue' as const,
+            issue: this.convertProjectItemToIssue(outcome.item),
+          }
+        : outcome,
+    );
+  };
 
   private readonly pendingCacheUpdateByIssueUrl = new Map<string, string>();
 

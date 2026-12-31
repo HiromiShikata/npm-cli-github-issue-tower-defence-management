@@ -13,7 +13,10 @@ import {
   type ConsoleGithubTokenResolver,
   type ConsoleProjectRepositories,
 } from './consoleGithubTokenResolver';
-import { createConsoleStatusChangeProcessor } from './consoleStatusChangeProcessor';
+import {
+  createConsoleStatusChangeProcessor,
+  type ProjectItemReadOutcome,
+} from './consoleStatusChangeProcessor';
 import {
   createConsoleStatusWatch,
   startConsoleStatusWatch,
@@ -62,6 +65,20 @@ const configured = (
   options: ConsoleStatusChangeWiringOptions,
   pjcode: string,
 ): boolean => options.isPjcodeConfigured?.(pjcode) ?? true;
+
+type ItemOutcomeReader = IssueRepository & {
+  readProjectItemOutcomesByIds: (
+    projectId: string,
+    itemIds: string[],
+    onRequest: () => void,
+  ) => Promise<ProjectItemReadOutcome[]>;
+};
+
+const isItemOutcomeReader = (
+  repository: IssueRepository,
+): repository is ItemOutcomeReader =>
+  'readProjectItemOutcomesByIds' in repository &&
+  typeof repository.readProjectItemOutcomesByIds === 'function';
 
 export const createConsoleStatusChangeWiring = (
   options: ConsoleStatusChangeWiringOptions,
@@ -116,6 +133,68 @@ export const createConsoleStatusChangeWiring = (
     string,
     Map<string, { readStartedAt: number; snapshot: string }>
   >();
+  const rememberItemRead = (pjcode: string, issue: Issue): void => {
+    const reads =
+      itemReads.get(pjcode) ??
+      new Map<string, { readStartedAt: number; snapshot: string }>();
+    const readStartedAt = readTimes.get(issue);
+    if (readStartedAt !== undefined)
+      reads.set(issue.itemId, {
+        readStartedAt,
+        snapshot: JSON.stringify(issue),
+      });
+    itemReads.set(pjcode, reads);
+  };
+  const resolvePjcodeOfProjectId = async (
+    projectId: string,
+  ): Promise<string | null> => {
+    for (const pjcode of options.dashboardProjectNames) {
+      if (!configured(options, pjcode)) continue;
+      if ((await projectFor(pjcode))?.id === projectId) return pjcode;
+    }
+    return null;
+  };
+  const readProjectItems = async (
+    pjcode: string,
+    projectId: string,
+    itemIds: string[],
+    onRequest: () => void,
+  ): Promise<ProjectItemReadOutcome[]> => {
+    const project = await projectFor(pjcode);
+    const owner = project === null ? null : extractProjectOwner(project.url);
+    const repository =
+      owner === null
+        ? undefined
+        : options.resolveIssueRepository?.(
+            `https://github.com/${owner}/${owner}/issues/0`,
+          );
+    if (repository === undefined || !isItemOutcomeReader(repository))
+      throw new Error(`issue repository cannot read items of ${pjcode}`);
+    const started = Date.now();
+    const outcomes = await repository.readProjectItemOutcomesByIds(
+      projectId,
+      itemIds,
+      onRequest,
+    );
+    for (const outcome of outcomes)
+      if (outcome.outcome === 'issue') readTimes.set(outcome.issue, started);
+    return outcomes;
+  };
+  const writeProjectItem = async (
+    pjcode: string,
+    itemId: string,
+    issue: Issue | null,
+  ): Promise<void> => {
+    const project = await projectFor(pjcode);
+    const cache = cacheFor(pjcode);
+    if (project === null || cache === null) return;
+    if (issue === null) {
+      await cache.removeIssueByItemId(project.id, itemId, 'deferred');
+      return;
+    }
+    await cache.replaceIssue(project.id, issue, 'deferred');
+    rememberItemRead(pjcode, issue);
+  };
   const writeIssue = async (
     pjcode: string,
     url: string,
@@ -137,16 +216,7 @@ export const createConsoleStatusChangeWiring = (
       return;
     }
     await cache.replaceIssue(project.id, issue, 'deferred');
-    const reads =
-      itemReads.get(pjcode) ??
-      new Map<string, { readStartedAt: number; snapshot: string }>();
-    const readStartedAt = readTimes.get(issue);
-    if (readStartedAt !== undefined)
-      reads.set(issue.itemId, {
-        readStartedAt,
-        snapshot: JSON.stringify(issue),
-      });
-    itemReads.set(pjcode, reads);
+    rememberItemRead(pjcode, issue);
   };
   const cachedProjects = new Map<string, Project>();
   const rebuild = createConsoleListsRebuilder({
@@ -215,6 +285,9 @@ export const createConsoleStatusChangeWiring = (
     resolvePjcodeOfUrl,
     readIssue,
     writeIssue,
+    resolvePjcodeOfProjectId,
+    readProjectItems,
+    writeProjectItem,
     rewriteLists: rewriteQueue.rewrite,
     rateLimitPause,
     log: options.log ?? console.log,
