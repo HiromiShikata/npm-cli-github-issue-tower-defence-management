@@ -363,7 +363,16 @@ export const createConsolePressedOperationQueue = (params: {
               (isRecord(result.body) && result.body.ok === false)
             )
               throw new Error('Predecessor operation failed');
+          })
+          .finally(() => {
+            if (
+              typeof body.actionId === 'string' &&
+              active.get(body.actionId) === backgroundTask
+            )
+              active.delete(body.actionId);
           });
+        if (typeof body.actionId === 'string')
+          active.set(body.actionId, backgroundTask);
         return {
           statusCode: 200,
           body: { ok: true, state: 'in_progress', actionId: body.actionId },
