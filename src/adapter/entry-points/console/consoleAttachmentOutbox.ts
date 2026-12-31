@@ -83,8 +83,6 @@ const isReviewNotFound = (response: ConsoleOperationResponse): boolean =>
   isNotFound(response) &&
   isRecord(response.body) &&
   response.body.error === 'review not found';
-const isRateLimitedUploadResult = (value: unknown): boolean =>
-  isRecord(value) && value.rateLimited === true;
 
 export class ConsoleAttachmentOutbox {
   private readonly directory: string;
@@ -296,7 +294,7 @@ export class ConsoleAttachmentOutbox {
         } else {
           const failed = results[0];
           attachment.results = results;
-          if (!isRateLimitedUploadResult(failed)) attachment.attempt += 1;
+          attachment.attempt += 1;
           attachment.permanent =
             failed?.status === 'failed' && failed.permanent === true;
           if (attachment.permanent) {
@@ -603,7 +601,6 @@ export class ConsoleAttachmentOutbox {
     pathName: DeferredWrite['path'],
     body: Record<string, unknown>,
     attachmentIds: string[],
-    transientCommentBody?: string,
   ): Promise<string> {
     const id = randomUUID();
     const storedBody = { ...body };
@@ -616,13 +613,6 @@ export class ConsoleAttachmentOutbox {
       attempt: 0,
       nextAttemptAt: this.now(),
     });
-    if (transientCommentBody !== undefined) {
-      const write = await this.readEntry(this.writePath(id), isDeferredWrite);
-      if (write !== null) {
-        write.body = { ...write.body, body: transientCommentBody };
-        await this.atomicWrite(this.writePath(id), write);
-      }
-    }
     if (this.retryDependencies !== null)
       void this.processDue(this.retryDependencies).catch((error) =>
         console.error(
@@ -673,7 +663,7 @@ export class ConsoleAttachmentOutbox {
     );
     const pending = ids.some((id) => {
       const attachment = byId.get(id);
-      return attachment?.markdown === null || attachment?.permanent === true;
+      return attachment?.markdown === null;
     });
     const resolved = this.replacePlaceholders(text, byId);
     return {

@@ -111,7 +111,7 @@ export type PullRequestReviewInlineLocation = {
 
 export type PostedTextTarget = {
   kind: 'issue' | 'review' | 'reviewSummary';
-  id: number;
+  id?: number;
 };
 
 export interface IssueRepository {
