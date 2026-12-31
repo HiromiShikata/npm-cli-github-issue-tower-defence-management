@@ -12,7 +12,7 @@ import {
   PENDING_OPERATION_VALUE_KINDS,
   PROJECT_TARGETED_PENDING_OPERATION_KINDS,
 } from '../../domain/PendingOperation';
-import type { Project } from '../../domain/Project';
+import type { Project, ProjectAgentOption } from '../../domain/Project';
 import type { ProjectItem, ProjectItemKind } from '../../domain/ProjectItem';
 import { PROJECT_ITEM_KINDS } from '../../domain/ProjectItem';
 import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
@@ -91,6 +91,8 @@ const string = (value: unknown): string => {
   if (typeof value !== 'string') throw new Error('Malformed row');
   return value;
 };
+const optionalString = (value: unknown): string | undefined =>
+  value === undefined ? undefined : string(value);
 const number = (value: unknown): number => {
   if (typeof value !== 'number' || !Number.isFinite(value))
     throw new Error('Malformed row');
@@ -119,6 +121,20 @@ const options = (value: unknown): { name: string; color: string }[] => {
   return value.map((entry) => {
     const option = record(entry);
     return { name: string(option.name), color: string(option.color) };
+  });
+};
+const projectAgentOptions = (
+  value: unknown,
+): ProjectAgentOption[] | undefined => {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) throw new Error('Malformed row');
+  return value.map((entry) => {
+    const option = record(entry);
+    return {
+      agentOptionId: optionalString(option.agentOptionId),
+      name: string(option.name),
+      color: string(option.color),
+    };
   });
 };
 const oneOf = <T extends string>(value: unknown, values: readonly T[]): T => {
@@ -192,10 +208,8 @@ export const fromProjectRow = (row: ProjectRow): Project => {
       value.statusOptions === undefined
         ? undefined
         : options(value.statusOptions),
-    agentOptions:
-      value.agentOptions === undefined
-        ? undefined
-        : options(value.agentOptions),
+    agentOptions: projectAgentOptions(value.agentOptions),
+    nameWithOwner: optionalString(value.nameWithOwner),
   };
 };
 

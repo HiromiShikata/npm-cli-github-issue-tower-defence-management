@@ -28,6 +28,7 @@ export const httpServerProjectDtoSchema = z.object({
   pjcode: z.string(),
   name: z.string(),
   githubProjectUrl: z.string(),
+  nameWithOwner: z.string().optional(),
   assigneeLogin: z.string().optional(),
   visibleAssigneeLogins: z.array(z.string()).optional(),
   workflowBlockerStoryName: z.string().nullable().optional(),

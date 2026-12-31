@@ -18,6 +18,7 @@ export type ConsoleProjectSettingsFields = {
   assigneeLogin?: string;
   visibleAssigneeLogins?: string[];
   workflowBlockerStoryName?: string | null;
+  defaultTaskNameWithOwner?: string;
 };
 
 export type TdpmConsoleProjectSettingsReader = {
@@ -70,6 +71,9 @@ export const createTdpmConsoleProjectSettingsReader = (input: {
         ? {}
         : { visibleAssigneeLogins: settings.consoleVisibleAssigneeLogins }),
       workflowBlockerStoryName: settings.workflowBlockerStoryName,
+      ...(settings.defaultTaskNameWithOwner === undefined
+        ? {}
+        : { defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner }),
     };
   },
   readMaximumPreparingIssuesCount: async (pjcode, projectUrl) => {
