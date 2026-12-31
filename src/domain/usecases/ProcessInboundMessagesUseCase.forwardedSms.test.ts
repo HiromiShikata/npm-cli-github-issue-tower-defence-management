@@ -29,10 +29,6 @@ const project: InboundIngestProjectConfig = {
   newTaskLabelRules: [],
   maxNewTasksPer10Minutes: 5,
 };
-const projectSearchScope: InboundTaskSearchScope = {
-  taskRepository: project.taskRepository,
-  projectUrl: project.projectUrl,
-};
 const ownMailboxDomains = ['own-mailbox.example'];
 const OWNER_FORWARDING_ADDRESS = 'owner-placeholder@gmail.com';
 
