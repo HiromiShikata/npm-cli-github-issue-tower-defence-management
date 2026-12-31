@@ -75,6 +75,79 @@ afterEach(() => {
 });
 
 describe('submit diagnostics replay content', () => {
+  test('does not resend a removed action after a later removal races queue refresh', async () => {
+    const {
+      flushPersistedConsoleActions,
+      holdPersistedConsoleActions,
+      persistConsoleActionAndWait,
+      removePersistedConsoleAction,
+    } = await loadDelivery();
+    const { durableSubmitQueueStore } =
+      await import('../lib/durableSubmitQueueStore');
+    const queuedA = action('replay-race-a', '/api/reorderstory', {
+      pjcode: 'acme',
+      actionId: 'replay-race-a',
+    });
+    const queuedB = action('replay-race-b', '/api/reorderstory', {
+      pjcode: 'acme',
+      actionId: 'replay-race-b',
+    });
+    const gates = new Map<string, () => void>();
+    const gatePromises = new Map<string, Promise<void>>();
+    for (const queued of [queuedA, queuedB]) {
+      let openGate!: () => void;
+      gatePromises.set(
+        queued.id,
+        new Promise<void>((resolve) => {
+          openGate = resolve;
+        }),
+      );
+      gates.set(queued.id, openGate);
+    }
+    const removeAction = durableSubmitQueueStore.removeAction.bind(
+      durableSubmitQueueStore,
+    );
+    const removeActionSpy = jest
+      .spyOn(durableSubmitQueueStore, 'removeAction')
+      .mockImplementation(async (id, audit) => {
+        await gatePromises.get(id);
+        await removeAction(id, audit);
+      });
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ ok: true }),
+    })) as unknown as typeof fetch;
+
+    try {
+      await persistConsoleActionAndWait(queuedA);
+      await persistConsoleActionAndWait(queuedB);
+      holdPersistedConsoleActions([queuedB.id]);
+      const flushing = flushPersistedConsoleActions();
+      removePersistedConsoleAction(queuedA.id, 'delivered');
+      removePersistedConsoleAction(queuedB.id, 'delivered');
+      gates.get(queuedA.id)?.();
+      await Promise.resolve();
+      await Promise.resolve();
+      jest.runOnlyPendingTimers();
+      await Promise.resolve();
+
+      const requestFor = (queued: ConsoleOfflineQueuedAction): number =>
+        (global.fetch as jest.Mock).mock.calls.filter(
+          ([url, init]) =>
+            url === queued.apiPath &&
+            JSON.parse(String(init?.body)).actionId === queued.actionId,
+        ).length;
+      expect(requestFor(queuedB)).toBe(0);
+
+      gates.get(queuedB.id)?.();
+      await flushing;
+      expect(requestFor(queuedB)).toBe(0);
+    } finally {
+      removeActionSpy.mockRestore();
+    }
+  });
+
   test('stamps the overlay with the replay delivery time', async () => {
     const {
       awaitPersistedConsoleAction,

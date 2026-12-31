@@ -27,6 +27,14 @@ export const SUBMIT_HEDGE_DELAY_MS = 2_000;
 type ConsoleActionAcceptedListener = (actionId: string) => void;
 const consoleActionAcceptedListeners = new Set<ConsoleActionAcceptedListener>();
 const acceptedConsoleActionIds = new Set<string>();
+const consoleActionPredecessors = new Map<string, string>();
+
+export const setConsoleActionPredecessor = (
+  actionId: string,
+  predecessorActionId: string,
+): void => {
+  consoleActionPredecessors.set(actionId, predecessorActionId);
+};
 
 export const clearConsoleActionAcceptance = (actionId: string): void => {
   acceptedConsoleActionIds.delete(actionId);
@@ -1101,6 +1109,7 @@ const waitForConsoleActionStatus = async (
 const postConsoleOperationPayload = async (
   apiPath: string,
   requestBody: Record<string, unknown>,
+  predecessorActionId?: string,
 ): Promise<unknown> => {
   if (
     typeof requestBody.actionId === 'string' &&
@@ -1130,7 +1139,12 @@ const postConsoleOperationPayload = async (
         await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
           fetch(apiPath, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: {
+              'Content-Type': 'application/json',
+              ...(predecessorActionId === undefined
+                ? {}
+                : { 'x-console-predecessor-action-id': predecessorActionId }),
+            },
             body: JSON.stringify(requestBody),
             ...(controller === undefined ? {} : { signal: controller.signal }),
           }),
@@ -1234,13 +1248,21 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
   body: T,
   itemUrl: string | null = null,
 ): Promise<unknown> => {
+  const predecessorActionId =
+    typeof body.actionId === 'string'
+      ? consoleActionPredecessors.get(body.actionId)
+      : undefined;
   const requestBody =
     CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(apiPath) &&
     typeof body.actionId === 'string' &&
     body.actionId.length > 0
       ? { ...body, acceptsInProgress: true }
       : body;
-  const payload = await postConsoleOperationPayload(apiPath, requestBody);
+  const payload = await postConsoleOperationPayload(
+    apiPath,
+    requestBody,
+    predecessorActionId,
+  );
   const acceptedActionId =
     isRecord(payload) &&
     payload.state === 'in_progress' &&
@@ -1275,7 +1297,11 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
     finalPayload.state === 'completed'
       ? finalPayload.result
       : finalPayload.payload;
-  if (!isRecord(resolvedPayload) || resolvedPayload.ok === false) {
+  if (
+    !isRecord(resolvedPayload) ||
+    resolvedPayload.ok === false ||
+    resolvedPayload.state === 'failed'
+  ) {
     throw new ConsoleOperationRejectedError('Action failed', null, 500, null);
   }
   notifyElapsedCommentFailure(resolvedPayload, itemUrl);
@@ -1765,6 +1791,8 @@ export type ConsoleReorderStoryRequest = {
   storyOptionId: string;
   direction: 'up' | 'down';
   targetStoryOptionId?: string;
+  actionId?: string;
+  acceptsInProgress?: boolean;
 };
 
 export const postConsoleReorderStory = async (

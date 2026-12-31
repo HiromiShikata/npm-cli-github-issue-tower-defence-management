@@ -7,6 +7,8 @@ import { createInMemoryLocalStore } from './inMemoryLocalStore';
 import { createInMemoryServerGateway } from './inMemoryServerGateway';
 import { pendingOperationSendQueue } from './pendingOperationSendQueue';
 
+const sendQueueClock = { now: () => new Date('2026-12-24T01:02:03.456Z') };
+
 const canonicalOperationValues = [
   { kind: 'Status', statusName: 'status', commentBody: null },
   { kind: 'Story', storyOptionId: 'story-option' },
@@ -121,9 +123,11 @@ describe('pendingOperationSendQueue', () => {
       submissions: canonicalOperationValues.map(() => ({ kind: 'applied' })),
     });
 
-    await pendingOperationSendQueue({ localStore, serverGateway: gateway })(
-      'p',
-    );
+    await pendingOperationSendQueue({
+      localStore,
+      serverGateway: gateway,
+      clock: sendQueueClock,
+    })('p');
 
     expect(gateway.calls.submitOperation).toHaveLength(
       canonicalOperationValues.length,
@@ -156,9 +160,11 @@ describe('pendingOperationSendQueue', () => {
     });
 
     await expect(
-      pendingOperationSendQueue({ localStore, serverGateway: gateway })(
-        'project-a',
-      ),
+      pendingOperationSendQueue({
+        localStore,
+        serverGateway: gateway,
+        clock: sendQueueClock,
+      })('project-a'),
     ).resolves.toEqual({
       kind: 'sent',
       appliedOperationIds: ['project-limit'],
@@ -193,6 +199,7 @@ describe('pendingOperationSendQueue', () => {
     const result = await pendingOperationSendQueue({
       localStore,
       serverGateway: gateway,
+      clock: sendQueueClock,
     })('p');
     expect(result).toEqual({
       kind: 'sent',
@@ -223,7 +230,11 @@ describe('pendingOperationSendQueue', () => {
     });
 
     await expect(
-      pendingOperationSendQueue({ localStore, serverGateway: gateway })('p'),
+      pendingOperationSendQueue({
+        localStore,
+        serverGateway: gateway,
+        clock: sendQueueClock,
+      })('p'),
     ).resolves.toEqual({
       kind: 'sent',
       appliedOperationIds: ['b'],
@@ -240,8 +251,34 @@ describe('pendingOperationSendQueue', () => {
       await localStore.pendingOperationRepository.find('p', 'b'),
     ).toBeUndefined();
   });
+  it('stores the injected current time and server reason for a rejected send', async () => {
+    const localStore = createInMemoryLocalStore();
+    const now = new Date('2026-12-24T01:02:03.456Z');
+    const clock = { now: () => now };
+    await localStore.pendingOperationRepository.save('p', operation('a'));
+    const gateway = createInMemoryServerGateway({
+      submissions: [{ kind: 'rejected', reason: 'cannot apply' }],
+    });
+
+    await pendingOperationSendQueue({
+      localStore,
+      serverGateway: gateway,
+      clock,
+    } as Parameters<typeof pendingOperationSendQueue>[0])('p');
+
+    expect(
+      await localStore.pendingOperationRepository.find('p', 'a'),
+    ).toMatchObject({
+      state: 'Rejected',
+      rejectionReason: 'cannot apply',
+      rejectedAt: now,
+    });
+  });
+
   it('marks an operation the server does not apply as rejected and sends every later operation', async () => {
     const localStore = createInMemoryLocalStore();
+    const now = new Date('2026-12-24T01:02:03.456Z');
+    const clock = { now: () => now };
     await localStore.pendingOperationRepository.save('p', operation('a'));
     await localStore.pendingOperationRepository.save('p', operation('b'));
     const gateway = createInMemoryServerGateway({
@@ -261,7 +298,7 @@ describe('pendingOperationSendQueue', () => {
     };
 
     await expect(
-      pendingOperationSendQueue({ localStore, serverGateway })('p'),
+      pendingOperationSendQueue({ localStore, serverGateway, clock })('p'),
     ).resolves.toEqual({
       kind: 'sent',
       appliedOperationIds: ['b'],
@@ -270,7 +307,11 @@ describe('pendingOperationSendQueue', () => {
     });
     expect(
       await localStore.pendingOperationRepository.find('p', 'a'),
-    ).toMatchObject({ state: 'Rejected', rejectionReason: 'unsupportedKind' });
+    ).toMatchObject({
+      state: 'Rejected',
+      rejectionReason: 'unsupportedKind',
+      rejectedAt: now,
+    });
     expect(
       await localStore.pendingOperationRepository.find('p', 'b'),
     ).toBeUndefined();
@@ -285,6 +326,7 @@ describe('pendingOperationSendQueue', () => {
     const result = await pendingOperationSendQueue({
       localStore,
       serverGateway: gateway,
+      clock: sendQueueClock,
     })('p');
     expect(result).toEqual({
       kind: 'sent',
@@ -313,7 +355,11 @@ describe('pendingOperationSendQueue', () => {
       ],
     });
     await expect(
-      pendingOperationSendQueue({ localStore, serverGateway: gateway })('p'),
+      pendingOperationSendQueue({
+        localStore,
+        serverGateway: gateway,
+        clock: sendQueueClock,
+      })('p'),
     ).rejects.toThrow('offline');
     expect(
       await localStore.pendingOperationRepository.find('p', 'a'),
@@ -368,6 +414,7 @@ describe('pendingOperationSendQueue', () => {
     const result = pendingOperationSendQueue({
       localStore,
       serverGateway: gateway,
+      clock: sendQueueClock,
     })('p');
     await expect(result).rejects.toMatchObject({
       name: 'AggregateError',
@@ -395,9 +442,11 @@ describe('pendingOperationSendQueue', () => {
     );
     const gateway = createInMemoryServerGateway();
     expect(
-      await pendingOperationSendQueue({ localStore, serverGateway: gateway })(
-        'p',
-      ),
+      await pendingOperationSendQueue({
+        localStore,
+        serverGateway: gateway,
+        clock: sendQueueClock,
+      })('p'),
     ).toEqual({
       kind: 'sent',
       appliedOperationIds: [],
@@ -417,7 +466,11 @@ describe('pendingOperationSendQueue', () => {
     });
     const gateway = createInMemoryServerGateway({ submissions: [] });
     await expect(
-      pendingOperationSendQueue({ localStore, serverGateway: gateway })('p'),
+      pendingOperationSendQueue({
+        localStore,
+        serverGateway: gateway,
+        clock: sendQueueClock,
+      })('p'),
     ).rejects.toThrow();
     expect(gateway.calls.submitOperation).toEqual([]);
   });

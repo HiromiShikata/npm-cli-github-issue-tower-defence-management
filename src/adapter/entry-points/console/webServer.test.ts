@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
 import * as net from 'net';
+import * as tls from 'node:tls';
 import * as os from 'os';
 import * as path from 'path';
 import { promisify } from 'util';
@@ -111,6 +112,7 @@ import {
   extractProvidedToken,
   createConsoleRejectionLogLimiter,
   describePresentedConsoleToken,
+  drainWebServer,
   formatRejectedConsoleAccessTokenLog,
   formatPreviousConsoleAccessTokenLog,
   handleWebRequest,
@@ -3976,6 +3978,237 @@ describe('webServer new routes integration', () => {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
+
+  it('returns 503 without writing when reorderstory arrives during server drain', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    let writeCount = 0;
+    const updateStoryList = async (): Promise<never[]> => {
+      writeCount += 1;
+      return Promise.resolve([]);
+    };
+    const projectWithStory: Project = {
+      ...mock<Project>(),
+      id: 'PVT_1',
+      url: 'https://github.com/orgs/acme-labs/projects/1',
+      status: {
+        name: 'Status',
+        fieldId: 'statusField',
+        statuses: [],
+      },
+      story: {
+        name: 'Story',
+        fieldId: 'storyField',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'opt_first',
+            name: 'First story',
+            color: 'BLUE',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow' },
+      },
+    };
+    const options: Parameters<typeof startWebServer>[0] = {
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: projectWithStory } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      resolveProjectRepository: () => ({
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(projectWithStory),
+      }),
+      port: 0,
+    };
+    const server = await startWebServer(options);
+    try {
+      await drainWebServer(server, { timeoutMs: 1000 });
+      const payload = JSON.stringify({
+        pjcode: 'acme',
+        storyOptionId: 'opt_first',
+        direction: 'down',
+      });
+      const request = new http.IncomingMessage(new net.Socket());
+      request.method = 'POST';
+      request.url = `/api/reorderstory?k=${testToken}`;
+      request.headers = {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(payload)),
+      };
+      Object.defineProperty(request, 'socket', {
+        value: { remoteAddress: '203.0.113.10' },
+      });
+      request.push(payload);
+      request.push(null);
+      const response = mock<http.ServerResponse>();
+      await handleWebRequest(options, request, response, false);
+      expect(response.writeHead.mock.calls[0]?.[0]).toBe(503);
+      expect(writeCount).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    {
+      route: '/api/storycolor',
+      body: { storyOptionId: 'opt_first', newColor: 'GREEN' },
+    },
+    {
+      route: '/api/addstory',
+      body: { storyName: 'Added story', color: 'BLUE' },
+    },
+    {
+      route: '/api/renamestory',
+      body: { storyOptionId: 'opt_first', newName: 'Renamed story' },
+    },
+    {
+      route: '/api/deletestory',
+      body: { storyOptionId: 'opt_second' },
+    },
+    {
+      route: '/api/storydescription',
+      body: { storyOptionId: 'opt_first', description: 'Description' },
+    },
+  ])(
+    'accepts $route while a reorderstory write is held and runs its write after the reorder write',
+    async ({ route, body }) => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+      const reorderActionId = `reorder-held-${route.replace('/api/', '')}`;
+      const operationActionId = `accepted-during-hold-${route.replace('/api/', '')}`;
+      let startReorderWrite: () => void = () => undefined;
+      const reorderWriteHasStarted = new Promise<void>((resolve) => {
+        startReorderWrite = resolve;
+      });
+      let releaseReorderWrite: () => void = () => undefined;
+      const reorderWriteReleased = new Promise<void>((resolve) => {
+        releaseReorderWrite = resolve;
+      });
+      let finishOperationWrite: () => void = () => undefined;
+      const operationWriteFinished = new Promise<void>((resolve) => {
+        finishOperationWrite = resolve;
+      });
+      const writeEvents: string[] = [];
+      let writeCount = 0;
+      let completedWrites = 0;
+      const updateStoryList = jest.fn(async (): Promise<never[]> => {
+        const writeIndex = writeCount;
+        writeCount += 1;
+        writeEvents.push(`start:${writeIndex}`);
+        if (writeIndex === 0) {
+          startReorderWrite();
+          await reorderWriteReleased;
+        }
+        writeEvents.push(`end:${writeIndex}`);
+        completedWrites += 1;
+        if (writeIndex === 1) finishOperationWrite();
+        return [];
+      });
+      const projectWithTwoStories: Project = {
+        ...mock<Project>(),
+        id: 'PVT_1',
+        url: 'https://github.com/orgs/acme-labs/projects/1',
+        status: {
+          name: 'Status',
+          fieldId: 'statusField',
+          statuses: [],
+        },
+        story: {
+          name: 'Story',
+          fieldId: 'storyField',
+          databaseId: 1,
+          stories: [
+            {
+              id: 'opt_first',
+              name: 'First story',
+              color: 'BLUE',
+              description: '',
+            },
+            {
+              id: 'opt_second',
+              name: 'Second story',
+              color: 'GREEN',
+              description: '',
+            },
+          ],
+          workflowManagementStory: { id: 'wms', name: 'workflow' },
+        },
+      };
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        issueRepository: mock<IssueRepository>(),
+        resolveProject: async (pjcode) =>
+          pjcode === 'acme' ? { pjcode, project: projectWithTwoStories } : null,
+        isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+        resolveProjectRepository: () => ({
+          updateStoryList,
+          getProject: jest.fn().mockResolvedValue(projectWithTwoStories),
+        }),
+        port: 0,
+      });
+      try {
+        const reorderResponse = await request(
+          server,
+          'POST',
+          `/api/reorderstory?k=${testToken}`,
+          {
+            pjcode: 'acme',
+            storyOptionId: 'opt_first',
+            direction: 'down',
+            actionId: reorderActionId,
+            acceptsInProgress: true,
+          },
+        );
+        expect(reorderResponse.statusCode).toBe(200);
+        expect(JSON.parse(reorderResponse.body)).toEqual({
+          ok: true,
+          state: 'in_progress',
+          actionId: reorderActionId,
+        });
+        await reorderWriteHasStarted;
+        const operationResponse = await request(
+          server,
+          'POST',
+          `${route}?k=${testToken}`,
+          {
+            pjcode: 'acme',
+            ...body,
+            actionId: operationActionId,
+            acceptsInProgress: true,
+          },
+        );
+        expect(operationResponse.statusCode).toBe(200);
+        expect(JSON.parse(operationResponse.body)).toEqual({
+          ok: true,
+          state: 'in_progress',
+          actionId: operationActionId,
+        });
+        expect(completedWrites).toBe(0);
+        expect(writeEvents).toEqual(['start:0']);
+        releaseReorderWrite();
+        await operationWriteFinished;
+        expect(writeEvents).toEqual(['start:0', 'end:0', 'start:1', 'end:1']);
+      } finally {
+        releaseReorderWrite();
+        await closeServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    },
+  );
 
   it('returns 502 with the GitHub error message when reorderstory receives a GraphQL response without data', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
@@ -7931,7 +8164,7 @@ describe('webServer HTTPS certificate handling', () => {
       .mockResolvedValue({ exitCode: 0, output: '' });
     const intervalSpy = jest.spyOn(global, 'setInterval');
     const setSecureContextSpy = jest.spyOn(
-      https.Server.prototype,
+      tls.Server.prototype,
       'setSecureContext',
     );
     const server = await startWebServer({

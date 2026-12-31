@@ -18,9 +18,10 @@ import {
   storeLocalItemDetailCopies,
 } from './consoleApi';
 import {
-  extractProxyableImageUrlsFromMarkdown,
   sharedConsoleImagePrefetcher,
+  sharedConsoleImageUrlMemo,
 } from './consoleImagePrefetch';
+import type { ImageUrlMemo } from './consoleImageUrlMemo';
 import {
   readConsoleItemDetailMemory,
   seedConsoleItemDetailBodyMemory,
@@ -32,6 +33,7 @@ import {
   sharedConsoleRequestPriorityGate,
   waitForConsoleForegroundIdle,
 } from './consoleRequestPriorityGate';
+import { createSliceYield } from './consoleSliceYield';
 import {
   prefetchAttachmentVideos,
   RETAINED_STORED_VIDEO_LIMIT,
@@ -170,7 +172,8 @@ const isUnreachable = (cause: unknown): boolean =>
 type ItemDetailPrefetchStage = 'essentials' | 'remainder';
 
 const ESSENTIALS_REQUEST_COUNT = 2;
-const SYNCHRONOUS_SLICE_BUDGET_MS = 40;
+const SYNCHRONOUS_SLICE_BUDGET_MS = 16;
+const ENQUEUE_SLICE_BUDGET_MS = 40;
 const MAX_PREFETCH_ATTEMPTS = 3;
 const DETAIL_NETWORK_RETRY_BASE_MS = 1000;
 const DETAIL_NETWORK_RETRY_MAX_MS = 8000;
@@ -281,6 +284,8 @@ export const createItemDetailPrefetcher = (options: {
     target: ItemDetailPrefetchTarget,
   ) => Promise<string[] | null>;
   gate?: ConsoleRequestPriorityGate;
+  yieldIfSliceExhausted?: () => Promise<void>;
+  imageUrlMemo?: ImageUrlMemo;
 }): ItemDetailPrefetcher => {
   const {
     client,
@@ -294,7 +299,16 @@ export const createItemDetailPrefetcher = (options: {
     onOpenItemMarkdownFetched,
     readLocalMarkdownSources,
     gate,
+    yieldIfSliceExhausted: configuredYieldIfSliceExhausted,
+    imageUrlMemo = sharedConsoleImageUrlMemo,
   } = options;
+  const yieldIfSliceExhausted =
+    configuredYieldIfSliceExhausted ??
+    createSliceYield({
+      budgetMs: SYNCHRONOUS_SLICE_BUDGET_MS,
+      now: () => performance.now(),
+      yieldNow: yieldToMainThread,
+    });
   const queues: Record<ItemDetailPrefetchStage, ItemDetailPrefetchTarget[]> = {
     essentials: [],
     remainder: [],
@@ -319,6 +333,7 @@ export const createItemDetailPrefetcher = (options: {
   >();
   let inFlight = 0;
   let inFlightWeight = 0;
+  let deliveredMarkdownCount = 0;
   const weightOf = (stage: ItemDetailPrefetchStage): number =>
     stage === 'essentials'
       ? Math.min(ESSENTIALS_REQUEST_COUNT, concurrency)
@@ -702,6 +717,7 @@ export const createItemDetailPrefetcher = (options: {
 
   const rememberLocalMarkdownSources = async (
     target: ItemDetailPrefetchTarget,
+    prepareImageUrls = false,
   ): Promise<boolean> => {
     if (
       readLocalMarkdownSources === undefined ||
@@ -712,6 +728,12 @@ export const createItemDetailPrefetcher = (options: {
     try {
       const markdownSources = await readLocalMarkdownSources(target);
       if (markdownSources !== null) {
+        if (prepareImageUrls) {
+          for (const markdownSource of markdownSources) {
+            imageUrlMemo.imageUrls(markdownSource);
+            await yieldIfSliceExhausted();
+          }
+        }
         rememberStoredItemMarkdownSources(target.url, markdownSources);
         const body = markdownSources[0];
         if (body !== undefined) {
@@ -743,19 +765,23 @@ export const createItemDetailPrefetcher = (options: {
       ) {
         onOpenItemMarkdownFetched?.(itemUrl, markdownSources);
       }
+      deliveredMarkdownCount += 1;
       onMarkdownFetched?.(itemUrl, markdownSources);
       queueStoredItemImageWarmup(itemUrl, markdownSources);
     };
 
   return {
     enqueue: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
-      let sliceStartedAt = performance.now();
-      const yieldIfSliceExhausted = async (): Promise<void> => {
-        if (performance.now() - sliceStartedAt < SYNCHRONOUS_SLICE_BUDGET_MS) {
+      let enqueueSliceStartedAt = performance.now();
+      const yieldIfEnqueueSliceExhausted = async (): Promise<void> => {
+        if (
+          performance.now() - enqueueSliceStartedAt <
+          ENQUEUE_SLICE_BUDGET_MS
+        ) {
           return;
         }
         await yieldToMainThread();
-        sliceStartedAt = performance.now();
+        enqueueSliceStartedAt = performance.now();
       };
       let unchangedTargetCount = 0;
       retryFailedImages();
@@ -784,7 +810,7 @@ export const createItemDetailPrefetcher = (options: {
             enqueueEssentials(target);
           }
         }
-        await yieldIfSliceExhausted();
+        await yieldIfEnqueueSliceExhausted();
       }
       pump();
       if (queues.essentials.length + queues.remainder.length + inFlight === 0) {
@@ -792,14 +818,23 @@ export const createItemDetailPrefetcher = (options: {
       }
     },
     warmStored: async (targets: ItemDetailPrefetchTarget[]): Promise<void> => {
+      await imageUrlMemo.hydrate();
       const orderedTargets = [...targets].sort(
         (left, right) =>
           (left.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) -
           (right.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN),
       );
-      for (const target of orderedTargets) {
-        await rememberLocalMarkdownSources(target);
+      const scanStartDeliveredCount = deliveredMarkdownCount;
+      let nextPersistenceCount = scanStartDeliveredCount + 100;
+      for (const [targetIndex, target] of orderedTargets.entries()) {
+        if (targetIndex > 0) await yieldIfSliceExhausted();
+        await rememberLocalMarkdownSources(target, true);
+        if (deliveredMarkdownCount >= nextPersistenceCount) {
+          await imageUrlMemo.persist();
+          nextPersistenceCount += 100;
+        }
       }
+      await imageUrlMemo.persist();
     },
     pause: (): void => {
       paused = true;
@@ -913,16 +948,17 @@ const retainStoredItemImagesForImmediateDisplay = async (
   itemUrl: string,
   markdownSources: string[],
 ): Promise<void> => {
-  for (const source of markdownSources.flatMap(
-    extractProxyableImageUrlsFromMarkdown,
-  )) {
-    const proxyUrl = buildImageProxyUrl(source, itemUrl);
-    if (retainedImageUrls.has(proxyUrl)) continue;
+  for (const markdown of markdownSources) {
     if (retainedImages.length >= RETAINED_IMAGE_LIMIT) return;
-    const image = new Image();
-    image.src = proxyUrl;
-    retainedImages.push(image);
-    retainedImageUrls.add(proxyUrl);
+    for (const source of sharedConsoleImageUrlMemo?.imageUrls(markdown) ?? []) {
+      const proxyUrl = buildImageProxyUrl(source, itemUrl);
+      if (retainedImageUrls.has(proxyUrl)) continue;
+      if (retainedImages.length >= RETAINED_IMAGE_LIMIT) return;
+      const image = new Image();
+      image.src = proxyUrl;
+      retainedImages.push(image);
+      retainedImageUrls.add(proxyUrl);
+    }
   }
 };
 

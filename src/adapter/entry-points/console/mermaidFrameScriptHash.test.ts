@@ -2,8 +2,26 @@ import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { toInlineScriptText } from './mermaidFrameInlineDocument';
-import { readMermaidFrameScriptHashSource } from './mermaidFrameScriptHash';
+import {
+  MERMAID_FRAME_RECEIVER_SCRIPT,
+  toInlineScriptText,
+} from './mermaidFrameInlineDocument';
+import {
+  readMermaidFrameReceiverScriptHashSource,
+  readMermaidFrameScriptHashSource,
+} from './mermaidFrameScriptHash';
+
+describe('readMermaidFrameReceiverScriptHashSource', () => {
+  it('hashes the exact receiver script text placed in srcdoc', () => {
+    const expected = createHash('sha256')
+      .update(toInlineScriptText(MERMAID_FRAME_RECEIVER_SCRIPT), 'utf8')
+      .digest('base64');
+
+    expect(readMermaidFrameReceiverScriptHashSource()).toBe(
+      `'sha256-${expected}'`,
+    );
+  });
+});
 
 describe('readMermaidFrameScriptHashSource', () => {
   let uiDistDir: string;

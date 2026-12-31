@@ -245,6 +245,10 @@ import {
 import { sanitizeErrorForLogging } from '../../repositories/errorSanitizer';
 import { redactSecrets } from '../../../domain/services/secretRedaction';
 import { installConsoleLogSanitizer } from '../console/consoleLogSanitizer';
+import {
+  installStandardStreamErrorGuards,
+  writeStderrLineSynchronously,
+} from './standardStreamErrorGuard';
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -3295,6 +3299,17 @@ export const runCliProgram = async (
     });
   };
 
+  installStandardStreamErrorGuards({
+    stdout: process.stdout,
+    stderr: process.stderr,
+    exit: (code: number) => process.exit(code),
+    writeStderrLine: writeStderrLineSynchronously,
+    onUnexpectedStreamError: (error: unknown) => {
+      void safeReport(error).then(() => {
+        reportFatalErrorAndExit(error);
+      });
+    },
+  });
   process.on('uncaughtException', (error: Error) => {
     void safeReport(error).then(() => {
       reportFatalErrorAndExit(error);

@@ -3111,6 +3111,72 @@ describe('useConsoleActionQueue waiting submits', () => {
   });
 });
 
+describe('useConsoleActionQueue persistence and replay ordering', () => {
+  it('sends a reorder operation only once when its durable save fails during replay', async () => {
+    const reorderActionId = 'reorder-save-failure';
+    const previousAction = {
+      id: 'reorder-previous',
+      actionId: 'reorder-previous',
+      message: 'previous reorder',
+      color: 'green' as const,
+      enqueuedAt: 1,
+      ...pressedPayload('previous', '/api/reorderstory'),
+    };
+    await persistConsoleActionAndWait(previousAction);
+    let releasePreviousRequest!: () => void;
+    const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/reorderstory') {
+        const body = JSON.parse(String(init?.body)) as { actionId?: string };
+        if (body.actionId === previousAction.id) {
+          await new Promise<void>((resolve) => {
+            releasePreviousRequest = resolve;
+          });
+        }
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const saveFailure = new Error('device save failed');
+    jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValueOnce(saveFailure);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settleAfterRelease();
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'reorder operation',
+          commitWithActionId: (_sentStepCount, actionId) =>
+            fetch('/api/reorderstory', {
+              method: 'POST',
+              body: JSON.stringify({ actionId }),
+            }).then(() => undefined),
+          offline: [
+            {
+              ...pressedPayload('reorder', '/api/reorderstory'),
+              id: reorderActionId,
+              requestBody: { pjcode: 'acme', actionId: reorderActionId },
+            },
+          ],
+        }),
+      );
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    releasePreviousRequest();
+    await settleAfterRelease();
+
+    const reorderRequests = fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        url === '/api/reorderstory' &&
+        JSON.parse(String(init?.body)).actionId === reorderActionId,
+    );
+    expect(reorderRequests).toHaveLength(1);
+  });
+});
+
 describe('client diagnostics flush triggers in the console action queue', () => {
   test('flushes client diagnostics on mount and when the window comes online', () => {
     const flushMock = flushClientDiagnostics as unknown as jest.Mock;

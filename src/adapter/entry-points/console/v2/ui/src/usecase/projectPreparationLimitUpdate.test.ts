@@ -27,6 +27,27 @@ const createRepository = (): LocalPendingOperationRepository & {
 };
 
 describe('projectPreparationLimitUpdate', () => {
+  it('creates an operation with a null rejection time and queued state', async () => {
+    const repository = createRepository();
+    const clock: Clock = { now: () => now };
+
+    await projectPreparationLimitUpdate({
+      pendingOperationRepository: repository,
+      clock,
+    })([
+      {
+        operationId: 'operation-a',
+        pjcode: 'project-a',
+        maximumPreparingIssuesCount: 7,
+      },
+    ]);
+
+    expect(repository.saved[0]?.operation).toMatchObject({
+      rejectedAt: null,
+      state: 'Queued',
+    });
+  });
+
   it('saves one queued project operation per requested project', async () => {
     const repository = createRepository();
     const clock: Clock = { now: () => now };
@@ -57,6 +78,7 @@ describe('projectPreparationLimitUpdate', () => {
           value: { maximumPreparingIssuesCount: 7 },
           state: 'Queued',
           attemptCount: 0,
+          rejectedAt: null,
           rejectionReason: null,
           createdAt: now,
         },
@@ -70,6 +92,7 @@ describe('projectPreparationLimitUpdate', () => {
           value: { maximumPreparingIssuesCount: 0 },
           state: 'Queued',
           attemptCount: 0,
+          rejectedAt: null,
           rejectionReason: null,
           createdAt: now,
         },

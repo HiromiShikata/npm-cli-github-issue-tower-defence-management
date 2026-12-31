@@ -1,4 +1,8 @@
 import {
+  buildMermaidFrameReceiverDocument,
+  toInlineScriptText,
+} from '../../../../../mermaidFrameInlineDocument';
+import {
   loadMermaidFrameDocument,
   MERMAID_FRAME_SCRIPT_TIMEOUT_MS,
   MERMAID_FRAME_SCRIPT_URL,
@@ -67,15 +71,20 @@ describe('loadMermaidFrameDocument', () => {
     }
   });
 
-  it('builds the frame document from the frame script and keeps it for later frames', async () => {
-    const fetcher = jest.fn(() => respond('window.frameLoaded = true;'));
+  it('returns the receiver document and separately returns the inline body script', async () => {
+    const script = 'window.frameLoaded = "</script>";\r\n';
+    const fetcher = jest.fn(() => respond(script));
 
     const first = await loadMermaidFrameDocument(fetcher);
     const second = await loadMermaidFrameDocument(fetcher);
 
     expect(fetcher).toHaveBeenCalledTimes(1);
     expect(fetcher).toHaveBeenCalledWith(MERMAID_FRAME_SCRIPT_URL);
-    expect(first).toContain('<script>window.frameLoaded = true;</script>');
+    expect(first).toEqual({
+      receiverDocument: buildMermaidFrameReceiverDocument(),
+      script: toInlineScriptText(script),
+    });
+    expect(first?.receiverDocument).not.toContain(script);
     expect(second).toBe(first);
     expect(readLoadedMermaidFrameDocument()).toBe(first);
   });

@@ -115,7 +115,7 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
     let failedRun = false;
     let silentRun = false;
     let writeResult: 'wrote' | 'skipped' = 'skipped';
-    const forceRewrite =
+    const needsRewrite = (): boolean =>
       failed.has(pjcode) || (deps.hasFailedRewrite?.(pjcode) ?? false);
     try {
       const target = await deps.resolveWatchTarget(pjcode);
@@ -167,7 +167,7 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
         fieldIds.set(pjcode, field.id);
       }
       if (fieldId === undefined) throw new Error('status field was not found');
-      let unchanged = true;
+      let appliedStatus = false;
       let page = 0;
       let notModified = 0;
       while (next !== null) {
@@ -213,7 +213,8 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
       if (notModified === page && page > 0) {
         sumNotModified(pjcode, notModified);
         silentRun = true;
-        if (forceRewrite) writeResult = await deps.rewriteLists(pjcode);
+        if (appliedStatus || needsRewrite())
+          writeResult = await deps.rewriteLists(pjcode);
         return;
       }
       const byUrl = new Map(cached.map((item) => [item.url, item]));
@@ -225,7 +226,7 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
           if (!item.isClosed) reread.push(item.url);
         } else if (old.status !== item.status && item.status !== null) {
           await deps.applyStatus(pjcode, item.url, item.status);
-          unchanged = false;
+          appliedStatus = true;
         }
       }
       for (const item of cached)
@@ -245,9 +246,8 @@ export const createConsoleStatusWatch = (deps: ConsoleStatusWatchDeps) => {
               pageItems.delete(key);
             }
         }
-        unchanged = false;
       }
-      if (!unchanged || forceRewrite)
+      if (appliedStatus || needsRewrite())
         writeResult = await deps.rewriteLists(pjcode);
       failed.delete(pjcode);
       if (notModified > 0) sumNotModified(pjcode, notModified);

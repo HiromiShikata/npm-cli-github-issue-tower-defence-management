@@ -75,6 +75,38 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     );
   });
 
+  it('does not advance any board watermark when issue listing rejects', async () => {
+    const saveFirst = jest.fn();
+    const saveSecond = jest.fn();
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({
+        listRecentlyUpdatedIssues: jest
+          .fn()
+          .mockRejectedValue(new Error('listing failed')),
+      }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: jest.fn(),
+          writeIssueUpdateWatermark: saveFirst,
+        },
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: jest.fn(),
+          writeIssueUpdateWatermark: saveSecond,
+        },
+      ],
+      () => now,
+    );
+
+    await expect(useCase.syncRepository('acme/one')).rejects.toThrow(
+      'listing failed',
+    );
+
+    expect(saveFirst).not.toHaveBeenCalled();
+    expect(saveSecond).not.toHaveBeenCalled();
+  });
+
   it('patches an update beyond the first page when no watermark exists', async () => {
     const updates = Array.from({ length: 101 }, (_, index) =>
       update('acme/one', index + 1),
@@ -150,6 +182,40 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     expect(saveWatermark).not.toHaveBeenCalled();
   });
 
+  it('does not save any watermark when one of multiple projects cannot patch updates', async () => {
+    const firstPatch = jest.fn();
+    const secondPatch = jest.fn().mockReturnValue(false);
+    const firstSave = jest.fn();
+    const secondSave = jest.fn();
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({
+        listRecentlyUpdatedIssues: jest
+          .fn()
+          .mockResolvedValue([update('acme/one', 1)]),
+      }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: firstPatch,
+          writeIssueUpdateWatermark: firstSave,
+        },
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one'],
+          patchIssueUpdates: secondPatch,
+          writeIssueUpdateWatermark: secondSave,
+        },
+      ],
+      () => now,
+    );
+
+    await useCase.syncRepository('acme/one');
+
+    expect(firstPatch).toHaveBeenCalledWith([update('acme/one', 1)]);
+    expect(secondPatch).toHaveBeenCalledWith([update('acme/one', 1)]);
+    expect(firstSave).not.toHaveBeenCalled();
+    expect(secondSave).not.toHaveBeenCalled();
+  });
+
   it('reuses the fallback watermark after an empty poll when the clock advances', async () => {
     let currentTime = new Date('2026-12-28T02:00:00Z');
     const list = jest.fn().mockResolvedValue([]);
@@ -215,13 +281,13 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
       listRepositoryNamesWithOwner: () => ['acme/shared'],
       patchIssueUpdates: jest.fn(),
       readIssueUpdateWatermark: jest.fn(() => firstWatermark),
-      writeIssueUpdateWatermark: firstProjectWrite,
+      writeIssueUpdateWatermarks: firstProjectWrite,
     };
     const secondProject = {
       listRepositoryNamesWithOwner: () => ['acme/shared'],
       patchIssueUpdates: jest.fn(),
       readIssueUpdateWatermark: jest.fn(() => secondWatermark),
-      writeIssueUpdateWatermark: secondProjectWrite,
+      writeIssueUpdateWatermarks: secondProjectWrite,
     };
     const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
       () => ({ listRecentlyUpdatedIssues: list }),
@@ -231,13 +297,13 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     await useCase.syncRepository('acme/shared');
 
     expect(list).toHaveBeenCalledWith('acme/shared', firstWatermark);
+    expect(firstProjectWrite).toHaveBeenCalledTimes(1);
     expect(firstProjectWrite).toHaveBeenCalledWith(
-      'acme/shared',
-      new Date('2026-12-28T00:03:00Z'),
+      new Map([['acme/shared', new Date('2026-12-28T00:03:00Z')]]),
     );
+    expect(secondProjectWrite).toHaveBeenCalledTimes(1);
     expect(secondProjectWrite).toHaveBeenCalledWith(
-      'acme/shared',
-      new Date('2026-12-28T00:03:00Z'),
+      new Map([['acme/shared', new Date('2026-12-28T00:03:00Z')]]),
     );
 
     const restartedList = jest.fn().mockResolvedValue([]);
@@ -259,4 +325,81 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
       new Date('2026-12-28T00:03:00Z'),
     );
   });
+  it('writes all changed repository watermarks once per board', async () => {
+    const write = jest.fn<void, [ReadonlyMap<string, Date>]>();
+    const list = jest.fn((repository: string) =>
+      Promise.resolve([
+        update(repository, 1),
+        update(repository, repository === 'acme/one' ? 3 : 4),
+      ]),
+    );
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({ listRecentlyUpdatedIssues: list }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one', 'acme/two'],
+          patchIssueUpdates: jest.fn(),
+          writeIssueUpdateWatermarks: write,
+        },
+      ],
+      () => now,
+    );
+
+    await useCase.syncRepositories(['acme/one', 'acme/two']);
+
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(
+      new Map([
+        ['acme/one', update('acme/one', 3).updatedAt],
+        ['acme/two', update('acme/two', 4).updatedAt],
+      ]),
+    );
+  });
+
+  it.each([
+    { situation: 'listing the second repository fails', listingFails: true },
+    { situation: 'patching the second repository stops', listingFails: false },
+  ])(
+    'never advances the second repository when $situation',
+    async ({ listingFails }) => {
+      const write = jest.fn<void, [ReadonlyMap<string, Date>]>();
+      const error = new Error('listing failed');
+      const list = jest.fn((repository: string) =>
+        listingFails && repository === 'acme/two'
+          ? Promise.reject(error)
+          : Promise.resolve([update(repository, 3)]),
+      );
+      const patch = jest.fn((updates: IssueUpdate[]) =>
+        !listingFails && updates[0].url.includes('acme/two') ? false : true,
+      );
+      const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+        () => ({ listRecentlyUpdatedIssues: list }),
+        () => [
+          {
+            listRepositoryNamesWithOwner: () => ['acme/one', 'acme/two'],
+            patchIssueUpdates: patch,
+            writeIssueUpdateWatermarks: write,
+          },
+        ],
+        () => now,
+      );
+
+      const sync = useCase.syncRepositories(['acme/one', 'acme/two']);
+      if (listingFails) {
+        await expect(sync).rejects.toThrow('listing failed');
+      } else {
+        await sync;
+        expect(patch).toHaveBeenCalledWith([update('acme/two', 3)]);
+      }
+      expect(list).toHaveBeenCalledWith('acme/one', expect.any(Date));
+      expect(list).toHaveBeenCalledWith('acme/two', expect.any(Date));
+      expect(patch).toHaveBeenCalledWith([update('acme/one', 3)]);
+      for (const [watermarks] of write.mock.calls) {
+        expect(watermarks.has('acme/two')).toBe(false);
+        expect([...watermarks]).toEqual([
+          ['acme/one', update('acme/one', 3).updatedAt],
+        ]);
+      }
+    },
+  );
 });

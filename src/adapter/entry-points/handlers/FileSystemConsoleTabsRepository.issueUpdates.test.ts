@@ -300,6 +300,31 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     );
   });
 
+  it('does not rewrite an unchanged issue update watermark', () => {
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const watermark = new Date('2026-12-28T00:03:00.000Z');
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermark('acme/repo', watermark);
+    repository.writeIssueUpdateWatermark('acme/repo', watermark);
+
+    expect(rename).toHaveBeenCalledTimes(1);
+    expect(repository.readIssueUpdateWatermark('acme/repo')).toEqual(watermark);
+  });
+
+  it('persists a changed issue update watermark', () => {
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const first = new Date('2026-12-28T00:03:00.000Z');
+    const second = new Date('2026-12-28T00:04:00.000Z');
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermark('acme/repo', first);
+    repository.writeIssueUpdateWatermark('acme/repo', second);
+
+    expect(repository.readIssueUpdateWatermark('acme/repo')).toEqual(second);
+    expect(rename).toHaveBeenCalledTimes(2);
+  });
+
   it('does not interleave a comment patch with a live full-list writer lock', () => {
     const listPath = path.join(directory, 'board', 'prs', 'list.json');
     const lockPath = path.join(directory, 'board', '.console-list-write.lock');
@@ -352,5 +377,60 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
       expect.anything(),
     );
     error.mockRestore();
+  });
+  it('persists multiple issue update watermarks in one write', () => {
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const watermarks = new Map([
+      ['acme/one', new Date('2026-12-28T00:03:00Z')],
+      ['acme/two', new Date('2026-12-28T00:04:00Z')],
+    ]);
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermarks(watermarks);
+
+    expect(rename).toHaveBeenCalledTimes(1);
+    const file = path.join(directory, 'board', '.issue-update-watermarks.json');
+    expect(fs.existsSync(file)).toBe(true);
+    const restarted = new FileSystemConsoleTabsRepository(directory, 'board');
+    for (const [name, watermark] of watermarks) {
+      expect(restarted.readIssueUpdateWatermark(name)).toEqual(watermark);
+    }
+  });
+
+  it('does not rewrite unchanged batched issue update watermarks', () => {
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const watermarks = new Map([
+      ['acme/one', new Date('2026-12-28T00:03:00Z')],
+      ['acme/two', new Date('2026-12-28T00:04:00Z')],
+    ]);
+    for (const [name, watermark] of watermarks) {
+      repository.writeIssueUpdateWatermark(name, watermark);
+    }
+    const file = path.join(directory, 'board', '.issue-update-watermarks.json');
+    const before = fs.readFileSync(file, 'utf8');
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermarks(watermarks);
+
+    expect(rename).not.toHaveBeenCalled();
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
+
+  it('does not move a stored issue update watermark backwards in a batched write', () => {
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const newer = new Date('2026-12-28T00:05:00Z');
+    const older = new Date('2026-12-28T00:03:00Z');
+    repository.writeIssueUpdateWatermark('acme/one', newer);
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermarks(new Map([['acme/one', older]]));
+
+    expect(rename).not.toHaveBeenCalled();
+    expect(
+      new FileSystemConsoleTabsRepository(
+        directory,
+        'board',
+      ).readIssueUpdateWatermark('acme/one'),
+    ).toEqual(newer);
   });
 });

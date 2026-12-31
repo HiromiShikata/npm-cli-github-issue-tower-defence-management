@@ -323,8 +323,8 @@ export const awaitPersistedConsoleAction = (id: string): Promise<void> =>
 
 const refreshPersistedConsoleActions = async (): Promise<void> => {
   for (;;) {
-    await whenPersistedWritesSettled();
     const versionBeforeRead = queueVersion;
+    await whenPersistedWritesSettled();
     const stored = await durableSubmitQueueStore.listActions();
     if (versionBeforeRead === queueVersion) {
       persistedActions = stored.filter(
@@ -910,7 +910,14 @@ const deliverConsoleActionRequest = async (
     response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
       fetch(action.apiPath, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(action.predecessorActionId === undefined
+            ? {}
+            : {
+                'x-console-predecessor-action-id': action.predecessorActionId,
+              }),
+        },
         body: JSON.stringify(requestBody),
         signal,
         ...(keepalive ? { keepalive: true } : {}),

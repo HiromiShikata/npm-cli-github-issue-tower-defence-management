@@ -8,6 +8,8 @@ import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
+import * as http2 from 'http2';
+import * as net from 'net';
 import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
@@ -45,6 +47,7 @@ import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCach
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import type { FoldOutcome } from '../../repositories/projectIssuesCacheFoldWorker';
 import type { VoiceConsoleServerEventHandler } from '../../repositories/OpenAiLiveSessionSideband';
 import {
   attachVoiceConsoleBackendWithEnvironment,
@@ -186,8 +189,8 @@ import {
 } from './consoleStatusChangeApi';
 import { createConsoleStatusChangeWiring } from './consoleStatusChangeWiring';
 import {
-  startConsoleStatusLabelSync,
   startConsoleStatusLabelSyncForProjects,
+  startConsoleStatusLabelSyncBatch,
 } from './consoleStatusLabelSync';
 import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
@@ -208,7 +211,10 @@ import {
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
 import { readConsoleIndexScriptHashSources } from './consoleIndexScriptHash';
-import { readMermaidFrameScriptHashSource } from './mermaidFrameScriptHash';
+import {
+  readMermaidFrameReceiverScriptHashSource,
+  readMermaidFrameScriptHashSource,
+} from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
   buildStaticAssetResponseBody,
@@ -671,6 +677,10 @@ export type LiveSessionCloser = {
 };
 
 export type WebServerOptions = {
+  projectCacheFoldRunner?: (options: {
+    cachePath: string;
+    key: string;
+  }) => Promise<FoldOutcome>;
   accessToken: string;
   requestBodyMaxBytes?: number;
   enableConsoleV2IssueOperations?: boolean;
@@ -1433,7 +1443,8 @@ const sendReadApiJsonResponse = async (
 };
 
 const sendRequestBodyTooLarge = (response: http.ServerResponse): void => {
-  response.setHeader('Connection', 'close');
+  if (response.req?.httpVersionMajor !== 2)
+    response.setHeader('Connection', 'close');
   sendJson(response, 413, { error: 'request body is too large' });
 };
 
@@ -1963,21 +1974,13 @@ const dispatchOperation = (
     case '/api/actionstatus':
       return handleActionStatus(context, body);
     case '/api/reorderstory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleReorderStory(context, body),
-      );
+      return handleReorderStory(context, body);
     case '/api/sortstoriesbycolor':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleSortStoriesByColor(context, body),
-      );
+      return handleSortStoriesByColor(context, body);
     case '/api/addstory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryAdd(context, body),
-      );
+      return handleStoryAdd(context, body);
     case '/api/storycolor':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryColor(context, body),
-      );
+      return handleStoryColor(context, body);
     case '/api/renameissue':
       return queueConsoleItemOperation(context, requestPath, body, () =>
         handleIssueRename(context, body),
@@ -1995,17 +1998,11 @@ const dispatchOperation = (
         handleSetDependedIssueUrl(context, body),
       );
     case '/api/deletestory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleDeleteStory(context, body),
-      );
+      return handleDeleteStory(context, body);
     case '/api/renamestory':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryRename(context, body),
-      );
+      return handleStoryRename(context, body);
     case '/api/storydescription':
-      return queueConsoleItemOperation(context, requestPath, body, () =>
-        handleStoryUpdateDescription(context, body),
-      );
+      return handleStoryUpdateDescription(context, body);
     case '/api/timer':
       return Promise.resolve(handleTimer(context, body));
     case '/api/projectsettings':
@@ -2290,7 +2287,10 @@ const handleOperationApi = async (
       return null;
     }
     if (requestPath === '/api/actionstatus') {
-      const result = await handleActionStatus(context, body);
+      const result =
+        (pressed?.isDependent(body.actionId)
+          ? pressed.status(body.actionId)
+          : null) ?? (await handleActionStatus(context, body));
       statusCode = result.statusCode;
       return result;
     }
@@ -2671,6 +2671,7 @@ const handleTokenedRequest = async (
   response: http.ServerResponse,
   requestPath: string,
   searchParams: URLSearchParams,
+  secure: boolean,
 ): Promise<void> => {
   const method = (request.method ?? 'GET').toUpperCase();
 
@@ -2712,12 +2713,27 @@ const handleTokenedRequest = async (
         sendNotFound(response);
         return;
       }
-      await handleLiveSessionCreate(
+      const responseClosed =
+        secure && request.httpVersionMajor === 2
+          ? new Promise<void>((resolve) => response.once('close', resolve))
+          : null;
+      const pending = handleLiveSessionCreate(
         options,
         options.liveSessionRepository,
         request,
         response,
       );
+      const drainState = drainStates.get(options);
+      if (drainState !== undefined && responseClosed !== null) {
+        const done = Promise.all([
+          pending.catch(() => undefined),
+          responseClosed,
+        ]).then(() => undefined);
+        const entry = { done };
+        drainState.operations.add(entry);
+        void done.then(() => drainState.operations.delete(entry));
+      }
+      await pending;
       return;
     }
     if (method === 'GET') {
@@ -2793,6 +2809,13 @@ const handleTokenedRequest = async (
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;
       }
+      const predecessorActionId =
+        request.headers['x-console-predecessor-action-id'];
+      if (
+        typeof predecessorActionId === 'string' &&
+        predecessorActionId.length > 0
+      )
+        parsedBody.predecessorActionId = predecessorActionId;
       if (requestPath === CONSOLE_STATUS_CHANGE_PATH) {
         const urls = parseStatusChangeUrls(parsedBody);
         if (urls === null) {
@@ -3105,6 +3128,7 @@ export const handleWebRequest = async (
         response,
         requestPath,
         requestUrl.searchParams,
+        secure,
       );
       return;
     }
@@ -3148,6 +3172,7 @@ export const handleWebRequest = async (
       response,
       requestPath,
       requestUrl.searchParams,
+      secure,
     );
     return;
   }
@@ -3276,8 +3301,12 @@ const CONSOLE_SCRIPT_SOURCES = "script-src 'self'";
 
 const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
   const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
+  const mermaidFrameScriptSources =
+    mermaidFrameScriptSource === null
+      ? []
+      : [readMermaidFrameReceiverScriptHashSource(), mermaidFrameScriptSource];
   const scriptHashSources = [
-    ...(mermaidFrameScriptSource === null ? [] : [mermaidFrameScriptSource]),
+    ...mermaidFrameScriptSources,
     ...readConsoleIndexScriptHashSources(uiDistDir),
   ];
   return CONSOLE_CONTENT_SECURITY_POLICY.replace(
@@ -3468,16 +3497,35 @@ const createConsoleRequestLogHandler =
     listener(request, response);
   };
 
-const createRequestHandler = (
-  options: WebServerOptions,
-  secure: boolean,
-  redirectQueryToken = true,
-) => {
-  const defaultProjectIssuesCacheRepository = new ProjectIssuesCacheRepository(
-    new LocalStorageCacheRepository(
-      new LocalStorageRepository(),
-      projectCacheDirectory(options.dashboardProjectNames[0] ?? 'default'),
-    ),
+const projectCacheStates = new WeakMap<
+  WebServerOptions,
+  {
+    resolver: (pjcode: string) => Pick<ProjectIssuesCacheRepository, 'read'>;
+    repositories: Map<string, ProjectIssuesCacheRepository>;
+  }
+>();
+
+const projectCachesFor = (options: WebServerOptions) => {
+  const existing = projectCacheStates.get(options);
+  if (existing !== undefined) return existing;
+  const repositories = new Map<string, ProjectIssuesCacheRepository>();
+  const build = (pjcode: string): ProjectIssuesCacheRepository => {
+    const cachePath = projectCacheDirectory(pjcode);
+    const runFold = options.projectCacheFoldRunner;
+    const repository = new ProjectIssuesCacheRepository(
+      new LocalStorageCacheRepository(new LocalStorageRepository(), cachePath),
+      {
+        recoverPendingOnRead: true,
+        ...(runFold === undefined
+          ? {}
+          : { runFold: (key: string) => runFold({ cachePath, key }) }),
+      },
+    );
+    repositories.set(pjcode, repository);
+    return repository;
+  };
+  const defaultProjectIssuesCacheRepository = build(
+    options.dashboardProjectNames[0] ?? 'default',
   );
   const projectIssuesCacheRepository =
     options.projectIssuesCacheRepository ?? defaultProjectIssuesCacheRepository;
@@ -3485,19 +3533,33 @@ const createRequestHandler = (
     createProjectIssuesCacheRepositoryResolver(
       options.dashboardProjectNames[0] ?? 'default',
       defaultProjectIssuesCacheRepository,
-      (pjcode) =>
-        new ProjectIssuesCacheRepository(
-          new LocalStorageCacheRepository(
-            new LocalStorageRepository(),
-            projectCacheDirectory(pjcode),
-          ),
-        ),
+      build,
     );
   const projectIssuesCacheRepositoryResolver =
     options.projectIssuesCacheRepositoryResolver ??
     (options.projectIssuesCacheRepository === undefined
       ? (pjcode) => defaultProjectIssuesCacheRepositoryResolver(pjcode)
       : () => projectIssuesCacheRepository);
+  const state = {
+    resolver: projectIssuesCacheRepositoryResolver,
+    repositories,
+  };
+  projectCacheStates.set(options, state);
+  return state;
+};
+
+const createRequestHandler = (
+  options: WebServerOptions,
+  secure: boolean,
+  redirectQueryToken = true,
+) => {
+  const projectIssuesCacheRepositoryResolver =
+    projectCachesFor(options).resolver;
+  const projectIssuesCacheRepository =
+    options.projectIssuesCacheRepository ??
+    projectIssuesCacheRepositoryResolver(
+      options.dashboardProjectNames[0] ?? 'default',
+    );
   const handleV1: ConsoleHttpRequestListener = (request, response) => {
     applyConsoleSecurityHeaders(response, options.uiDistDir);
     if (secure) {
@@ -3622,10 +3684,14 @@ export const createWebServer = (
   );
   serverDrainStates.set(server, drainState);
   if (syncStateParent !== null) {
+    const context = operationContextOf(options);
     const pressed = createPressedOperationRuntime(
       syncStateParent,
       (requestPath, body) =>
         dispatchPressedOperationReplay(options, requestPath, body),
+      context === null
+        ? undefined
+        : (actionId) => readStoredActionRecordFor(context, actionId),
     );
     pressedOperationsByServerOptions.set(options, pressed);
     if (options.issueRepository != null) {
@@ -3648,6 +3714,18 @@ export const createWebServer = (
     stopConsoleStatusLabelSync: null,
     stopConsoleListItemUpdateSync: null,
     stopConsoleStatusWatch: null,
+    flushProjectCacheFolds: async () => {
+      const results = await Promise.allSettled(
+        [...projectCachesFor(options).repositories.values()].map((repository) =>
+          repository.flushPendingFolds(),
+        ),
+      );
+      const failed = results.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === 'rejected',
+      );
+      if (failed !== undefined) throw failed.reason;
+    },
     consoleSyncService: options.consoleSyncService,
     consoleWebPushTimer: null,
   });
@@ -3660,7 +3738,8 @@ export type StartWebServerOptions = WebServerOptions & {
 };
 
 type WebServerResources = {
-  httpsServer: https.Server | null;
+  flushProjectCacheFolds: () => Promise<void>;
+  httpsServer: http2.Http2SecureServer | null;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
@@ -3671,8 +3750,38 @@ type WebServerResources = {
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
 
+const secureServerSockets = new WeakMap<
+  http2.Http2SecureServer,
+  Set<net.Socket>
+>();
+
+const createSecureConsoleServer = (
+  credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
+  options: WebServerOptions,
+): http2.Http2SecureServer => {
+  const server = http2.createSecureServer({
+    ...credentialsWithHttpsTlsOptions(credentials),
+    allowHTTP1: true,
+  });
+  const handler = createRequestHandler(options, true);
+  const invokeHttp2CompatibilityHandler = (
+    request: http2.Http2ServerRequest,
+    response: http2.Http2ServerResponse,
+  ): void => {
+    Reflect.apply(handler, undefined, [request, response]);
+  };
+  server.on('request', invokeHttp2CompatibilityHandler);
+  const sockets = new Set<net.Socket>();
+  secureServerSockets.set(server, sockets);
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+  });
+  return server;
+};
+
 const listenHttpsServer = (
-  server: https.Server,
+  server: http2.Http2SecureServer,
   port: number,
   host?: string,
 ): Promise<void> =>
@@ -3710,9 +3819,9 @@ const handBackAcmeDataDirectory = async (
 
 const certificateAcquisition = async (
   options: StartWebServerOptions,
-  httpsServer: https.Server | null,
+  httpsServer: http2.Http2SecureServer | null,
   listenHost?: string,
-): Promise<https.Server | null> => {
+): Promise<http2.Http2SecureServer | null> => {
   const acmeIpAddress = options.acmeIpAddress;
   if (
     !shouldScheduleCertificateRenewal(options) ||
@@ -3757,10 +3866,7 @@ const certificateAcquisition = async (
           key: fs.readFileSync(paths.keyPath),
           cert: fs.readFileSync(paths.certificatePath),
         };
-        const createdServer = https.createServer(
-          credentialsWithHttpsTlsOptions(credentials),
-          createRequestHandler(options, true),
-        );
+        const createdServer = createSecureConsoleServer(credentials, options);
         if (options.httpsPort === undefined) return httpsServer;
         await listenHttpsServer(createdServer, options.httpsPort, listenHost);
         return createdServer;
@@ -3775,10 +3881,7 @@ const certificateAcquisition = async (
       httpsServer.setSecureContext(credentialsWithHttpsTlsOptions(credentials));
       return httpsServer;
     }
-    const createdServer = https.createServer(
-      credentialsWithHttpsTlsOptions(credentials),
-      createRequestHandler(options, true),
-    );
+    const createdServer = createSecureConsoleServer(credentials, options);
     if (options.httpsPort === undefined) return httpsServer;
     await listenHttpsServer(createdServer, options.httpsPort, listenHost);
     return createdServer;
@@ -3896,10 +3999,11 @@ const startConsoleListItemUpdateSyncForWebServer = (
             new FileSystemConsoleTabsRepository(consoleDataOutputDir, pjcode),
         ),
   );
-  return startConsoleStatusLabelSync({
+  return startConsoleStatusLabelSyncBatch({
     intervalMs: CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS,
     listTargets: async () => useCase.listRepositoryNamesWithOwner(),
-    runForTarget: useCase.syncRepository,
+    runForTargets: (targets, settle) =>
+      useCase.syncRepositories([...targets], settle),
     onError: (target, error) => {
       console.error(
         `Console issue update sync failed${target === '' ? '' : ` for repository ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
@@ -3914,17 +4018,28 @@ export const startWebServer = async (
   let stopConsoleStatusWatch: (() => void) | null = null;
   let statusChangeProcessor = startOptions.statusChangeProcessor;
   const recentListRequests = new Map<string, number>();
+  const projectCaches = projectCachesFor(startOptions);
+  for (const pjcode of startOptions.dashboardProjectNames) {
+    if (!(startOptions.isPjcodeConfigured?.(pjcode) ?? true)) continue;
+    const repository = projectCaches.resolver(pjcode);
+    if (!(repository instanceof ProjectIssuesCacheRepository)) continue;
+    const projectIds = new Set<string>();
+    if (projectCaches.repositories.has(pjcode)) {
+      const storage = new LocalStorageRepository();
+      for (const name of storage.listFiles(projectCacheDirectory(pjcode)))
+        if (name.startsWith('allIssues-') && name.endsWith('.pending'))
+          projectIds.add(name.slice('allIssues-'.length, -'.pending'.length));
+    }
+    for (const projectId of projectIds)
+      await repository.flushPendingFolds(projectId).catch((error: unknown) => {
+        console.error(
+          `Failed to recover project cache for board ${pjcode}`,
+          error,
+        );
+      });
+  }
   if (startOptions.consoleDataOutputDir !== null) {
-    const statusChangeCacheResolver =
-      startOptions.projectIssuesCacheRepositoryResolver ??
-      ((pjcode: string) =>
-        startOptions.projectIssuesCacheRepository ??
-        new ProjectIssuesCacheRepository(
-          new LocalStorageCacheRepository(
-            new LocalStorageRepository(),
-            projectCacheDirectory(pjcode),
-          ),
-        ));
+    const statusChangeCacheResolver = projectCaches.resolver;
     const wiring = createConsoleStatusChangeWiring({
       ...startOptions,
       consoleDataOutputDir: startOptions.consoleDataOutputDir,
@@ -4037,7 +4152,7 @@ export const startWebServer = async (
     startConsoleStatusLabelSyncForWebServer(options);
   const stopConsoleListItemUpdateSync =
     startConsoleListItemUpdateSyncForWebServer(options);
-  let httpsServer: https.Server | null = null;
+  let httpsServer: http2.Http2SecureServer | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(
       options,
@@ -4083,6 +4198,18 @@ export const startWebServer = async (
     stopConsoleStatusLabelSync,
     stopConsoleListItemUpdateSync,
     stopConsoleStatusWatch,
+    flushProjectCacheFolds: async () => {
+      const results = await Promise.allSettled(
+        [...projectCaches.repositories.values()].map((repository) =>
+          repository.flushPendingFolds(),
+        ),
+      );
+      const failed = results.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === 'rejected',
+      );
+      if (failed !== undefined) throw failed.reason;
+    },
     consoleSyncService: server.consoleSyncService,
     consoleWebPushTimer,
   });
@@ -4102,22 +4229,38 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   resources?.stopConsoleStatusLabelSync?.();
   resources?.stopConsoleListItemUpdateSync?.();
   resources?.stopConsoleStatusWatch?.();
-  const closeServer = (target: http.Server | https.Server): Promise<void> =>
+  const closeServer = (
+    target: http.Server | http2.Http2SecureServer,
+    closeConnections: () => void,
+  ): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) =>
         error && (!('code' in error) || error.code !== 'ERR_SERVER_NOT_RUNNING')
           ? reject(error)
           : resolve(),
       );
-      target.closeAllConnections();
+      closeConnections();
     });
+  const secureServer = resources?.httpsServer;
   await Promise.all([
-    closeServer(server),
-    ...(resources?.httpsServer === null || resources?.httpsServer === undefined
+    closeServer(server, () => server.closeAllConnections()),
+    ...(secureServer == null
       ? []
-      : [closeServer(resources.httpsServer)]),
+      : [
+          closeServer(secureServer, () => {
+            for (const socket of secureServerSockets.get(secureServer) ?? [])
+              socket.destroy();
+          }),
+        ]),
   ]);
-  await resources?.consoleSyncService.flush();
+  const flushed = await Promise.allSettled([
+    Promise.resolve().then(() => resources?.consoleSyncService.flush()),
+    Promise.resolve().then(() => resources?.flushProjectCacheFolds()),
+  ]);
+  const failure = flushed.find(
+    (result): result is PromiseRejectedResult => result.status === 'rejected',
+  );
+  if (failure !== undefined) throw failure.reason;
 };
 
 export const drainWebServer = async (

@@ -64,6 +64,8 @@ export const useConsoleConnectivity = (options: {
   const localCopyProbePendingRef = useRef(false);
   const lastOfflineObservedAtRef = useRef(-Infinity);
   const browserOnlineAtRef = useRef(Number.NEGATIVE_INFINITY);
+  const browserOnlinePerformanceAtRef = useRef(Number.NEGATIVE_INFINITY);
+  const browserOfflinePerformanceAtRef = useRef(Number.NEGATIVE_INFINITY);
 
   const clearTimer = useCallback((): void => {
     if (timerRef.current !== null) {
@@ -197,7 +199,10 @@ export const useConsoleConnectivity = (options: {
         .detail?.requestStartedAt;
       if (
         typeof requestStartedAt === 'number' &&
-        requestStartedAt < lastOfflineObservedAtRef.current
+        requestStartedAt < lastOfflineObservedAtRef.current &&
+        (requestStartedAt < browserOnlinePerformanceAtRef.current ||
+          browserOfflinePerformanceAtRef.current >=
+            browserOnlinePerformanceAtRef.current)
       ) {
         return;
       }
@@ -215,12 +220,20 @@ export const useConsoleConnectivity = (options: {
       browserOnlineAtRef.current = Date.now();
       if (!isOnlineRef.current) void checkRef.current();
     };
+    const recordBrowserOnline = (): void => {
+      browserOnlinePerformanceAtRef.current = performance.now();
+    };
+    const recordBrowserOffline = (): void => {
+      browserOfflinePerformanceAtRef.current = performance.now();
+    };
     const onWindowOffline = (): void => {
       lastOfflineObservedAtRef.current = performance.now();
       void checkRef.current();
     };
     window.addEventListener(CONSOLE_SERVER_REACHABLE_EVENT, onServerReachable);
     window.addEventListener(CONSOLE_LOCAL_COPY_SERVED_EVENT, onLocalCopyServed);
+    window.addEventListener('online', recordBrowserOnline, true);
+    window.addEventListener('offline', recordBrowserOffline, true);
     window.addEventListener('online', checkOnOnline);
     window.addEventListener('offline', onWindowOffline);
     return () => {
@@ -232,6 +245,8 @@ export const useConsoleConnectivity = (options: {
         CONSOLE_LOCAL_COPY_SERVED_EVENT,
         onLocalCopyServed,
       );
+      window.removeEventListener('online', recordBrowserOnline, true);
+      window.removeEventListener('offline', recordBrowserOffline, true);
       window.removeEventListener('online', checkOnOnline);
       window.removeEventListener('offline', onWindowOffline);
     };

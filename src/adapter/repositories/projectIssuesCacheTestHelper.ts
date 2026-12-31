@@ -39,9 +39,11 @@ export const createInMemoryPendingPatchStore = (): PendingPatchStore => {
 };
 
 export const withInMemoryPendingPatches = (
-  base: CacheStorageBase,
+  base: CacheStorageBase &
+    Partial<Pick<LocalStorageCacheRepository, 'getSingleFingerprint'>>,
 ): ProjectIssuesCacheDependencies => ({
   getSingle: base.getSingle,
+  getSingleFingerprint: base.getSingleFingerprint ?? (async () => null),
   setSingle: base.setSingle,
   withLock: base.withLock,
   ...createInMemoryPendingPatchStore(),

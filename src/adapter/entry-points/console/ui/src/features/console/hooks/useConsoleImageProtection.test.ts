@@ -83,4 +83,23 @@ describe('useConsoleImageProtection', () => {
     ]);
     expect(sharedConsoleImagePrefetcher.protectItems).toHaveBeenCalledTimes(2);
   });
+
+  it('passes changed shown and other board data to image protection', () => {
+    const firstGroups = [{ boardKey: 'alpha', itemUrls: ['alpha-old'] }];
+    const secondGroups = [
+      { boardKey: 'alpha', itemUrls: ['alpha-new'] },
+      { boardKey: 'beta', itemUrls: ['beta-new'] },
+    ];
+    const { rerender } = renderHook(
+      ({ boardGroups }) => useConsoleImageProtection([], null, boardGroups),
+      { initialProps: { boardGroups: firstGroups } },
+    );
+
+    rerender({ boardGroups: secondGroups });
+
+    expect(sharedConsoleImagePrefetcher.protectItems).toHaveBeenLastCalledWith(
+      [],
+      secondGroups,
+    );
+  });
 });

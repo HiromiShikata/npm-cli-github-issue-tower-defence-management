@@ -15,7 +15,20 @@ export const preloadMermaidFrame = ({
   isOnline,
   schedule,
 }: MermaidFramePreloadEnvironment): void => {
+  let inputSinceSchedule = false;
+  const markInput = (): void => {
+    inputSinceSchedule = true;
+  };
+  const removeInputListeners = (): void => {
+    document.removeEventListener('pointerdown', markInput, true);
+    document.removeEventListener('keydown', markInput, true);
+  };
   const preload = (): void => {
+    if (inputSinceSchedule) {
+      inputSinceSchedule = false;
+      schedule(preload, MERMAID_FRAME_PRELOAD_DELAY_MS);
+      return;
+    }
     if (!isOnline()) {
       return;
     }
@@ -32,6 +45,15 @@ export const preloadMermaidFrame = ({
     frame.tabIndex = -1;
     frame.hidden = true;
     document.body.appendChild(frame);
+    removeInputListeners();
   };
+  document.addEventListener('pointerdown', markInput, {
+    capture: true,
+    passive: true,
+  });
+  document.addEventListener('keydown', markInput, {
+    capture: true,
+    passive: true,
+  });
   schedule(preload, MERMAID_FRAME_PRELOAD_DELAY_MS);
 };

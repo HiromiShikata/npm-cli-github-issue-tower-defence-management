@@ -28,6 +28,24 @@ const storedLists = (revision: number): ConsoleStoredLists => ({
   },
 });
 
+const listsResponse = (revision: number, title: string) => ({
+  revision,
+  mode: 'full',
+  tabs: {
+    prs: {
+      document: { statusOptions: [] },
+      order: ['item-1'],
+      upserts: [
+        {
+          id: 'item-1',
+          row: { projectItemId: 'item-1', itemId: 'item-1', title },
+        },
+      ],
+    },
+  },
+  removedTabs: [],
+});
+
 describe('useConsoleTabData unchanged tab publishing', () => {
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory();
@@ -116,5 +134,81 @@ describe('useConsoleTabData unchanged tab publishing', () => {
 
     expect(stringify).not.toHaveBeenCalled();
     expect(result.current.snapshots).toBe(visibleSnapshots);
+  });
+
+  it('exposes changed snapshots for the shown and another loaded board', async () => {
+    let alphaRevision = 1;
+    global.fetch = jest.fn(async (url: string) => {
+      if (!url.includes('/lists')) {
+        return { ok: true, status: 200, json: async () => ({}) } as Response;
+      }
+      const isAlpha = url.includes('/projects/alpha/');
+      const title = isAlpha
+        ? alphaRevision === 1
+          ? 'Alpha initial item'
+          : 'Alpha refreshed item'
+        : 'Beta initial item';
+      return {
+        ok: true,
+        status: 200,
+        json: async () => listsResponse(isAlpha ? alphaRevision : 1, title),
+      } as Response;
+    }) as unknown as typeof fetch;
+
+    const { result, rerender } = renderHook(
+      ({ pjcode }: { pjcode: string }) => useConsoleTabData(pjcode),
+      { initialProps: { pjcode: 'alpha' } },
+    );
+    await waitFor(() =>
+      expect(result.current.snapshots.prs?.items[0]?.title).toBe(
+        'Alpha initial item',
+      ),
+    );
+
+    alphaRevision = 2;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+    });
+    await waitFor(() =>
+      expect(result.current.snapshots.prs?.items[0]?.title).toBe(
+        'Alpha refreshed item',
+      ),
+    );
+
+    rerender({ pjcode: 'beta' });
+    await waitFor(() =>
+      expect(result.current.snapshots.prs?.items[0]?.title).toBe(
+        'Beta initial item',
+      ),
+    );
+    expect(result.current.snapshotsByProject.alpha.prs?.items[0]?.title).toBe(
+      'Alpha refreshed item',
+    );
+    expect(result.current.snapshotsByProject.beta.prs?.items[0]?.title).toBe(
+      'Beta initial item',
+    );
+  });
+
+  it('keeps snapshotsByProject identity when data does not change', async () => {
+    global.fetch = jest.fn(async (url: string) => {
+      if (!url.includes('/lists')) {
+        return { ok: true, status: 200, json: async () => ({}) } as Response;
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => listsResponse(1, 'Stable item'),
+      } as Response;
+    }) as unknown as typeof fetch;
+
+    const { result, rerender } = renderHook(() => useConsoleTabData('alpha'));
+    await waitFor(() =>
+      expect(result.current.snapshots.prs?.items[0]?.title).toBe('Stable item'),
+    );
+    const snapshotsByProject = result.current.snapshotsByProject;
+
+    rerender();
+
+    expect(result.current.snapshotsByProject).toBe(snapshotsByProject);
   });
 });
