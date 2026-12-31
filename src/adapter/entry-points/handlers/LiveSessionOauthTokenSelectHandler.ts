@@ -91,12 +91,21 @@ export class LiveSessionOauthTokenSelectHandler {
 
     const diagnostics: string[] = [];
     const disabledTokenList = input.disabledTokenList ?? null;
-    const disabledTokens =
+    const disabledLoad =
       disabledTokenList === null ? null : loadDisabledTokens(disabledTokenList);
+    const disabledTokens =
+      disabledLoad !== null && disabledLoad.kind === 'loaded'
+        ? disabledLoad.tokens
+        : null;
     const usableEntries =
       disabledTokens === null
         ? entries
         : entries.filter((entry) => !disabledTokens.includes(entry.token));
+    if (disabledTokenList !== null && disabledLoad?.kind === 'empty') {
+      diagnostics.push(
+        `Disabled token list file ${expandHome(disabledTokenList.jsonPath)} is empty, so no token is excluded.`,
+      );
+    }
     if (disabledTokenList !== null && disabledTokens !== null) {
       diagnostics.push(
         `Excluded ${entries.length - usableEntries.length} token(s) listed as disabled in ${expandHome(disabledTokenList.jsonPath)}.`,

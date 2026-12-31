@@ -2251,7 +2251,7 @@ program
   )
   .option(
     '--disabledTokenListJsonPath <path>',
-    'Path to a JSON array of token strings whose Claude Code subscription access is disabled; this command excludes them from the token list. Defaults to ${TDPM_INSTALL_ROOT:-~/.local/share/tdpm}/disabled-subscription-tokens.json, and a missing default file excludes nothing; a missing file given here is an error.',
+    'Path to a JSON array of token strings whose Claude Code subscription access is disabled; this command excludes them from the token list. Defaults to ${TDPM_INSTALL_ROOT:-~/.local/share/tdpm}/disabled-subscription-tokens.json, a missing or empty default file excludes nothing, and an empty default file is reported in the diagnostics; a missing, empty, unreadable or malformed file given here is an error.',
   )
   .option(
     '--cacheDir <path>',

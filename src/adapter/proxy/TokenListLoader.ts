@@ -161,16 +161,21 @@ const parseDisabledJson = (raw: string): DisabledJsonParseResult => {
   }
 };
 
+export type DisabledTokenListLoadResult =
+  | { kind: 'missing' }
+  | { kind: 'empty' }
+  | { kind: 'loaded'; tokens: string[] };
+
 export const loadDisabledTokens = (
   source: DisabledTokenListSource,
-): string[] | null => {
+): DisabledTokenListLoadResult => {
   const resolved = expandHome(source.jsonPath);
   let raw: string;
   try {
     raw = fs.readFileSync(resolved, 'utf8');
   } catch (error) {
     if (isErrorWithCode(error, 'ENOENT')) {
-      if (!source.required) return null;
+      if (!source.required) return { kind: 'missing' };
       throw new Error(`Disabled token list file ${resolved} does not exist`, {
         cause: error,
       });
@@ -182,6 +187,7 @@ export const loadDisabledTokens = (
   }
 
   if (raw.trim() === '') {
+    if (!source.required) return { kind: 'empty' };
     throw new Error(`Disabled token list file ${resolved} is empty`);
   }
   const parseResult = parseDisabledJson(raw);
@@ -199,5 +205,5 @@ export const loadDisabledTokens = (
       `Disabled token list file ${resolved} must be a JSON array of strings`,
     );
   }
-  return parsed;
+  return { kind: 'loaded', tokens: parsed };
 };
