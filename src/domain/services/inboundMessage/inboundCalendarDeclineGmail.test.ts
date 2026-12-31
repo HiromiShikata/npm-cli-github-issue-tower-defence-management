@@ -53,11 +53,11 @@ const gmailMessage = (options: {
 const input = (
   gmailMessageResource: GmailMessageResource,
   fetchAttachment: ResolveGmailCalendarDeclineInput['fetchAttachment'],
-  configured = config,
+  options: { config?: typeof config | null } = {},
 ): ResolveGmailCalendarDeclineInput => ({
   gmailMessage: gmailMessageResource,
   observedAtIso,
-  config: configured,
+  config: options.config === null ? undefined : options.config ?? config,
   fetchAttachment,
 });
 
@@ -67,7 +67,7 @@ describe('resolveGmailCalendarDecline', () => {
       async (_messageId: string, _attachmentId: string): Promise<Buffer> => Buffer.from(ics()),
     );
 
-    const result = await resolveGmailCalendarDecline(input(gmailMessage({ calendarBody: { attachmentId: 'attachment-1' } }), fetchAttachment, undefined));
+    const result = await resolveGmailCalendarDecline(input(gmailMessage({ calendarBody: { attachmentId: 'attachment-1' } }), fetchAttachment, { config: null }));
 
     expect(result).toBeNull();
     expect(fetchAttachment).not.toHaveBeenCalled();
