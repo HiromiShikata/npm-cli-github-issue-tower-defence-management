@@ -627,6 +627,35 @@ export const runHeldWritePressScenario = async (
     await harness.stop();
   }
 };
+const BLOCKED_SYNC_WRITE_MS = 3_500;
+
+export const runBlockedSyncWriteClickScenario = async ({
+  page,
+}: Pick<ScenarioFixtures, 'page'>): Promise<void> => {
+  const harness = await startConsoleE2eHarness({
+    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
+  });
+  try {
+    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+    const storyName = 'Production scale story 33';
+    const moveUpButton = page
+      .locator('.console-story-list-row', {
+        has: page.getByText(storyName, { exact: true }),
+      })
+      .getByRole('button', { name: 'Move up' });
+    harness.blockSyncWrites(BLOCKED_SYNC_WRITE_MS);
+    for (let index = 0; index < 3; index += 1) {
+      await moveUpButton.click();
+    }
+    await harness.waitForReorderStoryWritesCompleted(3);
+    expect(harness.reorderStoryWritesStarted).toBe(3);
+  } finally {
+    await harness.stop();
+  }
+};
+
 export const runUntimedPressScenario = async ({
   page,
 }: Pick<ScenarioFixtures, 'page'>): Promise<void> => {
