@@ -408,7 +408,10 @@ describe('ConsoleActionToastStack', () => {
       );
       const barAtStart = toastAtStart.querySelector('.console-undo-toast-bar');
       expect(countdownAtStart?.textContent).toBe('5s');
-      expect(barAtStart).toHaveStyle({ width: '100%' });
+      expect(barAtStart).toHaveStyle({
+        transform: 'scaleX(1)',
+        width: '100%',
+      });
 
       act(() => {
         jest.advanceTimersByTime(2000);
@@ -434,7 +437,8 @@ describe('ConsoleActionToastStack', () => {
         `${expectedRemainingSeconds}s`,
       );
       expect(barAfterTick).toHaveStyle({
-        width: `${expectedProgressPercent}%`,
+        transform: `scaleX(${expectedProgressPercent / 100})`,
+        width: '100%',
       });
     });
 

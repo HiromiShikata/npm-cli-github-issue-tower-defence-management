@@ -203,6 +203,7 @@ type PendingOperationFields = {
   state: PendingOperationState;
   attemptCount: number;
   rejectionReason: string | null;
+  rejectedAt?: Date | null;
   createdAt: Date;
 };
 

@@ -216,6 +216,7 @@ const openPostResolvers: Array<(response: Response) => void> = [];
 
 const setup = () => {
   const postResponses: DeferredResponse[] = [];
+  const responseByActionId = new Map<string, Promise<Response>>();
   const streams: Array<ReturnType<typeof createStream>> = [];
   const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
     if (url === '/api/projects') {
@@ -260,13 +261,20 @@ const setup = () => {
       } as Response;
     }
     if (init.method === 'POST') {
-      return new Promise<Response>((resolve) => {
+      const body = JSON.parse(String(init.body)) as { actionId?: unknown };
+      const actionId = typeof body.actionId === 'string' ? body.actionId : null;
+      const existing =
+        actionId === null ? undefined : responseByActionId.get(actionId);
+      if (existing !== undefined) return existing;
+      const response = new Promise<Response>((resolve) => {
         openPostResolvers.push(resolve);
         postResponses.push({
           resolve,
           applySuccess: () => undefined,
         });
       });
+      if (actionId !== null) responseByActionId.set(actionId, response);
+      return response;
     }
     return {
       ok: true,
@@ -294,10 +302,18 @@ const visibleStoryNames = (container: HTMLElement): string[] =>
     container.querySelectorAll<HTMLElement>('li.console-story-list-row'),
   ).map((row) => row.querySelector('.console-storytag')?.textContent ?? '');
 
-const postCount = (fetchMock: jest.Mock): number =>
-  fetchMock.mock.calls.filter(
-    ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
-  ).length;
+const postCount = (fetchMock: jest.Mock): number => {
+  const actionIds = new Set<string>();
+  let withoutActionId = 0;
+  fetchMock.mock.calls.forEach(([, init]) => {
+    const request = init as RequestInit | undefined;
+    if (request?.method !== 'POST') return;
+    const body = JSON.parse(String(request.body)) as { actionId?: unknown };
+    if (typeof body.actionId === 'string') actionIds.add(body.actionId);
+    else withoutActionId += 1;
+  });
+  return actionIds.size + withoutActionId;
+};
 
 const flushTimers = async (): Promise<void> => {
   await act(async () => {

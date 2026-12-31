@@ -66,7 +66,9 @@ export const deliveryKeyOf = (entry: PersistentSubmitEntry): string => {
       typeof requestBody.pjcode === 'string'
         ? requestBody.pjcode
         : '';
-    return pjcode.length > 0 ? `story:${pjcode}` : 'story';
+    const lane =
+      entry.apiPath === '/api/reorderstory' ? 'story-order' : 'story';
+    return pjcode.length > 0 ? `${lane}:${pjcode}` : lane;
   }
   if (
     'apiPath' in entry &&

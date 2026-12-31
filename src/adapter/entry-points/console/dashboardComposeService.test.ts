@@ -6,6 +6,8 @@ import {
   parseTdpmCacheData,
   readProjectRowWithFreshness,
 } from './dashboardComposeService';
+import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
+import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { CLOSE_EVENTS_FILE_NAME } from './consoleCloseEventStore';
 
 const makeDataDir = (): string =>
@@ -20,6 +22,97 @@ const writeProject = (dataDir: string, code: string, body: unknown): void => {
 };
 
 describe('buildComposeDashboardInput', () => {
+  it('returns a deferred issue change from the pending directory', async () => {
+    const dataDir = makeDataDir();
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-cache-'));
+    try {
+      writeProject(dataDir, 'acme', {
+        capturedAt: '2026-06-26T12:00:00.000Z',
+        assigneeLogin: 'owner',
+        allIssuesCacheDir: cacheDir,
+        todo: 1,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 1,
+        consoleAwaitingOwnerCount: 0,
+      });
+      fs.writeFileSync(
+        path.join(cacheDir, 'latest.json'),
+        JSON.stringify({
+          lastFetchedAt: '2026-06-26T12:05:00.000Z',
+          issues: [
+            {
+              nameWithOwner: 'example-org/repo',
+              itemId: 'ITEM_1',
+              url: 'https://github.com/example-org/repo/issues/1',
+              number: 1,
+              title: 'Issue 1',
+              labels: [],
+              assignees: ['owner'],
+              status: 'Todo by human',
+              isClosed: false,
+              dependedIssueUrls: [],
+              nextActionDate: null,
+              nextActionHour: null,
+              createdAt: '2026-06-01T00:00:00.000Z',
+              updatedAt: '2026-06-26T12:00:00.000Z',
+            },
+          ],
+        }),
+      );
+      const cache = new LocalStorageCacheRepository(
+        new LocalStorageRepository(),
+        path.dirname(cacheDir),
+      );
+      await cache.appendPendingPatch(path.basename(cacheDir), {
+        kind: 'issueFields',
+        itemId: 'ITEM_1',
+        patch: { status: 'Awaiting Owner' },
+      });
+
+      const result = readProjectRowWithFreshness(dataDir, 'acme');
+
+      expect(result.row).toMatchObject({ todo: 0, consoleTodoByHumanCount: 0 });
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(cacheDir, { recursive: true, force: true });
+      fs.rmSync(`${cacheDir}.pending`, { recursive: true, force: true });
+    }
+  });
+
+  it('uses the stored row when latest.json is missing', () => {
+    const dataDir = makeDataDir();
+    const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-cache-'));
+    try {
+      writeProject(dataDir, 'acme', {
+        capturedAt: '2026-06-26T12:00:00.000Z',
+        assigneeLogin: 'owner',
+        allIssuesCacheDir: cacheDir,
+        todo: 1,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 1,
+        consoleAwaitingOwnerCount: 0,
+      });
+
+      expect(readProjectRowWithFreshness(dataDir, 'acme')).toMatchObject({
+        row: { todo: 1 },
+        capturedAt: '2026-06-26T12:00:00.000Z',
+      });
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(cacheDir, { recursive: true, force: true });
+    }
+  });
+
   it('falls back to the stored row when a fresher cache cannot be recomputed', () => {
     const dataDir = makeDataDir();
     const cacheDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-cache-'));

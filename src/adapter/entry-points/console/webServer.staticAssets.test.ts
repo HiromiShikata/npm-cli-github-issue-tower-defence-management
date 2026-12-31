@@ -178,7 +178,7 @@ describe('static asset headers', () => {
     }
   });
 
-  it('lets the console page run only the exact Mermaid frame script it embeds', async () => {
+  it('lets the console page run only the exact Mermaid frame receiver and script it embeds', async () => {
     const withFrame = await startAssetServer({
       'index.html': html,
       'assets/mermaid-frame.js': javascript,
@@ -191,7 +191,7 @@ describe('static asset headers', () => {
         ],
       );
       expect(policy).toMatch(
-        /script-src 'self' 'sha256-[A-Za-z0-9+/]{43}='; style-src/,
+        /script-src 'self' 'sha256-[A-Za-z0-9+/]{43}=' 'sha256-[A-Za-z0-9+/]{43}='; style-src/,
       );
       expect(
         String(

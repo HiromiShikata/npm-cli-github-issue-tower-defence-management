@@ -24,10 +24,16 @@ export const inboundTriageRecordsOf = (input: {
       ...message,
       body: message.body.slice(0, INBOUND_RECORD_BODY_MAX_CHARS),
     };
-    const answer =
-      outcome.writtenByPerson === undefined
+    const answer = {
+      ...(outcome.writtenByPerson === undefined
         ? {}
-        : { writtenByPerson: outcome.writtenByPerson };
+        : { writtenByPerson: outcome.writtenByPerson }),
+      ...(outcome.triageCategoryBeforeWorkNeed === undefined
+        ? {}
+        : {
+            triageCategoryBeforeWorkNeed: outcome.triageCategoryBeforeWorkNeed,
+          }),
+    };
     if (outcome.outcome === 'ignored')
       records.push({
         recordedAtIso: input.recordedAtIso,

@@ -91,6 +91,12 @@ export class LocalStorageCacheRepository {
     this.localStorageRepository.write(tmpPath, JSON.stringify(value));
     this.localStorageRepository.rename(tmpPath, finalPath);
   };
+  getSingleFingerprint = async (
+    key: string,
+  ): Promise<ReturnType<LocalStorageRepository['statFingerprint']>> =>
+    this.localStorageRepository.statFingerprint(
+      `${this.cachePath}/${key}/latest.json`,
+    );
   appendPendingPatch = async (
     key: string,
     payload: unknown,
@@ -106,9 +112,9 @@ export class LocalStorageCacheRepository {
     this.localStorageRepository.rename(tmpPath, finalPath);
     return fileName;
   };
-  listPendingPatches = async (
+  listPendingPatchesSync = (
     key: string,
-  ): Promise<Array<{ fileName: string; payload: unknown }> | null> => {
+  ): Array<{ fileName: string; payload: unknown }> | null => {
     const dirPath = `${this.cachePath}/${key}.pending`;
     const fileNames = this.localStorageRepository
       .listFiles(dirPath)
@@ -130,6 +136,10 @@ export class LocalStorageCacheRepository {
       }
     });
   };
+  listPendingPatches = async (
+    key: string,
+  ): Promise<Array<{ fileName: string; payload: unknown }> | null> =>
+    this.listPendingPatchesSync(key);
   removePendingPatches = async (
     key: string,
     fileNames: string[],

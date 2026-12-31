@@ -60,6 +60,9 @@ export class FileSystemWorkerSessionFailureStreakRepository implements WorkerSes
     return {
       terminalReason: storedStreak.terminalReason,
       consecutiveFailureCount: storedStreak.consecutiveFailureCount,
+      ...(typeof storedStreak.lastFailureAtEpochMs === 'number'
+        ? { lastFailureAtEpochMs: storedStreak.lastFailureAtEpochMs }
+        : {}),
     };
   };
 
@@ -71,6 +74,9 @@ export class FileSystemWorkerSessionFailureStreakRepository implements WorkerSes
       issueUrl,
       terminalReason: streak.terminalReason,
       consecutiveFailureCount: streak.consecutiveFailureCount,
+      ...(streak.lastFailureAtEpochMs === undefined
+        ? {}
+        : { lastFailureAtEpochMs: streak.lastFailureAtEpochMs }),
     };
     const streakFilePath = this.streakFilePathOf(issueUrl);
     fs.mkdirSync(this.directoryPath, { recursive: true });

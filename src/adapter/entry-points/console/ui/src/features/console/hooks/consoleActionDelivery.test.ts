@@ -34,7 +34,10 @@ import {
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
-import { CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS } from './useConsoleConnectivity';
+import {
+  CONSOLE_CONNECTIVITY_PROBE_PATH,
+  CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS,
+} from './useConsoleConnectivity';
 
 const makeAction = (id: string): ConsoleOfflineQueuedAction => ({
   id,
@@ -109,6 +112,24 @@ describe('consoleActionDelivery persisted flush', () => {
       stored: [],
     });
   });
+
+  test.each([0, 1])(
+    'does not resend a delivered submit removed during queue refresh after %i microtask ticks',
+    async (microtaskTicks) => {
+      persistConsoleAction(makeAction('removed-during-refresh'));
+      await awaitPersistedConsoleAction('removed-during-refresh');
+      global.fetch = jest.fn() as unknown as typeof fetch;
+
+      const flush = flushPersistedConsoleActions();
+      for (let tickCount = 0; tickCount < microtaskTicks; tickCount += 1)
+        await Promise.resolve();
+      removePersistedConsoleAction('removed-during-refresh', 'delivered');
+
+      await flush;
+      await whenPersistedWritesSettled();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
 
   it('sends the persisted id as actionId so a resend after a crash is recognised by the server', async () => {
     persistConsoleAction(makeAction('a'));
@@ -262,8 +283,11 @@ describe('consoleActionDelivery persisted flush', () => {
       await waitUntilCalled(fetchMock);
       jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS);
       // The timed-out submit is probed; the probe gets no answer either, so the
-      // console is offline once the probe's own timeout passes.
-      while (fetchMock.mock.calls.length < 2) {
+      while (
+        !fetchMock.mock.calls.some(
+          ([url]) => url === CONSOLE_CONNECTIVITY_PROBE_PATH,
+        )
+      ) {
         await new Promise<void>((resolve) => realSetImmediate(resolve));
       }
       jest.advanceTimersByTime(CONSOLE_CONNECTIVITY_PROBE_TIMEOUT_MS);

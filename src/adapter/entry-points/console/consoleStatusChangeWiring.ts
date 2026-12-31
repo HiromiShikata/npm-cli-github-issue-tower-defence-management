@@ -129,10 +129,14 @@ export const createConsoleStatusChangeWiring = (
     const previous = cached.issues.find((item) => item.url === url);
     if (issue === null) {
       if (previous !== undefined)
-        await cache.removeIssueByItemId(project.id, previous.itemId);
+        await cache.removeIssueByItemId(
+          project.id,
+          previous.itemId,
+          'deferred',
+        );
       return;
     }
-    await cache.replaceIssue(project.id, issue);
+    await cache.replaceIssue(project.id, issue, 'deferred');
     const reads =
       itemReads.get(pjcode) ??
       new Map<string, { readStartedAt: number; snapshot: string }>();
@@ -266,9 +270,14 @@ export const createConsoleStatusChangeWiring = (
         project === null ? null : await cacheFor(pjcode)?.read(project.id);
       const issue = cached?.issues.find((item) => item.url === url);
       if (project !== null && issue !== undefined)
-        await cacheFor(pjcode)?.patchIssueFields(project.id, issue.itemId, {
-          status,
-        });
+        await cacheFor(pjcode)?.patchIssueFields(
+          project.id,
+          issue.itemId,
+          {
+            status,
+          },
+          'deferred',
+        );
     },
     rewriteLists: rewriteQueue.rewrite,
     hasFailedRewrite: rewriteQueue.hasFailedRewrite,

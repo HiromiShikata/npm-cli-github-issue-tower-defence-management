@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { useConsoleNow } from '../../hooks/useConsoleNow';
 import { useConsoleProgressiveListRows } from '../../hooks/useConsoleProgressiveListRows';
+import { useConsoleStoryRowLayoutReady } from '../../hooks/useConsoleStoryRowLayoutReady';
 import { colorFromEnum } from '../../logic/colors';
 import { computeConsoleStoryCounts } from '../../logic/consoleStoryCounts';
 import { buildConsoleStoryRenderEntries } from '../../logic/consoleStoryHideFilters';
@@ -525,8 +526,11 @@ const ConsoleStoryRow = memo(
   }: ConsoleStoryRowProps) => {
     const palette = colorFromEnum(displayColor);
     const description = entry.description ?? '';
+    const rowRef = useConsoleStoryRowLayoutReady(
+      `${isTasksExpanded}:${visibleItems?.length ?? 0}:${isOverflowOpen}:${description}:${reorderError ?? ''}:${colorError ?? ''}:${hiddenRowFields.join(',')}`,
+    );
     return (
-      <li className="console-story-list-row">
+      <li ref={rowRef} className="console-story-list-row">
         <div className="console-story-list-row-main">
           <button
             type="button"
@@ -719,6 +723,9 @@ const ConsoleStoryRows = ({
   onOpenDeleteConfirm,
 }: ConsoleStoryRowsProps) => {
   const renderedStories = useConsoleProgressiveListRows(visibleStories);
+  const visibleStoryIndexes = new Map(
+    visibleStories.map((story, index) => [story, index]),
+  );
   const latestPropsRef = useRef({
     visibleStories,
     onOpenItem,
@@ -801,7 +808,7 @@ const ConsoleStoryRows = ({
   return (
     <ul className="console-story-list">
       {renderedStories.map((renderEntry) => {
-        const index = visibleStories.indexOf(renderEntry);
+        const index = visibleStoryIndexes.get(renderEntry);
         const { entry, visibleItems, badgeCount, expandedBySearch } =
           renderEntry;
         const displayColor =

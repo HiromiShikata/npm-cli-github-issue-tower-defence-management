@@ -2918,8 +2918,10 @@ describe('useConsoleActionQueue waiting submits', () => {
 
   it('does not count or relabel an action pressed while the reconnect drain is still sending as back-online progress', async () => {
     let consoleReachable = false;
-    let holdFirstDelivery = true;
     let releaseFlushedFirst: (() => void) | undefined;
+    const firstDeliveryReleased = new Promise<void>((resolve) => {
+      releaseFlushedFirst = resolve;
+    });
     const delivered: string[] = [];
     global.fetch = jest.fn(async (url: string) => {
       if (url === '/api/connectivity') {
@@ -2927,13 +2929,8 @@ describe('useConsoleActionQueue waiting submits', () => {
         return { ok: true, status: 200, json: async () => ({}) };
       }
       if (!consoleReachable) throw new TypeError('Failed to fetch');
-      delivered.push(url);
-      if (url === '/api/first' && holdFirstDelivery) {
-        holdFirstDelivery = false;
-        await new Promise<void>((resolve) => {
-          releaseFlushedFirst = resolve;
-        });
-      }
+      if (!delivered.includes(url)) delivered.push(url);
+      if (url === '/api/first') await firstDeliveryReleased;
       return { ok: true, status: 200, json: async () => ({}) };
     }) as unknown as typeof fetch;
     const { result } = renderHook(() => useConsoleActionQueue());
@@ -3057,19 +3054,23 @@ describe('useConsoleActionQueue waiting submits', () => {
             };
           }),
       );
-    await act(async () => {
-      window.dispatchEvent(new Event('online'));
-    });
-    await settleAfterRelease();
-    const progressWhileStillUnreachable = result.current.consoleFlushProgress;
+    try {
+      await act(async () => {
+        window.dispatchEvent(new Event('online'));
+      });
+      await settleAfterRelease();
+      const progressWhileStillUnreachable = result.current.consoleFlushProgress;
 
-    firstDeliveryFails = false;
-    await act(async () => {
-      releaseStoreRead?.();
-    });
-    await settleAfterRelease();
+      firstDeliveryFails = false;
+      await act(async () => {
+        releaseStoreRead?.();
+      });
+      await settleAfterRelease();
 
-    expect(progressWhileStillUnreachable).toBeNull();
+      expect(progressWhileStillUnreachable).toBeNull();
+    } finally {
+      listActionsSpy.mockRestore();
+    }
   });
 
   it('shows a neutral progress for actions left from a previous page load that are sent at mount without an observed offline period', async () => {
@@ -3107,6 +3108,72 @@ describe('useConsoleActionQueue waiting submits', () => {
       progressDuringSend: { sent: 0, total: 1, kind: 'previousLoad' },
       progressAfter: null,
     });
+  });
+});
+
+describe('useConsoleActionQueue persistence and replay ordering', () => {
+  it('sends a reorder operation only once when its durable save fails during replay', async () => {
+    const reorderActionId = 'reorder-save-failure';
+    const previousAction = {
+      id: 'reorder-previous',
+      actionId: 'reorder-previous',
+      message: 'previous reorder',
+      color: 'green' as const,
+      enqueuedAt: 1,
+      ...pressedPayload('previous', '/api/reorderstory'),
+    };
+    await persistConsoleActionAndWait(previousAction);
+    let releasePreviousRequest!: () => void;
+    const fetchMock = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/reorderstory') {
+        const body = JSON.parse(String(init?.body)) as { actionId?: string };
+        if (body.actionId === previousAction.id) {
+          await new Promise<void>((resolve) => {
+            releasePreviousRequest = resolve;
+          });
+        }
+      }
+      return { ok: true, status: 200, json: async () => ({}) };
+    });
+    global.fetch = fetchMock as unknown as typeof fetch;
+    const saveFailure = new Error('device save failed');
+    jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockRejectedValueOnce(saveFailure);
+
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settleAfterRelease();
+    act(() => {
+      result.current.enqueue(
+        makeAction({
+          message: 'reorder operation',
+          commitWithActionId: (_sentStepCount, actionId) =>
+            fetch('/api/reorderstory', {
+              method: 'POST',
+              body: JSON.stringify({ actionId }),
+            }).then(() => undefined),
+          offline: [
+            {
+              ...pressedPayload('reorder', '/api/reorderstory'),
+              id: reorderActionId,
+              requestBody: { pjcode: 'acme', actionId: reorderActionId },
+            },
+          ],
+        }),
+      );
+    });
+    await act(async () => {
+      await flushMicrotasks();
+    });
+    releasePreviousRequest();
+    await settleAfterRelease();
+
+    const reorderRequests = fetchMock.mock.calls.filter(
+      ([url, init]) =>
+        url === '/api/reorderstory' &&
+        JSON.parse(String(init?.body)).actionId === reorderActionId,
+    );
+    expect(reorderRequests).toHaveLength(1);
   });
 });
 

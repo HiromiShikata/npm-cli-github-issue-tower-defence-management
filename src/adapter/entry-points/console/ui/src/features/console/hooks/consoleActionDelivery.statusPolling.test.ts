@@ -50,6 +50,20 @@ const settle = async (): Promise<void> => {
   }
 };
 
+const waitForTriageSends = async (
+  triageBodies: unknown[],
+  expectedCount: number,
+): Promise<void> => {
+  for (
+    let turn = 0;
+    turn < 20 && triageBodies.length < expectedCount;
+    turn += 1
+  ) {
+    await settle();
+  }
+  expect(triageBodies).toHaveLength(expectedCount);
+};
+
 describe('console action status polling after submit timeout', () => {
   let originalFetch: typeof fetch;
 
@@ -65,16 +79,23 @@ describe('console action status polling after submit timeout', () => {
 
   it('resolves after in-progress polls become completed with one timed-out send and one final resend using the same action id', async () => {
     const triageBodies: unknown[] = [];
+    const executionCountByActionId = new Map<string, number>();
     const statuses = ['in_progress', 'in_progress', 'completed'];
     global.fetch = jest.fn((url: string, init?: RequestInit) => {
       if (url === '/api/triage') {
-        triageBodies.push(JSON.parse(String(init?.body)));
+        const requestBody = JSON.parse(String(init?.body)) as {
+          actionId: string;
+        };
+        triageBodies.push(requestBody);
         if (triageBodies.length === 1) {
           return new Promise((_resolve, reject) => {
             init?.signal?.addEventListener('abort', () =>
               reject(new DOMException('aborted', 'AbortError')),
             );
           });
+        }
+        if (!executionCountByActionId.has(requestBody.actionId)) {
+          executionCountByActionId.set(requestBody.actionId, 1);
         }
         return Promise.resolve(response({ ok: true }));
       }
@@ -112,10 +133,64 @@ describe('console action status polling after submit timeout', () => {
     }
 
     await expect(delivery).resolves.toMatchObject({ ok: true });
-    expect(triageBodies).toHaveLength(2);
+    expect(executionCountByActionId.get('action-in-progress')).toBe(1);
+    expect([...executionCountByActionId.values()]).toEqual([1]);
     expect(
       triageBodies.map((body) => (body as { actionId: string }).actionId),
     ).toEqual(triageBodies.map(() => 'action-in-progress'));
+  });
+
+  it('does not resend when the server reports that the timed-out action already completed', async () => {
+    const triageBodies: unknown[] = [];
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/triage') {
+        triageBodies.push(JSON.parse(String(init?.body)));
+        return Promise.resolve(response({ ok: true, state: 'completed' }));
+      }
+      return Promise.reject(new Error(`unexpected request to ${url}`));
+    }) as unknown as typeof fetch;
+
+    const queuedAction = action('action-already-completed');
+    await persistConsoleActionAndWait(queuedAction);
+    const delivery = deliverPersistedConsoleAction(queuedAction);
+    await waitForTriageSends(triageBodies, 1);
+
+    await expect(delivery).resolves.toMatchObject({ ok: true });
+    expect(triageBodies).toHaveLength(1);
+    removePersistedConsoleAction(queuedAction.id, 'discarded');
+  });
+
+  it('executes a slow response once when it answers within 15 seconds', async () => {
+    const triageBodies: unknown[] = [];
+    const executionCountByActionId = new Map<string, number>();
+    let resolveResponse: ((response: Response) => void) | undefined;
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/triage') {
+        const requestBody = JSON.parse(String(init?.body)) as {
+          actionId: string;
+        };
+        triageBodies.push(requestBody);
+        if (!executionCountByActionId.has(requestBody.actionId)) {
+          executionCountByActionId.set(requestBody.actionId, 1);
+        }
+        return new Promise<Response>((resolve) => {
+          resolveResponse = resolve;
+        });
+      }
+      return Promise.reject(new Error(`unexpected request to ${url}`));
+    }) as unknown as typeof fetch;
+
+    const queuedAction = action('action-slow-but-answered');
+    await persistConsoleActionAndWait(queuedAction);
+    const delivery = deliverPersistedConsoleAction(queuedAction);
+    await waitForTriageSends(triageBodies, 1);
+    jest.advanceTimersByTime(SUBMIT_REQUEST_TIMEOUT_MS - 1);
+    resolveResponse?.(response({ ok: true }));
+
+    await expect(delivery).resolves.toMatchObject({ ok: true });
+    expect(executionCountByActionId.get('action-slow-but-answered')).toBe(1);
+    expect([...executionCountByActionId.values()]).toEqual([1]);
+    removePersistedConsoleAction(queuedAction.id, 'discarded');
   });
 
   it('rejects with the maximum in-progress wait in milliseconds when status never completes', async () => {

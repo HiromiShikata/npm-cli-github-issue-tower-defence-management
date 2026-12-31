@@ -14,8 +14,11 @@ import {
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
   ConsoleOperationRejectedError,
+  ConsoleOperationTimeoutError,
   isNetworkError,
+  setConsoleActionPredecessor,
   setElapsedCommentFailureHandler,
+  subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
 import {
   pauseConsoleItemDetailPrefetch,
@@ -49,6 +52,7 @@ import {
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
   hasPendingPersistedConsoleActionsAhead,
+  hedgeUnansweredDirectSends,
   holdPersistedConsoleActions,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
@@ -81,6 +85,7 @@ export type ConsoleOfflinePayload = {
   requestBody: Record<string, unknown>;
   id?: string;
   actionId?: string;
+  predecessorActionId?: string;
   storyWrite?: ConsoleStoryWrite | null;
   optimisticStory?: ConsoleStoryEntry;
 };
@@ -217,21 +222,44 @@ export const isHeldOfflineCommitFailure = (
 export const consoleActionStepsRun = async (
   steps: ReadonlyArray<() => Promise<void>>,
   sentStepCount = 0,
+  actionIds?: ReadonlyArray<string>,
 ): Promise<void> => {
+  const completions: Promise<void>[] = [];
   for (
     let stepIndex = sentStepCount;
     stepIndex < steps.length;
     stepIndex += 1
   ) {
+    const actionId = actionIds?.[stepIndex];
+    let unsubscribe = () => {};
+    const accepted = new Promise<void>((resolve) => {
+      unsubscribe = subscribeConsoleActionAccepted((id) => {
+        if (id === actionId) resolve();
+      });
+    });
+    const completion = steps[stepIndex]().catch((cause: unknown) => {
+      throw stepIndex === 0
+        ? cause
+        : new ConsoleActionPartiallySentError(stepIndex, cause);
+    });
+    completions.push(completion);
+    void completion.catch(() => {});
     try {
-      await steps[stepIndex]();
-    } catch (cause: unknown) {
-      if (stepIndex === 0) {
-        throw cause;
+      if (actionId !== undefined && stepIndex < steps.length - 1) {
+        await Promise.race([accepted, completion]);
+      } else {
+        await completion;
       }
-      throw new ConsoleActionPartiallySentError(stepIndex, cause);
+    } catch (cause) {
+      unsubscribe();
+      for (const earlierCompletion of completions.slice(0, -1)) {
+        await earlierCompletion;
+      }
+      throw cause;
     }
+    unsubscribe();
   }
+  await Promise.all(completions);
 };
 
 const isSilentTransientAttachmentFailure = (cause: unknown): boolean =>
@@ -341,24 +369,52 @@ export const useConsoleActionQueue = (
     null,
   );
   const networkRetryFailuresRef = useRef(0);
-  const scheduleNetworkRetry = useCallback((): void => {
-    if (networkRetryTimerRef.current !== null) return;
-    const delayMs = networkRetryDelayMs(networkRetryFailuresRef.current);
-    networkRetryFailuresRef.current += 1;
-    networkRetryTimerRef.current = setTimeout(() => {
-      networkRetryTimerRef.current = null;
-      resumeConsoleItemDetailPrefetch();
-      replayRef.current();
-    }, delayMs);
-  }, []);
-  const reportNetworkFailure = useCallback((): void => {
-    void connectivity.reportNetworkFailure().then((reachable) => {
-      if (reachable) scheduleNetworkRetry();
-    });
-  }, [connectivity.reportNetworkFailure, scheduleNetworkRetry]);
+  const prefetchRetryFailuresRef = useRef(0);
+  const networkRetryKindRef = useRef<'action' | 'prefetch' | null>(null);
+  const scheduleNetworkRetry = useCallback(
+    (kind: 'action' | 'prefetch' = 'action'): void => {
+      if (networkRetryTimerRef.current !== null) {
+        if (kind === 'prefetch' || networkRetryKindRef.current === 'action')
+          return;
+        clearTimeout(networkRetryTimerRef.current);
+      }
+      const failures =
+        kind === 'action' ? networkRetryFailuresRef : prefetchRetryFailuresRef;
+      const delayMs =
+        kind === 'action' && failures.current === 0
+          ? 1000
+          : networkRetryDelayMs(
+              kind === 'action' ? failures.current - 1 : failures.current,
+            );
+      failures.current += 1;
+      networkRetryKindRef.current = kind;
+      networkRetryTimerRef.current = setTimeout(() => {
+        networkRetryTimerRef.current = null;
+        networkRetryKindRef.current = null;
+        resumeConsoleItemDetailPrefetch();
+        replayRef.current();
+      }, delayMs);
+    },
+    [],
+  );
+  const reportNetworkFailure = useCallback(
+    (kind: 'action' | 'prefetch' = 'action'): void => {
+      void connectivity.reportNetworkFailure().then((reachable) => {
+        if (reachable) scheduleNetworkRetry(kind);
+      });
+    },
+    [connectivity.reportNetworkFailure, scheduleNetworkRetry],
+  );
+  useEffect(
+    () =>
+      subscribeConsoleActionAccepted(() => {
+        networkRetryFailuresRef.current = 0;
+      }),
+    [],
+  );
   useEffect(() => {
     setItemDetailPrefetchNetworkFailureHandler(() => {
-      reportNetworkFailure();
+      reportNetworkFailure('prefetch');
     });
     return () => {
       setItemDetailPrefetchNetworkFailureHandler(null);
@@ -594,9 +650,12 @@ export const useConsoleActionQueue = (
       holdReloadFor(action);
       attemptRef.current = attempt;
       const errorId = retryOfErrorId ?? generateId();
-      const failedActionIds = (action.offline ?? []).flatMap((payload) =>
-        payload.id === undefined ? [] : [payload.id],
-      );
+      const failedActionIds = [
+        ...(action.offline ?? []).flatMap((payload) =>
+          payload.id === undefined ? [] : [payload.id],
+        ),
+        ...(action.persistedSubmitIds ?? []),
+      ];
       const applyError = (newError: {
         message: string;
         reason: string;
@@ -712,6 +771,13 @@ export const useConsoleActionQueue = (
           releasePersistedConsoleActions(
             offlinePayloads.map((payload) => String(payload.id)),
           );
+          if (cause instanceof ConsoleOperationTimeoutError) {
+            releasePersistedConsoleActions(action.persistedSubmitIds ?? []);
+            syncPersistedSubmits();
+            action.onUncommitted?.({ status: 'held_offline' });
+            setWriteState({ status: 'offline', attempt });
+            return;
+          }
           const isPartiallySent =
             cause instanceof ConsoleActionPartiallySentError;
           const sentStepCountAfterAttempt = isPartiallySent
@@ -726,6 +792,7 @@ export const useConsoleActionQueue = (
             )
           ) {
             actionHoldOffline();
+            releasePersistedConsoleActions(action.persistedSubmitIds ?? []);
             action.onUncommitted?.({ status: 'held_offline' });
           } else {
             clearPersistedActionFailureHandler(action);
@@ -739,6 +806,17 @@ export const useConsoleActionQueue = (
             const keepsPersistedEntry =
               !ambiguousForRetry &&
               offlinePayloads.some((payload) => payload.id !== undefined);
+            const offersDirectRetry =
+              !refusedToComposer &&
+              !(
+                isSilentTransientAttachmentFailure(unsentRequestFailure) &&
+                keepsPersistedEntry
+              );
+            if (offersDirectRetry) {
+              holdPersistedConsoleActions(action.persistedSubmitIds ?? []);
+            } else {
+              releasePersistedConsoleActions(action.persistedSubmitIds ?? []);
+            }
             for (const payload of offlinePayloads) {
               if (payload.id !== undefined) {
                 markPersistedSubmitFailed(payload.id, reason);
@@ -853,7 +931,13 @@ export const useConsoleActionQueue = (
   );
 
   const dismissError = useCallback((id: string): void => {
-    setError((prev) => prev.filter((e) => e.id !== id));
+    setError((prev) => {
+      const dismissed = prev.find((error) => error.id === id);
+      if (dismissed !== undefined) {
+        releasePersistedConsoleActions(dismissed.actionIds ?? []);
+      }
+      return prev.filter((error) => error.id !== id);
+    });
   }, []);
 
   const showError = useCallback(
@@ -907,6 +991,11 @@ export const useConsoleActionQueue = (
         };
         return descriptor;
       });
+      for (let index = 1; index < persisted.length; index += 1) {
+        const previousId = persisted[index - 1].id;
+        setConsoleActionPredecessor(persisted[index].id, previousId);
+        persisted[index].predecessorActionId = previousId;
+      }
       const entryAction: ConsoleQueuedAction =
         persisted.length > 0
           ? { ...action, offline: persisted as ConsoleOfflinePayload[] }
@@ -985,9 +1074,6 @@ export const useConsoleActionQueue = (
               });
               return;
             }
-            releasePersistedConsoleActions(
-              persisted.map((submit) => submit.id),
-            );
             releaseReloadHoldFor(entryAction);
             const directEntryAction: ConsoleQueuedAction = {
               ...action,
@@ -1064,6 +1150,7 @@ export const useConsoleActionQueue = (
         }
         reconnectedAtRef.current = null;
         networkRetryFailuresRef.current = 0;
+        prefetchRetryFailuresRef.current = 0;
         const waiting = waitingForDrainRef.current.splice(0);
         for (const entry of waiting) {
           runCommitRef.current(
@@ -1189,23 +1276,33 @@ export const useConsoleActionQueue = (
       }
     };
     const onVisibilityChange = (): void => {
-      if (document.visibilityState === 'hidden') deliverPending();
+      if (document.visibilityState === 'hidden') {
+        deliverPending();
+      }
       if (document.visibilityState === 'visible') {
+        hedgeUnansweredDirectSends();
+        if (!connectivityRef.current.isOnline) {
+          void connectivityRef.current.reportNetworkFailure();
+          return;
+        }
         resetAutoRetryAttempts(
           autoRetryStateRef.current,
           rateLimitedSubmitIds(),
         );
+        replayRef.current();
         autoRetryRef.current('visible');
       }
     };
     const onWindowOnline = (): void => {
+      hedgeUnansweredDirectSends();
+      void flushClientDiagnostics();
       if (!connectivityRef.current.isOnline) {
         connectivityRef.current.checkNow();
+        return;
       }
       replayRef.current();
       resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());
       autoRetryRef.current('online');
-      void flushClientDiagnostics();
     };
     window.addEventListener('online', onWindowOnline);
     window.addEventListener('pagehide', deliverPending);

@@ -13,7 +13,7 @@ import { screenItemDetailLoad } from './screenItemDetailLoad';
 export type PendingOperationDraft = {
   [Kind in PendingOperationValue['kind']]: Omit<
     Extract<PendingOperationValueOperation, { kind: Kind }>,
-    'state' | 'attemptCount' | 'rejectionReason' | 'createdAt'
+    'state' | 'attemptCount' | 'rejectionReason' | 'rejectedAt' | 'createdAt'
   >;
 }[PendingOperationValue['kind']];
 export type PendingOperationCreateDependencies = {
@@ -98,6 +98,7 @@ export const pendingOperationCreate =
       state: 'Queued',
       attemptCount: 0,
       rejectionReason: null,
+      rejectedAt: null,
       createdAt: clock.now(),
     };
     await localStore.pendingOperationRepository.save(pjcode, operation);

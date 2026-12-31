@@ -1,5 +1,9 @@
 import http from 'node:http';
 import { readBoundedRequestBody } from '../../../../../../http/boundedRequestBody';
+import {
+  isClientDisconnect,
+  logClientDisconnect,
+} from '../../../../../../http/clientDisconnect';
 import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
@@ -113,6 +117,10 @@ export const handleConsoleV2NodeHttpRequest = async (
     }, streamController.signal);
     if (!response.destroyed) response.end();
   } catch (error) {
+    if (isClientDisconnect(error, request)) {
+      logClientDisconnect(error, request.url);
+      return;
+    }
     input.logError(error);
     if (!response.headersSent) {
       response.writeHead(500, {

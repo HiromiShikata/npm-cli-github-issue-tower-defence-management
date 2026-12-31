@@ -60,12 +60,94 @@ jobs:
           path: src/adapter/entry-points/console/ui/storybook-static
 
   console-ui-e2e:
+    name: 'console-ui-e2e (${{ matrix.shard }})'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5]
+        include:
+          - shard: 1
+            files: >-
+              consoleScenario.spec.ts
+          - shard: 2
+            files: >-
+              consoleStoryReorderLatency.spec.ts
+              consoleSavedCopyOffline.spec.ts
+              consoleOfflineRelatedPullRequestBodyImage.spec.ts
+              consoleSubmitAfterFailedConnectivityCheck.spec.ts
+          - shard: 3
+            files: >-
+              consoleAttachmentVideoBody.spec.ts
+              consoleActionSendFirst.spec.ts
+              consoleStoryMoveRevert.spec.ts
+              consoleCommentOnlySync.spec.ts
+              consoleCachedVideoRenderLatency.spec.ts
+              consoleUncontrolledItemDetailPrefetch.spec.ts
+              consoleStoryWrites.spec.ts
+              consoleOfflineFirstListPaintLatency.spec.ts
+              consoleV2ItemTabParity.spec.ts
+              consoleMarkdownWideTable.spec.ts
+          - shard: 4
+            files: >-
+              consoleSendTimeout.spec.ts
+              consoleOfflineMermaidDiagram.spec.ts
+              consoleStoredVideoListOpenPriority.spec.ts
+              consoleOpenedItemPriority.spec.ts
+              consoleCachedImageRenderLatency.spec.ts
+              consoleTimerModeTurnOn.spec.ts
+              consoleStoredImageDisplayTime.spec.ts
+              consoleOfflineDirectDetailStoredCopy.spec.ts
+          - shard: 5
+            files: >-
+              consoleCommentDiffPhoneWidth.spec.ts
+              consoleOfflineNeverOpenedTaskDetail.spec.ts
+              consoleActionIdempotentReplay.spec.ts
+              consoleStoriesSearchBoxLayout.spec.ts
+              consoleOfflineProductionScaleImageStore.spec.ts
+              consoleDurableSubmitQueue.spec.ts
+              consoleCachedProductionMediaFirstFrame.spec.ts
+              consoleStoredVideoFirstFramePriority.spec.ts
+              consoleAttachmentVideo.spec.ts
+              consoleOpenedItemFreshComments.spec.ts
+              consoleTabListRender.spec.ts
+              consoleWebPushListSync.spec.ts
+          - shard: 6
+            files: >-
+              consoleStoredVideoDisplayTime.spec.ts
+              consoleTimerLandingTab.spec.ts
+              consolePendingSubmitDirectUrl.spec.ts
+              consoleOfflineTaskAttachment.spec.ts
+              consoleDevEnvironment.spec.ts
+              consoleConditionalListRefresh.spec.ts
+              consoleAttachmentUpload.spec.ts
+              consoleQueuedSubmitAuditReload.spec.ts
+              consoleActionPersistence.spec.ts
+          - shard: 7
+            files: >-
+              consoleOfflineSubmitBarHeaderPlacement.spec.ts
+              consoleContentSecurityPolicy.spec.ts
+              consoleQueuedRowOneLine.spec.ts
+              consoleStoredImagePriority.spec.ts
+              consoleOfflineProductionScaleTaskDetail.spec.ts
+              consoleOfflineServerRestartRefetch.spec.ts
+              consoleOfflineStatusSubmit.spec.ts
+              consoleImageCacheRetention.spec.ts
+              consoleOfflineNavigation.spec.ts
+              consoleVersionSkewReload.spec.ts
+          - shard: 8
+            files: >-
+              consoleItemCommentsInstantDisplay.spec.ts
+              consoleOfflineIssueRelatedPullRequests.spec.ts
+              consoleOfflineFirstListLayout.spec.ts
+              consoleActionArrivalWhileReadsOpen.spec.ts
+              consoleHeldIndicatorHeaderPlacement.spec.ts
+              consolePrefetchScanLatency.spec.ts
+              consoleLocalFirstDetail.spec.ts
+              consoleActionQueueLatency.spec.ts
+              consolePermanentAttachmentFailure.spec.ts
+              consoleAttachmentRateLimitWait.spec.ts
+              consoleOfflineStartUrlLaunch.spec.ts
 
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -93,14 +175,17 @@ jobs:
       - name: Verify served console UI bundle matches source
         run: node scripts/verifyConsoleUiDist.mjs
 
-      - name: Ensure Ubuntu apt archive source (console UI E2E)
-        run: bash scripts/ensureUbuntuAptArchiveSource.sh
+      - name: Check every console UI spec file is assigned to a shard
+        run: |
+          find src/adapter/entry-points/console/ui/e2e -name '*.spec.ts' -exec basename {} \; | while read -r f; do
+            awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' .github/workflows/console-ui.yml || { echo "::error::$f is not assigned to a console UI E2E shard"; exit 1; }
+          done
 
       - name: Install Playwright browsers (console UI E2E)
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
-      - name: Run console UI browser E2E (Playwright, shard ${{ matrix.shard }}/5)
-        run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts --shard=${{ matrix.shard }}/5
+      - name: Run console UI browser E2E (Playwright, shard ${{ matrix.shard }}/8)
+        run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts ${{ matrix.files }}
 
       - name: Upload console UI E2E report
         if: ${{ always() }}

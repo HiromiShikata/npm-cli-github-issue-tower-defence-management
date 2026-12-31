@@ -6,6 +6,7 @@ import {
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
 } from './consoleImageProtection';
+import { createDefaultImageUrlMemo } from './consoleImageUrlMemo';
 import { fetchConsolePrefetch } from './consolePrefetchAbort';
 import {
   type ConsoleRequestPriorityGate,
@@ -319,7 +320,11 @@ const imageUrlCandidatesFromMarkdown = (
       characterIndex -= 1
     ) {
       const character = markdown[characterIndex];
-      if (/\s/.test(character) || character === '<' || character === '>') {
+      if (
+        isWhitespaceCharacter(character) ||
+        character === '<' ||
+        character === '>'
+      ) {
         nextSpecialIndex = characterIndex;
       }
       nextSpecial[characterIndex] = nextSpecialIndex;
@@ -670,7 +675,7 @@ export const buildBoardImageGroups = (
     itemUrls: buildBoardItemUrls({ [boardKey]: snapshots }),
   }));
 
-export const extractProxyableImageUrlsFromMarkdown = (
+const extractProxyableImageUrlsFromMarkdownUnmemoized = (
   markdown: string,
 ): string[] => {
   if (markdown.trim() === '') return [];
@@ -693,6 +698,14 @@ export const extractProxyableImageUrlsFromMarkdown = (
   }
   return urls;
 };
+
+export const sharedConsoleImageUrlMemo = createDefaultImageUrlMemo(
+  extractProxyableImageUrlsFromMarkdownUnmemoized,
+);
+
+export const extractProxyableImageUrlsFromMarkdown = (
+  markdown: string,
+): string[] => sharedConsoleImageUrlMemo.imageUrls(markdown);
 
 export const createImagePrefetcher = (options: {
   fetchImage: (proxyUrl: string, signal: AbortSignal) => Promise<void>;

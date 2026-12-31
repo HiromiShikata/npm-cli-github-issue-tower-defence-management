@@ -86,6 +86,7 @@ type ServeInboundMessagesDependencies = {
     ) => Promise<ProcessInboundMessagesResult>;
     beginCycle?: () => void;
     endCycle?: () => void;
+    isProcessed: (messageKey: string) => Promise<boolean>;
   };
   project: InboundIngestProjectConfig;
   triageModel: string;
@@ -106,6 +107,7 @@ type ServeInboundMessagesDependencies = {
     outcomes: InboundMessageOutcome[];
     messages: InboundMessage[];
     nowIso: string;
+    mayAlreadyBeRecorded?: boolean;
   }) => Promise<void>;
   pendingIngestRecordRepository: InboundPendingIngestRecordRepository;
   stageTimingWriter?: InboundStageTimingWriter;
@@ -118,6 +120,7 @@ const isServeInboundMessagesDependencies = (
 ): value is ServeInboundMessagesDependencies =>
   isRecord(value.processMessages) &&
   typeof value.processMessages.execute === 'function' &&
+  typeof value.processMessages.isProcessed === 'function' &&
   isRecord(value.project) &&
   typeof value.loadCriteriaText === 'function' &&
   isRecord(value.config) &&
@@ -438,6 +441,7 @@ export class ServeInboundMessagesUseCase {
   private pendingIngestRecordsLoadPromise: Promise<
     PendingIngestRecord[]
   > | null = null;
+  private pendingIngestRecordsSavePromise: Promise<void> = Promise.resolve();
   private readonly dryRunReservations: string[] = [];
   private process(
     deliveries: InboundPushDelivery[],
@@ -469,6 +473,7 @@ export class ServeInboundMessagesUseCase {
     const previousCommit = this.commitLocks[source];
     const cycleMessageIds = new Set<string>();
     const cycleFinishedMessageIds = new Set<string>();
+    const cycleAlreadyProcessedMessageIds = new Set<string>();
     const cycleProcessingFailed = { value: false };
     const cyclePersistedIngestFailure = { value: false };
     const cycleSuccessTime: { value: string | null } = { value: null };
@@ -493,6 +498,9 @@ export class ServeInboundMessagesUseCase {
         releaseCommit,
         cycleMessageIds,
         cycleFinishedMessageIds,
+        cycleAlreadyProcessedMessageIds,
+        new Set<string>(),
+        new Set<string>(),
         cycleProcessingFailed,
         cyclePersistedIngestFailure,
         cycleSuccessTime,
@@ -530,6 +538,7 @@ export class ServeInboundMessagesUseCase {
           const firstFailedAtIso = this.d.clock.nowIso();
           for (const messageId of cycleMessageIds) {
             if (cycleFinishedMessageIds.has(messageId)) continue;
+            if (cycleAlreadyProcessedMessageIds.has(messageId)) continue;
             pendingRetries.set(
               messageId,
               pendingRetries.get(messageId) ?? {
@@ -586,6 +595,9 @@ export class ServeInboundMessagesUseCase {
     releaseCommit: () => void = () => undefined,
     cycleMessageIds: Set<string> = new Set(),
     cycleFinishedMessageIds: Set<string> = new Set(),
+    cycleAlreadyProcessedMessageIds: Set<string> = new Set(),
+    pendingRetryMessageIds: Set<string> = new Set(),
+    drainedMarkedMessageKeys: Set<string> = new Set(),
     cycleProcessingFailed: { value: boolean } = { value: false },
     cyclePersistedIngestFailure: { value: boolean } = { value: false },
     cycleSuccessTime: { value: string | null } = { value: null },
@@ -655,6 +667,9 @@ export class ServeInboundMessagesUseCase {
         return;
       }
       const s = this.namedState.load();
+      if (source === 'gmail')
+        for (const retry of s.gmailPendingRetries ?? [])
+          pendingRetryMessageIds.add(retry.messageId);
       let chatBaseline = s.chatBaselineAtIso;
       if (
         source === 'chat' &&
@@ -820,13 +835,6 @@ export class ServeInboundMessagesUseCase {
       const labelFailures: GmailLabelFailure[] = [];
       const pendingLabelsAtPassStart =
         source === 'gmail' ? (s.gmailPendingLabels ?? []) : [];
-      const pendingRetryMessageKeys = new Set(
-        source === 'gmail'
-          ? (s.gmailPendingRetries ?? []).map(
-              (retry) => `gmail:${retry.messageId}`,
-            )
-          : [],
-      );
       const reserveNewTask = (): boolean => {
         const now = this.d.clock.nowIso();
         if (this.d.dryRun) {
@@ -899,11 +907,42 @@ export class ServeInboundMessagesUseCase {
         }
       }
       if (!this.d.dryRun && this.pendingIngestRecords.length > 0) {
-        const pending = [...this.pendingIngestRecords];
-        this.pendingIngestRecords.length = 0;
+        const pending = this.pendingIngestRecords.filter(
+          (record) =>
+            source === 'gmail' || record.markedMessageKey === undefined,
+        );
+        const retained =
+          source === 'gmail'
+            ? []
+            : this.pendingIngestRecords.filter(
+                (record) => record.markedMessageKey !== undefined,
+              );
+        this.pendingIngestRecords.splice(
+          0,
+          this.pendingIngestRecords.length,
+          ...retained,
+        );
         for (let index = 0; index < pending.length; index += 1) {
+          const record = pending[index];
+          if (
+            record.markedMessageKey !== undefined &&
+            (source !== 'gmail' ||
+              !(await this.d.processMessages.isProcessed(
+                record.markedMessageKey,
+              )))
+          ) {
+            this.pendingIngestRecords.push(record);
+            continue;
+          }
           try {
-            await this.persistIngestRecord(pending[index]);
+            await this.persistIngestRecord(
+              record,
+              record.markedMessageKey === undefined
+                ? {}
+                : { mayAlreadyBeRecorded: true },
+            );
+            if (record.markedMessageKey !== undefined)
+              drainedMarkedMessageKeys.add(record.markedMessageKey);
           } catch (error) {
             this.pendingIngestRecords.push(...pending.slice(index));
             await this.savePendingIngestRecords();
@@ -1049,31 +1088,49 @@ export class ServeInboundMessagesUseCase {
               nowIso: this.d.clock.nowIso(),
             };
             try {
-              await this.persistIngestRecord(ingestRecord);
-              for (const outcome of unitOutcomes) {
-                if (
-                  source === 'gmail' &&
-                  outcome.outcome !== 'rateLimited' &&
-                  outcome.outcome !== 'searchRateLimited' &&
-                  outcome.outcome !== 'failed' &&
-                  outcome.outcome !== 'unjudged' &&
-                  outcome.messageKey.startsWith('gmail:') &&
-                  unit.messages.some(
-                    (message) =>
-                      `${message.channel}:${message.messageId}` ===
-                      outcome.messageKey,
-                  )
-                )
-                  cycleFinishedMessageIds.add(
-                    outcome.messageKey.slice('gmail:'.length),
-                  );
-              }
+              await this.persistIngestRecord({
+                outcomes: ingestRecord.outcomes,
+                messages: ingestRecord.messages,
+                nowIso: ingestRecord.nowIso,
+              });
             } catch (error) {
               cyclePersistedIngestFailure.value = true;
+              await this.removePendingIngestRecordsForMarkedMessageKeys(
+                new Set(unitOutcomes.map((outcome) => outcome.messageKey)),
+              );
               this.pendingIngestRecords.push(ingestRecord);
               await this.savePendingIngestRecords();
               throw error;
             }
+            const retryableMessageKeys = new Set(
+              unitOutcomes
+                .filter(
+                  (outcome) =>
+                    outcome.outcome === 'rateLimited' ||
+                    outcome.outcome === 'searchRateLimited' ||
+                    outcome.outcome === 'failed' ||
+                    outcome.outcome === 'unjudged',
+                )
+                .map((outcome) => outcome.messageKey),
+            );
+            for (const outcome of unitOutcomes) {
+              if (
+                source === 'gmail' &&
+                !retryableMessageKeys.has(outcome.messageKey) &&
+                outcome.messageKey.startsWith('gmail:') &&
+                unit.messages.some(
+                  (message) =>
+                    `${message.channel}:${message.messageId}` ===
+                    outcome.messageKey,
+                )
+              )
+                cycleFinishedMessageIds.add(
+                  outcome.messageKey.slice('gmail:'.length),
+                );
+            }
+            await this.removePendingIngestRecordsForMarkedMessageKeys(
+              new Set(unitOutcomes.map((outcome) => outcome.messageKey)),
+            );
           }
           for (const o of unitOutcomes) {
             const attemptKey = o.messageKey;
@@ -1132,6 +1189,17 @@ export class ServeInboundMessagesUseCase {
                 if (
                   o.outcome === 'rateLimited' ||
                   o.outcome === 'searchRateLimited'
+                )
+                  return {};
+                if (
+                  unitOutcomes.some(
+                    (unitOutcome) =>
+                      unitOutcome.messageKey === o.messageKey &&
+                      (unitOutcome.outcome === 'rateLimited' ||
+                        unitOutcome.outcome === 'searchRateLimited' ||
+                        unitOutcome.outcome === 'failed' ||
+                        unitOutcome.outcome === 'unjudged'),
+                  )
                 )
                   return {};
                 return {
@@ -1250,9 +1318,61 @@ export class ServeInboundMessagesUseCase {
               triageModel: this.d.triageModel,
               criteriaText: this.d.loadCriteriaText(),
               messages: processable,
-              pendingRetryMessageKeys,
-              onBeforeProcessedMark: (messageKey, messageOutcomes) => {
+              onAlreadyProcessed: async (messageKey) => {
+                if (!messageKey.startsWith('gmail:')) return;
+                const messageId = messageKey.slice('gmail:'.length);
+                cycleAlreadyProcessedMessageIds.add(messageId);
+                if (
+                  pendingRetryMessageIds.has(messageId) &&
+                  !this.d.dryRun &&
+                  !drainedMarkedMessageKeys.has(messageKey) &&
+                  !this.pendingIngestRecords.some(
+                    (record) => record.markedMessageKey === messageKey,
+                  )
+                ) {
+                  const message = unit.messages.find(
+                    (candidate) =>
+                      `${candidate.channel}:${candidate.messageId}` ===
+                      messageKey,
+                  );
+                  if (message !== undefined) {
+                    await this.enqueuePendingIngestRecord({
+                      outcomes: [
+                        {
+                          messageKey,
+                          outcome: 'recordedWithoutDestination',
+                        },
+                      ],
+                      messages: [message],
+                      nowIso: this.d.clock.nowIso(),
+                      markedMessageKey: messageKey,
+                    });
+                    this.d.logWriter.write(
+                      `Gmail pending retry record queued for a processed message: ${messageId}`,
+                    );
+                  }
+                }
+                if (!this.d.dryRun)
+                  this.namedState.update((current) => ({
+                    gmailPendingRetries: (
+                      current.gmailPendingRetries ?? []
+                    ).filter((retry) => retry.messageId !== messageId),
+                  }));
+              },
+              onBeforeProcessedMark: async (messageKey, messageOutcomes) => {
                 if (this.d.dryRun || !messageKey.startsWith('gmail:')) return;
+                const message = unit.messages.find(
+                  (candidate) =>
+                    `${candidate.channel}:${candidate.messageId}` ===
+                    messageKey,
+                );
+                if (message === undefined) return;
+                await this.enqueuePendingIngestRecord({
+                  outcomes: [...messageOutcomes],
+                  messages: [message],
+                  nowIso: this.d.clock.nowIso(),
+                  markedMessageKey: messageKey,
+                });
                 for (const outcome of messageOutcomes) {
                   const labelName = this.gmailLabelNameOf(outcome.outcome);
                   if (labelName === null) continue;
@@ -1609,13 +1729,16 @@ export class ServeInboundMessagesUseCase {
       inboundThreadAnswerOf(message, ownerSenderIds) !== null
     );
   }
-  private persistIngestRecord(input: {
-    outcomes: InboundMessageOutcome[];
-    messages: InboundMessage[];
-    nowIso: string;
-  }): Promise<void> {
+  private persistIngestRecord(
+    input: {
+      outcomes: InboundMessageOutcome[];
+      messages: InboundMessage[];
+      nowIso: string;
+    },
+    options: { mayAlreadyBeRecorded?: boolean } = {},
+  ): Promise<void> {
     return withInboundOperation('Ingest record persistence', null, () =>
-      this.d.recordIngestResult(input),
+      this.d.recordIngestResult({ ...input, ...options }),
     );
   }
   private async recheckConsumedCodeHolds(
@@ -1829,10 +1952,49 @@ export class ServeInboundMessagesUseCase {
     }
     return preparedUnits;
   }
-  private async savePendingIngestRecords(): Promise<void> {
-    await withInboundOperation('Ingest record persistence', null, () =>
-      this.d.pendingIngestRecordRepository.save([...this.pendingIngestRecords]),
+  private async enqueuePendingIngestRecord(
+    record: PendingIngestRecord,
+  ): Promise<void> {
+    if (record.markedMessageKey !== undefined) {
+      const remaining = this.pendingIngestRecords.filter(
+        (pendingRecord) =>
+          pendingRecord.markedMessageKey !== record.markedMessageKey,
+      );
+      this.pendingIngestRecords.splice(
+        0,
+        this.pendingIngestRecords.length,
+        ...remaining,
+      );
+    }
+    this.pendingIngestRecords.push(record);
+    await this.savePendingIngestRecords();
+  }
+  private async removePendingIngestRecordsForMarkedMessageKeys(
+    messageKeys: ReadonlySet<string>,
+  ): Promise<void> {
+    const remaining = this.pendingIngestRecords.filter(
+      (record) =>
+        record.markedMessageKey === undefined ||
+        !messageKeys.has(record.markedMessageKey),
     );
+    if (remaining.length === this.pendingIngestRecords.length) return;
+    this.pendingIngestRecords.splice(
+      0,
+      this.pendingIngestRecords.length,
+      ...remaining,
+    );
+    await this.savePendingIngestRecords();
+  }
+  private async savePendingIngestRecords(): Promise<void> {
+    const savePromise = this.pendingIngestRecordsSavePromise.then(() =>
+      withInboundOperation('Ingest record persistence', null, () =>
+        this.d.pendingIngestRecordRepository.save([
+          ...this.pendingIngestRecords,
+        ]),
+      ),
+    );
+    this.pendingIngestRecordsSavePromise = savePromise.catch(() => undefined);
+    await savePromise;
   }
   searchRateLimitWaitMilliseconds(): number {
     if (this.d.dryRun || this.searchRateLimitedUntilMilliseconds === null)

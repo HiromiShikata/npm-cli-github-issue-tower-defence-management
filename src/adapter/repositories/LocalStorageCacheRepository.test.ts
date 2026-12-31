@@ -19,6 +19,7 @@ describe('LocalStorageCacheRepository', () => {
     jest.setSystemTime(now);
 
     localStorageRepository = {
+      statFingerprint: jest.fn((_path: string) => null),
       listFiles: jest.fn(),
       read: jest.fn(),
       write: jest.fn(),
@@ -284,6 +285,7 @@ describe('LocalStorageCacheRepository', () => {
     const buildPendingRepository = () => {
       const files = new Map<string, string>();
       const localStorageRepository: jest.Mocked<LocalStorageRepository> = {
+        statFingerprint: jest.fn((_path: string) => null),
         listFiles: jest.fn((path: string) =>
           [...files.keys()]
             .filter((filePath) => filePath.startsWith(`${path}/`))
@@ -358,6 +360,19 @@ describe('LocalStorageCacheRepository', () => {
       await expect(
         pendingRepository.listPendingPatches('key'),
       ).resolves.toEqual([
+        { fileName: '000000000001.json', payload: { order: 1 } },
+        { fileName: '000000000002.json', payload: { order: 2 } },
+      ]);
+    });
+
+    test('lists pending files synchronously in the same order as the async listing', async () => {
+      const { pendingRepository, files } = buildPendingRepository();
+      const directory = './tmp/cache/key.pending';
+      files.set(`${directory}/000000000002.json`, '{"order":2}');
+      files.set(`${directory}/000000000001.json`, '{"order":1}');
+      files.set(`${directory}/000000000003.json.tmp`, '{"order":3}');
+
+      expect(pendingRepository.listPendingPatchesSync('key')).toEqual([
         { fileName: '000000000001.json', payload: { order: 1 } },
         { fileName: '000000000002.json', payload: { order: 2 } },
       ]);
