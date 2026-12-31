@@ -98,9 +98,6 @@ test('delivers an offline submit after a failed online connectivity check', asyn
     await page.context().setOffline(false);
 
     await expect
-      .poll(() => page.evaluate(() => window.connectivityFailureState.consumed))
-      .toBe(true);
-    await expect
       .poll(
         () =>
           harness.commentCalls.filter((call) => call.body.includes(SUBMIT_BODY))
@@ -108,6 +105,9 @@ test('delivers an offline submit after a failed online connectivity check', asyn
         { timeout: 3_000 },
       )
       .toBe(1);
+    await expect
+      .poll(() => page.evaluate(() => window.connectivityFailureState.consumed))
+      .toBe(true);
     expect(
       harness.commentCalls.filter((call) => call.body.includes(SUBMIT_BODY))
         .length,
