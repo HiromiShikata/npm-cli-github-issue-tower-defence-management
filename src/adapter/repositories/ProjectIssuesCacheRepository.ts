@@ -645,10 +645,11 @@ export class ProjectIssuesCacheRepository {
       previous.fingerprint != null &&
       previous.fingerprint.inode === fingerprint.inode &&
       previous.fingerprint.size === fingerprint.size &&
-      previous.fingerprint.mtimeNs === fingerprint.mtimeNs &&
-      previous.fingerprint.ctimeNs === fingerprint.ctimeNs
-    )
+      previous.fingerprint.mtimeNs === fingerprint.mtimeNs
+    ) {
+      previous.fingerprint = fingerprint;
       return previous.raw;
+    }
     const raw = await this.localStorageCacheRepository.getSingle(key);
     this.bases.set(projectId, { fingerprint, raw });
     if (
@@ -1372,8 +1373,7 @@ export const readProjectCacheWithPendingPatches = (
         previous !== undefined &&
         previous.fingerprint.inode === fingerprint.inode &&
         previous.fingerprint.size === fingerprint.size &&
-        previous.fingerprint.mtimeNs === fingerprint.mtimeNs &&
-        previous.fingerprint.ctimeNs === fingerprint.ctimeNs
+        previous.fingerprint.mtimeNs === fingerprint.mtimeNs
       )
         return previous.raw;
       const raw = readBody();

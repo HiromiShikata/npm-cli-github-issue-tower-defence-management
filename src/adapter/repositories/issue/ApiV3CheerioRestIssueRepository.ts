@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import { noStatusChangeNotifier } from '../HttpConsoleStatusChangeNotifier';
 import type { StatusChangeNotifier } from '../../../domain/usecases/adapter-interfaces/StatusChangeNotifier';
 import {
@@ -1994,8 +1995,8 @@ export class ApiV3CheerioRestIssueRepository
               const changedFields = Object.fromEntries(
                 Object.entries(current).filter(
                   ([name, value]) =>
-                    JSON.stringify(value) !==
-                    JSON.stringify(
+                    !isDeepStrictEqual(
+                      value,
                       Object.entries(before).find(([key]) => key === name)?.[1],
                     ),
                 ),
@@ -2035,14 +2036,25 @@ export class ApiV3CheerioRestIssueRepository
           const unchanged =
             freshCache !== null &&
             freshCache.issues.length === written.issues.length &&
-            freshCache.issues.every(
-              (issue, index) =>
-                JSON.stringify(issue) === JSON.stringify(written.issues[index]),
+            freshCache.issues.every((issue, index) =>
+              isDeepStrictEqual(
+                Object.fromEntries(
+                  Object.entries(issue).filter(
+                    ([, value]) => value !== undefined,
+                  ),
+                ),
+                Object.fromEntries(
+                  Object.entries(written.issues[index]).filter(
+                    ([, value]) => value !== undefined,
+                  ),
+                ),
+              ),
             ) &&
-            JSON.stringify(freshCache.project) ===
-              JSON.stringify(written.project) &&
-            JSON.stringify(freshCache.itemUpdatedAtByItemId) ===
-              JSON.stringify(written.itemUpdatedAtByItemId);
+            isDeepStrictEqual(freshCache.project, written.project) &&
+            isDeepStrictEqual(
+              freshCache.itemUpdatedAtByItemId,
+              written.itemUpdatedAtByItemId,
+            );
           if (!unchanged) {
             try {
               await this.projectIssuesCacheRepository.writeFullBoard(
