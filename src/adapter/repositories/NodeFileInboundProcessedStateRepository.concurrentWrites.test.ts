@@ -30,12 +30,15 @@ describe('NodeFileInboundProcessedStateRepository concurrent writes', () => {
       messageKeys.map((messageKey) => repository.markProcessed([messageKey])),
     );
 
-    const state = JSON.parse(
+    const state: unknown = JSON.parse(
       await fs.promises.readFile(stateFilePath, 'utf8'),
-    ) as {
-      processedMessageKeys: string[];
-    };
-    expect(new Set(state.processedMessageKeys)).toEqual(new Set(messageKeys));
+    );
+    expect(state).toHaveProperty('processedMessageKeys.length', 20);
+    for (const messageKey of messageKeys)
+      expect(state).toHaveProperty(
+        'processedMessageKeys',
+        expect.arrayContaining([messageKey]),
+      );
   });
 
   it('merges keys when two instances write after both have loaded the file', async () => {
@@ -57,14 +60,12 @@ describe('NodeFileInboundProcessedStateRepository concurrent writes', () => {
     await firstRepository.markProcessed(['gmail:first-instance']);
     await secondRepository.markProcessed(['gmail:second-instance']);
 
-    const state = JSON.parse(
+    const state: unknown = JSON.parse(
       await fs.promises.readFile(stateFilePath, 'utf8'),
-    ) as {
-      processedMessageKeys: string[];
-    };
-    expect(new Set(state.processedMessageKeys)).toEqual(
-      new Set(['gmail:first-instance', 'gmail:second-instance']),
     );
+    expect(state).toEqual({
+      processedMessageKeys: ['gmail:first-instance', 'gmail:second-instance'],
+    });
     expect(await firstRepository.isProcessed('gmail:second-instance')).toBe(
       true,
     );
@@ -99,13 +100,17 @@ describe('NodeFileInboundProcessedStateRepository concurrent writes', () => {
       ),
     ]);
 
-    const state = JSON.parse(
+    const state: unknown = JSON.parse(
       await fs.promises.readFile(stateFilePath, 'utf8'),
-    ) as {
-      processedMessageKeys: string[];
-    };
-    expect(new Set(state.processedMessageKeys)).toEqual(
-      new Set([...firstMessageKeys, ...secondMessageKeys]),
+    );
+    const expectedKeys = [...firstMessageKeys, ...secondMessageKeys];
+    expect(state).toHaveProperty(
+      'processedMessageKeys.length',
+      expectedKeys.length,
+    );
+    expect(state).toHaveProperty(
+      'processedMessageKeys',
+      expect.arrayContaining(expectedKeys),
     );
   });
 });
