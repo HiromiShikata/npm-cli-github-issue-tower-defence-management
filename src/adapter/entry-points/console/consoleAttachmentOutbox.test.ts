@@ -374,7 +374,7 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('backs off a non-comment 404 and does not retry it on the next pass', async () => {
+  test('backs off a non-deleted-object 404 with the normal first retry delay', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -410,7 +410,7 @@ describe('console attachment outbox', () => {
       ) {
         throw new Error('stored write has no next attempt time');
       }
-      expect(storedWrite.nextAttemptAt).toBeGreaterThanOrEqual(now + 60_000);
+      expect(storedWrite.nextAttemptAt).toBe(now + 30_000);
 
       await outbox.processDue({
         uploadAttachment: uploadMock(),
@@ -481,7 +481,7 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('does not retry a rate-limited upload before its retry time or show it as a red error', async () => {
+  test('logs a rate-limited upload failure but does not retry it before its retry time', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -518,10 +518,9 @@ describe('console attachment outbox', () => {
       });
 
       expect(upload).toHaveBeenCalledTimes(callsBeforeRetry);
-      expect(errorSpy).not.toHaveBeenCalledWith(
-        expect.stringContaining('attachment upload failed'),
-        expect.anything(),
-        expect.anything(),
+      expect(errorSpy).toHaveBeenCalledWith(
+        '[ConsoleAttachmentOutbox] attachment upload failed',
+        expect.any(Error),
       );
     } finally {
       errorSpy.mockRestore();

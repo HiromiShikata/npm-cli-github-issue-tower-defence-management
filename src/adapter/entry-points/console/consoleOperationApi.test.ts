@@ -689,7 +689,7 @@ describe('consoleOperationApi', () => {
         .mockRejectedValueOnce(new Error('temporary failure'))
         .mockResolvedValueOnce({
           id: 1,
-          author: 'HiromiShikata',
+          author: 'test-user',
           body: '',
           createdAt: new Date(0),
         });
@@ -6890,7 +6890,7 @@ describe('consoleOperationApi', () => {
         );
         issueRepository.createCommentByUrl.mockResolvedValue({
           id: 41,
-          author: 'HiromiShikata',
+          author: 'test-user',
           body: `Text before image\n${stored.markdown}`,
           createdAt: new Date('2026-12-31T00:00:00.000Z'),
         });
@@ -6910,6 +6910,58 @@ describe('consoleOperationApi', () => {
           `Text before image\n${stored.markdown}`,
         );
       } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it('succeeds after posting when holding the later replacement fails', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-comment-hold-failure-'),
+      );
+      const attachmentOutbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const uploadAttachment = jest.fn(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => undefined),
+      );
+      const errorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+      try {
+        const stored = await attachmentOutbox.storeUpload(
+          {
+            issueOrPullRequestUrl: 'https://github.com/o/r/issues/1',
+            fileName: 'image.png',
+            content: new Uint8Array([1, 2, 3]),
+          },
+          uploadAttachment,
+        );
+        jest
+          .spyOn(attachmentOutbox, 'deferCommentBodyUpdate')
+          .mockRejectedValue(new Error('disk unavailable'));
+        issueRepository.createCommentByUrl.mockResolvedValue({
+          id: 41,
+          author: 'HiromiShikata',
+          body: `Text before image\n${stored.markdown}`,
+          createdAt: new Date('2026-12-31T00:00:00.000Z'),
+        });
+
+        const response = await handleComment(
+          { ...context, attachmentOutbox },
+          {
+            pjcode: 'acme',
+            url: 'https://github.com/o/r/issues/1',
+            body: `Text before image\n${stored.markdown}`,
+          },
+        );
+
+        expect(response.statusCode).toBe(200);
+        expect(response.body).toMatchObject({ ok: true });
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+        expect(errorSpy).toHaveBeenCalled();
+      } finally {
+        errorSpy.mockRestore();
         fs.rmSync(directory, { recursive: true, force: true });
       }
     });

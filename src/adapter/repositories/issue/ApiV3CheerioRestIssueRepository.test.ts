@@ -4789,7 +4789,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.getPullRequestChangedFilePaths(
-        'https://github.com/HiromiShikata/test-repository/pull/42',
+        'https://github.com/owner/test-repository/pull/42',
       );
 
       expect(result).toEqual(['src/domain/Foo.ts', 'src/domain/Bar.ts']);
@@ -7776,6 +7776,47 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       );
     });
 
+    it('returns the review summary and inline comment targets created by GitHub', async () => {
+      const fetchSpy = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ id: 7 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify([{ id: 9 }]), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = await (
+        repository as unknown as {
+          requestChangesWithInlineComment: (
+            ...args: unknown[]
+          ) => Promise<Array<{ kind: string; id: number }>>;
+        }
+      ).requestChangesWithInlineComment(
+        'https://github.com/HiromiShikata/test-repository/pull/42',
+        'src/index.ts',
+        'Please address this.',
+        { line: 17, side: 'RIGHT' },
+      );
+
+      expect(result).toEqual([
+        { kind: 'reviewSummary', id: 7 },
+        { kind: 'review', id: 9 },
+      ]);
+      expect(fetchSpy).toHaveBeenNthCalledWith(
+        2,
+        'https://api.github.com/repos/owner/test-repository/pulls/42/reviews/7/comments',
+        expect.objectContaining({ method: 'GET' }),
+      );
+    });
+
     it('falls back to a positional comment but still sends a non-empty body when no line anchor is provided', async () => {
       const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValueOnce(
         new Response(JSON.stringify({ id: 8 }), {
@@ -7786,7 +7827,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       await repository.requestChangesWithInlineComment(
-        'https://github.com/HiromiShikata/test-repository/pull/42',
+        'https://github.com/owner/test-repository/pull/42',
         'src/index.ts',
         'Please address this.',
       );
@@ -7845,7 +7886,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       await repository.requestChangesWithInlineComment(
-        'https://github.com/HiromiShikata/test-repository/pull/42',
+        'https://github.com/owner/test-repository/pull/42',
         'src/index.ts',
         'Please address this.',
         { line: 17, side: 'RIGHT' },
@@ -8043,6 +8084,113 @@ describe('ApiV3CheerioRestIssueRepository', () => {
           }),
         }),
       );
+    });
+
+    it('returns the created review comment target', async () => {
+      jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ head: { sha: 'abc123' } }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ id: 5 }), {
+            status: 201,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = await (
+        repository as unknown as {
+          createPullRequestReviewComment: (
+            ...args: unknown[]
+          ) => Promise<{ kind: string; id: number } | null>;
+        }
+      ).createPullRequestReviewComment(
+        'https://github.com/HiromiShikata/test-repository/pull/42',
+        'src/index.ts',
+        17,
+        'RIGHT',
+        'Please rename this variable.',
+      );
+
+      expect(result).toEqual({ kind: 'review', id: 5 });
+    });
+
+    it('reads and updates a pull request review body', async () => {
+      const fetchSpy = jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(
+          new Response(JSON.stringify({ body: 'old review body' }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        )
+        .mockResolvedValueOnce(new Response(null, { status: 200 }));
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const contractRepository = repository as unknown as {
+        getPullRequestReviewBody: (
+          prUrl: string,
+          reviewId: number,
+        ) => Promise<string | null>;
+        updatePullRequestReviewBody: (
+          prUrl: string,
+          reviewId: number,
+          body: string,
+        ) => Promise<void>;
+      };
+      await expect(
+        contractRepository.getPullRequestReviewBody(
+          'https://github.com/HiromiShikata/test-repository/pull/42',
+          7,
+        ),
+      ).resolves.toBe('old review body');
+      await contractRepository.updatePullRequestReviewBody(
+        'https://github.com/HiromiShikata/test-repository/pull/42',
+        7,
+        'new review body',
+      );
+
+      expect(fetchSpy).toHaveBeenNthCalledWith(
+        1,
+        'https://api.github.com/repos/owner/test-repository/pulls/42/reviews/7',
+        expect.objectContaining({ method: 'GET' }),
+      );
+      expect(fetchSpy).toHaveBeenNthCalledWith(
+        2,
+        'https://api.github.com/repos/owner/test-repository/pulls/42/reviews/7',
+        expect.objectContaining({
+          method: 'PUT',
+          body: JSON.stringify({ body: 'new review body' }),
+        }),
+      );
+    });
+
+    it('returns null when the requested pull request review is not found', async () => {
+      jest
+        .spyOn(global, 'fetch')
+        .mockResolvedValueOnce(
+          new Response(null, { status: 404, statusText: 'Not Found' }),
+        );
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const result = await (
+        repository as unknown as {
+          getPullRequestReviewBody: (
+            prUrl: string,
+            reviewId: number,
+          ) => Promise<string | null>;
+        }
+      ).getPullRequestReviewBody(
+        'https://github.com/owner/test-repository/pull/42',
+        7,
+      );
+
+      expect(result).toBeNull();
     });
 
     it('should surface the GitHub error message when the comment POST fails', async () => {
