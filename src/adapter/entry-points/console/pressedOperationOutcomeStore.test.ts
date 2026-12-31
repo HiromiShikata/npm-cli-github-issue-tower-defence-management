@@ -75,8 +75,11 @@ describe('pressed operation outcome store', () => {
   });
 
   it.each([
-    { elapsed: 23 * 60 * 60 * 1000 + 59 * 60 * 1000, present: true },
-    { elapsed: 24 * 60 * 60 * 1000 + 1, present: false },
+    {
+      elapsed: 29 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000 + 59 * 60 * 1000,
+      present: true,
+    },
+    { elapsed: 30 * 24 * 60 * 60 * 1000 + 1, present: false },
   ])(
     'retains only unexpired records after $elapsed ms, including restart',
     ({ elapsed, present }) => {
