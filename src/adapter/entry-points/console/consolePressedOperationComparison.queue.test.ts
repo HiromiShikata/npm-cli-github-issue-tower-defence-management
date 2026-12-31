@@ -235,6 +235,176 @@ describe('console pressed operation queue with a comparison', () => {
     });
   });
 
+  it.each([
+    { name: 'the story record is unavailable', unresolvedProject: false },
+    { name: 'the project is unresolved', unresolvedProject: true },
+  ])(
+    'keeps a changed operation with $name and sends the later operation',
+    async ({ unresolvedProject }) => {
+      let replaying = false;
+      const project: Project = {
+        id: 'project',
+        url: 'https://github.com/users/example/projects/1',
+        databaseId: 1,
+        name: 'example',
+        status: { name: 'Status', fieldId: 'status', statuses: [] },
+        nextActionDate: null,
+        nextActionHour: null,
+        story: {
+          name: 'Story',
+          fieldId: 'story',
+          databaseId: 1,
+          stories: [
+            { id: 'story', name: 'Story', color: 'GRAY', description: '' },
+          ],
+          workflowManagementStory: { id: 'story', name: 'Story' },
+        },
+        remainingEstimationMinutes: null,
+        dependedIssueUrlSeparatedByComma: null,
+        completionDate50PercentConfidence: null,
+        agent: null,
+      };
+      const liveProject: Project = {
+        ...project,
+        story:
+          project.story === null
+            ? null
+            : {
+                ...project.story,
+                stories: [
+                  {
+                    id: 'story',
+                    name: 'Story',
+                    color: 'PINK',
+                    description: '',
+                  },
+                ],
+              },
+      };
+      const storyIssue: Issue = {
+        url: issueUrl,
+        nameWithOwner: 'example/repository',
+        number: 42,
+        title: 'Story',
+        body: '',
+        state: 'OPEN',
+        labels: [],
+        assignees: [],
+        org: 'example',
+        repo: 'repository',
+        itemId: 'item-42',
+        isPr: false,
+        isInProgress: false,
+        isClosed: false,
+        createdAt: new Date(resetAt),
+        author: 'example',
+        closingIssueReferenceUrls: [],
+        agent: null,
+        stateReason: null,
+        plainCrossRepoIssueReferenceUrls: [],
+        estimationMinutes: null,
+        completionDate50PercentConfidence: null,
+        status: 'Preparation',
+        story: 'Story',
+        nextActionDate: null,
+        nextActionHour: null,
+        dependedIssueUrls: [],
+      };
+      const issueRepository = mock<IssueRepository>();
+      issueRepository.readCachedIssues.mockImplementation(async () => ({
+        issues: replaying ? [] : [storyIssue],
+        lastFetchedAt: resetAt,
+      }));
+      const comparison = createConsolePressedOperationComparison({
+        resolveIssueRepository: () => issueRepository,
+        resolveProject: async () =>
+          replaying && unresolvedProject ? null : { project },
+        readLiveProject: async () => liveProject,
+        readMaxPreparingIssuesCount: async () => null,
+        log: () => undefined,
+      });
+      const queue = createFileRateLimitWriteQueue(
+        join(directory, 'pressed.json'),
+      );
+      const sent: string[] = [];
+      const pressed = createConsolePressedOperationQueue({
+        queue,
+        now: () => now,
+        log: () => undefined,
+        comparison,
+        dispatch: async (requestPath) => {
+          if (limited) throw rateLimit();
+          sent.push(requestPath);
+          return { statusCode: 200, body: { ok: true } };
+        },
+      });
+      await pressed.run('/api/storycolor', {
+        pjcode: 'example',
+        storyOptionId: 'story',
+        newColor: 'BLUE',
+      });
+      await pressed.run('/api/issuebody', { issueUrl, body: 'later' });
+      replaying = true;
+      release();
+      await pressed.resend();
+      expect({ sent, queued: queue.list().length }).toEqual({
+        sent: ['/api/issuebody'],
+        queued: 1,
+      });
+    },
+  );
+
+  it('records a permanently missing item and sends the later operation when recording fails', async () => {
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueOrPullRequestComments.mockRejectedValue(
+      new Error(
+        `Failed to fetch comments for ${issueUrl}: HTTP 404 Not Found`,
+      ),
+    );
+    issueRepository.createCommentByUrl.mockRejectedValue(
+      new Error('record unavailable'),
+    );
+    const comparison = createConsolePressedOperationComparison({
+      resolveIssueRepository: () => issueRepository,
+      resolveProject: async () => null,
+      readLiveProject: async () => null,
+      readMaxPreparingIssuesCount: async () => null,
+      log: () => undefined,
+    });
+    const queue = createFileRateLimitWriteQueue(
+      join(directory, 'pressed.json'),
+    );
+    const sent: string[] = [];
+    const pressed = createConsolePressedOperationQueue({
+      queue,
+      now: () => now,
+      log: () => undefined,
+      comparison,
+      dispatch: async (requestPath) => {
+        if (limited) throw rateLimit();
+        sent.push(requestPath);
+        return { statusCode: 200, body: { ok: true } };
+      },
+    });
+    await pressed.run('/api/issuecommentbody', {
+      issueUrl,
+      commentId: 1,
+      body: 'new comment',
+      seenCommentBody: 'old comment',
+    });
+    await pressed.run('/api/issuebody', { issueUrl, body: 'later' });
+    release();
+    await pressed.resend();
+    expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+      issueUrl,
+      expect.stringContaining('/api/issuecommentbody'),
+    );
+    expect({ sent, queued: queue.list().length }).toEqual({
+      sent: ['/api/issuebody'],
+      queued: 1,
+    });
+  });
+
   it('does not compare follow-up work of a rewrite that was already sent', async () => {
     const { resend, queue } = create({
       captureSeen: async () => ({ title: 'press' }),
