@@ -4789,7 +4789,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       const result = await repository.getPullRequestChangedFilePaths(
-        'https://github.com/owner/test-repository/pull/42',
+        'https://github.com/HiromiShikata/test-repository/pull/42',
       );
 
       expect(result).toEqual(['src/domain/Foo.ts', 'src/domain/Bar.ts']);
@@ -7827,7 +7827,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       await repository.requestChangesWithInlineComment(
-        'https://github.com/owner/test-repository/pull/42',
+        'https://github.com/HiromiShikata/test-repository/pull/42',
         'src/index.ts',
         'Please address this.',
       );
@@ -7886,7 +7886,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const { repository } = createApiV3CheerioRestIssueRepository();
       await repository.requestChangesWithInlineComment(
-        'https://github.com/owner/test-repository/pull/42',
+        'https://github.com/HiromiShikata/test-repository/pull/42',
         'src/index.ts',
         'Please address this.',
         { line: 17, side: 'RIGHT' },
@@ -8186,7 +8186,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
           ) => Promise<string | null>;
         }
       ).getPullRequestReviewBody(
-        'https://github.com/owner/test-repository/pull/42',
+        'https://github.com/HiromiShikata/test-repository/pull/42',
         7,
       );
 

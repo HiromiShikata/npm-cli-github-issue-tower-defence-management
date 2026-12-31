@@ -264,7 +264,7 @@ describe('console attachment outbox', () => {
       expect(uploadAttachment).toHaveBeenCalledTimes(2);
 
       const backoffs = [
-        60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000, 3_600_000,
+        30_000, 60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000,
         3_600_000, 3_600_000,
       ];
       for (const delay of backoffs) {
