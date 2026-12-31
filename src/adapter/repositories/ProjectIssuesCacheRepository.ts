@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { Issue } from '../../domain/entities/Issue';
 import { FieldOption, Project } from '../../domain/entities/Project';
 import { isStoryUnset } from '../../domain/usecases/storyGate/storyValueClassify';
@@ -5,6 +6,7 @@ import {
   LocalStorageCacheRepository,
   ProjectCacheLockBusyError,
 } from './LocalStorageCacheRepository';
+import { LocalStorageRepository } from './LocalStorageRepository';
 
 export type StoryOptionEntry = {
   name: string;
@@ -199,6 +201,224 @@ type PendingPatchEntry = NonNullable<
   Awaited<ReturnType<LocalStorageCacheRepository['listPendingPatches']>>
 >[number];
 
+const MAX_PENDING_PATCH_READ_ATTEMPTS = 3;
+
+const pendingPatchFileNamesTakenIn = (raw: unknown): ReadonlySet<string> => {
+  if (
+    typeof raw !== 'object' ||
+    raw === null ||
+    !('takenInPendingFileNames' in raw) ||
+    !Array.isArray(raw.takenInPendingFileNames)
+  ) {
+    return new Set();
+  }
+  return new Set(
+    raw.takenInPendingFileNames.filter(
+      (fileName): fileName is string => typeof fileName === 'string',
+    ),
+  );
+};
+
+const pendingPatchesNotTakenIn = (
+  raw: unknown,
+  pendingPatches: readonly PendingPatchEntry[],
+): PendingPatchEntry[] => {
+  const takenInFileNames = pendingPatchFileNamesTakenIn(raw);
+  return pendingPatches.filter(
+    ({ fileName }) => !takenInFileNames.has(fileName),
+  );
+};
+
+const foldPendingPatches = (
+  raw: unknown,
+  pending: readonly PendingPatchEntry[],
+): object | null => {
+  if (typeof raw !== 'object' || raw === null) return null;
+  const rawIssues: unknown = 'issues' in raw ? raw.issues : null;
+  const rawWithoutTakenInPendingFileNames = Object.fromEntries(
+    Object.entries(raw).filter(([key]) => key !== 'takenInPendingFileNames'),
+  );
+  if (!isUnknownArray(rawIssues)) return rawWithoutTakenInPendingFileNames;
+  const issues: unknown[] = [...rawIssues];
+  let storyFieldPatched = false;
+  for (const { payload } of pending) {
+    if (
+      typeof payload !== 'object' ||
+      payload === null ||
+      !('kind' in payload) ||
+      !('itemId' in payload) ||
+      typeof payload.itemId !== 'string'
+    )
+      continue;
+    if (payload.kind === 'removeIssue') {
+      for (let index = issues.length - 1; index >= 0; index -= 1) {
+        const issue = issues[index];
+        if (
+          typeof issue === 'object' &&
+          issue !== null &&
+          'itemId' in issue &&
+          issue.itemId === payload.itemId
+        )
+          issues.splice(index, 1);
+      }
+    } else if (
+      payload.kind === 'replaceIssue' &&
+      'issue' in payload &&
+      typeof payload.issue === 'object' &&
+      payload.issue !== null
+    ) {
+      const issueIndex = issues.findIndex(
+        (candidate) =>
+          typeof candidate === 'object' &&
+          candidate !== null &&
+          'itemId' in candidate &&
+          candidate.itemId === payload.itemId,
+      );
+      if (issueIndex >= 0) {
+        const existingIssue = issues[issueIndex];
+        if (typeof existingIssue === 'object' && existingIssue !== null)
+          issues[issueIndex] = { ...existingIssue, ...payload.issue };
+      } else {
+        issues.push(payload.issue);
+      }
+    } else if (
+      payload.kind === 'issueFields' &&
+      'patch' in payload &&
+      typeof payload.patch === 'object' &&
+      payload.patch !== null
+    ) {
+      const issue = issues.find(
+        (candidate) =>
+          typeof candidate === 'object' &&
+          candidate !== null &&
+          'itemId' in candidate &&
+          candidate.itemId === payload.itemId,
+      );
+      if (issue && typeof issue === 'object')
+        Object.assign(issue, payload.patch);
+      if ('story' in payload.patch) storyFieldPatched = true;
+    }
+  }
+  const rawProject: unknown = 'project' in raw ? raw.project : null;
+  if (pending.length === 0 || !isIssueArray(issues) || !isProject(rawProject))
+    return { ...rawWithoutTakenInPendingFileNames, issues };
+  return {
+    ...rawWithoutTakenInPendingFileNames,
+    issues,
+    storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
+      issues,
+      rawProject.story?.stories ?? [],
+    ),
+    ...(storyFieldPatched
+      ? {
+          storyOptions:
+            rawProject.story?.stories.map((option) => ({
+              name: option.name,
+              description: option.description ?? '',
+            })) ?? [],
+        }
+      : {}),
+  };
+};
+
+const isObjectWithIssues = (
+  value: unknown,
+): value is { issues: unknown } & object =>
+  typeof value === 'object' && value !== null && 'issues' in value;
+
+type PendingReadRequest = 'list' | 'body';
+type PendingReadInbox = {
+  listing: PendingPatchEntry[];
+  body: unknown;
+};
+type PendingReadResult = {
+  body: unknown;
+  pendingPatches: PendingPatchEntry[];
+  patchesToFold: PendingPatchEntry[];
+  pendingFileNames: ReadonlySet<string>;
+};
+
+const pendingReadSequence = function* (
+  inbox: PendingReadInbox,
+  holdsLock: boolean,
+): Generator<PendingReadRequest, PendingReadResult, void> {
+  for (let attempt = 0; attempt < MAX_PENDING_PATCH_READ_ATTEMPTS; attempt++) {
+    yield 'list';
+    const firstListing = inbox.listing;
+
+    yield 'body';
+    const body = inbox.body;
+    const candidates = pendingPatchesNotTakenIn(body, firstListing);
+    if (holdsLock) {
+      return {
+        body,
+        pendingPatches: firstListing,
+        patchesToFold: candidates,
+        pendingFileNames: new Set(firstListing.map(({ fileName }) => fileName)),
+      };
+    }
+    yield 'list';
+    const secondListing = inbox.listing;
+    const secondListingFileNames = new Set(
+      secondListing.map(({ fileName }) => fileName),
+    );
+    if (
+      candidates.every(({ fileName }) => secondListingFileNames.has(fileName))
+    ) {
+      const patchesToFold = pendingPatchesNotTakenIn(body, secondListing);
+      return {
+        body,
+        pendingPatches: secondListing,
+        patchesToFold,
+        pendingFileNames: new Set(
+          secondListing.map(({ fileName }) => fileName),
+        ),
+      };
+    }
+  }
+
+  yield 'body';
+  const finalBody = inbox.body;
+  const pendingPatches = pendingPatchesNotTakenIn(finalBody, inbox.listing);
+  return {
+    body: finalBody,
+    pendingPatches: inbox.listing,
+    patchesToFold: pendingPatches,
+    pendingFileNames: new Set(inbox.listing.map(({ fileName }) => fileName)),
+  };
+};
+
+const readPendingPatches = async (
+  readPending: () => Promise<PendingPatchEntry[] | null>,
+  readBody: () => Promise<unknown>,
+  holdsLock: boolean,
+): Promise<PendingReadResult> => {
+  const inbox: PendingReadInbox = { listing: [], body: null };
+  const sequence = pendingReadSequence(inbox, holdsLock);
+  let step = sequence.next();
+  while (!step.done) {
+    if (step.value === 'list') inbox.listing = (await readPending()) ?? [];
+    else inbox.body = await readBody();
+    step = sequence.next();
+  }
+  return step.value;
+};
+
+const readPendingPatchesSynchronously = (
+  readPending: () => PendingPatchEntry[] | null,
+  readBody: () => unknown,
+): PendingReadResult => {
+  const inbox: PendingReadInbox = { listing: [], body: null };
+  const sequence = pendingReadSequence(inbox, false);
+  let step = sequence.next();
+  while (!step.done) {
+    if (step.value === 'list') inbox.listing = readPending() ?? [];
+    else inbox.body = readBody();
+    step = sequence.next();
+  }
+  return step.value;
+};
+
 export const storedIssueItemIds = (raw: unknown): ReadonlySet<string> => {
   if (typeof raw !== 'object' || raw === null || !('issues' in raw))
     return new Set();
@@ -258,6 +478,51 @@ const isReplaceIssuePayload = (payload: unknown): boolean =>
   'kind' in payload &&
   payload.kind === 'replaceIssue';
 
+const pendingChangesChangeIssues = (
+  rawIssues: unknown,
+  pending: readonly PendingPatchEntry[],
+): boolean => {
+  if (!isUnknownArray(rawIssues)) return false;
+  for (const { payload } of pending) {
+    if (
+      typeof payload !== 'object' ||
+      payload === null ||
+      !('kind' in payload) ||
+      !('itemId' in payload) ||
+      typeof payload.itemId !== 'string'
+    )
+      continue;
+    const issue = rawIssues.find(
+      (candidate) =>
+        typeof candidate === 'object' &&
+        candidate !== null &&
+        'itemId' in candidate &&
+        candidate.itemId === payload.itemId,
+    );
+    if (payload.kind === 'removeIssue') {
+      if (issue !== undefined) return true;
+      continue;
+    }
+    if (
+      payload.kind === 'issueFields' &&
+      issue !== undefined &&
+      typeof issue === 'object' &&
+      issue !== null &&
+      'patch' in payload &&
+      typeof payload.patch === 'object' &&
+      payload.patch !== null &&
+      Object.entries(payload.patch).some(
+        ([fieldName, fieldValue]) =>
+          JSON.stringify(
+            Object.entries(issue).find(([name]) => name === fieldName)?.[1],
+          ) !== JSON.stringify(fieldValue),
+      )
+    )
+      return true;
+  }
+  return false;
+};
+
 export class ProjectIssuesCacheRepository {
   constructor(
     private readonly localStorageCacheRepository: ProjectIssuesCacheDependencies,
@@ -268,133 +533,52 @@ export class ProjectIssuesCacheRepository {
   private createSession = (
     projectId: Project['id'],
     appendedPatch?: PendingPatchEntry,
+    holdsLock = false,
   ): ProjectIssuesCacheSession => {
     const key = this.cacheKey(projectId);
     const pendingFileNames = new Set<string>();
     let pendingPatches: readonly PendingPatchEntry[] = [];
     let lastReadPendingChangesStoredItem = false;
-    const foldPendingPatches = (
-      raw: unknown,
-      pending: readonly PendingPatchEntry[],
-    ): object | null => {
-      const rawIssues: unknown =
-        typeof raw === 'object' && raw !== null && 'issues' in raw
-          ? raw.issues
-          : null;
-      if (typeof raw !== 'object' || raw === null || !isUnknownArray(rawIssues))
-        return typeof raw === 'object' && raw !== null ? raw : null;
-      const issues: unknown[] = [...rawIssues];
-      let storyFieldPatched = false;
-      for (const { payload } of pending) {
-        if (
-          typeof payload !== 'object' ||
-          payload === null ||
-          !('kind' in payload) ||
-          !('itemId' in payload) ||
-          typeof payload.itemId !== 'string'
-        )
-          continue;
-        if (payload.kind === 'removeIssue') {
-          for (let index = issues.length - 1; index >= 0; index -= 1) {
-            const issue = issues[index];
-            if (
-              typeof issue === 'object' &&
-              issue !== null &&
-              'itemId' in issue &&
-              issue.itemId === payload.itemId
-            )
-              issues.splice(index, 1);
-          }
-        } else if (
-          payload.kind === 'replaceIssue' &&
-          'issue' in payload &&
-          typeof payload.issue === 'object' &&
-          payload.issue !== null
-        ) {
-          const issueIndex = issues.findIndex(
-            (candidate) =>
-              typeof candidate === 'object' &&
-              candidate !== null &&
-              'itemId' in candidate &&
-              candidate.itemId === payload.itemId,
-          );
-          if (issueIndex >= 0) {
-            const existingIssue = issues[issueIndex];
-            if (typeof existingIssue === 'object' && existingIssue !== null)
-              issues[issueIndex] = { ...existingIssue, ...payload.issue };
-          } else {
-            issues.push(payload.issue);
-          }
-        } else if (
-          payload.kind === 'issueFields' &&
-          'patch' in payload &&
-          typeof payload.patch === 'object' &&
-          payload.patch !== null
-        ) {
-          const issue = issues.find(
-            (candidate) =>
-              typeof candidate === 'object' &&
-              candidate !== null &&
-              'itemId' in candidate &&
-              candidate.itemId === payload.itemId,
-          );
-          if (issue && typeof issue === 'object')
-            Object.assign(issue, payload.patch);
-          if ('story' in payload.patch) storyFieldPatched = true;
-        }
-      }
-      const rawProject: unknown = 'project' in raw ? raw.project : null;
-      if (
-        pending.length === 0 ||
-        !isIssueArray(issues) ||
-        !isProject(rawProject)
-      )
-        return { ...raw, issues };
-      return {
-        ...raw,
-        issues,
-        storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-          issues,
-          rawProject.story?.stories ?? [],
-        ),
-        ...(storyFieldPatched
-          ? {
-              storyOptions:
-                rawProject.story?.stories.map((option) => ({
-                  name: option.name,
-                  description: option.description ?? '',
-                })) ?? [],
-            }
-          : {}),
-      };
-    };
     const readRawWithStoredItemIds = async (): Promise<{
       raw: object | null;
       storedItemIds: ReadonlySet<string>;
       pendingFileNames: ReadonlySet<string>;
     }> => {
-      const stored = await this.localStorageCacheRepository.getSingle(key);
-      const listed =
-        (await this.localStorageCacheRepository.listPendingPatches(key)) ?? [];
-      const pending =
-        appendedPatch === undefined ||
-        listed.some(({ fileName }) => fileName === appendedPatch.fileName)
-          ? listed
-          : [...listed, appendedPatch];
-      pendingPatches = pending;
-      for (const { fileName } of pending) pendingFileNames.add(fileName);
-      const storedItemIds = storedIssueItemIds(stored);
-      lastReadPendingChangesStoredItem = pending.some(({ payload }) => {
-        const itemId = pendingPatchItemId(payload);
-        return (
-          itemId !== null &&
-          (storedItemIds.has(itemId) || isReplaceIssuePayload(payload))
-        );
-      });
+      const settled = await readPendingPatches(
+        () => this.localStorageCacheRepository.listPendingPatches(key),
+        () => this.localStorageCacheRepository.getSingle(key),
+        holdsLock,
+      );
+      pendingPatches =
+        appendedPatch !== undefined &&
+        !settled.pendingPatches.some(
+          ({ fileName }) => fileName === appendedPatch.fileName,
+        )
+          ? [...settled.pendingPatches, appendedPatch]
+          : settled.pendingPatches;
+      const allPendingFileNames = new Set(
+        pendingPatches.map(({ fileName }) => fileName),
+      );
+      const pendingChangesToFold = pendingPatchesNotTakenIn(
+        settled.body,
+        pendingPatches,
+      );
+      for (const fileName of allPendingFileNames)
+        pendingFileNames.add(fileName);
+      const storedItemIds = storedIssueItemIds(settled.body);
+      lastReadPendingChangesStoredItem = pendingChangesToFold.some(
+        ({ payload }) => {
+          const itemId = pendingPatchItemId(payload);
+          return (
+            itemId !== null &&
+            (storedItemIds.has(itemId) || isReplaceIssuePayload(payload))
+          );
+        },
+      );
       return {
-        raw: foldPendingPatches(stored, pending),
+        raw: foldPendingPatches(settled.body, pendingChangesToFold),
         storedItemIds,
-        pendingFileNames: new Set(pending.map(({ fileName }) => fileName)),
+        pendingFileNames: allPendingFileNames,
       };
     };
     const readRaw = async (): Promise<object | null> =>
@@ -431,7 +615,25 @@ export class ProjectIssuesCacheRepository {
       };
     };
     const writeRaw = async (raw: object): Promise<void> => {
-      await this.localStorageCacheRepository.setSingle(key, raw);
+      const rawWithoutTakenInPendingFileNames = Object.fromEntries(
+        Object.entries(raw).filter(
+          ([propertyName]) => propertyName !== 'takenInPendingFileNames',
+        ),
+      );
+      const pendingChangesChangeBody = pendingChangesChangeIssues(
+        'issues' in rawWithoutTakenInPendingFileNames
+          ? rawWithoutTakenInPendingFileNames.issues
+          : null,
+        pendingPatches,
+      );
+      const body =
+        pendingFileNames.size === 0 || !pendingChangesChangeBody
+          ? rawWithoutTakenInPendingFileNames
+          : {
+              ...rawWithoutTakenInPendingFileNames,
+              takenInPendingFileNames: [...pendingFileNames],
+            };
+      await this.localStorageCacheRepository.setSingle(key, body);
       await this.localStorageCacheRepository.removePendingPatches(key, [
         ...pendingFileNames,
       ]);
@@ -510,7 +712,7 @@ export class ProjectIssuesCacheRepository {
     fn: (session: ProjectIssuesCacheSession) => Promise<T>,
   ): Promise<T> =>
     this.localStorageCacheRepository.withLock(this.cacheKey(projectId), () =>
-      fn(this.createSession(projectId)),
+      fn(this.createSession(projectId, undefined, true)),
     );
 
   withoutLock = <T>(
@@ -619,7 +821,7 @@ export class ProjectIssuesCacheRepository {
               payload,
             );
           await this.foldPending(
-            this.createSession(projectId, { fileName, payload }),
+            this.createSession(projectId, { fileName, payload }, true),
           );
         },
         undefined,
@@ -681,3 +883,19 @@ export class ProjectIssuesCacheRepository {
     return null;
   };
 }
+
+export const readProjectCacheWithPendingPatches = (
+  cacheDirectoryPath: string,
+  readBody: () => unknown,
+): unknown => {
+  const cache = new LocalStorageCacheRepository(
+    new LocalStorageRepository(),
+    path.dirname(cacheDirectoryPath),
+  );
+  const settled = readPendingPatchesSynchronously(
+    () => cache.listPendingPatchesSync(path.basename(cacheDirectoryPath)),
+    readBody,
+  );
+  if (!isObjectWithIssues(settled.body)) return settled.body;
+  return foldPendingPatches(settled.body, settled.patchesToFold);
+};

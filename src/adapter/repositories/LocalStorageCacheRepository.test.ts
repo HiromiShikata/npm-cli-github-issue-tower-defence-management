@@ -363,6 +363,19 @@ describe('LocalStorageCacheRepository', () => {
       ]);
     });
 
+    test('lists pending files synchronously in the same order as the async listing', async () => {
+      const { pendingRepository, files } = buildPendingRepository();
+      const directory = './tmp/cache/key.pending';
+      files.set(`${directory}/000000000002.json`, '{"order":2}');
+      files.set(`${directory}/000000000001.json`, '{"order":1}');
+      files.set(`${directory}/000000000003.json.tmp`, '{"order":3}');
+
+      expect(pendingRepository.listPendingPatchesSync('key')).toEqual([
+        { fileName: '000000000001.json', payload: { order: 1 } },
+        { fileName: '000000000002.json', payload: { order: 2 } },
+      ]);
+    });
+
     test('logs and retains a corrupt pending file without returning it', async () => {
       const { pendingRepository, files } = buildPendingRepository();
       const error = jest.spyOn(console, 'error').mockImplementation();
