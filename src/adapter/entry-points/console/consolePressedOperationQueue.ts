@@ -337,6 +337,8 @@ export const createConsolePressedOperationQueue = (params: {
           entry.args[0] = operation;
           params.queue.update(entry);
           recordOutcome(entry, 'failed');
+          if (operation.attemptedWrites.length === 0)
+            params.queue.remove(entry.id);
           inFlight.delete(entry.id);
           return failedResponse();
         }
@@ -469,6 +471,8 @@ export const createConsolePressedOperationQueue = (params: {
           entry.args[0] = operation;
           params.queue.update(entry);
           recordOutcome(entry, 'failed');
+          if (operation.attemptedWrites.length === 0)
+            params.queue.remove(entry.id);
         }
       }
       const queue: RateLimitWriteQueue = {
