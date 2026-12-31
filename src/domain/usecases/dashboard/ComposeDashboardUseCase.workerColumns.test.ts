@@ -49,7 +49,7 @@ const mainStatus: WorkerColumnsMachineStatus = {
   cycleMinutes: null,
   diskWaitProcessCount: null,
   swapUsedPercent: null,
-  hostname: '202603.example.test',
+  hostname: '202601.example.test',
   configuredName: 'main',
   capturedAtMs: composedAtMs,
   runqueue: {
@@ -71,7 +71,7 @@ const remoteMachine: WorkerColumnsRemoteMachine = {
   load: [680, 742, 660],
   diskWaitProcessCount: null,
   swapUsedPercent: null,
-  hostname: '202610.example.test',
+  hostname: '202602.example.test',
   capturedAtMs: composedAtMs,
   runqueue: {
     epochSeconds: composedAtMs / 1000,
@@ -116,8 +116,8 @@ describe('dashboard worker columns', () => {
       formatMachineStatusLines(mainStatus, [remoteMachine], composedAtMs),
     ).toEqual([
       '09:00   M  D  S  LA        rn ra io wk  tl',
-      '🔴2603 64 88 91 199 191 205 0 14 43 65  5K',
-      '🟡2610 55 83  - 680 742 660 0 53 30 47 10K',
+      '🔴2601 64 88 91 199 191 205 0 14 43 65  5K',
+      '🟡2602 55 83  - 680 742 660 0 53 30 47 10K',
     ]);
   });
 
@@ -125,12 +125,12 @@ describe('dashboard worker columns', () => {
     {
       name: 'fresh stale remote',
       capturedAtMs: composedAtMs - 3 * 60000,
-      expected: ' 32610 55 83  - 680 742 660 0 53 30 47 10K',
+      expected: ' 32602 55 83  - 680 742 660 0 53 30 47 10K',
     },
     {
       name: 'stale remote after eleven minutes',
       capturedAtMs: composedAtMs - 11 * 60000,
-      expected: '🔴2610  ?  ?  -   ?   ?   ? ?  ?  ?  ?   ?',
+      expected: '🔴2602  ?  ?  -   ?   ?   ? ?  ?  ?  ?   ?',
     },
   ])('renders $name', ({ capturedAtMs, expected }) => {
     expect(
