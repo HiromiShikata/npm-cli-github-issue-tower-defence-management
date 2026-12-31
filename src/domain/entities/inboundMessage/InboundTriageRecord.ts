@@ -7,6 +7,7 @@ export type InboundTriageRecord = {
   issueCreatedByTriage?: true;
   message: InboundMessage;
   writtenByPerson?: boolean;
+  triageCategoryBeforeWorkNeed?: 'ignore' | 'record';
 };
 export type InboundWakeReason =
   'actionOnExistingTask' | 'threadMatchedWoken' | 'ownerReplyTaskRouted';
