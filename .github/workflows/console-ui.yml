@@ -60,7 +60,7 @@ jobs:
           path: src/adapter/entry-points/console/ui/storybook-static
 
   console-ui-e2e:
-    name: "console-ui-e2e (${{ matrix.shard }})"
+    name: 'console-ui-e2e (${{ matrix.shard }})'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     strategy:
