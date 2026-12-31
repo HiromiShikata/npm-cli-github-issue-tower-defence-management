@@ -6,6 +6,7 @@ import {
   utimesSync,
   writeFileSync,
 } from 'fs';
+import * as fsPromises from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -311,6 +312,74 @@ describe('FileSystemWorkerToolCallRepository', () => {
       await expect(
         repository(missingDirectory).countByHostname(nowMs),
       ).rejects.toThrow();
+    });
+  });
+
+  it('retains a future tool result for a later measurement', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      const logPath = join(directory, 'worker.log');
+      writeFileSync(
+        logPath,
+        'aw phase log-opened run host\n' +
+          logLine(new Date(nowMs + 1).toISOString()) +
+          '\n',
+      );
+      const workerRepository = repository(directory);
+
+      await expect(workerRepository.countByHostname(nowMs)).resolves.toEqual(
+        new Map(),
+      );
+      await expect(
+        workerRepository.countByHostname(nowMs + 2),
+      ).resolves.toEqual(new Map([['host', 1]]));
+    });
+  });
+
+  it('skips a log moved away after directory listing', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      const logPath = join(directory, 'worker.log');
+      writeFileSync(
+        logPath,
+        'aw phase log-opened run host\n' +
+          logLine('2026-12-30T11:30:00.000Z') +
+          '\n',
+      );
+      const originalStat = fsPromises.stat;
+      jest
+        .spyOn(fsPromises, 'stat')
+        .mockImplementation(async (filePath) => {
+        if (String(filePath) === logPath) {
+          await fsPromises.rename(logPath, join(directory, 'moved.log'));
+        }
+        return originalStat(filePath);
+        });
+
+      await expect(repository(directory).countByHostname(nowMs)).resolves.toEqual(
+        new Map(),
+      );
+    });
+  });
+
+  it('uses persisted windowed counts when the state lock times out', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      writeFileSync(
+        join(directory, 'worker.log'),
+        'aw phase log-opened run host\n' +
+          logLine('2026-12-30T11:30:00.000Z') +
+          '\n',
+      );
+      await expect(repository(directory).countByHostname(nowMs)).resolves.toEqual(
+        new Map([['host', 1]]),
+      );
+      writeFileSync(join(directory, 'state.json.lock'), 'locked');
+
+      await expect(
+        new FileSystemWorkerToolCallRepository({
+          logDirectory: directory,
+          stateFilePath: join(directory, 'state.json'),
+          lockTimeoutMs: 1,
+        }).countByHostname(nowMs),
+      ).resolves.toEqual(new Map([['host', 1]]));
     });
   });
 });

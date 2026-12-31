@@ -289,4 +289,40 @@ describe('ProcHostMetricsRepository', () => {
     expect(await repository.readCpuUsedPercent()).toBe(70);
     expect(sampleIndex).toBe(1);
   });
+
+  it('reads worker user usec and logical CPU count from injected sources', () => {
+    const cgroupPath = path.join(procDirectory, 'cpu.stat');
+    fs.writeFileSync(cgroupPath, 'usage_usec 8\nuser_usec 123456\n');
+    const repository = new ProcHostMetricsRepository(
+      procDirectory,
+      async () => {},
+      () => ({ blocks: 1, bfree: 1, bavail: 1 }),
+      '/',
+      path.join(procDirectory, 'runqueue.state'),
+      () => '202601.example',
+      cgroupPath,
+      () => 16,
+    );
+
+    expect(repository.readWorkerCpuUserUsec()).toBe(123456);
+    expect(repository.readLogicalCpuCount()).toBe(16);
+  });
+
+  it('returns null when the worker cgroup cpu.stat or user_usec line is unavailable', () => {
+    const cgroupPath = path.join(procDirectory, 'cpu.stat');
+    const repository = new ProcHostMetricsRepository(
+      procDirectory,
+      async () => {},
+      () => ({ blocks: 1, bfree: 1, bavail: 1 }),
+      '/',
+      path.join(procDirectory, 'runqueue.state'),
+      () => '202601.example',
+      cgroupPath,
+      () => 4,
+    );
+
+    expect(repository.readWorkerCpuUserUsec()).toBeNull();
+    fs.writeFileSync(cgroupPath, 'usage_usec 8\n');
+    expect(repository.readWorkerCpuUserUsec()).toBeNull();
+  });
 });

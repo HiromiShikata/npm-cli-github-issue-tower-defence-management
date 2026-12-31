@@ -110,6 +110,55 @@ describe('writeMachineStatus', () => {
     expect(written).toEqual(expected);
   });
 
+  it('writes worker CPU and tool call metrics using the supplied log directory', async () => {
+    const { repository } = buildHostMetricsRepository(procDirectory);
+    const workerLogDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'machine-worker-logs-'),
+    );
+    fs.writeFileSync(
+      path.join(workerLogDirectory, 'worker.log'),
+      'aw phase log-opened run 202601.example\n' +
+        JSON.stringify({
+          written_at: '2026-12-30T11:30:00.000Z',
+          tool_result: true,
+        }) +
+        '\n',
+    );
+    Object.assign(repository, {
+      readHostname: jest.fn(() => '202601.example'),
+      readWorkerCpuUserUsec: jest
+        .fn()
+        .mockReturnValueOnce(1000)
+        .mockReturnValueOnce(3000),
+      readLogicalCpuCount: jest.fn(() => 2),
+    });
+
+    await writeMachineStatus({
+      dashboardDataDir: dir,
+      allIssuesCacheDir: null,
+      hostMetricsRepository: repository,
+      workerLogDirectory,
+      now: new Date('2026-12-30T11:30:00.000Z'),
+    });
+    await writeMachineStatus({
+      dashboardDataDir: dir,
+      allIssuesCacheDir: null,
+      hostMetricsRepository: repository,
+      workerLogDirectory,
+      now: new Date('2026-12-30T11:30:10.000Z'),
+    });
+
+    expect(readJson(path.join(dir, 'machine-status.json'))).toMatchObject({
+      workerCpuPct: 0.01,
+      workerToolCallCount: 1,
+      workerCpuSample: {
+        userUsec: 3000,
+        capturedAtMs: Date.parse('2026-12-30T11:30:10.000Z'),
+        logicalCpuCount: 2,
+      },
+    });
+  });
+
   it('writes the configured local host name', async () => {
     const { repository } = buildHostMetricsRepository(procDirectory);
 
