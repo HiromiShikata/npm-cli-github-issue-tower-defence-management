@@ -697,6 +697,126 @@ describe('webServer HTTPS startup certificate renewal', () => {
     }
   });
 
+  it('keeps the HTTPS listener after overlapping renewals start it', async () => {
+    jest.useFakeTimers();
+    const tmpDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-https-overlap-startup-'),
+    );
+    const firstRenewedCertificate = createCertificate(tmpDir, 'first-renewed');
+    const finalRenewedCertificate = createCertificate(tmpDir, 'final-renewed');
+    const acmeDataDirectory = path.join(tmpDir, 'acme');
+    let acquisitionCallCount = 0;
+    const pendingAcquisitions: Array<() => void> = [];
+    const acquisitionStarted: Array<Promise<void>> = [];
+    const acquisitionStartResolvers: Array<() => void> = [];
+    const runLegoCommand = jest.fn(
+      async (args: string[]): Promise<LegoResult> => {
+        if (args.includes('chown')) return { exitCode: 0, output: '' };
+        acquisitionCallCount += 1;
+        const acquisitionNumber = acquisitionCallCount;
+        acquisitionStartResolvers[acquisitionNumber - 1]?.();
+        if (acquisitionNumber === 1) return { exitCode: 1, output: '' };
+        await new Promise<void>((resolve) => {
+          pendingAcquisitions[acquisitionNumber - 2] = resolve;
+        });
+        writeCertificateFiles(
+          acmeDataDirectory,
+          acquisitionNumber === 4
+            ? finalRenewedCertificate
+            : firstRenewedCertificate,
+        );
+        return { exitCode: 0, output: '' };
+      },
+    );
+    for (
+      let acquisitionNumber = 1;
+      acquisitionNumber <= 4;
+      acquisitionNumber += 1
+    ) {
+      acquisitionStarted.push(
+        new Promise<void>((resolve) => {
+          acquisitionStartResolvers[acquisitionNumber - 1] = resolve;
+        }),
+      );
+    }
+    const port = await reservePort();
+    const httpsPort = await reservePort();
+    const serverPromise = startWebServer(
+      startOptions(acmeDataDirectory, port, httpsPort, runLegoCommand),
+    );
+    let server: http.Server | undefined;
+    try {
+      server = await serverPromise;
+      await expectHttpsToFail(httpsPort, firstRenewedCertificate);
+
+      await jest.advanceTimersByTimeAsync(CERTIFICATE_RENEWAL_INTERVAL_MS);
+      await acquisitionStarted[1];
+      await jest.advanceTimersByTimeAsync(CERTIFICATE_RENEWAL_INTERVAL_MS);
+      expect(acquisitionCallCount).toBe(3);
+      await acquisitionStarted[2];
+
+      pendingAcquisitions[1]?.();
+      await acquisitionStarted[2];
+      const firstListenerSocket = await connectHttps(
+        httpsPort,
+        firstRenewedCertificate,
+      );
+      expect(firstListenerSocket.getPeerCertificate().fingerprint256).toBe(
+        certificateFingerprint(firstRenewedCertificate),
+      );
+      firstListenerSocket.destroy();
+
+      pendingAcquisitions[0]?.();
+      await Promise.all(
+        runLegoCommand.mock.results.map(({ value }) =>
+          Promise.resolve(value).then(() => undefined),
+        ),
+      );
+      const retainedListenerSocket = await connectHttps(
+        httpsPort,
+        firstRenewedCertificate,
+      );
+      expect(retainedListenerSocket.getPeerCertificate().fingerprint256).toBe(
+        certificateFingerprint(firstRenewedCertificate),
+      );
+      retainedListenerSocket.destroy();
+
+      await jest.advanceTimersByTimeAsync(CERTIFICATE_RENEWAL_INTERVAL_MS);
+      await acquisitionStarted[3];
+      pendingAcquisitions[2]?.();
+      await Promise.all(
+        runLegoCommand.mock.results.map(({ value }) =>
+          Promise.resolve(value).then(() => undefined),
+        ),
+      );
+      const finalListenerSocket = await connectHttps(
+        httpsPort,
+        finalRenewedCertificate,
+      );
+      expect(finalListenerSocket.getPeerCertificate().fingerprint256).toBe(
+        certificateFingerprint(finalRenewedCertificate),
+      );
+      finalListenerSocket.destroy();
+    } finally {
+      for (const resolveAcquisition of pendingAcquisitions)
+        resolveAcquisition();
+      await Promise.all(
+        runLegoCommand.mock.results.map(({ value }) =>
+          Promise.resolve(value).catch(() => undefined),
+        ),
+      );
+      server ??= await serverPromise.catch(() => undefined);
+      if (server !== undefined) {
+        await stopWebServer(server).catch(() => undefined);
+        await expectHttpsToFail(httpsPort, finalRenewedCertificate).catch(
+          () => undefined,
+        );
+      }
+      jest.useRealTimers();
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('keeps HTTP available when the startup HTTPS listen fails', async () => {
     const tmpDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-https-listen-failure-'),
