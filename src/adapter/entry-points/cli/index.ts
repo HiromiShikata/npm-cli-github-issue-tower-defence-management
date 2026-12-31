@@ -1588,6 +1588,10 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   const startupTime = new Date();
   const reportReplacementRecordError = (message: string): void =>
     console.error(`consoleAccessTokenReplacementRecord: ${message}`);
+  const isPreviousConsoleAccessTokenClampWarning = (warning: string): boolean =>
+    warning.startsWith(
+      'previousConsoleAccessTokenExpiresAt is more than 7 days ahead of startup and was shortened',
+    );
 
   const previousResolution = resolvePreviousConsoleAccessToken({
     currentToken: accessToken,
@@ -1596,7 +1600,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     now: startupTime,
   });
   if (previousResolution.warning !== null) {
-    if (previousResolution.previous !== null) {
+    if (isPreviousConsoleAccessTokenClampWarning(previousResolution.warning)) {
       reportPreviousConsoleAccessTokenWarnings({
         warnings: [previousResolution.warning],
         reportError: console.error,
@@ -1614,7 +1618,14 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   });
   for (const warning of previousListResolution.warnings) {
     if (warning === previousResolution.warning) continue;
-    console.warn(warning);
+    if (isPreviousConsoleAccessTokenClampWarning(warning)) {
+      reportPreviousConsoleAccessTokenWarnings({
+        warnings: [warning],
+        reportError: console.error,
+      });
+    } else {
+      console.warn(warning);
+    }
   }
 
   let port = DEFAULT_WEB_PORT;

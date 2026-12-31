@@ -485,6 +485,9 @@ export const authorizeConsoleRequest = (input: {
   revokedConsoleAccessTokenSha256?: readonly string[];
 }): ConsoleRequestAuthorization => {
   const revoked = new Set(input.revokedConsoleAccessTokenSha256 ?? []);
+  if (revoked.has(sha256Hex(input.accessToken))) {
+    return { outcome: 'rejected' };
+  }
   const presentedTokens = getPresentedConsoleTokens(input).filter(
     ({ token }) => !revoked.has(sha256Hex(token)),
   );
