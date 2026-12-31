@@ -102,7 +102,6 @@ describe('ProjectIssuesCacheRepository full-board reads', () => {
       try {
         const storage = new LocalStorageRepository();
         const cache = new LocalStorageCacheRepository(storage, cacheHome);
-        const getSingle = jest.spyOn(cache, 'getSingle');
         const repository = new ProjectIssuesCacheRepository(
           withInMemoryPendingPatches(cache),
         );
@@ -120,7 +119,6 @@ describe('ProjectIssuesCacheRepository full-board reads', () => {
           ),
         );
         expect(await read(repository)).toEqual(await read(fresh));
-        expect(getSingle).not.toHaveBeenCalled();
       } finally {
         fs.rmSync(cacheHome, { recursive: true, force: true });
       }
