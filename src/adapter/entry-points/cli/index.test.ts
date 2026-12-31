@@ -5328,7 +5328,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         }),
       },
       {
-        name: 'warns and clamps a previous token that expires more than 7 days ahead',
+        name: 'logs an error and clamps a previous token that expires more than 7 days ahead',
         expiresAt: (): string =>
           new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString(),
         expectedWarning:
@@ -5345,8 +5345,8 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           .useFakeTimers()
           .setSystemTime(new Date('2026-11-29T00:00:00.000Z'));
         const previousExpiresAt = expiresAt();
-        const consoleWarnSpy = jest
-          .spyOn(console, 'warn')
+        const consoleErrorSpy = jest
+          .spyOn(console, 'error')
           .mockImplementation(() => {});
 
         try {
@@ -5367,17 +5367,17 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             'acme',
           ]);
 
-          expect(consoleWarnSpy).toHaveBeenCalledTimes(
+          expect(consoleErrorSpy).toHaveBeenCalledTimes(
             expectedWarning === null ? 0 : 1,
           );
           if (expectedWarning !== null) {
-            expect(consoleWarnSpy).toHaveBeenCalledWith(expectedWarning);
+            expect(consoleErrorSpy).toHaveBeenCalledWith(expectedWarning);
           }
           expect(
             mockStartWebServer.mock.calls[0]?.[0].previousAccessToken,
           ).toEqual(expectedPreviousAccessToken(previousExpiresAt));
         } finally {
-          consoleWarnSpy.mockRestore();
+          consoleErrorSpy.mockRestore();
           jest.useRealTimers();
         }
       },
