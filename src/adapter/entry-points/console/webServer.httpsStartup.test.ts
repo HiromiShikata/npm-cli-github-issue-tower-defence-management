@@ -669,8 +669,7 @@ describe('webServer HTTPS startup certificate renewal', () => {
         certificateFingerprint(initialCertificate),
       );
       initialSocket.destroy();
-      jest.advanceTimersByTime(CERTIFICATE_RENEWAL_INTERVAL_MS);
-      await jest.runOnlyPendingTimersAsync();
+      await jest.advanceTimersByTimeAsync(CERTIFICATE_RENEWAL_INTERVAL_MS);
       expect(acquisitionCallCount).toBe(2);
       await secondAcquisitionFinished;
       const socket = await connectHttps(httpsPort, renewedCertificate);
