@@ -9,21 +9,32 @@ export type ConsoleWebPushFingerprintReader = {
   ) => { kind: string; body?: unknown };
 };
 
+export type ConsoleWebPushFingerprints = {
+  ownerActed: string;
+  other: string;
+};
+
+const IGNORED_KEYS: ReadonlySet<string> = new Set(['generatedAt', 'createdAt']);
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
-const sortKeysDeep = (value: unknown): unknown => {
-  if (Array.isArray(value)) return value.map(sortKeysDeep);
+const canonicalJson = (value: unknown): string =>
+  JSON.stringify(canonicalize(value));
+
+const canonicalize = (value: unknown): unknown => {
+  if (Array.isArray(value)) return value.map(canonicalize);
   if (isRecord(value))
     return Object.fromEntries(
       Object.keys(value)
+        .filter((key) => !IGNORED_KEYS.has(key))
         .sort()
-        .map((key) => [key, sortKeysDeep(value[key])]),
+        .map((key) => [key, canonicalize(value[key])]),
     );
   return value;
 };
 
-const ownerActedTabsOf = (result: {
+const tabsOf = (result: {
   kind: string;
   body?: unknown;
 }): Array<[string, unknown]> => {
@@ -31,23 +42,30 @@ const ownerActedTabsOf = (result: {
   const tabs = result.body.tabs;
   if (!isRecord(tabs)) return [];
   return Object.keys(tabs)
-    .filter(isConsoleOwnerActedOnTab)
     .sort()
     .map((tabName): [string, unknown] => [tabName, tabs[tabName]]);
 };
 
-export const readConsoleWebPushOwnerActedFingerprint = (input: {
+export const readConsoleWebPushFingerprints = (input: {
   reader: ConsoleWebPushFingerprintReader;
   dataDirectory: string;
   projectCodes: readonly string[];
-}): string => {
-  const hash = createHash('sha256');
+}): ConsoleWebPushFingerprints => {
+  const ownerActedHash = createHash('sha256');
+  const otherHash = createHash('sha256');
   for (const projectCode of input.projectCodes) {
-    const ownerActedTabs = ownerActedTabsOf(
+    for (const [tabName, tab] of tabsOf(
       input.reader.readLists(input.dataDirectory, projectCode, null),
-    );
-    hash.update(JSON.stringify(sortKeysDeep({ projectCode, ownerActedTabs })));
-    hash.update('\n');
+    )) {
+      const hash = isConsoleOwnerActedOnTab(tabName)
+        ? ownerActedHash
+        : otherHash;
+      hash.update(canonicalJson({ projectCode, tabName, tab }));
+      hash.update('\n');
+    }
   }
-  return hash.digest('hex');
+  return {
+    ownerActed: ownerActedHash.digest('hex'),
+    other: otherHash.digest('hex'),
+  };
 };

@@ -5,7 +5,7 @@ import {
   handleConsoleWebPushSubscriptionRequest,
   readConsoleWebPushSubscriptionBody,
 } from './consoleWebPushSubscriptionRequest';
-import { readConsoleWebPushOwnerActedFingerprint } from './consoleWebPushFingerprint';
+import { readConsoleWebPushFingerprints } from './consoleWebPushFingerprint';
 import type {
   ConsoleWebPushSubscriptionRecord,
   ConsoleWebPushSubscriptionStore,
@@ -91,7 +91,8 @@ describe('handleConsoleWebPushSubscriptionRequest', () => {
     const records = Array.from({ length: 100 }, (_, index) => ({
       endpoint: `https://fcm.googleapis.com/fcm/send/stored-${index}`,
       keys: subscriptionKeys,
-      lastSentFingerprint: 'fingerprint-1',
+      lastSentOwnerActedFingerprint: 'owner-1',
+      lastSentOtherFingerprint: 'other-1',
       lastSentAt: null,
     }));
     const { input, statuses, store } = requestInput(
@@ -114,13 +115,15 @@ describe('handleConsoleWebPushSubscriptionRequest', () => {
       {
         endpoint,
         keys: subscriptionKeys,
-        lastSentFingerprint: 'fingerprint-1',
+        lastSentOwnerActedFingerprint: 'owner-1',
+        lastSentOtherFingerprint: 'other-1',
         lastSentAt: null,
       },
       ...Array.from({ length: 99 }, (_, index) => ({
         endpoint: `https://fcm.googleapis.com/fcm/send/stored-${index + 1}`,
         keys: subscriptionKeys,
-        lastSentFingerprint: 'fingerprint-1',
+        lastSentOwnerActedFingerprint: 'owner-1',
+        lastSentOtherFingerprint: 'other-1',
         lastSentAt: null,
       })),
     ];
@@ -135,7 +138,7 @@ describe('handleConsoleWebPushSubscriptionRequest', () => {
     expect(store.save).toHaveBeenCalledTimes(1);
   });
 
-  it('stores a new subscription with the owner-acted fingerprint of the current content, so it is not pushed at once', async () => {
+  it('stores a new subscription with the current fingerprints, so it is not pushed at once', async () => {
     const readLists = jest.fn(() => ({
       kind: 'ok',
       body: {
@@ -165,11 +168,17 @@ describe('handleConsoleWebPushSubscriptionRequest', () => {
     expect(store.save).toHaveBeenCalledWith({
       endpoint: 'https://fcm.googleapis.com/fcm/send/new',
       keys: subscriptionKeys,
-      lastSentFingerprint: readConsoleWebPushOwnerActedFingerprint({
-        reader: { readLists },
-        dataDirectory: '/data',
-        projectCodes: ['project'],
-      }),
+      ...(() => {
+        const fingerprints = readConsoleWebPushFingerprints({
+          reader: { readLists },
+          dataDirectory: '/data',
+          projectCodes: ['project'],
+        });
+        return {
+          lastSentOwnerActedFingerprint: fingerprints.ownerActed,
+          lastSentOtherFingerprint: fingerprints.other,
+        };
+      })(),
       lastSentAt: null,
     });
   });

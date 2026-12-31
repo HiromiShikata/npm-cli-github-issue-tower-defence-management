@@ -25,13 +25,15 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
     await store.save({
       endpoint: 'https://fcm.googleapis.com/fcm/send/one',
       keys: { p256dh: 'first', auth: 'first' },
-      lastSentFingerprint: 'fingerprint-1',
+      lastSentOwnerActedFingerprint: 'owner-1',
+      lastSentOtherFingerprint: 'other-1',
       lastSentAt: null,
     });
     await store.save({
       endpoint: 'https://fcm.googleapis.com/fcm/send/one',
       keys: { p256dh: 'second', auth: 'second' },
-      lastSentFingerprint: 'fingerprint-2',
+      lastSentOwnerActedFingerprint: 'owner-2',
+      lastSentOtherFingerprint: 'other-2',
       lastSentAt: 100,
     });
 
@@ -39,7 +41,8 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
       {
         endpoint: 'https://fcm.googleapis.com/fcm/send/one',
         keys: { p256dh: 'second', auth: 'second' },
-        lastSentFingerprint: 'fingerprint-2',
+        lastSentOwnerActedFingerprint: 'owner-2',
+        lastSentOtherFingerprint: 'other-2',
         lastSentAt: 100,
       },
     ]);
@@ -59,7 +62,8 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
         {
           endpoint: 'https://fcm.googleapis.com/fcm/send/current',
           keys: { p256dh: 'key', auth: 'auth' },
-          lastSentFingerprint: 'fingerprint-1',
+          lastSentOwnerActedFingerprint: 'owner-1',
+          lastSentOtherFingerprint: 'other-1',
           lastSentAt: null,
         },
       ]),
@@ -70,13 +74,15 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
       {
         endpoint: 'https://fcm.googleapis.com/fcm/send/legacy',
         keys: { p256dh: 'legacy-p256dh', auth: 'legacy-auth' },
-        lastSentFingerprint: null,
+        lastSentOwnerActedFingerprint: null,
+        lastSentOtherFingerprint: null,
         lastSentAt: 500,
       },
       {
         endpoint: 'https://fcm.googleapis.com/fcm/send/current',
         keys: { p256dh: 'key', auth: 'auth' },
-        lastSentFingerprint: 'fingerprint-1',
+        lastSentOwnerActedFingerprint: 'owner-1',
+        lastSentOtherFingerprint: 'other-1',
         lastSentAt: null,
       },
     ]);
@@ -89,7 +95,8 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
     const record = (endpoint: string) => ({
       endpoint,
       keys: { p256dh: 'key', auth: 'auth' },
-      lastSentFingerprint: 'fingerprint-1',
+      lastSentOwnerActedFingerprint: 'owner-1',
+      lastSentOtherFingerprint: 'other-1',
       lastSentAt: null,
     });
     await store.save(record('https://fcm.googleapis.com/fcm/send/one'));
@@ -109,7 +116,8 @@ describe('FileSystemConsoleWebPushSubscriptionStore', () => {
     const record = (endpoint: string) => ({
       endpoint,
       keys: { p256dh: 'key', auth: 'auth' },
-      lastSentFingerprint: 'fingerprint-1',
+      lastSentOwnerActedFingerprint: 'owner-1',
+      lastSentOtherFingerprint: 'other-1',
       lastSentAt: null,
     });
     await store.save(record('https://fcm.googleapis.com/fcm/send/remove'));

@@ -1,4 +1,4 @@
-import { readConsoleWebPushOwnerActedFingerprint } from './consoleWebPushFingerprint';
+import { readConsoleWebPushFingerprints } from './consoleWebPushFingerprint';
 
 type ListsBody = { revision: number; tabs: Record<string, unknown> };
 
@@ -9,8 +9,11 @@ const readerFor = (listsByProject: Record<string, ListsBody>) => ({
   })),
 });
 
-const tabWithRows = (rows: Record<string, Record<string, unknown>>) => ({
-  document: { statusOptions: [] },
+const tabWithRows = (
+  rows: Record<string, Record<string, unknown>>,
+  generatedAt = '2026-12-31T10:00:00Z',
+) => ({
+  document: { statusOptions: [], generatedAt },
   order: Object.keys(rows),
   upserts: Object.entries(rows).map(([id, row]) => ({ id, row })),
 });
@@ -33,16 +36,16 @@ const baseLists = (): Record<string, ListsBody> => ({
   },
 });
 
-const fingerprintOf = (listsByProject: Record<string, ListsBody>): string =>
-  readConsoleWebPushOwnerActedFingerprint({
+const fingerprintsOf = (listsByProject: Record<string, ListsBody>) =>
+  readConsoleWebPushFingerprints({
     reader: readerFor(listsByProject),
     dataDirectory: '/data',
     projectCodes: Object.keys(listsByProject),
   });
 
-describe('readConsoleWebPushOwnerActedFingerprint', () => {
-  it('returns the same fingerprint for the same owner-acted content', () => {
-    expect(fingerprintOf(baseLists())).toBe(fingerprintOf(baseLists()));
+describe('readConsoleWebPushFingerprints', () => {
+  it('returns the same fingerprints for the same content', () => {
+    expect(fingerprintsOf(baseLists())).toEqual(fingerprintsOf(baseLists()));
   });
 
   it.each([
@@ -80,12 +83,16 @@ describe('readConsoleWebPushOwnerActedFingerprint', () => {
         };
       },
     },
-  ])('changes when $name', ({ change }) => {
+  ])('changes the owner-acted fingerprint when $name', ({ change }) => {
     const before = baseLists();
     const after = baseLists();
     change(after);
 
-    expect(fingerprintOf(after)).not.toBe(fingerprintOf(before));
+    const beforeFingerprints = fingerprintsOf(before);
+    const afterFingerprints = fingerprintsOf(after);
+    expect(afterFingerprints.ownerActed).not.toBe(
+      beforeFingerprints.ownerActed,
+    );
   });
 
   it.each([
@@ -105,18 +112,47 @@ describe('readConsoleWebPushOwnerActedFingerprint', () => {
         });
       },
     },
-    {
-      name: 'only the list revision number',
-      change: (lists: Record<string, ListsBody>) => {
-        lists.acme.revision = 11;
-      },
-    },
-  ])('does not change when only $name moves', ({ change }) => {
+  ])('changes only the other-tab fingerprint when $name', ({ change }) => {
     const before = baseLists();
     const after = baseLists();
     change(after);
 
-    expect(fingerprintOf(after)).toBe(fingerprintOf(before));
+    const beforeFingerprints = fingerprintsOf(before);
+    const afterFingerprints = fingerprintsOf(after);
+    expect(afterFingerprints.other).not.toBe(beforeFingerprints.other);
+    expect(afterFingerprints.ownerActed).toBe(beforeFingerprints.ownerActed);
+  });
+
+  it('ignores a generatedAt-only change in every tab', () => {
+    const regenerated = baseLists();
+    for (const tab of Object.values(regenerated.acme.tabs)) {
+      (tab as { document: { generatedAt: string } }).document.generatedAt =
+        '2026-12-31T22:48:19Z';
+    }
+
+    expect(fingerprintsOf(regenerated)).toEqual(fingerprintsOf(baseLists()));
+  });
+
+  it.each([
+    { name: 'an owner-acted row', tab: 'prs' },
+    { name: 'a row of a tab the owner does not act on', tab: 'queued' },
+  ])('ignores a createdAt-only change of $name', ({ tab }) => {
+    const recreatedDate = baseLists();
+    const rows = recreatedDate.acme.tabs[tab] as {
+      upserts: Array<{ row: Record<string, unknown> }>;
+    };
+    for (const upsert of rows.upserts) {
+      upsert.row.createdAt = '2026-12-31T22:48:53.165Z';
+    }
+
+    expect(fingerprintsOf(recreatedDate)).toEqual(fingerprintsOf(baseLists()));
+  });
+
+  it('ignores the list revision number', () => {
+    const advanced = baseLists();
+    advanced.acme.revision = 11;
+
+    expect(fingerprintsOf(advanced)).toEqual(fingerprintsOf(baseLists()));
   });
 
   it('ignores the key order of stored JSON objects', () => {
@@ -124,13 +160,13 @@ describe('readConsoleWebPushOwnerActedFingerprint', () => {
     reordered.acme.tabs['todo-by-human'] = {
       upserts: [{ row: itemRow(1, '2026-12-31T10:00:00Z'), id: '1' }],
       order: ['1'],
-      document: { statusOptions: [] },
+      document: { generatedAt: '2026-12-31T10:00:00Z', statusOptions: [] },
     };
 
-    expect(fingerprintOf(reordered)).toBe(fingerprintOf(baseLists()));
+    expect(fingerprintsOf(reordered)).toEqual(fingerprintsOf(baseLists()));
   });
 
-  it('treats a project whose lists cannot be read as having no owner-acted content', () => {
+  it('treats a project whose lists cannot be read as having no content', () => {
     const reader = {
       readLists: jest.fn((_dataDirectory: string, projectCode: string) =>
         projectCode === 'broken'
@@ -138,19 +174,18 @@ describe('readConsoleWebPushOwnerActedFingerprint', () => {
           : { kind: 'ok', body: baseLists().acme },
       ),
     };
+    const input = {
+      reader,
+      dataDirectory: '/data',
+      projectCodes: ['acme', 'broken'],
+    };
 
-    expect(
-      readConsoleWebPushOwnerActedFingerprint({
-        reader,
-        dataDirectory: '/data',
-        projectCodes: ['acme', 'broken'],
-      }),
-    ).toBe(
-      readConsoleWebPushOwnerActedFingerprint({
-        reader,
-        dataDirectory: '/data',
-        projectCodes: ['acme', 'broken'],
-      }),
+    expect(readConsoleWebPushFingerprints(input)).toEqual(
+      readConsoleWebPushFingerprints(input),
     );
+    expect(
+      readConsoleWebPushFingerprints({ ...input, projectCodes: ['acme'] })
+        .ownerActed,
+    ).toBe(readConsoleWebPushFingerprints(input).ownerActed);
   });
 });

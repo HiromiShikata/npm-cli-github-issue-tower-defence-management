@@ -14,6 +14,17 @@ const MAX_ITEM_DETAIL_REQUESTS = 4;
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
+const rowContentKey = (row: unknown): string =>
+  JSON.stringify(
+    isRecord(row)
+      ? Object.fromEntries(
+          Object.entries(row)
+            .filter(([key]) => key !== 'createdAt')
+            .sort(([left], [right]) => left.localeCompare(right)),
+        )
+      : row,
+  );
+
 const fetchUpdatedItemDetail = async (
   input: { fetch: typeof fetch },
   itemUrl: string,
@@ -110,20 +121,19 @@ export const handleConsolePush = async (input: {
               for (const [tabName, change] of Object.entries(body.tabs)) {
                 if (!isConsoleOwnerActedOnTab(tabName)) continue;
                 if (!change || typeof change !== 'object') continue;
-                const rows = (change as { upserts?: unknown[] }).upserts
-                  ?.map((entry) =>
-                    entry && typeof entry === 'object'
-                      ? (entry as { row?: unknown }).row
-                      : undefined,
+                const upserts =
+                  (change as { upserts?: unknown[] }).upserts ?? [];
+                for (const entry of upserts) {
+                  if (!isRecord(entry) || !isRecord(entry.row)) continue;
+                  if (typeof entry.row.url !== 'string') continue;
+                  const storedRow =
+                    stored?.tabs[tabName]?.rows[String(entry.id)];
+                  if (
+                    storedRow !== undefined &&
+                    rowContentKey(storedRow) === rowContentKey(entry.row)
                   )
-                  .filter(
-                    (row): row is Record<string, unknown> =>
-                      row !== undefined &&
-                      typeof row === 'object' &&
-                      row !== null,
-                  );
-                for (const row of rows ?? []) {
-                  if (typeof row.url === 'string') updatedItemUrls.add(row.url);
+                    continue;
+                  updatedItemUrls.add(entry.row.url);
                 }
               }
             }

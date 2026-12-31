@@ -26,7 +26,8 @@ describe('console web push polling', () => {
     const record = {
       endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
       keys: { p256dh: 'key', auth: 'auth' },
-      lastSentFingerprint: null,
+      lastSentOwnerActedFingerprint: null,
+      lastSentOtherFingerprint: null,
       lastSentAt: null,
     };
     const store = {
@@ -78,7 +79,8 @@ describe('console web push polling', () => {
         {
           endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
           keys: { p256dh: 'key', auth: 'auth' },
-          lastSentFingerprint: null,
+          lastSentOwnerActedFingerprint: null,
+          lastSentOtherFingerprint: null,
           lastSentAt: null,
         },
       ]),

@@ -7,7 +7,8 @@ export type ConsoleWebPushSubscription = {
 };
 
 export type ConsoleWebPushSubscriptionRecord = ConsoleWebPushSubscription & {
-  lastSentFingerprint: string | null;
+  lastSentOwnerActedFingerprint: string | null;
+  lastSentOtherFingerprint: string | null;
   lastSentAt: number | null;
 };
 
@@ -106,6 +107,9 @@ export const getConsoleWebPushSubscriptionStore = (input: {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const stringOrNull = (value: unknown): string | null =>
+  typeof value === 'string' ? value : null;
+
 const toSubscriptionRecord = (
   value: unknown,
 ): ConsoleWebPushSubscriptionRecord | null => {
@@ -121,10 +125,10 @@ const toSubscriptionRecord = (
   return {
     endpoint: value.endpoint,
     keys: { p256dh: value.keys.p256dh, auth: value.keys.auth },
-    lastSentFingerprint:
-      typeof value.lastSentFingerprint === 'string'
-        ? value.lastSentFingerprint
-        : null,
+    lastSentOwnerActedFingerprint: stringOrNull(
+      value.lastSentOwnerActedFingerprint,
+    ),
+    lastSentOtherFingerprint: stringOrNull(value.lastSentOtherFingerprint),
     lastSentAt: value.lastSentAt,
   };
 };
