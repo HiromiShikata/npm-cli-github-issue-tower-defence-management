@@ -379,12 +379,7 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     error.mockRestore();
   });
   it('persists multiple issue update watermarks in one write', () => {
-    const repository = new FileSystemConsoleTabsRepository(
-      directory,
-      'board',
-    ) as FileSystemConsoleTabsRepository & {
-      writeIssueUpdateWatermarks(watermarks: ReadonlyMap<string, Date>): void;
-    };
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
     const watermarks = new Map([
       ['acme/one', new Date('2026-12-28T00:03:00Z')],
       ['acme/two', new Date('2026-12-28T00:04:00Z')],
@@ -403,12 +398,7 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
   });
 
   it('does not rewrite unchanged batched issue update watermarks', () => {
-    const repository = new FileSystemConsoleTabsRepository(
-      directory,
-      'board',
-    ) as FileSystemConsoleTabsRepository & {
-      writeIssueUpdateWatermarks(watermarks: ReadonlyMap<string, Date>): void;
-    };
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
     const watermarks = new Map([
       ['acme/one', new Date('2026-12-28T00:03:00Z')],
       ['acme/two', new Date('2026-12-28T00:04:00Z')],

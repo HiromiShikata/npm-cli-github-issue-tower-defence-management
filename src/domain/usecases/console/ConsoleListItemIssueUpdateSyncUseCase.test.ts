@@ -281,13 +281,13 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
       listRepositoryNamesWithOwner: () => ['acme/shared'],
       patchIssueUpdates: jest.fn(),
       readIssueUpdateWatermark: jest.fn(() => firstWatermark),
-      writeIssueUpdateWatermark: firstProjectWrite,
+      writeIssueUpdateWatermarks: firstProjectWrite,
     };
     const secondProject = {
       listRepositoryNamesWithOwner: () => ['acme/shared'],
       patchIssueUpdates: jest.fn(),
       readIssueUpdateWatermark: jest.fn(() => secondWatermark),
-      writeIssueUpdateWatermark: secondProjectWrite,
+      writeIssueUpdateWatermarks: secondProjectWrite,
     };
     const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
       () => ({ listRecentlyUpdatedIssues: list }),
@@ -297,13 +297,13 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     await useCase.syncRepository('acme/shared');
 
     expect(list).toHaveBeenCalledWith('acme/shared', firstWatermark);
+    expect(firstProjectWrite).toHaveBeenCalledTimes(1);
     expect(firstProjectWrite).toHaveBeenCalledWith(
-      'acme/shared',
-      new Date('2026-12-28T00:03:00Z'),
+      new Map([['acme/shared', new Date('2026-12-28T00:03:00Z')]]),
     );
+    expect(secondProjectWrite).toHaveBeenCalledTimes(1);
     expect(secondProjectWrite).toHaveBeenCalledWith(
-      'acme/shared',
-      new Date('2026-12-28T00:03:00Z'),
+      new Map([['acme/shared', new Date('2026-12-28T00:03:00Z')]]),
     );
 
     const restartedList = jest.fn().mockResolvedValue([]);
@@ -326,7 +326,7 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
     );
   });
   it('writes all changed repository watermarks once per board', async () => {
-    const write = jest.fn();
+    const write = jest.fn<void, [ReadonlyMap<string, Date>]>();
     const list = jest.fn((repository: string) =>
       Promise.resolve([
         update(repository, 1),
@@ -343,9 +343,7 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
         },
       ],
       () => now,
-    ) as ConsoleListItemIssueUpdateSyncUseCase & {
-      syncRepositories(names: string[]): Promise<void>;
-    };
+    );
 
     await useCase.syncRepositories(['acme/one', 'acme/two']);
 
@@ -364,7 +362,7 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
   ])(
     'never advances the second repository when $situation',
     async ({ listingFails }) => {
-      const write = jest.fn();
+      const write = jest.fn<void, [ReadonlyMap<string, Date>]>();
       const error = new Error('listing failed');
       const list = jest.fn((repository: string) =>
         listingFails && repository === 'acme/two'
@@ -384,9 +382,7 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
           },
         ],
         () => now,
-      ) as ConsoleListItemIssueUpdateSyncUseCase & {
-        syncRepositories(names: string[]): Promise<void>;
-      };
+      );
 
       const sync = useCase.syncRepositories(['acme/one', 'acme/two']);
       if (listingFails) {
