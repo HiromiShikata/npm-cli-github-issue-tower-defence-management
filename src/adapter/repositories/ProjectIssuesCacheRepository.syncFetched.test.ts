@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import {
+  CachedProjectIssues,
   ProjectIssuesCacheRepository,
   readProjectCacheWithPendingPatches,
 } from './ProjectIssuesCacheRepository';
@@ -150,8 +151,12 @@ describe('project cache notification and operator durability', () => {
       });
       await repository.flushPendingFolds(projectId);
 
-      const readView = await repository.read(projectId);
-      const onDisk = JSON.parse(
+      const readView: CachedProjectIssues | null =
+        await repository.read(projectId);
+      const parseWatermarks: (text: string) => {
+        itemUpdatedAtByItemId: Record<string, string>;
+      } = JSON.parse;
+      const onDisk = parseWatermarks(
         fs.readFileSync(path.join(cacheHome, key, 'latest.json'), 'utf8'),
       );
       expect({
