@@ -1,7 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import * as fs from 'node:fs';
-import realFs from 'node:fs';
+import realFs, * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { request as createHttpRequest, createServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
@@ -2102,15 +2101,15 @@ export type ConsoleE2eHarness = {
 const installBlockedSyncWrites = (delayMs: number): (() => void) => {
   const originalFsyncSync = realFs.fsyncSync;
   const originalRenameSync = realFs.renameSync;
-  const blockEventLoop = (): void => {
+  const blockEventLoopOnce = (): void => {
     Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
   };
   realFs.fsyncSync = ((...args: Parameters<typeof originalFsyncSync>) => {
-    blockEventLoop();
+    blockEventLoopOnce();
     return originalFsyncSync(...args);
   }) as typeof originalFsyncSync;
   realFs.renameSync = ((...args: Parameters<typeof originalRenameSync>) => {
-    blockEventLoop();
+    blockEventLoopOnce();
     return originalRenameSync(...args);
   }) as typeof originalRenameSync;
   return (): void => {
