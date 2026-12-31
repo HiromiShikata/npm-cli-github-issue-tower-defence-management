@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { CONSOLE_VERSION_STORAGE_KEY } from '../lib/consoleVersionPreference';
 import type { ConsoleTabName } from '../logic/types';
 import { useConsoleVersionPreference } from './useConsoleVersionPreference';
 
@@ -19,13 +20,21 @@ describe('useConsoleVersionPreference', () => {
     expect(result.current.selectedVersion).toBe('v1');
   });
 
-  it('keeps V1 selected when V2 is stored', () => {
-    localStorage.setItem('tdpm-console-version', 'v2');
+  test.each(['v1', 'v2'] as const)(
+    'writes the selected version under the canonical storage key: %s',
+    (version) => {
+      const navigateTo = jest.fn();
+      const { result } = renderHook(() =>
+        useConsoleVersionPreference(navigateTo),
+      );
 
-    const { result } = renderHook(() => useConsoleVersionPreference());
+      act(() => {
+        result.current.selectVersion(version, target);
+      });
 
-    expect(result.current.selectedVersion).toBe('v1');
-  });
+      expect(localStorage.getItem(CONSOLE_VERSION_STORAGE_KEY)).toBe(version);
+    },
+  );
 
   it('stores V1 without navigating', () => {
     const navigateTo = jest.fn();
@@ -37,7 +46,7 @@ describe('useConsoleVersionPreference', () => {
       result.current.selectVersion('v1', target);
     });
 
-    expect(localStorage.getItem('tdpm-console-version')).toBe('v1');
+    expect(localStorage.getItem(CONSOLE_VERSION_STORAGE_KEY)).toBe('v1');
     expect(result.current.selectedVersion).toBe('v1');
     expect(navigateTo).not.toHaveBeenCalled();
   });
@@ -55,7 +64,7 @@ describe('useConsoleVersionPreference', () => {
       });
     });
 
-    expect(localStorage.getItem('tdpm-console-version')).toBe('v2');
+    expect(localStorage.getItem(CONSOLE_VERSION_STORAGE_KEY)).toBe('v2');
     expect(result.current.selectedVersion).toBe('v2');
     expect(navigateTo).toHaveBeenCalledWith('/v2/projects/demo%20project/prs');
   });

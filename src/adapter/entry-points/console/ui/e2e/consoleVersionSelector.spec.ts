@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { CONSOLE_VERSION_STORAGE_KEY } from '../src/features/console/lib/consoleVersionPreference';
 import {
   CONSOLE_E2E_PJCODE,
   startConsoleE2eHarness,
@@ -144,7 +145,10 @@ test('choosing V2 stores the preference and navigates to the same tab', async ({
       `/v2/projects/${CONSOLE_E2E_PJCODE}/prs`,
     );
     expect(
-      await page.evaluate(() => localStorage.getItem('tdpm-console-version')),
+      await page.evaluate(
+        (storageKey) => localStorage.getItem(storageKey),
+        CONSOLE_VERSION_STORAGE_KEY,
+      ),
     ).toBe('v2');
   } finally {
     await harness.stop();
@@ -156,8 +160,9 @@ test('a stored V2 preference redirects a direct V1 tab open', async ({
 }) => {
   const harness = await startConsoleE2eHarness();
   try {
-    await page.addInitScript(() =>
-      localStorage.setItem('tdpm-console-version', 'v2'),
+    await page.addInitScript(
+      (storageKey) => localStorage.setItem(storageKey, 'v2'),
+      CONSOLE_VERSION_STORAGE_KEY,
     );
     await page.goto(`${harness.appUrl.split('?')[0]}`);
     await page.waitForURL(`**/v2/projects/${CONSOLE_E2E_PJCODE}/prs**`);
@@ -177,8 +182,9 @@ test('a stored V2 preference still attempts the redirect while offline', async (
       () => navigator.serviceWorker.controller !== null,
     );
     await context.setOffline(true);
-    await page.evaluate(() =>
-      localStorage.setItem('tdpm-console-version', 'v2'),
+    await page.evaluate(
+      (storageKey) => localStorage.setItem(storageKey, 'v2'),
+      CONSOLE_VERSION_STORAGE_KEY,
     );
     const redirectRequest = page.waitForRequest((request) => {
       return (
@@ -202,8 +208,9 @@ test('a stored V2 preference redirects a direct root open', async ({
 }) => {
   const harness = await startConsoleE2eHarness();
   try {
-    await page.addInitScript(() =>
-      localStorage.setItem('tdpm-console-version', 'v2'),
+    await page.addInitScript(
+      (storageKey) => localStorage.setItem(storageKey, 'v2'),
+      CONSOLE_VERSION_STORAGE_KEY,
     );
     const rootUrl = new URL(harness.appRootUrl);
     rootUrl.pathname = '/';
@@ -219,8 +226,9 @@ test('a stored V2 preference redirects a project-only open after V1 selects its 
 }) => {
   const harness = await startConsoleE2eHarness();
   try {
-    await page.addInitScript(() =>
-      localStorage.setItem('tdpm-console-version', 'v2'),
+    await page.addInitScript(
+      (storageKey) => localStorage.setItem(storageKey, 'v2'),
+      CONSOLE_VERSION_STORAGE_KEY,
     );
     await page.goto(harness.appRootUrl);
     await page.waitForURL(

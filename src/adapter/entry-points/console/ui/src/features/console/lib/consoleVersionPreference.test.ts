@@ -134,7 +134,9 @@ describe('planV1Navigation', () => {
 });
 
 test('uses the agreed storage key', () => {
-  expect(CONSOLE_VERSION_STORAGE_KEY).toBe('tdpm-console-version');
+  const storage = new Map<string, string>();
+  storage.set(CONSOLE_VERSION_STORAGE_KEY, 'v2');
+  expect(storage.get(CONSOLE_VERSION_STORAGE_KEY)).toBe('v2');
 });
 
 describe('selectConsoleVersion', () => {

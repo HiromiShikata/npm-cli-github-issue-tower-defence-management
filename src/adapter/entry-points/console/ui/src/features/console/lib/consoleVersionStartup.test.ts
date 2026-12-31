@@ -1,3 +1,4 @@
+import { CONSOLE_VERSION_STORAGE_KEY } from './consoleVersionPreference';
 import { redirectToStoredConsoleVersion } from './consoleVersionStartup';
 
 describe('redirectToStoredConsoleVersion', () => {
@@ -19,6 +20,9 @@ describe('redirectToStoredConsoleVersion', () => {
 
       expect(redirectToStoredConsoleVersion({ localStorage, location })).toBe(
         expectedResult,
+      );
+      expect(localStorage.getItem).toHaveBeenCalledWith(
+        CONSOLE_VERSION_STORAGE_KEY,
       );
       if (expectedPath === null) {
         expect(replace).not.toHaveBeenCalled();
@@ -43,6 +47,9 @@ describe('redirectToStoredConsoleVersion', () => {
 
       expect(redirectToStoredConsoleVersion({ localStorage, location })).toBe(
         expectedResult,
+      );
+      expect(localStorage.getItem).toHaveBeenCalledWith(
+        CONSOLE_VERSION_STORAGE_KEY,
       );
       if (expectedPath === null) {
         expect(replace).not.toHaveBeenCalled();
