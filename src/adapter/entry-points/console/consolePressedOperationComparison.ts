@@ -40,6 +40,10 @@ export type ConsolePressedOperationComparison = {
     body: Record<string, unknown>,
   ) => Promise<Record<string, unknown>>;
   shouldSend: (operation: ConsoleComparedOperation) => Promise<boolean>;
+  recordFailedCheck?: (
+    operation: ConsoleComparedOperation,
+    error: unknown,
+  ) => Promise<boolean>;
   rebaseSeen?: (
     sent: ConsoleComparedOperation,
     later: ConsoleComparedOperation,
@@ -617,6 +621,38 @@ export const createConsolePressedOperationComparison = (
         return false;
       }
       return true;
+    },
+    recordFailedCheck: async (operation, error) => {
+      const { requestPath, body } = operation;
+      const items = operationItems(requestPath, body);
+      const target =
+        items.find((item) => item.url !== null)?.url ??
+        (await storyRecordUrl(await projectOf(body), body.storyOptionId));
+      if (target === null) {
+        sources.log(
+          `[console-pressed-operation-queue] changed-item comment target unavailable route=${requestPath}`,
+        );
+        return false;
+      }
+      const intended = Object.fromEntries(
+        Object.entries(body).filter(
+          ([key]) => key !== 'actionId' && !key.startsWith('seen'),
+        ),
+      );
+      try {
+        await sources
+          .resolveIssueRepository(target)
+          .createCommentByUrl(
+            target,
+            `The queued operation was not sent because it could not be checked. Route: ${requestPath}; intended request: ${JSON.stringify(intended)}; press time: ${operation.acceptedAt}; last error: ${error instanceof Error ? error.message : String(error)}.`,
+          );
+        return true;
+      } catch (recordError) {
+        sources.log(
+          `[console-pressed-operation-queue] failed to record comparison cap route=${requestPath}: ${recordError instanceof Error ? recordError.message : String(recordError)}`,
+        );
+        return false;
+      }
     },
     rebaseSeen: async (sent, later) => {
       const sentItems = operationItems(sent.requestPath, sent.body);

@@ -589,11 +589,14 @@ export const createConsolePressedOperationQueue = (params: {
         ...params,
         queue,
         retainFailed: true,
-        onFailedCheckAtAttemptCap: (failedEntry) => {
+        onFailedCheckAtAttemptCap: async (failedEntry, error) => {
           const failedOperation = operationOf(failedEntry);
           failedOperation.failed = true;
           failedEntry.args[0] = failedOperation;
           params.queue.update(failedEntry);
+          recordOutcome(failedEntry, 'failed');
+          if (params.comparison?.recordFailedCheck === undefined) return false;
+          return params.comparison.recordFailedCheck(failedOperation, error);
         },
         continueAfterFailedCheck: (error, resendAttempts) =>
           resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS ||

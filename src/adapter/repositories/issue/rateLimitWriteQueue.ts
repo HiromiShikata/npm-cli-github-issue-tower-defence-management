@@ -572,7 +572,7 @@ export const resendQueuedRateLimitWrites = async (params: {
   onFailedCheckAtAttemptCap?: (
     item: RateLimitQueuedWrite,
     error: unknown,
-  ) => void;
+  ) => boolean | Promise<boolean>;
   shouldSend?: (item: RateLimitQueuedWrite) => Promise<boolean>;
   confirmAcceptedBeforeRestart?: (
     item: RateLimitQueuedWrite,
@@ -661,7 +661,9 @@ export const resendQueuedRateLimitWrites = async (params: {
           params.log(
             `[console-write-queue] id=${item.id} method=${item.method} failed after ${resendAttempts} attempts: ${error instanceof Error ? error.message : String(error)}`,
           );
-          params.onFailedCheckAtAttemptCap?.(item, error);
+          const handled =
+            (await params.onFailedCheckAtAttemptCap?.(item, error)) === true;
+          if (handled) removeLocally(item.id);
         }
         if (
           !params.retainFailed &&
