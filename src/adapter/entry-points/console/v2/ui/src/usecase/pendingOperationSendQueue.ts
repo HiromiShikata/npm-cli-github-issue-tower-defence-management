@@ -1,5 +1,6 @@
 import type { PendingOperationValue } from '../domain/PendingOperation';
 import { transitionPendingOperation } from '../domain/PendingOperationTransition';
+import type { Clock } from './adapter-interface/clock';
 import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import {
@@ -11,6 +12,7 @@ import {
 export type PendingOperationSendQueueDependencies = {
   localStore: LocalStoreRepositories;
   serverGateway: ServerGateway;
+  clock?: Clock;
 };
 export type PendingOperationSendQueueResult = {
   kind: 'sent';
@@ -27,7 +29,11 @@ const requireTransitioned = (
 };
 
 export const pendingOperationSendQueue =
-  ({ localStore, serverGateway }: PendingOperationSendQueueDependencies) =>
+  ({
+    localStore,
+    serverGateway,
+    clock,
+  }: PendingOperationSendQueueDependencies) =>
   async (pjcode: string): Promise<PendingOperationSendQueueResult> => {
     const operations =
       await localStore.pendingOperationRepository.listByProject(pjcode);
@@ -92,6 +98,7 @@ export const pendingOperationSendQueue =
             transitionPendingOperation(sending, {
               type: 'ServerRejected',
               reason: 'unsupportedKind',
+              at: clock?.now() ?? new Date(),
             }),
           );
           await localStore.pendingOperationRepository.save(pjcode, rejected);
@@ -123,6 +130,7 @@ export const pendingOperationSendQueue =
           transitionPendingOperation(sending, {
             type: 'ServerRejected',
             reason: result.reason,
+            at: clock?.now() ?? new Date(),
           }),
         );
         await localStore.pendingOperationRepository.save(pjcode, rejected);
