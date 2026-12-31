@@ -415,4 +415,22 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     expect(rename).not.toHaveBeenCalled();
     expect(fs.readFileSync(file, 'utf8')).toBe(before);
   });
+
+  it('does not move a stored issue update watermark backwards in a batched write', () => {
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const newer = new Date('2026-12-28T00:05:00Z');
+    const older = new Date('2026-12-28T00:03:00Z');
+    repository.writeIssueUpdateWatermark('acme/one', newer);
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermarks(new Map([['acme/one', older]]));
+
+    expect(rename).not.toHaveBeenCalled();
+    expect(
+      new FileSystemConsoleTabsRepository(
+        directory,
+        'board',
+      ).readIssueUpdateWatermark('acme/one'),
+    ).toEqual(newer);
+  });
 });

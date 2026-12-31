@@ -151,17 +151,14 @@ describe('web server list item update watermarks', () => {
     ).toBe(true);
   });
 
-  it('does not overlap a pending tick for the same board', async () => {
+  it('does not re-list a pending repository and still advances the others on the next tick', async () => {
     const issues = mock<IssueRepository>();
-    let finish: (value: ReturnType<typeof updates>) => void = () => undefined;
     issues.listRecentlyUpdatedIssues.mockImplementation((repo) =>
       repo === 'acme/a'
-        ? new Promise((resolve) => {
-            finish = resolve;
-          })
+        ? new Promise<never>(() => undefined)
         : Promise.resolve(updates(repo)),
     );
-    const { writes } = await setup(issues);
+    const { watermark } = await setup(issues);
     await jest.advanceTimersByTimeAsync(0);
     await jest.advanceTimersByTimeAsync(10_000);
     expect(
@@ -169,11 +166,13 @@ describe('web server list item update watermarks', () => {
         ([repo]) => repo === 'acme/a',
       ),
     ).toHaveLength(1);
-    finish(updates('acme/a'));
-    await jest.advanceTimersByTimeAsync(0);
     expect(
-      writes().filter(([, dest]) => String(dest).includes('/one/')),
-    ).toHaveLength(1);
+      issues.listRecentlyUpdatedIssues.mock.calls.filter(
+        ([repo]) => repo === 'acme/c',
+      ).length,
+    ).toBeGreaterThanOrEqual(2);
+    expect(watermark('two', 'acme/c')).toEqual(advanced);
+    expect(watermark('one', 'acme/a')).toEqual(old);
   });
 
   it('starts no tick after stop and does not advance a repository whose read failed during the stop', async () => {
