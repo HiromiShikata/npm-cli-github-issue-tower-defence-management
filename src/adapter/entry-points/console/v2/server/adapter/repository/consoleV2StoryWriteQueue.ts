@@ -24,10 +24,6 @@ export const createConsoleV2StoryWriteTurn = (input: {
 }): ConsoleV2StoryWriteTurn => {
   let v2Running = false;
   let v1InFlight = 0;
-  const v1Waiting: ((
-    release: () => void,
-    disarmAnswerLimit: () => void,
-  ) => void)[] = [];
   const v2Waiting: {
     start: () => void;
     waiting: boolean;
@@ -35,11 +31,6 @@ export const createConsoleV2StoryWriteTurn = (input: {
 
   const schedule = (): void => {
     while (!v2Running) {
-      const admit = v1Waiting.shift();
-      if (admit !== undefined) {
-        admitV1(admit);
-        continue;
-      }
       if (v1InFlight > 0) return;
       const start = v2Waiting.shift();
       if (start === undefined) return;
@@ -118,8 +109,7 @@ export const createConsoleV2StoryWriteTurn = (input: {
         schedule();
       }),
     runV1StoryRequest: (handle) => {
-      v1Waiting.push(handle);
-      schedule();
+      admitV1(handle);
     },
   };
 };

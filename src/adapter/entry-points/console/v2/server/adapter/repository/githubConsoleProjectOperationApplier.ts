@@ -44,6 +44,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const storyWriteAttemptLimit = 2;
+const storyGithubRequestLimitMilliseconds = 15_000;
 
 class StoryListNotConfirmedError extends Error {
   constructor(projectId: string) {
@@ -51,6 +52,15 @@ class StoryListNotConfirmedError extends Error {
       `story option list written to project ${projectId} is missing the change after read back`,
     );
     this.name = 'StoryListNotConfirmedError';
+  }
+}
+
+class StoryGithubRequestTimedOutError extends Error {
+  constructor() {
+    super(
+      `GitHub story request did not answer within ${storyGithubRequestLimitMilliseconds} ms`,
+    );
+    this.name = 'StoryGithubRequestTimedOutError';
   }
 }
 
@@ -87,15 +97,12 @@ export type ConsoleProjectOperationApplierDependencies = {
   ) => Promise<void>;
 };
 
-const storyGithubRequestLimitMilliseconds = 15_000;
 const withStoryGithubRequestLimit = <T>(request: Promise<T>): Promise<T> =>
   new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
       () =>
         reject(
-          new Error(
-            `GitHub story request did not answer within ${storyGithubRequestLimitMilliseconds} ms`,
-          ),
+          new StoryGithubRequestTimedOutError(),
         ),
       storyGithubRequestLimitMilliseconds,
     );
@@ -120,7 +127,6 @@ const withStoryRepositoryRequestLimits = <R extends object>(repository: R): R =>
       const value: unknown = Reflect.get(target, property);
       if (typeof value !== 'function') return value;
       if (
-        property === 'updateStoryList' ||
         property === 'updateStoryOptionColor' ||
         property === 'updateIssue' ||
         property === 'closeIssueByUrl' ||
@@ -206,9 +212,16 @@ const updateStoryList = async (
   project: ProjectWithStory,
   stories: StoryListEntry[],
 ): Promise<ProjectWithStory> => {
-  await dependencies
-    .resolveProjectRepository(project.url)
-    .updateStoryList(project, stories);
+  try {
+    await dependencies
+      .resolveProjectRepository(project.url)
+      .updateStoryList(project, stories);
+  } catch (error) {
+    if (error instanceof StoryGithubRequestTimedOutError) {
+      await readLiveProject(dependencies, project);
+    }
+    throw error;
+  }
   const readBack = await readLiveProject(dependencies, project);
   if (readBack === null || !sameStoryContent(readBack.story.stories, stories)) {
     throw new StoryListNotConfirmedError(project.id);
@@ -533,6 +546,8 @@ const applyStoryOperation = async (
     await notifyStoriesChanged(dependencies, projectCode, updated);
     return { kind: 'applied' };
   } catch (error) {
+    if (error instanceof StoryGithubRequestTimedOutError)
+      return retryableOutcome();
     if (error instanceof StoryListNotConfirmedError) throw error;
     console.error('GitHub story operation failed:', error);
     return retryableOutcome();
