@@ -564,7 +564,7 @@ describe('console HTTPS protocol negotiation', () => {
         stream.on('error', reject);
         stream.end('test-offer');
       });
-      expect(response).toBe(200);
+      expect(response).toBe(201);
       expect(Date.now() - started).toBeLessThan(2000);
       expect(reads.every((stream) => !stream.closed)).toBe(true);
     } finally {
@@ -607,7 +607,7 @@ describe('console HTTPS protocol negotiation', () => {
       );
       const draining = drainWebServer(server, { timeoutMs: 2000 });
       releaseWrite();
-      expect(await response).toBe(200);
+      expect(await response).toBe(201);
       await Promise.race([
         draining,
         new Promise<never>((_, reject) =>
