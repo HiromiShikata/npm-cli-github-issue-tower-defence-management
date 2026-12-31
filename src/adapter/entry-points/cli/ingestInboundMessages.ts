@@ -30,8 +30,12 @@ import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskR
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
-import { readInboundOwnMailboxDomains } from './inboundOperations';
+import {
+  readInboundMailboxAddress,
+  readInboundOwnMailboxDomains,
+} from './inboundOperations';
 import type { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
+import { NodeFileInboundCommentLock } from '../../repositories/NodeFileInboundCommentLock';
 
 export type IngestInboundMessagesOptions = {
   configFilePath: string;
@@ -153,6 +157,12 @@ export const ingestInboundMessages = async (
     }
   }
   const useCase = new ProcessInboundMessagesUseCase({
+    commentLock: new NodeFileInboundCommentLock(
+      `${config.stateFilePath}.comment-locks`,
+    ),
+    ownMailboxAddresses: [
+      readInboundMailboxAddress(options.configFilePath),
+    ].filter((address): address is string => address !== undefined),
     skippedMessageLog: new NodeFileInboundWorkNeedGateSkippedMessageLog(
       config.stateFilePath,
     ),

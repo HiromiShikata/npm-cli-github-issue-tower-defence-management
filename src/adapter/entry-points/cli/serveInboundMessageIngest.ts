@@ -91,6 +91,7 @@ import type { InboundNextActionRepository } from '../../../domain/usecases/adapt
 import type { InboundThreadAnswerRepository } from '../../../domain/usecases/adapter-interfaces/InboundThreadAnswerRepository';
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import type { InboundPendingIngestRecordRepository } from '../../../domain/usecases/adapter-interfaces/InboundPendingIngestRecordRepository';
+import { NodeFileInboundCommentLock } from '../../repositories/NodeFileInboundCommentLock';
 
 export type ServeInboundMessageIngestOptions = {
   configFilePath: string;
@@ -434,6 +435,10 @@ export const serveInboundMessageIngest = async (
     ? dryServeStateRepository(adapters.clock)
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
+    commentLock: new NodeFileInboundCommentLock(
+      `${ingest.stateFilePath}.comment-locks`,
+    ),
+    ownMailboxAddresses: [config.gmail.mailboxAddress],
     inboundStatusWake: options.dryRun ? undefined : adapters.inboundStatusWake,
     skippedMessageLog: options.dryRun
       ? new NoOpInboundWorkNeedGateSkippedMessageLog()

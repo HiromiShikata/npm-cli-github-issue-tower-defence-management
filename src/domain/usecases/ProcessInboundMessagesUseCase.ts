@@ -38,7 +38,7 @@ import {
   inboundTaskCommentBodyOf,
   inboundTaskCommentHeaderOf,
 } from '../services/inboundMessage/inboundTaskComment';
-import { forwardedSmsOriginOf } from '../services/inboundMessage/inboundForwardedSms';
+import { withForwardedSmsOrigin } from '../services/inboundMessage/inboundForwardedSms';
 import { newTaskLabelNamesOf } from '../services/inboundMessage/inboundNewTaskLabelNames';
 import {
   buildInboundTriagePrompt,
@@ -94,6 +94,7 @@ import {
 } from '../services/inboundMessage/inboundOccurrenceDate';
 import { isInboundDigestIssueTitle } from '../services/inboundMessage/inboundDigestIssue';
 import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundCommentLock } from './adapter-interfaces/InboundCommentLock';
 import type {
   InboundTaskRepository,
   InboundTaskSearchScope,
@@ -279,6 +280,8 @@ export type ProcessInboundMessagesDependencies = {
   triageRepository: InboundTriageRepository;
   taskRepository: InboundTaskRepository;
   processedStateRepository: InboundProcessedStateRepository;
+  commentLock?: InboundCommentLock;
+  ownMailboxAddresses?: readonly string[];
   clock?: () => Date;
   issueStatusRepository?: InboundIssueStatusRepository;
   nextActionRepository?: InboundNextActionRepository;
@@ -555,19 +558,28 @@ export class ProcessInboundMessagesUseCase {
     issueUrl: string,
     message: InboundMessage,
   ): Promise<void> {
-    const taskText =
-      (await this.dependencies.taskRepository.findTaskTextByIssueUrl?.(
-        issueUrl,
-      )) ?? null;
-    const headerOfMessage = inboundTaskCommentHeaderOf(message);
-    const alreadyWritten =
-      taskText?.inboundWrittenComments.some((comment) =>
-        comment.startsWith(headerOfMessage),
-      ) === true;
-    if (!alreadyWritten)
+    const writeCommentUnlessWritten = async (): Promise<void> => {
+      const taskText =
+        (await this.dependencies.taskRepository.findTaskTextByIssueUrl?.(
+          issueUrl,
+        )) ?? null;
+      const headerOfMessage = inboundTaskCommentHeaderOf(message);
+      const alreadyWritten =
+        taskText?.inboundWrittenComments.some((comment) =>
+          comment.startsWith(headerOfMessage),
+        ) === true;
+      if (alreadyWritten) return;
       await this.dependencies.taskRepository.commentOnTask(
         issueUrl,
         inboundTaskCommentBodyOf(message),
+      );
+    };
+    if (this.dependencies.commentLock === undefined)
+      await writeCommentUnlessWritten();
+    else
+      await this.dependencies.commentLock.withLock(
+        issueUrl,
+        writeCommentUnlessWritten,
       );
     const statusWake = this.dependencies.inboundStatusWake;
     if (statusWake === undefined) return;
@@ -1540,8 +1552,17 @@ export class ProcessInboundMessagesUseCase {
   }
 
   async execute(
-    input: ProcessInboundMessagesInput,
+    suppliedInput: ProcessInboundMessagesInput,
   ): Promise<ProcessInboundMessagesResult> {
+    const input: ProcessInboundMessagesInput = {
+      ...suppliedInput,
+      messages: suppliedInput.messages.map((message) =>
+        withForwardedSmsOrigin(
+          message,
+          this.dependencies.ownMailboxAddresses ?? [],
+        ),
+      ),
+    };
     const messageKeys = [
       ...new Set(input.messages.map(inboundMessageKeyOf)),
     ].sort();
@@ -1915,7 +1936,7 @@ export class ProcessInboundMessagesUseCase {
       !isRelayedSender &&
       !isNotificationPlatformSenderOf(message, configuredPlatformDomains) &&
       !isOwnDomainSenderOf(message, ownDomains) &&
-      forwardedSmsOriginOf(message) === null
+      message.forwardedSmsOrigin === undefined
     )
       groups.push(
         withMatchedKey(
@@ -2204,7 +2225,8 @@ export class ProcessInboundMessagesUseCase {
     );
     if (
       counterpartyCandidateUrls.length === 1 &&
-      !hasConflictingSentRecordOwner
+      !hasConflictingSentRecordOwner &&
+      message.forwardedSmsOrigin === undefined
     ) {
       const issueUrl = counterpartyCandidateUrls[0];
       const task = filteredCounterpartyCandidates.find(
@@ -2441,7 +2463,7 @@ export class ProcessInboundMessagesUseCase {
       return matchingTasks;
     };
     const senderFollowUpCandidates = async (): Promise<CandidateTask[]> => {
-      if (forwardedSmsOriginOf(message) !== null) return [];
+      if (message.forwardedSmsOrigin !== undefined) return [];
       const taskRepository = this.dependencies.taskRepository;
       const nextActionRepository = this.dependencies.nextActionRepository;
       if (nextActionRepository?.findIssueUrlsWithNextActionSet === undefined) {
@@ -3977,7 +3999,8 @@ export class ProcessInboundMessagesUseCase {
     if (judgement.category === 'action') {
       if (
         judgement.destination.kind === 'newTask' &&
-        rankedCounterpartyTasks.length > 0
+        rankedCounterpartyTasks.length > 0 &&
+        message.forwardedSmsOrigin === undefined
       ) {
         const destination = rankedCounterpartyTasks.filter(
           (task) => task.counterpartySendRecordRank === 'latestBeforeReceipt',
@@ -3993,7 +4016,8 @@ export class ProcessInboundMessagesUseCase {
       }
       const ownerHeldIssueUrl =
         threadTaskUrl ??
-        (judgement.destination.kind === 'existingTask'
+        (judgement.destination.kind === 'existingTask' &&
+        message.forwardedSmsOrigin === undefined
           ? judgement.destination.issueUrl
           : null);
       if (ownerHeldIssueUrl !== null) {
@@ -4062,7 +4086,13 @@ export class ProcessInboundMessagesUseCase {
     }
     if (phoneRecordTaskUrls.length > 0)
       return { outcome: 'recorded', issueUrl: phoneRecordTaskUrls[0] };
-    if (judgement.destination.kind === 'existingTask') {
+    if (
+      judgement.destination.kind === 'existingTask' &&
+      !(
+        judgement.category === 'action' &&
+        message.forwardedSmsOrigin !== undefined
+      )
+    ) {
       const issueUrl = judgement.destination.issueUrl;
       await this.commentInboundMessageOnTask(issueUrl, message);
       onGithubWritten?.(messageKey);

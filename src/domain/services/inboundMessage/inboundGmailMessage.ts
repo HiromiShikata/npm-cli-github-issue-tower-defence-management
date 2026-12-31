@@ -1,5 +1,4 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
-import { forwardedSmsOriginOf } from './inboundForwardedSms';
 export type GmailMessageResource = {
   id: string;
   threadId: string;
@@ -150,22 +149,15 @@ export const gmailMessageToInboundMessage = (
       headerValue.name.toLowerCase() === 'list-unsubscribe' &&
       !headerValue.value.toLowerCase().includes('googlegroups'),
   );
-  const body = walk(m.payload);
-  const subject = header('Subject');
-  const forwardedSmsOrigin = forwardedSmsOriginOf({
-    channel: 'gmail',
-    subject,
-    body,
-  });
   return {
     messageId: m.id,
     channel: 'gmail',
     conversationId: m.threadId,
-    senderAddress: forwardedSmsOrigin ?? senderAddress,
+    senderAddress,
     senderDisplayName: displayName.trim() || null,
     sentAtIso: new Date(Number(m.internalDate) || 0).toISOString(),
-    subject,
-    body,
+    subject: header('Subject'),
+    body: walk(m.payload),
     labelIds: labels,
     isSentByMailbox,
     ...(toAddresses.length === 0 ? {} : { toAddresses }),

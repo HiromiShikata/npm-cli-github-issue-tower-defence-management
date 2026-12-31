@@ -27,3 +27,22 @@ export const forwardedSmsOriginOf = (
     ? subjectOrigin
     : null;
 };
+
+export const withForwardedSmsOrigin = (
+  message: InboundMessage,
+  ownMailboxAddresses: readonly string[],
+): InboundMessage => {
+  const origin = forwardedSmsOriginOf(message);
+  if (origin === null) return message;
+  const sender = message.senderAddress.trim().toLowerCase();
+  const isOwnMailboxSender = ownMailboxAddresses.some(
+    (ownMailboxAddress) => ownMailboxAddress.trim().toLowerCase() === sender,
+  );
+  if (!isOwnMailboxSender) return message;
+  return {
+    ...message,
+    senderAddress: origin,
+    senderDisplayName: null,
+    forwardedSmsOrigin: origin,
+  };
+};

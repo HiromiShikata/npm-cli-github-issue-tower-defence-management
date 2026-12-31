@@ -6,6 +6,7 @@ import {
   firstPhoneNumberOf,
   isCallNoticeInboundMessage,
 } from './inboundCandidateSearchTerms';
+import { forwardedSmsOriginOf } from './inboundForwardedSms';
 
 export type CounterpartyKey =
   | { kind: 'emailAddress'; value: string }
@@ -14,7 +15,8 @@ export type CounterpartyKey =
   | { kind: 'dealCode'; value: string }
   | { kind: 'platformRoomId'; value: string }
   | { kind: 'callerPhoneNumber'; value: string }
-  | { kind: 'companyName'; value: string };
+  | { kind: 'companyName'; value: string }
+  | { kind: 'smsOrigin'; value: string };
 export type RecordedCounterpartyKey = {
   key: CounterpartyKey;
   recordedAtIso: string;
@@ -197,6 +199,11 @@ export const counterpartyKeysOfInboundMessage = (
 ): CounterpartyKey[] => {
   if (message.channel !== 'gmail') return [];
   const keys: CounterpartyKey[] = [];
+  if (message.forwardedSmsOrigin !== undefined)
+    addKey(keys, {
+      kind: 'smsOrigin',
+      value: message.forwardedSmsOrigin,
+    });
   if (!message.isSentByMailbox) {
     const domain = message.senderAddress.match(/^[^@\s]+@([^@\s]+)$/)?.[1];
     const isRoleSender = isRoleSenderAddress(message.senderAddress);
@@ -718,7 +725,23 @@ const counterpartyKeyMatchesText = (
     ).test(text);
   if (key.kind === 'emailAddress')
     return text.toLowerCase().includes(key.value);
+  if (key.kind === 'smsOrigin')
+    return new RegExp(
+      `(?<![A-Za-z0-9])${key.value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![A-Za-z0-9])`,
+      'i',
+    ).test(text);
   return text.includes(key.value);
+};
+
+const forwardedSmsOriginOfCommentText = (text: string): string | null => {
+  const lines = text.split(/\r?\n/);
+  const subjectIndex = lines.findIndex((line) => line.startsWith('Subject: '));
+  if (subjectIndex < 0) return null;
+  return forwardedSmsOriginOf({
+    channel: 'gmail',
+    subject: lines[subjectIndex].slice('Subject: '.length),
+    body: lines.slice(subjectIndex + 1).join('\n'),
+  });
 };
 
 const inboundWrittenCommentKeysOf = (
@@ -729,6 +752,11 @@ const inboundWrittenCommentKeysOf = (
   const keys = counterpartyKeysInRecordText(text, ownDomains, rules).filter(
     (key) => key.kind !== 'emailAddress' && key.kind !== 'emailDomain',
   );
+  const smsOrigin = forwardedSmsOriginOfCommentText(text);
+  if (smsOrigin !== null) {
+    addKey(keys, { kind: 'smsOrigin', value: smsOrigin });
+    return keys;
+  }
   for (const line of text.split(/\r?\n/)) {
     const senderMatch = line.match(/^Sender:\s*([^\s]+@[^\s]+)\s*$/);
     if (senderMatch === null) continue;
