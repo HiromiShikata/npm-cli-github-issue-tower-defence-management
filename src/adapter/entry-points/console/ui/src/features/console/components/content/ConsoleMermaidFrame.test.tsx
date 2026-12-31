@@ -1,5 +1,9 @@
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import {
+  MERMAID_FRAME_SCRIPT_MESSAGE_TYPE,
+  MERMAID_FRAME_SCRIPT_READY_MESSAGE_TYPE,
+} from '../../../../../../mermaidFrameInlineDocument';
+import {
   ConsoleMermaidFrame,
   MERMAID_FRAME_RESPONSE_TIMEOUT_MS,
 } from './ConsoleMermaidFrame';
@@ -61,6 +65,98 @@ describe('ConsoleMermaidFrame', () => {
       .mockImplementation(() => undefined);
     expect(postMessage).not.toHaveBeenCalled();
     loadFrame();
+    expect(postMessage).toHaveBeenCalledWith(
+      {
+        type: 'render',
+        requestId: 1,
+        code: 'graph TD; A-->B;',
+        fillWidth: false,
+      },
+      '*',
+    );
+  });
+
+  it('sends the body script after srcdoc load and renders only after the ready message', () => {
+    const bodyScript = 'window.mermaidBody = true;';
+    render(
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{
+          status: 'ready',
+          document: '<html></html>',
+          script: bodyScript,
+        }}
+      />,
+    );
+    const frame = getFrame();
+    const frameWindow = frame.contentWindow as Window;
+    const postMessage = jest
+      .spyOn(frameWindow, 'postMessage')
+      .mockImplementation(() => undefined);
+
+    loadFrame();
+
+    expect(postMessage).toHaveBeenCalledTimes(1);
+    expect(postMessage).toHaveBeenNthCalledWith(
+      1,
+      { type: MERMAID_FRAME_SCRIPT_MESSAGE_TYPE, script: bodyScript },
+      '*',
+    );
+    expect(screen.getByText('Rendering diagram...')).toBeInTheDocument();
+
+    respondFromFrame(frameWindow, {
+      type: MERMAID_FRAME_SCRIPT_READY_MESSAGE_TYPE,
+    });
+
+    expect(postMessage).toHaveBeenNthCalledWith(
+      2,
+      {
+        type: 'render',
+        requestId: 1,
+        code: 'graph TD; A-->B;',
+        fillWidth: false,
+      },
+      '*',
+    );
+  });
+
+  it('renders after a ready message when the frame document becomes ready after mounting', () => {
+    const bodyScript = 'window.mermaidBody = true;';
+    const { rerender } = render(
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{ status: 'pending' }}
+      />,
+    );
+
+    rerender(
+      <ConsoleMermaidFrame
+        code="graph TD; A-->B;"
+        fillWidth={false}
+        frameDocument={{
+          status: 'ready',
+          document: '<html></html>',
+          script: bodyScript,
+        }}
+      />,
+    );
+    const frameWindow = getFrame().contentWindow as Window;
+    const postMessage = jest
+      .spyOn(frameWindow, 'postMessage')
+      .mockImplementation(() => undefined);
+
+    loadFrame();
+    expect(postMessage).toHaveBeenCalledWith(
+      { type: MERMAID_FRAME_SCRIPT_MESSAGE_TYPE, script: bodyScript },
+      '*',
+    );
+
+    respondFromFrame(frameWindow, {
+      type: MERMAID_FRAME_SCRIPT_READY_MESSAGE_TYPE,
+    });
+
     expect(postMessage).toHaveBeenCalledWith(
       {
         type: 'render',

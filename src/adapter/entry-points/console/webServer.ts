@@ -211,7 +211,10 @@ import {
   shouldScheduleCertificateRenewal,
 } from './dockerLegoCertificate';
 import { readConsoleIndexScriptHashSources } from './consoleIndexScriptHash';
-import { readMermaidFrameScriptHashSource } from './mermaidFrameScriptHash';
+import {
+  readMermaidFrameReceiverScriptHashSource,
+  readMermaidFrameScriptHashSource,
+} from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
   buildStaticAssetResponseBody,
@@ -3288,8 +3291,12 @@ const CONSOLE_SCRIPT_SOURCES = "script-src 'self'";
 
 const buildConsoleContentSecurityPolicy = (uiDistDir: string): string => {
   const mermaidFrameScriptSource = readMermaidFrameScriptHashSource(uiDistDir);
+  const mermaidFrameScriptSources =
+    mermaidFrameScriptSource === null
+      ? []
+      : [readMermaidFrameReceiverScriptHashSource(), mermaidFrameScriptSource];
   const scriptHashSources = [
-    ...(mermaidFrameScriptSource === null ? [] : [mermaidFrameScriptSource]),
+    ...mermaidFrameScriptSources,
     ...readConsoleIndexScriptHashSources(uiDistDir),
   ];
   return CONSOLE_CONTENT_SECURITY_POLICY.replace(

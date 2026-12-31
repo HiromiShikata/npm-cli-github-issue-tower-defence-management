@@ -1,4 +1,5 @@
 import { act, renderHook } from '@testing-library/react';
+import { buildMermaidFrameReceiverDocument } from '../../../../../mermaidFrameInlineDocument';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   loadMermaidFrameDocument,
@@ -41,7 +42,8 @@ describe('useMermaidFrameDocument', () => {
 
     expect(result.current).toEqual({
       status: 'ready',
-      document: expect.stringContaining('window.a = 1;'),
+      document: buildMermaidFrameReceiverDocument(),
+      script: 'window.a = 1;',
     });
   });
 
@@ -54,7 +56,8 @@ describe('useMermaidFrameDocument', () => {
 
     expect(result.current).toEqual({
       status: 'ready',
-      document: expect.stringContaining('window.b = 2;'),
+      document: buildMermaidFrameReceiverDocument(),
+      script: 'window.b = 2;',
     });
   });
 

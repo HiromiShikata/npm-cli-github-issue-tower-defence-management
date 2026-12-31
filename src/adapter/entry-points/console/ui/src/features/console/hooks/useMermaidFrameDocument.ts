@@ -8,7 +8,7 @@ import {
 
 export type MermaidFrameDocumentState =
   | { status: 'pending' }
-  | { status: 'ready'; document: string }
+  | { status: 'ready'; document: string; script: string }
   | { status: 'failed' };
 
 export const useMermaidFrameDocument = (): MermaidFrameDocumentState => {
@@ -16,14 +16,22 @@ export const useMermaidFrameDocument = (): MermaidFrameDocumentState => {
   const [frameDocument, setFrameDocument] = useState<MermaidFrameDocumentState>(
     loadedDocument === null
       ? { status: 'pending' }
-      : { status: 'ready', document: loadedDocument },
+      : {
+          status: 'ready',
+          document: loadedDocument.receiverDocument,
+          script: loadedDocument.script,
+        },
   );
 
   useEffect(() => {
-    const unsubscribe = subscribeMermaidFrameDocument((document) => {
+    const unsubscribe = subscribeMermaidFrameDocument((frameDocument) => {
       setFrameDocument((currentFrameDocument) =>
         currentFrameDocument.status === 'pending'
-          ? { status: 'ready', document }
+          ? {
+              status: 'ready',
+              document: frameDocument.receiverDocument,
+              script: frameDocument.script,
+            }
           : currentFrameDocument,
       );
     });
@@ -35,7 +43,11 @@ export const useMermaidFrameDocument = (): MermaidFrameDocumentState => {
           }
           return document === null
             ? { status: 'failed' }
-            : { status: 'ready', document };
+            : {
+                status: 'ready',
+                document: document.receiverDocument,
+                script: document.script,
+              };
         });
       });
     });

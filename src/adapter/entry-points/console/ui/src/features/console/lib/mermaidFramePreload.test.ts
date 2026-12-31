@@ -57,7 +57,7 @@ describe('preloadMermaidFrame', () => {
     (eventType) => {
       const loadDocument = jest
         .spyOn(mermaidFrameDocumentLoader, 'loadMermaidFrameDocument')
-        .mockResolvedValue('<html></html>');
+        .mockResolvedValue({ receiverDocument: '<html></html>', script: '' });
       const scheduled: { callback: () => void; delayMs: number }[] = [];
       preloadMermaidFrame({
         document,
@@ -83,7 +83,7 @@ describe('preloadMermaidFrame', () => {
   it('reschedules while a Mermaid diagram is mounted and appends after it is removed', () => {
     const loadDocument = jest
       .spyOn(mermaidFrameDocumentLoader, 'loadMermaidFrameDocument')
-      .mockResolvedValue('<html></html>');
+      .mockResolvedValue({ receiverDocument: '<html></html>', script: '' });
     const scheduled: { callback: () => void; delayMs: number }[] = [];
     const diagram = document.createElement('div');
     diagram.className = 'console-mermaid';
