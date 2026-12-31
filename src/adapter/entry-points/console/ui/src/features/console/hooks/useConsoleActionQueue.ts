@@ -650,9 +650,12 @@ export const useConsoleActionQueue = (
       holdReloadFor(action);
       attemptRef.current = attempt;
       const errorId = retryOfErrorId ?? generateId();
-      const failedActionIds = (action.offline ?? []).flatMap((payload) =>
-        payload.id === undefined ? [] : [payload.id],
-      );
+      const failedActionIds = [
+        ...(action.offline ?? []).flatMap((payload) =>
+          payload.id === undefined ? [] : [payload.id],
+        ),
+        ...(action.persistedSubmitIds ?? []),
+      ];
       const applyError = (newError: {
         message: string;
         reason: string;
@@ -769,6 +772,7 @@ export const useConsoleActionQueue = (
             offlinePayloads.map((payload) => String(payload.id)),
           );
           if (cause instanceof ConsoleOperationTimeoutError) {
+            releasePersistedConsoleActions(action.persistedSubmitIds ?? []);
             syncPersistedSubmits();
             action.onUncommitted?.({ status: 'held_offline' });
             setWriteState({ status: 'offline', attempt });
@@ -788,6 +792,7 @@ export const useConsoleActionQueue = (
             )
           ) {
             actionHoldOffline();
+            releasePersistedConsoleActions(action.persistedSubmitIds ?? []);
             action.onUncommitted?.({ status: 'held_offline' });
           } else {
             clearPersistedActionFailureHandler(action);
@@ -801,6 +806,17 @@ export const useConsoleActionQueue = (
             const keepsPersistedEntry =
               !ambiguousForRetry &&
               offlinePayloads.some((payload) => payload.id !== undefined);
+            const offersDirectRetry =
+              !refusedToComposer &&
+              !(
+                isSilentTransientAttachmentFailure(unsentRequestFailure) &&
+                keepsPersistedEntry
+              );
+            if (offersDirectRetry) {
+              holdPersistedConsoleActions(action.persistedSubmitIds ?? []);
+            } else {
+              releasePersistedConsoleActions(action.persistedSubmitIds ?? []);
+            }
             for (const payload of offlinePayloads) {
               if (payload.id !== undefined) {
                 markPersistedSubmitFailed(payload.id, reason);
@@ -915,7 +931,13 @@ export const useConsoleActionQueue = (
   );
 
   const dismissError = useCallback((id: string): void => {
-    setError((prev) => prev.filter((e) => e.id !== id));
+    setError((prev) => {
+      const dismissed = prev.find((error) => error.id === id);
+      if (dismissed !== undefined) {
+        releasePersistedConsoleActions(dismissed.actionIds ?? []);
+      }
+      return prev.filter((error) => error.id !== id);
+    });
   }, []);
 
   const showError = useCallback(
@@ -1052,9 +1074,6 @@ export const useConsoleActionQueue = (
               });
               return;
             }
-            releasePersistedConsoleActions(
-              persisted.map((submit) => submit.id),
-            );
             releaseReloadHoldFor(entryAction);
             const directEntryAction: ConsoleQueuedAction = {
               ...action,
