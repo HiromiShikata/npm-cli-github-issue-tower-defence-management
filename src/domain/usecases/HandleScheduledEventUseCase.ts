@@ -473,13 +473,23 @@ export class HandleScheduledEventUseCase {
           matchedOpenStoryIssue.url,
         );
         if (matchedIssueState) {
-          const projectItemId = matchedIssueState.itemId
-            ? matchedIssueState.itemId
-            : await this.issueRepository.addIssueToProject(
-                project,
-                matchedIssueState.url,
-              );
-          if (matchedIssueState.storyOptionId !== storyObject.story.id) {
+          let projectItemId = matchedIssueState.itemId;
+          if (!projectItemId) {
+            await this.runOperationIsolated(
+              `add judged story issue to the project board: issue=${matchedIssueState.url} story="${storyObject.story.name}"`,
+              async () => {
+                projectItemId = await this.issueRepository.addIssueToProject(
+                  project,
+                  matchedIssueState.url,
+                );
+              },
+              storyOptionWriteFailures,
+            );
+          }
+          if (
+            projectItemId &&
+            matchedIssueState.storyOptionId !== storyObject.story.id
+          ) {
             await this.refetchAndWriteStoryOption({
               projectId,
               storyName: storyObject.story.name,
