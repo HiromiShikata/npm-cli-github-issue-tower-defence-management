@@ -426,9 +426,7 @@ export const createConsoleHttpRequestListenerCore =
           handleV1(request, response);
         } catch (error) {
           release();
-          input.logError(error);
-          if (!response.headersSent) response.writeHead(500);
-          response.end();
+          throw error;
         }
       });
     };
