@@ -97,7 +97,7 @@ describe('FileSystemWorkerToolCallRepository', () => {
   it('counts only appended tool results after the first call and survives restart', async () => {
     await runWithTemporaryDirectory(async (directory) => {
       const logPath = join(directory, 'worker.log');
-      writeFileSync(logPath, 'aw phase log-opened run host\n' + logLine('2026-12-30T11:00:00.000Z') + '\n');
+      writeFileSync(logPath, 'aw phase log-opened run host\n' + logLine('2026-12-30T11:30:00.000Z') + '\n');
       const firstRepository = repository(directory);
       await expect(firstRepository.countByHostname(nowMs)).resolves.toEqual(new Map([['host', 1]]));
 
@@ -110,7 +110,7 @@ describe('FileSystemWorkerToolCallRepository', () => {
   it('does not count a partial last line until its newline is written', async () => {
     await runWithTemporaryDirectory(async (directory) => {
       const logPath = join(directory, 'worker.log');
-      writeFileSync(logPath, 'aw phase log-opened run host\n' + logLine('2026-12-30T11:00:00.000Z'));
+      writeFileSync(logPath, 'aw phase log-opened run host\n' + logLine('2026-12-30T11:30:00.000Z'));
       const workerRepository = repository(directory);
 
       await expect(workerRepository.countByHostname(nowMs)).resolves.toEqual(new Map());
@@ -122,7 +122,7 @@ describe('FileSystemWorkerToolCallRepository', () => {
   it('resets state when a log is truncated and counts only its new content', async () => {
     await runWithTemporaryDirectory(async (directory) => {
       const logPath = join(directory, 'worker.log');
-      writeFileSync(logPath, 'aw phase log-opened run host\n' + logLine('2026-12-30T11:00:00.000Z') + logLine('2026-12-30T11:01:00.000Z'));
+      writeFileSync(logPath, 'aw phase log-opened run host\n' + logLine('2026-12-30T11:30:00.000Z') + logLine('2026-12-30T11:01:00.000Z'));
       const workerRepository = repository(directory);
       await expect(workerRepository.countByHostname(nowMs)).resolves.toEqual(new Map([['host', 2]]));
 
@@ -134,7 +134,7 @@ describe('FileSystemWorkerToolCallRepository', () => {
   it('does not count a renamed log twice', async () => {
     await runWithTemporaryDirectory(async (directory) => {
       const originalPath = join(directory, 'worker.log');
-      writeFileSync(originalPath, 'aw phase log-opened run host\n' + logLine('2026-12-30T11:00:00.000Z') + '\n');
+      writeFileSync(originalPath, 'aw phase log-opened run host\n' + logLine('2026-12-30T11:30:00.000Z') + '\n');
       const workerRepository = repository(directory);
       await expect(workerRepository.countByHostname(nowMs)).resolves.toEqual(new Map([['host', 1]]));
 
@@ -149,7 +149,7 @@ describe('FileSystemWorkerToolCallRepository', () => {
       const oversizeLine = 'x'.repeat(WORKER_LOG_MAX_LINE_BYTES + 1);
       writeFileSync(
         join(directory, 'worker.log'),
-        'aw phase log-opened run host\n' + oversizeLine + '\n' + logLine('2026-12-30T11:00:00.000Z') + '\n',
+        'aw phase log-opened run host\n' + oversizeLine + '\n' + logLine('2026-12-30T11:30:00.000Z') + '\n',
       );
 
       await expect(repository(directory, (message) => errors.push(message)).countByHostname(nowMs)).resolves.toEqual(new Map([['host', 1]]));
@@ -161,7 +161,7 @@ describe('FileSystemWorkerToolCallRepository', () => {
 
   it('ignores non-log files', async () => {
     await runWithTemporaryDirectory(async (directory) => {
-      const content = 'aw phase log-opened run host\n' + logLine('2026-12-30T11:00:00.000Z') + '\n';
+      const content = 'aw phase log-opened run host\n' + logLine('2026-12-30T11:30:00.000Z') + '\n';
       writeFileSync(join(directory, 'worker.log.gz'), content);
       writeFileSync(join(directory, 'worker.txt'), content);
 
@@ -184,7 +184,7 @@ describe('FileSystemWorkerToolCallRepository', () => {
     await runWithTemporaryDirectory(async (directory) => {
       const statePath = join(directory, 'state.json');
       writeFileSync(statePath, '{not json');
-      writeFileSync(join(directory, 'worker.log'), 'aw phase log-opened run host\n' + logLine('2026-12-30T11:00:00.000Z') + '\n');
+      writeFileSync(join(directory, 'worker.log'), 'aw phase log-opened run host\n' + logLine('2026-12-30T11:30:00.000Z') + '\n');
       const errors: string[] = [];
 
       await expect(repository(directory, (message) => errors.push(message)).countByHostname(nowMs)).resolves.toEqual(new Map([['host', 1]]));
@@ -195,7 +195,7 @@ describe('FileSystemWorkerToolCallRepository', () => {
 
   it('serializes concurrent calls on the same state file without double counting', async () => {
     await runWithTemporaryDirectory(async (directory) => {
-      writeFileSync(join(directory, 'worker.log'), 'aw phase log-opened run host\n' + logLine('2026-12-30T11:00:00.000Z') + '\n');
+      writeFileSync(join(directory, 'worker.log'), 'aw phase log-opened run host\n' + logLine('2026-12-30T11:30:00.000Z') + '\n');
       const counts = await Promise.all([
         repository(directory).countByHostname(nowMs),
         repository(directory).countByHostname(nowMs),
