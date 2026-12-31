@@ -527,8 +527,9 @@ export class ProcessInboundMessagesUseCase {
     const writtenByPerson = this.gateWrittenByPersonByKey.get(
       outcome.messageKey,
     );
-    const triageCategoryBeforeWorkNeed =
-      triageCategoryBeforeWorkNeedByKey.get(outcome.messageKey);
+    const triageCategoryBeforeWorkNeed = triageCategoryBeforeWorkNeedByKey.get(
+      outcome.messageKey,
+    );
     const extraFields = {
       ...(writtenByPerson === undefined ? {} : { writtenByPerson }),
       ...(triageCategoryBeforeWorkNeed === undefined
@@ -903,7 +904,10 @@ export class ProcessInboundMessagesUseCase {
             });
           }
           if (gateRun !== null && gateJudgement !== null) {
-            gateWorkNeededByMessageKey.set(messageKey, gateJudgement.workNeeded);
+            gateWorkNeededByMessageKey.set(
+              messageKey,
+              gateJudgement.workNeeded,
+            );
             await workNeedGate.decisionLog.append({
               messageId: message.messageId,
               sender: message.senderAddress,
@@ -2987,8 +2991,10 @@ export class ProcessInboundMessagesUseCase {
     taskUrlByRecordKey: Map<string, string> = new Map(),
     awaitEarlierBatches: () => Promise<void> = async () => undefined,
     gateWorkNeededByMessageKey: Map<string, boolean | null> = new Map(),
-    triageCategoryBeforeWorkNeedByKey: Map<string, 'ignore' | 'record'> =
-      new Map(),
+    triageCategoryBeforeWorkNeedByKey: Map<
+      string,
+      'ignore' | 'record'
+    > = new Map(),
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     const eligibleRecentInboundTasksOf = (): CandidateTask[] =>

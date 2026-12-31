@@ -187,7 +187,8 @@ const run = async (
     reserveNewTask: () => true,
   });
 
-const outcomeOf = (result: Awaited<ReturnType<typeof run>>) => result.outcomes[0];
+const outcomeOf = (result: Awaited<ReturnType<typeof run>>) =>
+  result.outcomes[0];
 
 describe('ProcessInboundMessagesUseCase work-needed messages are not discarded', () => {
   it('creates a task for gate-true triage ignore without a destination', async () => {

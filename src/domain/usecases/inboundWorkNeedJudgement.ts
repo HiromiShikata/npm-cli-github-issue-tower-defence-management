@@ -16,8 +16,8 @@ export const judgementWithWorkNeed = (
       messageId: judgement.messageId,
       category: 'action',
       destination:
-        (destination?.kind === 'existingTask' ||
-        destination?.kind === 'sameEventMessage')
+        destination?.kind === 'existingTask' ||
+        destination?.kind === 'sameEventMessage'
           ? destination
           : { kind: 'newTask' },
     };

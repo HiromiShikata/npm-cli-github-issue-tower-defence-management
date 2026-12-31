@@ -30,7 +30,9 @@ export const inboundTriageRecordsOf = (input: {
         : { writtenByPerson: outcome.writtenByPerson }),
       ...(outcome.triageCategoryBeforeWorkNeed === undefined
         ? {}
-        : { triageCategoryBeforeWorkNeed: outcome.triageCategoryBeforeWorkNeed }),
+        : {
+            triageCategoryBeforeWorkNeed: outcome.triageCategoryBeforeWorkNeed,
+          }),
     };
     if (outcome.outcome === 'ignored')
       records.push({

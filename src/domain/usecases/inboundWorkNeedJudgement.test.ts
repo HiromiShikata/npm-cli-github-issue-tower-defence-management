@@ -81,28 +81,42 @@ describe('judgementWithWorkNeed', () => {
     },
     {
       name: 'keeps an ignore existing-task destination',
-      judgement: Object.assign({
-        messageId: 'ignore-existing',
-        category: ignoreCategory,
-      }, {
-        destination: { kind: 'existingTask', issueUrl: 'https://example.test/1' },
-      }),
+      judgement: Object.assign(
+        {
+          messageId: 'ignore-existing',
+          category: ignoreCategory,
+        },
+        {
+          destination: {
+            kind: 'existingTask',
+            issueUrl: 'https://example.test/1',
+          },
+        },
+      ),
       gateWorkNeeded: true,
       expected: {
         messageId: 'ignore-existing',
         category: 'action',
-        destination: { kind: 'existingTask', issueUrl: 'https://example.test/1' },
+        destination: {
+          kind: 'existingTask',
+          issueUrl: 'https://example.test/1',
+        },
       },
     },
     {
       name: 'keeps an ignore same-event destination',
-      judgement: Object.assign({
-        messageId: 'ignore-same-event',
-        category: ignoreCategory,
-      }, { destination: {
-          kind: 'sameEventMessage',
-          messageId: 'other-message',
-        } }),
+      judgement: Object.assign(
+        {
+          messageId: 'ignore-same-event',
+          category: ignoreCategory,
+        },
+        {
+          destination: {
+            kind: 'sameEventMessage',
+            messageId: 'other-message',
+          },
+        },
+      ),
       gateWorkNeeded: true,
       expected: {
         messageId: 'ignore-same-event',
@@ -132,13 +146,19 @@ describe('judgementWithWorkNeed', () => {
       judgement: {
         messageId: 'record-existing',
         category: 'record',
-        destination: { kind: 'existingTask', issueUrl: 'https://example.test/2' },
+        destination: {
+          kind: 'existingTask',
+          issueUrl: 'https://example.test/2',
+        },
       },
       gateWorkNeeded: true,
       expected: {
         messageId: 'record-existing',
         category: 'record',
-        destination: { kind: 'existingTask', issueUrl: 'https://example.test/2' },
+        destination: {
+          kind: 'existingTask',
+          issueUrl: 'https://example.test/2',
+        },
       },
     },
     {
@@ -158,8 +178,6 @@ describe('judgementWithWorkNeed', () => {
   ];
 
   it.each(cases)('$name', ({ judgement, gateWorkNeeded, expected }) => {
-    expect(judgementWithWorkNeed(judgement, gateWorkNeeded)).toEqual(
-      expected,
-    );
+    expect(judgementWithWorkNeed(judgement, gateWorkNeeded)).toEqual(expected);
   });
 });
