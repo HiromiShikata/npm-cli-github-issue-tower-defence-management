@@ -17,7 +17,6 @@ import {
 } from '../../adapter/repositories/GraphqlProjectInboundIssueStatusRepository';
 import { GraphqlProjectInboundIssueCycleSnapshot } from '../../adapter/repositories/GraphqlProjectInboundIssueCycleSnapshot';
 import { GraphqlProjectInboundNextActionRepository } from '../../adapter/repositories/GraphqlProjectInboundNextActionRepository';
-
 type PendingRecord = {
   outcomes: InboundMessageOutcome[];
   messages: InboundMessage[];
@@ -1330,6 +1329,32 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
 });
 
 describe('ServeInboundMessagesUseCase calendar attachment failures', () => {
+  const calendarAttachmentMessage = (
+    id: string,
+    subject = 'Declined: Sample meeting',
+  ): GmailMessageResource =>
+    gmailResource({
+      id,
+      payload: {
+        headers: [
+          { name: 'From', value: 'guest@example.com' },
+          { name: 'Subject', value: subject },
+          { name: 'X-Google-Calendar-Notification', value: 'rsvpDeclined' },
+          {
+            name: 'Authentication-Results',
+            value: 'mx.example.com; dkim=pass header.i=@google.com',
+          },
+        ],
+        mimeType: 'multipart/mixed',
+        parts: [
+          {
+            mimeType: 'text/calendar',
+            body: { attachmentId: `attachment-${id}` },
+          },
+        ],
+      },
+    });
+
   it('continues the cycle, retries the failed decline, and does not ingest it as a task', async () => {
     const calendarMessage = (id: string): GmailMessageResource =>
       gmailResource({
@@ -1421,6 +1446,196 @@ describe('ServeInboundMessagesUseCase calendar attachment failures', () => {
         expect.objectContaining({ messageId: 'decline-1' }),
       ]),
     );
+  });
+
+  it('continues the cycle when a pending decline retry attachment fetch fails', async () => {
+    const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
+      execute: jest.fn(
+        async ({ messages }: { messages: InboundMessage[] }) => ({
+          outcomes: messages.map((message) => ({
+            messageKey: `gmail:${message.messageId}`,
+            outcome: 'ignored' as const,
+          })),
+          triageUsages: [],
+        }),
+      ),
+    };
+    const { deps, state, recordIngestResult } = dependencies({
+      config: {
+        ...config,
+        calendarDecline: {
+          ownerAddress: 'owner@example.com',
+          internalDomains: ['internal.example.com'],
+        },
+      },
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['mail-2'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            id === 'decline-1'
+              ? calendarAttachmentMessage(id)
+              : gmailResource({ id }),
+          ),
+        getAttachment: jest
+          .fn()
+          .mockRejectedValue(new Error('attachment unavailable')),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    state.state.gmailPendingRetries = [
+      { messageId: 'decline-1', firstFailedAtIso: '2026-12-12T00:00:00Z' },
+    ];
+
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).resolves.toBeUndefined();
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [expect.objectContaining({ messageId: 'mail-2' })],
+      }),
+    );
+    expect(recordIngestResult).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [expect.objectContaining({ messageId: 'decline-1' })],
+      }),
+    );
+    expect(state.state.gmailPendingRetries).toContainEqual(
+      expect.objectContaining({ messageId: 'decline-1' }),
+    );
+  });
+
+  it('continues the cycle when a held decline recheck attachment fetch fails', async () => {
+    const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
+      execute: jest.fn(
+        async ({ messages }: { messages: InboundMessage[] }) => ({
+          outcomes: messages.map((message) => ({
+            messageKey: `gmail:${message.messageId}`,
+            outcome: 'ignored' as const,
+          })),
+          triageUsages: [],
+        }),
+      ),
+    };
+    const { deps, state } = dependencies({
+      config: {
+        ...consumedCodeConfig(0),
+        calendarDecline: {
+          ownerAddress: 'owner@example.com',
+          internalDomains: ['internal.example.com'],
+        },
+      },
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['mail-2'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            id === 'decline-1'
+              ? calendarAttachmentMessage(
+                  id,
+                  'Declined: verification code meeting',
+                )
+              : gmailResource({ id }),
+          ),
+        getAttachment: jest
+          .fn()
+          .mockRejectedValue(new Error('attachment unavailable')),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    state.state.consumedCodeHolds = [
+      { messageId: 'decline-1', dueAtIso: '2026-12-13T00:00:00Z' },
+    ];
+
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).resolves.toBeUndefined();
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(processMessages.execute).toHaveBeenCalledWith(
+      expect.objectContaining({
+        messages: [expect.objectContaining({ messageId: 'mail-2' })],
+      }),
+    );
+    expect(state.state.gmailPendingRetries).toContainEqual(
+      expect.objectContaining({ messageId: 'decline-1' }),
+    );
+  });
+
+  it('blocks a non-decline Gmail conversion failure without a decline retry', async () => {
+    const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
+      execute: jest.fn().mockResolvedValue({
+        outcomes: [{ messageKey: 'gmail:mail-1', outcome: 'ignored' }],
+        triageUsages: [],
+      }),
+    };
+    const { deps, state } = dependencies({
+      config: {
+        ...config,
+        calendarDecline: {
+          ownerAddress: 'owner@example.com',
+          internalDomains: ['internal.example.com'],
+        },
+      },
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['mail-1'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest
+          .fn()
+          .mockResolvedValue(
+            calendarAttachmentMessage('mail-1', 'Routine update'),
+          ),
+        getAttachment: jest
+          .fn()
+          .mockRejectedValue(new Error('attachment unavailable')),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).resolves.toBeUndefined();
+
+    expect(processMessages.execute).toHaveBeenCalledTimes(1);
+    expect(state.state.gmailPendingRetries ?? []).not.toContainEqual(
+      expect.objectContaining({ messageId: 'mail-1' }),
+    );
+    expect(state.state.gmailHistoryId).toBe('h0');
+    expect(deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleChatDeliveries([]),
+    ).resolves.toBeUndefined();
   });
 });
 
