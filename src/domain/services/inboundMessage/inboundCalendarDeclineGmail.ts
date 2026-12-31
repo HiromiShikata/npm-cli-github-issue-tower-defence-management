@@ -41,7 +41,10 @@ const property = (lines: string[], name: string): ReturnType<typeof splitContent
 
 const dateParts = (value: string): [number, number, number, number, number, number] | null => {
   const match = /^(\d{4})(\d{2})(\d{2})T?(\d{2})(\d{2})(\d{2})Z?$/.exec(value);
-  return match === null ? null : match.slice(1).map(Number) as [number, number, number, number, number, number];
+  if (match === null) return null;
+  const parts = match.slice(1).map(Number);
+  if (parts.length !== 6) return null;
+  return [parts[0], parts[1], parts[2], parts[3], parts[4], parts[5]];
 };
 
 const localDateToUtc = (value: string, timeZone: string): Date | null => {
@@ -111,7 +114,7 @@ export const resolveGmailCalendarDecline = async (input: {
 }): Promise<InboundMessage | null> => {
   if (input.config === undefined) return null;
   const headers = input.gmailMessage.payload.headers ?? [];
-  if (headerValue(headers, 'X-Google-Calendar-Notification') === undefined) return null;
+  if (!/rsvpDeclined/i.test(headerValue(headers, 'X-Google-Calendar-Notification') ?? '')) return null;
   const part = calendarPart(input.gmailMessage.payload);
   if (part === undefined) return null;
   let icsText: string;
