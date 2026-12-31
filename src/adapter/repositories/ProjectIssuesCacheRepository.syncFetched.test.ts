@@ -119,6 +119,53 @@ describe('project cache notification and operator durability', () => {
     jest.useRealTimers();
   });
 
+  it('keeps untouched item watermarks in the read view and latest.json after a synced change', async () => {
+    const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), 'cache-sync-'));
+    try {
+      const storage = new LocalStorageRepository();
+      jest
+        .spyOn(storage, 'readProcessStartTime')
+        .mockReturnValue('constructed-process');
+      const cache = new LocalStorageCacheRepository(storage, cacheHome);
+      const key = `allIssues-${projectId}`;
+      const seededWatermarks = {
+        'item-a': '2026-02-01T00:00:00.000Z',
+        'item-b': '2026-02-02T00:00:00.000Z',
+      };
+      await cache.setSingle(key, {
+        ...baseRaw,
+        issues: [
+          buildIssue('item-a', 'First issue', 'Todo'),
+          buildIssue('item-b', 'Untouched issue', 'Todo'),
+        ],
+        itemUpdatedAtByItemId: seededWatermarks,
+      });
+      const repository = new ProjectIssuesCacheRepository(cache);
+
+      await repository.recordSyncedChanges(projectId, new Set(), {
+        issues: [buildIssue('item-a', 'Synced issue', 'Done')],
+        project,
+        lastFetchedAt: '2026-12-31T12:00:00.000Z',
+        itemUpdatedAtByItemId: { 'item-a': '2026-12-31T11:00:00.000Z' },
+      });
+      await repository.flushPendingFolds(projectId);
+
+      const readView = await repository.read(projectId);
+      const onDisk = JSON.parse(
+        fs.readFileSync(path.join(cacheHome, key, 'latest.json'), 'utf8'),
+      );
+      expect({
+        readView: readView?.itemUpdatedAtByItemId['item-b'],
+        onDisk: onDisk.itemUpdatedAtByItemId['item-b'],
+      }).toEqual({
+        readView: seededWatermarks['item-b'],
+        onDisk: seededWatermarks['item-b'],
+      });
+    } finally {
+      fs.rmSync(cacheHome, { recursive: true, force: true });
+    }
+  });
+
   it('keeps previous cache on rename failure', async () => {
     const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), 'cache-failure-'));
     try {
