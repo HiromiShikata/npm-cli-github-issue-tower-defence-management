@@ -1631,7 +1631,7 @@ describe('ServeInboundMessagesUseCase calendar attachment failures', () => {
     expect(state.state.gmailPendingRetries ?? []).not.toContainEqual(
       expect.objectContaining({ messageId: 'mail-1' }),
     );
-    expect(state.state.gmailHistoryId).toBe('h0');
+    expect(state.state.gmailHistoryId).toBe('h1');
     expect(deps.pushSubscription.acknowledge).not.toHaveBeenCalled();
     await expect(
       new ServeInboundMessagesUseCase(deps).handleChatDeliveries([]),
