@@ -355,6 +355,51 @@ describe('writeRemoteMachineStatus', () => {
     });
   });
 
+  it('writes null tool call count when the worker log directory is missing', async () => {
+    dashboardDataDir = makeTempDirectory();
+    workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n',
+    );
+    const reportError = jest.fn<void, [string]>();
+    const runner = jest.fn((invocation: { args: string[] }) =>
+      Promise.resolve(
+        invocation.args[invocation.args.length - 1] ===
+          REMOTE_SUBAGENT_FACTS_COMMAND
+          ? factsOutput
+          : metricsOutput,
+      ),
+    );
+
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      workerLogDirectory: path.join(dashboardDataDir, 'missing-logs'),
+      runRemoteCommand: runner,
+      reportError,
+      now: new Date('2026-11-25T00:00:00.000Z'),
+    });
+
+    const written = parseStatusFile(
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
+    );
+    expect(written.machines[0]).toMatchObject({
+      name: 'worker-a',
+      reachable: true,
+      memPct: 25,
+      cpuPct: 60,
+      diskPct: 80,
+      diskWaitProcessCount: 7,
+      swapUsedPercent: 25,
+      workerToolCallCount: null,
+    });
+    expect(reportError).toHaveBeenCalledWith(
+      expect.stringContaining('Could not count worker tool calls'),
+    );
+  });
+
   it('keeps the previous values and hostname after a failed measurement on restart', async () => {
     dashboardDataDir = makeTempDirectory();
     workerHostsPath = makeTempFile(
@@ -770,6 +815,7 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath: makeTempFile('hosts: [\n'),
+      workerLogDirectory: makeTempDirectory(),
       readFile: () => {
         throw new Error('YAML config is unreadable');
       },
@@ -867,7 +913,11 @@ describe('writeRemoteMachineStatus', () => {
     });
 
     await expect(
-      writeRemoteMachineStatus({ dashboardDataDir, workerHostsPath }),
+      writeRemoteMachineStatus({
+        dashboardDataDir,
+        workerHostsPath,
+        workerLogDirectory: makeTempDirectory(),
+      }),
     ).rejects.toBe(renameError);
     expect(
       fs
@@ -908,6 +958,7 @@ describe('writeRemoteMachineStatus', () => {
       writeRemoteMachineStatus({
         dashboardDataDir,
         workerHostsPath,
+        workerLogDirectory: makeTempDirectory(),
         reportError,
         runRemoteCommand: runner,
       }),
@@ -929,7 +980,11 @@ describe('writeRemoteMachineStatus', () => {
     });
 
     await expect(
-      writeRemoteMachineStatus({ dashboardDataDir, workerHostsPath }),
+      writeRemoteMachineStatus({
+        dashboardDataDir,
+        workerHostsPath,
+        workerLogDirectory: makeTempDirectory(),
+      }),
     ).rejects.toBe(writeError);
     expect(
       fs
@@ -956,6 +1011,7 @@ describe('writeRemoteMachineStatus', () => {
       writeRemoteMachineStatus({
         dashboardDataDir,
         workerHostsPath,
+        workerLogDirectory: makeTempDirectory(),
         readFile: () => {
           throw new Error('YAML config is unreadable');
         },
@@ -986,6 +1042,7 @@ describe('writeRemoteMachineStatus', () => {
       writeRemoteMachineStatus({
         dashboardDataDir,
         workerHostsPath,
+        workerLogDirectory: makeTempDirectory(),
         readFile: () => {
           throw new Error('YAML config is unreadable');
         },
