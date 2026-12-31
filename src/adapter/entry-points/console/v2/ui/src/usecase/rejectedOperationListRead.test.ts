@@ -60,7 +60,7 @@ const operation = (
     : target === 'story'
       ? {
           operationId,
-          kind: 'Story' as const,
+          kind: 'DeleteStory' as const,
           projectItemId: null,
           value: { storyOptionId: 'story-1' },
           state,
@@ -119,7 +119,7 @@ const listCases = [
       },
       {
         operationId: 'operation-b',
-        kind: 'Story',
+        kind: 'DeleteStory',
         targetLabel: 'Story name',
         reason: 'story failed',
         failedAt: new Date('2026-12-24T01:00:00Z'),

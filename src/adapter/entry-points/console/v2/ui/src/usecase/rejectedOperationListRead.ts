@@ -9,6 +9,11 @@ export type RejectedOperationListEntry = {
   failedAt: Date | null;
 };
 
+const storyOptionIdOf = (value: object): string | null =>
+  'storyOptionId' in value && typeof value.storyOptionId === 'string'
+    ? value.storyOptionId
+    : null;
+
 export const rejectedOperationListRead =
   ({ localStore }: { localStore: LocalStoreRepositories }) =>
   async (pjcode: string): Promise<RejectedOperationListEntry[]> => {
@@ -32,15 +37,14 @@ export const rejectedOperationListRead =
           left.operationId.localeCompare(right.operationId),
       )
       .map((operation) => {
+        const storyOptionId = storyOptionIdOf(operation.value);
+        const storyName =
+          storyOptionId === null
+            ? undefined
+            : storyById.get(storyOptionId)?.name;
         const targetLabel =
           operation.projectItemId === null
-            ? operation.kind === 'Story'
-              ? ((operation.value.storyOptionId === null
-                  ? null
-                  : storyById.get(operation.value.storyOptionId)?.name) ??
-                project?.name ??
-                pjcode)
-              : (project?.name ?? pjcode)
+            ? (storyName ?? project?.name ?? pjcode)
             : (() => {
                 const item = itemById.get(operation.projectItemId);
                 return item === undefined
