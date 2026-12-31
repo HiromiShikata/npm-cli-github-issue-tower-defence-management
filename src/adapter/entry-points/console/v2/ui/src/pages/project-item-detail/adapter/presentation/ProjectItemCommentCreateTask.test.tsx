@@ -178,6 +178,8 @@ describe('ProjectItemCommentCreateTask', () => {
       type: 'CreateTaskStatus',
       nameWithOwner: 'example/repository',
       title: 'Task from comment',
+      commentBody: 'Please investigate this failure',
+      itemUrl: 'https://github.com/example/item',
       itemTitle: 'Item',
     });
     root.unmount();
@@ -220,6 +222,9 @@ describe('ProjectItemCommentCreateTask', () => {
       type: 'CreateTaskStatus',
       nameWithOwner: 'default-owner/default-repository',
       title: 'Task from comment',
+      commentBody: 'Please investigate this failure',
+      itemUrl: 'https://github.com/example/item',
+      itemTitle: 'Item',
     });
     root.unmount();
   });
