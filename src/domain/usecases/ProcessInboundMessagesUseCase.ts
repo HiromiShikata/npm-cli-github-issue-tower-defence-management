@@ -147,6 +147,7 @@ import {
   EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
   type InboundCounterpartyKeyRules,
 } from '../entities/inboundMessage/InboundCounterpartyKeyRules';
+import { judgementWithWorkNeed } from './inboundWorkNeedJudgement';
 
 type InboundMessageLock = {
   release: () => void;
@@ -256,6 +257,7 @@ export type InboundOutcomeBody =
 export type InboundMessageOutcome = InboundOutcomeBody & {
   messageKey: string;
   writtenByPerson?: boolean;
+  triageCategoryBeforeWorkNeed?: 'ignore' | 'record';
 };
 
 export type InboundTriageUsage = { inputTokens: number; outputTokens: number };
@@ -306,6 +308,30 @@ export type ProcessInboundMessagesDependencies = {
 
 const errorReasonOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
+const recordNewDestinationAsWithoutDestination = (rawText: string): string => {
+  try {
+    const parsed: unknown = JSON.parse(rawText);
+    if (!isRecord(parsed) || !isUnknownArray(parsed.judgements)) return rawText;
+    return JSON.stringify({
+      ...parsed,
+      judgements: parsed.judgements.map((judgement) =>
+        isRecord(judgement) &&
+        judgement.category === 'record' &&
+        judgement.candidateIssueUrl === 'new'
+          ? { ...judgement, candidateIssueUrl: null }
+          : judgement,
+      ),
+    });
+  } catch {
+    return rawText;
+  }
+};
 
 const inboundLinkedTaskOf = (
   message: InboundMessage,
@@ -517,6 +543,10 @@ const withMatchedKey = (tasks: CandidateTask[], key: string): CandidateTask[] =>
 
 export class ProcessInboundMessagesUseCase {
   private readonly gateWrittenByPersonByKey = new Map<string, boolean>();
+  private readonly triageCategoryBeforeWorkNeedByKey = new Map<
+    string,
+    'ignore' | 'record'
+  >();
 
   private withGateAnswer(
     outcome: InboundMessageOutcome,
@@ -525,8 +555,27 @@ export class ProcessInboundMessagesUseCase {
       outcome.messageKey,
     );
     return writtenByPerson === undefined
-      ? outcome
-      : { ...outcome, writtenByPerson };
+      ? {
+          ...outcome,
+          ...(this.triageCategoryBeforeWorkNeedByKey.has(outcome.messageKey)
+            ? {
+                triageCategoryBeforeWorkNeed: this.triageCategoryBeforeWorkNeedByKey.get(
+                  outcome.messageKey,
+                ),
+              }
+            : {}),
+        }
+      : {
+          ...outcome,
+          writtenByPerson,
+          ...(this.triageCategoryBeforeWorkNeedByKey.has(outcome.messageKey)
+            ? {
+                triageCategoryBeforeWorkNeed: this.triageCategoryBeforeWorkNeedByKey.get(
+                  outcome.messageKey,
+                ),
+              }
+            : {}),
+        };
   }
 
   private readonly gateAnswerByMessage = new WeakMap<
@@ -631,6 +680,7 @@ export class ProcessInboundMessagesUseCase {
       string,
       CandidateTask[]
     >();
+    const gateWorkNeededByMessageKey = new Map<string, boolean | null>();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const deferredProcessedMessageKeys = new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
@@ -889,6 +939,7 @@ export class ProcessInboundMessagesUseCase {
             });
           }
           if (gateRun !== null && gateJudgement !== null) {
+            gateWorkNeededByMessageKey.set(messageKey, gateJudgement.workNeeded);
             await workNeedGate.decisionLog.append({
               messageId: message.messageId,
               sender: message.senderAddress,
@@ -1435,6 +1486,7 @@ export class ProcessInboundMessagesUseCase {
             sameEventTaskUrlByMessageId,
             taskUrlByRecordKey,
             () => earlierBatchesCompletion,
+            gateWorkNeededByMessageKey,
           );
         } finally {
           releaseTurn();
@@ -2965,6 +3017,7 @@ export class ProcessInboundMessagesUseCase {
     sameEventTaskUrlByMessageId: Map<string, string> = new Map(),
     taskUrlByRecordKey: Map<string, string> = new Map(),
     awaitEarlierBatches: () => Promise<void> = async () => undefined,
+    gateWorkNeededByMessageKey: Map<string, boolean | null> = new Map(),
   ): Promise<void> {
     const state = this.dependencies.processedStateRepository;
     const eligibleRecentInboundTasksOf = (): CandidateTask[] =>
@@ -3011,8 +3064,15 @@ export class ProcessInboundMessagesUseCase {
         inputTokens: run.inputTokens,
         outputTokens: run.outputTokens,
       });
+      let rawText = run.rawText;
+      if (
+        aiItems.length === 1 &&
+        [...gateWorkNeededByMessageKey.values()].some((value) => value)
+      ) {
+        rawText = recordNewDestinationAsWithoutDestination(run.rawText);
+      }
       return parseInboundTriageOutput(
-        run.rawText,
+        rawText,
         aiItems,
         eligibleRecentInboundTasksOf(),
       );
@@ -3100,8 +3160,17 @@ export class ProcessInboundMessagesUseCase {
             inputTokens: retryRun.inputTokens,
             outputTokens: retryRun.outputTokens,
           });
+          let retryRawText = retryRun.rawText;
+          if (
+            unjudgedItems.length === 1 &&
+            [...gateWorkNeededByMessageKey.values()].some((value) => value)
+          ) {
+            retryRawText = recordNewDestinationAsWithoutDestination(
+              retryRun.rawText,
+            );
+          }
           const retryResult = parseInboundTriageOutput(
-            retryRun.rawText,
+            retryRawText,
             unjudgedItems,
             eligibleRecentInboundTasksOf(),
           );
@@ -3132,6 +3201,29 @@ export class ProcessInboundMessagesUseCase {
     const messageById = new Map(
       aiItems.map((item) => [item.message.messageId, item.message]),
     );
+    const originalTriageCategoryByMessageId = new Map(
+      judgements.map((judgement) => [judgement.messageId, judgement.category]),
+    );
+    judgements = judgements.map((judgement) => {
+      const message = messageById.get(judgement.messageId);
+      if (message === undefined) return judgement;
+      const converted = judgementWithWorkNeed(
+        judgement,
+        gateWorkNeededByMessageKey.get(inboundMessageKeyOf(message)) ?? null,
+      );
+      if (converted.category !== judgement.category)
+        {
+          const originalCategory = originalTriageCategoryByMessageId.get(
+            judgement.messageId,
+          );
+          if (originalCategory === 'ignore' || originalCategory === 'record')
+            this.triageCategoryBeforeWorkNeedByKey.set(
+              inboundMessageKeyOf(message),
+              originalCategory,
+            );
+        }
+      return converted;
+    });
     for (const item of aiItems) {
       if (!unjudgedMessageIds.includes(item.message.messageId)) continue;
       const messageKey = inboundMessageKeyOf(item.message);
@@ -3375,7 +3467,7 @@ export class ProcessInboundMessagesUseCase {
           judgement.destination.kind === 'existingTask'
             ? judgement.destination.issueUrl
             : null;
-        const effectiveJudgement: InboundTriageJudgement =
+        const resolvedJudgement: InboundTriageJudgement =
           'destination' in judgement &&
           judgement.destination.kind === 'sameEventMessage'
             ? (() => {
@@ -3425,6 +3517,21 @@ export class ProcessInboundMessagesUseCase {
                   },
                 }
               : judgement;
+        const effectiveJudgement = judgementWithWorkNeed(
+          resolvedJudgement,
+          gateWorkNeededByMessageKey.get(messageKey) ?? null,
+        );
+        if (effectiveJudgement.category !== resolvedJudgement.category)
+          {
+            const originalCategory = originalTriageCategoryByMessageId.get(
+              judgement.messageId,
+            );
+            if (originalCategory === 'ignore' || originalCategory === 'record')
+              this.triageCategoryBeforeWorkNeedByKey.set(
+                messageKey,
+                originalCategory,
+              );
+          }
         const body = await this.act(
           message,
           effectiveJudgement,
