@@ -5,6 +5,7 @@ import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { Project } from '../entities/Project';
 import {
   buildStoryObjectMap,
+  findStoryIssueForOption,
   isStoryOptionOwnedByIssueTitle,
   StoryObjectMap,
 } from '../entities/StoryObjectMap';
@@ -419,18 +420,17 @@ export class HandleScheduledEventUseCase {
       if (!projectStory) {
         break;
       }
-      const titleMatchedStoryIssue = storyObject.storyIssue;
+      const judgedStoryIssue = storyObject.storyIssue;
       if (
-        titleMatchedStoryIssue !== null &&
-        titleMatchedStoryIssue.title === storyObject.story.name &&
-        titleMatchedStoryIssue.itemId &&
-        titleMatchedStoryIssue.storyOptionId !== storyObject.story.id
+        judgedStoryIssue !== null &&
+        judgedStoryIssue.itemId &&
+        judgedStoryIssue.storyOptionId !== storyObject.story.id
       ) {
         await this.refetchAndWriteStoryOption({
           projectId,
           storyName: storyObject.story.name,
-          issueUrl: titleMatchedStoryIssue.url,
-          projectItemId: titleMatchedStoryIssue.itemId,
+          issueUrl: judgedStoryIssue.url,
+          projectItemId: judgedStoryIssue.itemId,
           failures: storyOptionWriteFailures,
         });
       }
@@ -463,27 +463,31 @@ export class HandleScheduledEventUseCase {
             state: 'open',
           });
       }
-      const matchedOpenStoryIssue = openStoryIssueSummaries.find(
-        (issue) => issue.title === storyObject.story.name,
-      );
+      const matchedOpenStoryIssue = findStoryIssueForOption({
+        optionName: storyObject.story.name,
+        allOptionNames,
+        candidateIssues: openStoryIssueSummaries,
+      });
       if (matchedOpenStoryIssue) {
         const matchedIssueState = await this.issueRepository.getIssueByUrl(
           matchedOpenStoryIssue.url,
         );
-        if (
-          matchedIssueState &&
-          matchedIssueState.itemId &&
-          !matchedIssueState.storyOptionId
-        ) {
-          await this.refetchAndWriteStoryOption({
-            projectId,
-            storyName: storyObject.story.name,
-            issueUrl: matchedOpenStoryIssue.url,
-            projectItemId: matchedIssueState.itemId,
-            failures: storyOptionWriteFailures,
-          });
-        }
         if (matchedIssueState) {
+          const projectItemId = matchedIssueState.itemId
+            ? matchedIssueState.itemId
+            : await this.issueRepository.addIssueToProject(
+                project,
+                matchedIssueState.url,
+              );
+          if (matchedIssueState.storyOptionId !== storyObject.story.id) {
+            await this.refetchAndWriteStoryOption({
+              projectId,
+              storyName: storyObject.story.name,
+              issueUrl: matchedIssueState.url,
+              projectItemId,
+              failures: storyOptionWriteFailures,
+            });
+          }
           const isAlreadyInIssues = issues.some(
             (issue) => issue.url === matchedIssueState.url,
           );

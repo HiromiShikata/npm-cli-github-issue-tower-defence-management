@@ -8,7 +8,7 @@ import {
 } from './projectIssuesCacheFoldWorker';
 import { Issue } from '../../domain/entities/Issue';
 import { FieldOption, Project } from '../../domain/entities/Project';
-import { isStoryUnset } from '../../domain/usecases/storyGate/storyValueClassify';
+import { findStoryIssueForOption } from '../../domain/entities/StoryObjectMap';
 import {
   LocalStorageCacheRepository,
   ProjectCacheLockBusyError,
@@ -140,24 +140,20 @@ export const buildStoryIssueUrlByOptionName = (
   storyOptions: readonly FieldOption[],
 ): Record<string, string> => {
   const map: Record<string, string> = {};
-  const storyIssues = issues.filter((issue) =>
-    issue.labels.some((l) => l.toLowerCase() === 'story'),
+  const openStoryIssues = issues.filter(
+    (issue) =>
+      !issue.isClosed &&
+      issue.labels.some((label) => label.toLowerCase() === 'story'),
   );
-  const titleMatchedOptionNames = new Set<string>();
-  for (const issue of storyIssues) {
-    const matchedOption = storyOptions.find((o) => o.name === issue.title);
-    if (matchedOption !== undefined) {
-      map[matchedOption.name] = issue.url;
-      titleMatchedOptionNames.add(matchedOption.name);
-    }
-  }
-  for (const issue of storyIssues) {
-    if (
-      issue.story !== null &&
-      !isStoryUnset(issue.story) &&
-      !titleMatchedOptionNames.has(issue.story)
-    ) {
-      map[issue.story] = issue.url;
+  const allOptionNames = storyOptions.map((option) => option.name);
+  for (const option of storyOptions) {
+    const storyIssue = findStoryIssueForOption({
+      optionName: option.name,
+      allOptionNames,
+      candidateIssues: openStoryIssues,
+    });
+    if (storyIssue) {
+      map[option.name] = storyIssue.url;
     }
   }
   return map;
