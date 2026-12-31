@@ -1,4 +1,12 @@
-import { ProjectIssuesCacheRepository } from './ProjectIssuesCacheRepository';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import {
+  ProjectIssuesCacheRepository,
+  readProjectCacheWithPendingPatches,
+} from './ProjectIssuesCacheRepository';
+import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
+import { LocalStorageRepository } from './LocalStorageRepository';
 import { createInMemoryPendingPatchStore } from './projectIssuesCacheTestHelper';
 import { Issue } from '../../domain/entities/Issue';
 import { Project } from '../../domain/entities/Project';
@@ -51,6 +59,33 @@ const buildIssue = (itemId: string, title: string, status: string): Issue => ({
   stateReason: null,
   lastCommentUpdatedAt: new Date('2026-02-04T00:00:00.000Z'),
   statusEnteredAt: new Date('2026-02-05T00:00:00.000Z'),
+});
+
+describe('project cache repeated file reads', () => {
+  it('R7: reuses the in-memory cache on consecutive reads of an unchanged file', async () => {
+    const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fold-read-'));
+    const storage = new LocalStorageRepository();
+    const cache = new LocalStorageCacheRepository(storage, cacheHome);
+    const key = `allIssues-${projectId}`;
+    const directory = path.join(cacheHome, key);
+    try {
+      await cache.setSingle(key, baseRaw);
+      const fileRead = jest.spyOn(storage, 'read');
+      const read = () =>
+        readProjectCacheWithPendingPatches(directory, () => {
+          const content = storage.read(path.join(directory, 'latest.json'));
+          return content === null ? null : JSON.parse(content);
+        });
+
+      expect(read()).toMatchObject({ issues: [{ title: 'before' }] });
+      expect(fileRead).toHaveBeenCalledTimes(1);
+      fileRead.mockClear();
+      expect(read()).toMatchObject({ issues: [{ title: 'before' }] });
+      expect(fileRead).not.toHaveBeenCalled();
+    } finally {
+      fs.rmSync(cacheHome, { recursive: true, force: true });
+    }
+  });
 });
 
 const baseRaw = {
