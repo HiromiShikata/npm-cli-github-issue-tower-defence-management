@@ -3472,9 +3472,14 @@ export class ProcessInboundMessagesUseCase {
                   },
                 }
               : judgement;
+        const hasPhoneMatchedRecordDestination =
+          resolvedJudgement.category === 'record' &&
+          isCallNoticeInboundMessage(message) &&
+          (phoneTaskUrlsByMessageKey.get(messageKey)?.length ?? 0) > 0;
         const hasRecordDestination =
           linkedTaskIssueUrl !== undefined ||
-          threadTaskByMessageKey.get(messageKey) != null;
+          threadTaskByMessageKey.get(messageKey) != null ||
+          hasPhoneMatchedRecordDestination;
         const effectiveJudgement = judgementWithWorkNeed(
           resolvedJudgement,
           hasRecordDestination
