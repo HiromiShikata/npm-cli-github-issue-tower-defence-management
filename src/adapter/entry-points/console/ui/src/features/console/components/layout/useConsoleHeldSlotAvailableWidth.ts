@@ -5,20 +5,6 @@ export const HELD_SLOT_TIGHT_WIDTH_PX = 100;
 export const HELD_SLOT_NARROW_WIDTH_PX = 80;
 
 export const HELD_SLOT_AVAILABLE_WIDTH_PROPERTY = '--held-slot-available-width';
-export const HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY =
-  '--held-slot-tab-row-reserved-width';
-export const HELD_SLOT_TAB_ROW_TOP_PROPERTY = '--held-slot-tab-row-top';
-export const HELD_SLOT_TOP_ROW_RIGHT_PROPERTY = '--held-slot-top-row-right';
-
-const clearHeldSlotPlacement = (
-  bar: HTMLElement,
-  tabRow: HTMLElement | null | undefined,
-): void => {
-  bar.style.removeProperty(HELD_SLOT_TAB_ROW_TOP_PROPERTY);
-  bar.style.removeProperty(HELD_SLOT_TOP_ROW_RIGHT_PROPERTY);
-  tabRow?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-  delete bar.dataset.heldSlotPlacement;
-};
 
 const measureHeldSlotAvailableWidthPxFromBox = (
   bar: HTMLElement,
@@ -54,14 +40,12 @@ export const measureHeldSlotAvailableWidthPx = (bar: HTMLElement): number =>
 
 export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
   const heldSlot = bar.querySelector<HTMLElement>('.console-tab-held-slot');
-  const tabBar = bar.parentElement?.parentElement;
-  const tabRow = tabBar?.querySelector<HTMLElement>('.console-tabbar-bottom');
   const barBox = bar.getBoundingClientRect();
   if (barBox.width === 0) {
     bar.style.removeProperty(HELD_SLOT_AVAILABLE_WIDTH_PROPERTY);
     delete bar.dataset.heldSlotTight;
     delete bar.dataset.heldSlotNarrow;
-    clearHeldSlotPlacement(bar, tabRow);
+    delete bar.dataset.heldSlotPlacement;
     return;
   }
   const width = measureHeldSlotAvailableWidthPxFromBox(bar, barBox);
@@ -77,40 +61,11 @@ export const applyHeldSlotAvailableWidth = (bar: HTMLElement): void => {
     delete bar.dataset.heldSlotNarrow;
   }
   if (heldSlot === null) {
-    clearHeldSlotPlacement(bar, tabRow);
+    delete bar.dataset.heldSlotPlacement;
     return;
   }
-  const selector = bar.querySelector<HTMLElement>(
-    '.console-tab-version-selector',
-  );
-  const selectorBox = selector?.getBoundingClientRect();
-  const topRowRight =
-    selectorBox !== undefined && selectorBox.width > 0
-      ? barBox.right - selectorBox.left + HELD_SLOT_EDGE_GAP_PX
-      : HELD_SLOT_EDGE_GAP_PX;
-  bar.style.setProperty(HELD_SLOT_TOP_ROW_RIGHT_PROPERTY, `${topRowRight}px`);
-  if (tabBar !== null && tabBar !== undefined) {
-    const tabBarBox = tabBar.getBoundingClientRect();
-    bar.style.setProperty(
-      HELD_SLOT_TAB_ROW_TOP_PROPERTY,
-      `${barBox.bottom - tabBarBox.top}px`,
-    );
-  }
-  const placement = width < HELD_SLOT_TIGHT_WIDTH_PX ? 'tab-row' : 'top-row';
-  bar.dataset.heldSlotPlacement = placement;
-  if (placement === 'tab-row') {
-    const heldSlotBox = heldSlot.getBoundingClientRect();
-    const tabRowBox = tabRow?.getBoundingClientRect();
-    const reservedWidth = Math.ceil(
-      Math.max(0, (tabRowBox?.right ?? barBox.right) - heldSlotBox.left),
-    );
-    tabRow?.style.setProperty(
-      HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY,
-      `${reservedWidth}px`,
-    );
-  } else {
-    tabRow?.style.removeProperty(HELD_SLOT_TAB_ROW_RESERVED_WIDTH_PROPERTY);
-  }
+  bar.dataset.heldSlotPlacement =
+    width < HELD_SLOT_TIGHT_WIDTH_PX ? 'tab-row' : 'top-row';
 };
 
 export const useConsoleHeldSlotAvailableWidth = (
@@ -124,20 +79,16 @@ export const useConsoleHeldSlotAvailableWidth = (
       if (isHeldSlotShown) {
         applyHeldSlotAvailableWidth(bar);
       } else {
-        clearHeldSlotPlacement(
-          bar,
-          bar.parentElement?.parentElement?.querySelector<HTMLElement>(
-            '.console-tabbar-bottom',
-          ),
-        );
+        bar.style.removeProperty(HELD_SLOT_AVAILABLE_WIDTH_PROPERTY);
+        delete bar.dataset.heldSlotTight;
+        delete bar.dataset.heldSlotNarrow;
+        delete bar.dataset.heldSlotPlacement;
       }
     };
     apply();
     if (typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(apply);
     observer.observe(bar);
-    const heldSlot = bar.querySelector<HTMLElement>('.console-tab-held-slot');
-    if (heldSlot !== null) observer.observe(heldSlot);
     return () => observer.disconnect();
   });
 };

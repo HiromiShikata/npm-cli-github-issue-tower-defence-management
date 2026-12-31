@@ -29,25 +29,6 @@ export type ConsoleTabBarProps = {
   now?: number;
 };
 
-const NARROW_HEADER_MEDIA_QUERY = '(max-width: 412px)';
-
-const isNarrowHeaderViewport = (): boolean =>
-  typeof window.matchMedia === 'function' &&
-  window.matchMedia(NARROW_HEADER_MEDIA_QUERY).matches;
-
-const useIsNarrowHeaderViewport = (): boolean => {
-  const [isNarrow, setIsNarrow] = useState(isNarrowHeaderViewport);
-  useEffect(() => {
-    if (typeof window.matchMedia !== 'function') return undefined;
-    const query = window.matchMedia(NARROW_HEADER_MEDIA_QUERY);
-    const update = () => setIsNarrow(query.matches);
-    update();
-    query.addEventListener('change', update);
-    return () => query.removeEventListener('change', update);
-  }, []);
-  return isNarrow;
-};
-
 export const ConsoleTabList = ({
   activeTab,
   counts,
@@ -81,7 +62,6 @@ export const ConsoleTabList = ({
   const previousPjcodeRef = useRef(pjcode);
   const topBarRef = useRef<HTMLDivElement>(null);
   useConsoleHeldSlotAvailableWidth(topBarRef, heldIndicator !== undefined);
-  const isNarrowHeader = useIsNarrowHeaderViewport();
   const heldSlot =
     heldIndicator === undefined ? null : (
       <div className="console-tab-held-slot">{heldIndicator}</div>
@@ -246,8 +226,8 @@ export const ConsoleTabList = ({
               : ''}
           </span>
         )}
-        {!isNarrowHeader && heldSlot}
-        {versionSelector !== undefined && (
+        {heldSlot}
+        {versionSelector !== undefined && heldIndicator === undefined && (
           <div className="console-tab-version-selector">{versionSelector}</div>
         )}
       </div>
@@ -298,7 +278,9 @@ export const ConsoleTabList = ({
             );
           })}
         </div>
-        {isNarrowHeader && heldSlot}
+        {versionSelector !== undefined && heldIndicator !== undefined && (
+          <div className="console-tab-version-selector">{versionSelector}</div>
+        )}
       </div>
     </nav>
   );
