@@ -4235,7 +4235,6 @@ export const startWebServer = async (
   const stopConsoleListItemUpdateSync =
     startConsoleListItemUpdateSyncForWebServer(options);
   let httpsServer: http2.Http2SecureServer | null = null;
-  let certificateAcquisitionInFlight = false;
   const resources = webServerResources.get(server);
   const isStopped = (): boolean =>
     webServerResources.get(server)?.stopped === true;
@@ -4243,8 +4242,6 @@ export const startWebServer = async (
     webServerResources.get(server)?.pendingHttpsServers.add(pendingServer);
   };
   const runCertificateAcquisition = (): Promise<void> => {
-    if (certificateAcquisitionInFlight) return Promise.resolve();
-    certificateAcquisitionInFlight = true;
     return certificateAcquisition(
       options,
       httpsServer,
@@ -4255,22 +4252,18 @@ export const startWebServer = async (
         webServerResources
           .get(server)
           ?.pendingHttpsServers.delete(pendingServer),
-    )
-      .then((updatedServer) => {
-        const currentResources = webServerResources.get(server);
-        if (updatedServer !== null)
-          currentResources?.pendingHttpsServers.delete(updatedServer);
-        if (isStopped()) {
-          updatedServer?.close();
-          return;
-        }
-        httpsServer = updatedServer;
-        if (currentResources !== undefined)
-          currentResources.httpsServer = updatedServer;
-      })
-      .finally(() => {
-        certificateAcquisitionInFlight = false;
-      });
+    ).then((updatedServer) => {
+      if (updatedServer === null) return;
+      const currentResources = webServerResources.get(server);
+      currentResources?.pendingHttpsServers.delete(updatedServer);
+      if (isStopped()) {
+        updatedServer.close();
+        return;
+      }
+      httpsServer = updatedServer;
+      if (currentResources !== undefined)
+        currentResources.httpsServer = updatedServer;
+    });
   };
   if (shouldScheduleCertificateRenewal(options)) {
     const acmeDataDirectory = options.acmeDataDirectory;
