@@ -5853,7 +5853,7 @@ export class ApiV3CheerioRestIssueRepository
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     if (changedFilePath === null) {
       const comment = await this.createCommentByUrl(prUrl, commentBody);
-      return typeof comment.id === 'number'
+      return typeof comment?.id === 'number'
         ? [{ kind: 'issue', id: comment.id }]
         : [];
     }
@@ -5910,7 +5910,7 @@ export class ApiV3CheerioRestIssueRepository
       return [];
     }
     const reviewId = reviewResponse.id;
-    const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/reviews/${reviewId}/comments?per_page=100`;
+    const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/reviews/${reviewId}/comments`;
     const commentsResponse = await this.fetchReadWithRateLimitRetry(
       (token) =>
         fetch(commentsUrl, {
@@ -5927,12 +5927,14 @@ export class ApiV3CheerioRestIssueRepository
     if (commentsResponse.ok) {
       const comments: unknown = await commentsResponse.json();
       if (Array.isArray(comments)) {
-        const inlineComment = comments.find(
-          (comment) =>
-            isRecord(comment) &&
-            typeof comment.id === 'number' &&
-            comment.body === commentBody,
+        const commentRecords = comments.flatMap((comment: unknown) =>
+          isRecord(comment) ? [comment] : [],
         );
+        const inlineComment =
+          commentRecords.find(
+            (comment) =>
+              typeof comment.id === 'number' && comment.body === commentBody,
+          ) ?? commentRecords.find((comment) => typeof comment.id === 'number');
         if (isRecord(inlineComment) && typeof inlineComment.id === 'number') {
           targets.push({ kind: 'review', id: inlineComment.id });
         }
@@ -5949,7 +5951,7 @@ export class ApiV3CheerioRestIssueRepository
   ): Promise<PostedTextTarget[]> => {
     if (inlineCommentLocation === null) {
       const comment = await this.createCommentByUrl(prUrl, commentBody);
-      return typeof comment.id === 'number'
+      return typeof comment?.id === 'number'
         ? [{ kind: 'issue', id: comment.id }]
         : [];
     }
@@ -6126,6 +6128,7 @@ export class ApiV3CheerioRestIssueRepository
     const response = await this.fetchReadWithRateLimitRetry(
       (token) =>
         fetch(url, {
+          method: 'GET',
           headers: {
             Authorization: `Bearer ${token}`,
             Accept: 'application/vnd.github+json',

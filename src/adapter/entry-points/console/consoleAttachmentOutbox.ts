@@ -671,7 +671,10 @@ export class ConsoleAttachmentOutbox {
     const byId = new Map(
       (await this.attachments()).map((entry) => [entry.id, entry]),
     );
-    const pending = ids.some((id) => byId.get(id)?.markdown === null);
+    const pending = ids.some((id) => {
+      const attachment = byId.get(id);
+      return attachment?.markdown === null || attachment?.permanent === true;
+    });
     const resolved = this.replacePlaceholders(text, byId);
     return {
       ids,

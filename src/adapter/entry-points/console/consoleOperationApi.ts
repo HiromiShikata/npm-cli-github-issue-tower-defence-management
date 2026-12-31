@@ -1547,7 +1547,7 @@ const handleReviewImpl = async (
         context,
         prUrl,
         body.commentBody,
-        typeof postedComment.id === 'number'
+        typeof postedComment?.id === 'number'
           ? [{ kind: 'issue', id: postedComment.id }]
           : [],
       );
@@ -1688,7 +1688,7 @@ const handleReviewImpl = async (
         context,
         issueUrl,
         body.issueCommentBody,
-        typeof postedIssueComment.id === 'number'
+        typeof postedIssueComment?.id === 'number'
           ? [{ kind: 'issue', id: postedIssueComment.id }]
           : [],
       );
@@ -1906,7 +1906,8 @@ const handleReviewImpl = async (
         changedFilePath,
         appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
         inlineCommentLocation,
-      )) ?? [];
+      )) ??
+      (changedFilePath === null ? [] : [{ kind: 'review' as const, id: 0 }]);
     await deferPostedTextTargetAttachmentUpdates(
       context,
       prUrl,
