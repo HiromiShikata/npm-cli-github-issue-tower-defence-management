@@ -286,10 +286,19 @@ describe('loadConfigFile consoleAccessToken', () => {
       .mockImplementation(() => {
         throw new Error('process.exit called');
       });
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     try {
       expect(() => loadConfigFile(filePath)).toThrow('process.exit called');
       expect(processExitSpy).toHaveBeenCalledWith(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'revokedConsoleAccessTokenSha256 must be a list of lowercase SHA-256 hex digests.',
+        ),
+      );
     } finally {
+      consoleErrorSpy.mockRestore();
       processExitSpy.mockRestore();
     }
   });
