@@ -641,6 +641,19 @@ export const writeRemoteMachineStatus = async (params: {
       });
       continue;
     }
+    const {
+      workerCpuUserUsec,
+      logicalCpuCount,
+      memPct,
+      cpuPct,
+      diskPct,
+      diskWaitProcessCount,
+      swapUsedPercent,
+      load,
+      hostname,
+      runqueue,
+      ioPressureSome60,
+    } = metrics;
     const machineCapturedAt = (params.now ?? new Date()).toISOString();
     let subagentCounts: RemoteSubagentCounts | null = null;
     let unmeasuredClaudeIssueUrls: string[] = [];
@@ -668,25 +681,30 @@ export const writeRemoteMachineStatus = async (params: {
       entry: {
         name: host.name,
         reachable: true,
-        ...metrics,
+        memPct,
+        cpuPct,
+        diskPct,
+        diskWaitProcessCount,
+        swapUsedPercent,
+        load,
         subagentCounts,
         unmeasuredClaudeIssueUrls,
         capturedAt: machineCapturedAt,
-        hostname: metrics.hostname,
-        runqueue: metrics.runqueue,
-        ioPressureSome60: metrics.ioPressureSome60,
+        hostname,
+        runqueue,
+        ioPressureSome60,
         workerCpuPct: null,
         workerCpuSample:
-          metrics.workerCpuUserUsec === null || metrics.logicalCpuCount === null
+          workerCpuUserUsec === null || logicalCpuCount === null
             ? null
             : {
-                userUsec: metrics.workerCpuUserUsec,
+                userUsec: workerCpuUserUsec,
                 capturedAtMs: Date.parse(machineCapturedAt),
-                logicalCpuCount: metrics.logicalCpuCount,
+                logicalCpuCount,
               },
         workerToolCallCount: workerToolCallCountForHostname(
           workerToolCallCounts,
-          metrics.hostname,
+          hostname,
         ),
       },
       attemptStartedAtMs,
