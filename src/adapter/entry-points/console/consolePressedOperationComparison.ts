@@ -54,6 +54,12 @@ export class ConsoleReplayRecordCommentError extends Error {
   }
 }
 
+export class ConsoleReplayContinueAfterFailedCheckError extends Error {
+  constructor(message: string) {
+    super(message);
+  }
+}
+
 type ItemReader = {
   issue: (url: string) => Promise<Issue | null>;
   boardIssue: (url: string) => Promise<Issue | null>;
@@ -99,6 +105,11 @@ const isFieldValue = (value: unknown): value is FieldValue =>
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const isPermanentMissingReadError = (error: unknown): boolean => {
+  const message = error instanceof Error ? error.message : String(error);
+  return /(?:\bHTTP\s+|\bstatus code\s+)(?:404|410)\b/i.test(message);
+};
 
 const completedWriteMatchesItem = (
   item: ComparedItem,
@@ -536,7 +547,13 @@ export const createConsolePressedOperationComparison = (
       const project = await projectOf(body);
       const reader = liveReader(project);
       for (const item of items) {
-        const live = await item.read(reader);
+        let live: FieldValue | undefined;
+        try {
+          live = await item.read(reader);
+        } catch (error) {
+          if (!isPermanentMissingReadError(error)) throw error;
+          live = undefined;
+        }
         const bodySeenKey = bodySeenKeys[item.name];
         const storedSeen =
           item.saved?.(body) ??
@@ -578,7 +595,9 @@ export const createConsolePressedOperationComparison = (
         const target =
           item.url ?? (await storyRecordUrl(project, body.storyOptionId));
         if (target === null) {
-          throw new Error('changed-item comment target unavailable');
+          throw new ConsoleReplayContinueAfterFailedCheckError(
+            'changed-item comment target unavailable',
+          );
         }
         const intended = Object.fromEntries(
           Object.entries(body).filter(

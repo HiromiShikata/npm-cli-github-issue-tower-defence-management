@@ -28,6 +28,7 @@ import {
   PRESSED_OPERATION_OUTCOME_RETENTION_MS,
 } from './pressedOperationOutcomeStore';
 import {
+  ConsoleReplayContinueAfterFailedCheckError,
   ConsoleReplayRecordCommentError,
   type ConsolePressedOperationComparison,
 } from './consolePressedOperationComparison';
@@ -589,6 +590,7 @@ export const createConsolePressedOperationQueue = (params: {
         queue,
         retainFailed: true,
         continueAfterFailedCheck: (error) =>
+          error instanceof ConsoleReplayContinueAfterFailedCheckError ||
           error instanceof ConsoleReplayRecordCommentError ||
           (error instanceof Error &&
             error.message === 'record could not be posted'),
