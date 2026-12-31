@@ -325,4 +325,85 @@ describe('ConsoleListItemIssueUpdateSyncUseCase', () => {
       new Date('2026-12-28T00:03:00Z'),
     );
   });
+  it('writes all changed repository watermarks once per board', async () => {
+    const write = jest.fn();
+    const list = jest.fn((repository: string) =>
+      Promise.resolve([
+        update(repository, 1),
+        update(repository, repository === 'acme/one' ? 3 : 4),
+      ]),
+    );
+    const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+      () => ({ listRecentlyUpdatedIssues: list }),
+      () => [
+        {
+          listRepositoryNamesWithOwner: () => ['acme/one', 'acme/two'],
+          patchIssueUpdates: jest.fn(),
+          writeIssueUpdateWatermarks: write,
+        },
+      ],
+      () => now,
+    ) as ConsoleListItemIssueUpdateSyncUseCase & {
+      syncRepositories(names: string[]): Promise<void>;
+    };
+
+    await useCase.syncRepositories(['acme/one', 'acme/two']);
+
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(write).toHaveBeenCalledWith(
+      new Map([
+        ['acme/one', update('acme/one', 3).updatedAt],
+        ['acme/two', update('acme/two', 4).updatedAt],
+      ]),
+    );
+  });
+
+  it.each([
+    { situation: 'listing the second repository fails', listingFails: true },
+    { situation: 'patching the second repository stops', listingFails: false },
+  ])(
+    'never advances the second repository when $situation',
+    async ({ listingFails }) => {
+      const write = jest.fn();
+      const error = new Error('listing failed');
+      const list = jest.fn((repository: string) =>
+        listingFails && repository === 'acme/two'
+          ? Promise.reject(error)
+          : Promise.resolve([update(repository, 3)]),
+      );
+      const patch = jest.fn((updates: IssueUpdate[]) =>
+        !listingFails && updates[0].url.includes('acme/two') ? false : true,
+      );
+      const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
+        () => ({ listRecentlyUpdatedIssues: list }),
+        () => [
+          {
+            listRepositoryNamesWithOwner: () => ['acme/one', 'acme/two'],
+            patchIssueUpdates: patch,
+            writeIssueUpdateWatermarks: write,
+          },
+        ],
+        () => now,
+      ) as ConsoleListItemIssueUpdateSyncUseCase & {
+        syncRepositories(names: string[]): Promise<void>;
+      };
+
+      const sync = useCase.syncRepositories(['acme/one', 'acme/two']);
+      if (listingFails) {
+        await expect(sync).rejects.toThrow('listing failed');
+      } else {
+        await sync;
+        expect(patch).toHaveBeenCalledWith([update('acme/two', 3)]);
+      }
+      expect(list).toHaveBeenCalledWith('acme/one', expect.any(Date));
+      expect(list).toHaveBeenCalledWith('acme/two', expect.any(Date));
+      expect(patch).toHaveBeenCalledWith([update('acme/one', 3)]);
+      for (const [watermarks] of write.mock.calls) {
+        expect(watermarks.has('acme/two')).toBe(false);
+        expect([...watermarks]).toEqual([
+          ['acme/one', update('acme/one', 3).updatedAt],
+        ]);
+      }
+    },
+  );
 });

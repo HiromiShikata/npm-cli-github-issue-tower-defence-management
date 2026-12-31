@@ -378,4 +378,51 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     );
     error.mockRestore();
   });
+  it('persists multiple issue update watermarks in one write', () => {
+    const repository = new FileSystemConsoleTabsRepository(
+      directory,
+      'board',
+    ) as FileSystemConsoleTabsRepository & {
+      writeIssueUpdateWatermarks(watermarks: ReadonlyMap<string, Date>): void;
+    };
+    const watermarks = new Map([
+      ['acme/one', new Date('2026-12-28T00:03:00Z')],
+      ['acme/two', new Date('2026-12-28T00:04:00Z')],
+    ]);
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermarks(watermarks);
+
+    expect(rename).toHaveBeenCalledTimes(1);
+    const file = path.join(directory, 'board', '.issue-update-watermarks.json');
+    expect(fs.existsSync(file)).toBe(true);
+    const restarted = new FileSystemConsoleTabsRepository(directory, 'board');
+    for (const [name, watermark] of watermarks) {
+      expect(restarted.readIssueUpdateWatermark(name)).toEqual(watermark);
+    }
+  });
+
+  it('does not rewrite unchanged batched issue update watermarks', () => {
+    const repository = new FileSystemConsoleTabsRepository(
+      directory,
+      'board',
+    ) as FileSystemConsoleTabsRepository & {
+      writeIssueUpdateWatermarks(watermarks: ReadonlyMap<string, Date>): void;
+    };
+    const watermarks = new Map([
+      ['acme/one', new Date('2026-12-28T00:03:00Z')],
+      ['acme/two', new Date('2026-12-28T00:04:00Z')],
+    ]);
+    for (const [name, watermark] of watermarks) {
+      repository.writeIssueUpdateWatermark(name, watermark);
+    }
+    const file = path.join(directory, 'board', '.issue-update-watermarks.json');
+    const before = fs.readFileSync(file, 'utf8');
+    const rename = jest.spyOn(fs, 'renameSync');
+
+    repository.writeIssueUpdateWatermarks(watermarks);
+
+    expect(rename).not.toHaveBeenCalled();
+    expect(fs.readFileSync(file, 'utf8')).toBe(before);
+  });
 });
