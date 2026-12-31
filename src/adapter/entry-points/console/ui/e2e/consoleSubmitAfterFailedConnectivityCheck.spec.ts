@@ -8,6 +8,18 @@ const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
 const SUBMIT_BODY = 'durable offline submit reconnects promptly';
 
+type ConnectivityFailureState = {
+  armed: boolean;
+  consumed: boolean;
+  firstConnectivityRequestStartedAt: number | undefined;
+};
+
+declare global {
+  interface Window {
+    connectivityFailureState: ConnectivityFailureState;
+  }
+}
+
 const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await page.goto(harness.appRootUrl);
   await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
@@ -23,12 +35,12 @@ test('delivers an offline submit after a failed online connectivity check', asyn
   const page = await context.newPage();
   try {
     await page.addInitScript(() => {
-      const state = {
+      const state: ConnectivityFailureState = {
         armed: false,
         consumed: false,
         firstConnectivityRequestStartedAt: undefined as number | undefined,
       };
-      Object.assign(window, { connectivityFailureState: state });
+      window.connectivityFailureState = state;
       const originalFetch = window.fetch.bind(window);
       window.fetch = async (...arguments_: Parameters<typeof fetch>) => {
         const [input] = arguments_;
@@ -37,7 +49,7 @@ test('delivers an offline submit after a failed online connectivity check', asyn
             ? input
             : input instanceof Request
               ? input.url
-              : input.url;
+              : input.href;
         if (
           state.armed &&
           navigator.onLine &&
@@ -81,26 +93,12 @@ test('delivers an offline submit after a failed online connectivity check', asyn
     );
 
     await page.evaluate(() => {
-      const state = window as Window & {
-        connectivityFailureState: { armed: boolean; consumed: boolean };
-      };
-      state.connectivityFailureState.armed = true;
+      window.connectivityFailureState.armed = true;
     });
     await page.context().setOffline(false);
 
     await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (
-              window as Window & {
-                connectivityFailureState: {
-                  consumed: boolean;
-                };
-              }
-            ).connectivityFailureState.consumed,
-        ),
-      )
+      .poll(() => page.evaluate(() => window.connectivityFailureState.consumed))
       .toBe(true);
     expect(
       harness.commentCalls.filter((call) => call.body.includes(SUBMIT_BODY))
@@ -115,19 +113,7 @@ test('delivers an offline submit after a failed online connectivity check', asyn
       )
       .toBe(1);
     await expect
-      .poll(() =>
-        page.evaluate(
-          () =>
-            (
-              window as Window & {
-                connectivityFailureState: {
-                  armed: boolean;
-                  consumed: boolean;
-                };
-              }
-            ).connectivityFailureState.consumed,
-        ),
-      )
+      .poll(() => page.evaluate(() => window.connectivityFailureState.consumed))
       .toBe(true);
     expect(
       harness.commentCalls.filter((call) => call.body.includes(SUBMIT_BODY))
