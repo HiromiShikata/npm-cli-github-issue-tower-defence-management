@@ -12,8 +12,13 @@ type ResolveGmailCalendarDeclineModule = {
     input: ResolveGmailCalendarDeclineInput,
   ) => Promise<InboundMessage | null>;
 };
-const { resolveGmailCalendarDecline } = jest.requireActual<ResolveGmailCalendarDeclineModule>('./inboundCalendarDeclineGmail');
-const { calendarDeclineFromGoogleReply } = jest.requireActual<typeof import('./inboundCalendarDecline')>('./inboundCalendarDecline');
+const { resolveGmailCalendarDecline } =
+  jest.requireActual<ResolveGmailCalendarDeclineModule>(
+    './inboundCalendarDeclineGmail',
+  );
+const { calendarDeclineFromGoogleReply } = jest.requireActual<
+  typeof import('./inboundCalendarDecline')
+>('./inboundCalendarDecline');
 
 const config = {
   ownerAddress: 'owner@example.com',
@@ -37,14 +42,20 @@ const ics = (attendeeEmail = 'guest@example.com') =>
   ].join('\r\n');
 
 const foldedIcs = [
-  'BEGIN:VCALENDAR', 'METHOD:REPLY', 'X-GOOGLE-CALID:calendar-id@example.com',
-  'BEGIN:VEVENT', 'DTSTART:20270120T180000Z', 'UID:event-id-1@google.com',
+  'BEGIN:VCALENDAR',
+  'METHOD:REPLY',
+  'X-GOOGLE-CALID:calendar-id@example.com',
+  'BEGIN:VEVENT',
+  'DTSTART:20270120T180000Z',
+  'UID:event-id-1@google.com',
   'SUMMARY:Sample meeting',
   'ATTENDEE;PARTSTAT=DECLINED:mailto:guest@exa\r\n mple.com',
-  'END:VEVENT', 'END:VCALENDAR',
+  'END:VEVENT',
+  'END:VCALENDAR',
 ].join('\r\n');
 
-const encoded = (value: string): string => Buffer.from(value).toString('base64url');
+const encoded = (value: string): string =>
+  Buffer.from(value).toString('base64url');
 
 const gmailMessage = (
   options: {
@@ -221,15 +232,31 @@ describe('resolveGmailCalendarDecline', () => {
 
   it('uses the same parser for a folded ICS through direct and Gmail resolution', async () => {
     const headers = gmailMessage().payload.headers ?? [];
-    const direct = calendarDeclineFromGoogleReply({ headers, icsText: foldedIcs });
-    const result = await resolveGmailCalendarDecline(input(
-      gmailMessage({ calendarBody: { data: encoded(foldedIcs) } }),
-      jest.fn(async (): Promise<Buffer> => Buffer.from(foldedIcs)),
-    ));
+    const direct = calendarDeclineFromGoogleReply({
+      headers,
+      icsText: foldedIcs,
+    });
+    const result = await resolveGmailCalendarDecline(
+      input(
+        gmailMessage({ calendarBody: { data: encoded(foldedIcs) } }),
+        jest.fn(async (): Promise<Buffer> => Buffer.from(foldedIcs)),
+      ),
+    );
 
-    expect(direct).toMatchObject({ eventId: 'event-id-1', attendeeEmail: 'guest@example.com' });
-    expect(result).toEqual(expect.objectContaining({ conversationId: 'calendar-decline:event-id-1', senderAddress: 'guest@example.com' }));
-    expect({ eventId: direct?.eventId, attendeeEmail: direct?.attendeeEmail }).toEqual({
+    expect(direct).toMatchObject({
+      eventId: 'event-id-1',
+      attendeeEmail: 'guest@example.com',
+    });
+    expect(result).toEqual(
+      expect.objectContaining({
+        conversationId: 'calendar-decline:event-id-1',
+        senderAddress: 'guest@example.com',
+      }),
+    );
+    expect({
+      eventId: direct?.eventId,
+      attendeeEmail: direct?.attendeeEmail,
+    }).toEqual({
       eventId: result?.conversationId.replace('calendar-decline:', ''),
       attendeeEmail: result?.senderAddress,
     });

@@ -173,26 +173,45 @@ describe('calendarDeclineFromGoogleReply', () => {
     ['CRLF and a space', '\r\n '],
     ['LF and a space', '\n '],
     ['CRLF and a tab', '\r\n\t'],
-  ])('unfolds RFC 5545 folded lines without inserting whitespace for %s', (_name, fold) => {
-    const folded = ics([
-      `ATTENDEE;PARTSTAT=DECLINED;CN="Guest; Example";X-RESPONSE-COMMENT="a: b; c":mailto:guest@exa${fold}mple.com`,
-    ]);
-    const decline = calendarDeclineFromGoogleReply({ headers: headers(), icsText: folded });
-    expect(decline).toMatchObject({ attendeeEmail: 'guest@example.com', attendeeDisplayName: 'Guest; Example', attendeeComment: 'a: b; c' });
-  });
+  ])(
+    'unfolds RFC 5545 folded lines without inserting whitespace for %s',
+    (_name, fold) => {
+      const folded = ics([
+        `ATTENDEE;PARTSTAT=DECLINED;CN="Guest; Example";X-RESPONSE-COMMENT="a: b; c":mailto:guest@exa${fold}mple.com`,
+      ]);
+      const decline = calendarDeclineFromGoogleReply({
+        headers: headers(),
+        icsText: folded,
+      });
+      expect(decline).toMatchObject({
+        attendeeEmail: 'guest@example.com',
+        attendeeDisplayName: 'Guest; Example',
+        attendeeComment: 'a: b; c',
+      });
+    },
+  );
 
   it('reads a folded internal attendee address before applying the task target filter', () => {
     const decline = calendarDeclineFromGoogleReply({
       headers: headers(),
-      icsText: ics(['ATTENDEE;PARTSTAT=DECLINED:mailto:guest@internal.\r\n example.com']),
+      icsText: ics([
+        'ATTENDEE;PARTSTAT=DECLINED:mailto:guest@internal.\r\n example.com',
+      ]),
     });
-    expect(decline).toMatchObject({ attendeeEmail: 'guest@internal.example.com' });
+    expect(decline).toMatchObject({
+      attendeeEmail: 'guest@internal.example.com',
+    });
     if (decline === null) return;
-    expect(isCalendarDeclineTaskTarget(
-      decline,
-      { ownerAddress: 'owner@example.com', internalDomains: ['internal.example.com'] },
-      '2027-01-01T00:00:00Z',
-    )).toBe(false);
+    expect(
+      isCalendarDeclineTaskTarget(
+        decline,
+        {
+          ownerAddress: 'owner@example.com',
+          internalDomains: ['internal.example.com'],
+        },
+        '2027-01-01T00:00:00Z',
+      ),
+    ).toBe(false);
   });
 });
 

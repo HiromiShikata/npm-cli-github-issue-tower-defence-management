@@ -19,7 +19,9 @@ const headerValue = (
   headers.find((header) => header.name.toLowerCase() === name.toLowerCase())
     ?.value;
 
-const calendarPart = (part: GmailMessageResource['payload']): GmailMessageResource['payload'] | undefined => {
+const calendarPart = (
+  part: GmailMessageResource['payload'],
+): GmailMessageResource['payload'] | undefined => {
   if (part.mimeType?.toLowerCase() === 'text/calendar') return part;
   return (part.parts ?? [])
     .map(calendarPart)
@@ -51,6 +53,14 @@ export const resolveGmailCalendarDecline = async (input: {
     ).toString('utf8');
   else return null;
   const decline = calendarDeclineFromGoogleReply({ headers, icsText });
-  if (decline === null || !isCalendarDeclineTaskTarget(decline, input.config, input.observedAtIso)) return null;
-  return calendarDeclineToInboundMessage(decline, new Date(Number(input.gmailMessage.internalDate)).toISOString(), input.gmailMessage.id);
+  if (
+    decline === null ||
+    !isCalendarDeclineTaskTarget(decline, input.config, input.observedAtIso)
+  )
+    return null;
+  return calendarDeclineToInboundMessage(
+    decline,
+    new Date(Number(input.gmailMessage.internalDate)).toISOString(),
+    input.gmailMessage.id,
+  );
 };
