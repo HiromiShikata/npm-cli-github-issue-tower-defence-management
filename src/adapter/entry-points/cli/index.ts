@@ -210,14 +210,13 @@ import {
 import type { ConsoleWebPushOptions } from '../console/webPush/consoleWebPushOptions';
 import { runServeConsoleDevCommand } from '../console/devEnvironment/serveConsoleDevEnvironment';
 import {
+  reportPreviousConsoleAccessTokenWarnings,
   resolvePreviousConsoleAccessToken,
   resolvePreviousConsoleAccessTokens,
 } from '../console/previousConsoleAccessToken';
 import {
+  applyConsoleAccessTokenReplacementRecordAtStartup,
   defaultConsoleAccessTokenReplacementRecordFilePath,
-  loadConsoleAccessTokenReplacementRecord,
-  saveConsoleAccessTokenReplacementRecord,
-  updateConsoleAccessTokenReplacementRecord,
 } from '../console/consoleAccessTokenReplacementRecord';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
@@ -1587,27 +1586,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   }
 
   const startupTime = new Date();
-  const replacementRecordFilePath =
-    defaultConsoleAccessTokenReplacementRecordFilePath({
-      env: process.env,
-      homeDirectory: os.homedir(),
-    });
   const reportReplacementRecordError = (message: string): void =>
     console.error(`consoleAccessTokenReplacementRecord: ${message}`);
-  const replacementRecord = updateConsoleAccessTokenReplacementRecord({
-    record: loadConsoleAccessTokenReplacementRecord({
-      filePath: replacementRecordFilePath,
-      now: startupTime,
-      reportError: reportReplacementRecordError,
-    }),
-    currentToken: accessToken,
-    now: startupTime,
-  });
-  saveConsoleAccessTokenReplacementRecord({
-    filePath: replacementRecordFilePath,
-    record: replacementRecord,
-    reportError: reportReplacementRecordError,
-  });
 
   const previousResolution = resolvePreviousConsoleAccessToken({
     currentToken: accessToken,
@@ -1616,7 +1596,14 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     now: startupTime,
   });
   if (previousResolution.warning !== null) {
-    console.warn(previousResolution.warning);
+    if (previousResolution.previous !== null) {
+      reportPreviousConsoleAccessTokenWarnings({
+        warnings: [previousResolution.warning],
+        reportError: console.error,
+      });
+    } else {
+      console.warn(previousResolution.warning);
+    }
   }
   const previousListResolution = resolvePreviousConsoleAccessTokens({
     currentToken: accessToken,
@@ -1646,6 +1633,20 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     }
     port = parsedPort;
   }
+
+  const replacementRecordFilePath =
+    defaultConsoleAccessTokenReplacementRecordFilePath({
+      env: process.env,
+      homeDirectory: os.homedir(),
+      configFilePath: options.configFilePath,
+      port,
+    });
+  const replacementRecord = applyConsoleAccessTokenReplacementRecordAtStartup({
+    filePath: replacementRecordFilePath,
+    currentToken: accessToken,
+    now: startupTime,
+    reportError: reportReplacementRecordError,
+  });
 
   const hasHttpsPort = options.httpsPort !== undefined;
   const hasAcmeIpAddress = options.acmeIpAddress !== undefined;

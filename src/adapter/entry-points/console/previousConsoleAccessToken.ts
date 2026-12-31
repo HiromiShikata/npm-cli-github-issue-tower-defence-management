@@ -11,6 +11,15 @@ export type PreviousConsoleAccessTokenResolution = {
   warning: string | null;
 };
 
+export const reportPreviousConsoleAccessTokenWarnings = (input: {
+  warnings: readonly string[];
+  reportError: (message: string) => void;
+}): void => {
+  for (const warning of input.warnings) {
+    input.reportError(warning);
+  }
+};
+
 const PREVIOUS_CONSOLE_ACCESS_TOKEN_EXPIRY_PATTERN =
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/;
 

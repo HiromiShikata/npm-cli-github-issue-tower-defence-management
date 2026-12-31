@@ -165,16 +165,45 @@ export const saveConsoleAccessTokenReplacementRecord = (input: {
   }
 };
 
+export const applyConsoleAccessTokenReplacementRecordAtStartup = (input: {
+  filePath: string;
+  currentToken: string;
+  now: Date;
+  reportError: (message: string) => void;
+}): ConsoleAccessTokenReplacementRecord => {
+  const record = updateConsoleAccessTokenReplacementRecord({
+    record: loadConsoleAccessTokenReplacementRecord({
+      filePath: input.filePath,
+      now: input.now,
+      reportError: input.reportError,
+    }),
+    currentToken: input.currentToken,
+    now: input.now,
+  });
+  saveConsoleAccessTokenReplacementRecord({
+    filePath: input.filePath,
+    record,
+    reportError: input.reportError,
+  });
+  return record;
+};
+
 export const defaultConsoleAccessTokenReplacementRecordFilePath = (input: {
   env: Record<string, string | undefined>;
   homeDirectory: string;
+  configFilePath: string;
+  port: number;
 }): string => {
+  const configuredStateDirectory = input.env.XDG_STATE_HOME?.trim();
   const stateDirectory =
-    input.env.XDG_STATE_HOME?.trim() ||
+    configuredStateDirectory ||
     path.join(input.homeDirectory, '.local', 'state');
+  const instanceKey = sha256Hex(
+    `${path.resolve(input.configFilePath)}\n${input.port}`,
+  ).slice(0, 16);
   return path.join(
     stateDirectory,
     'github-issue-tower-defence-management',
-    'console-access-token-replacement-record.json',
+    `console-access-token-replacement-record-${instanceKey}.json`,
   );
 };
