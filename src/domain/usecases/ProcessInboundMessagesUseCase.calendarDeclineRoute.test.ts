@@ -289,7 +289,6 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
     expect(besideDecline.commentOnTask.mock.calls).toEqual(
       alone.commentOnTask.mock.calls,
     );
-    // The normal message is a gate-true record without a destination, which now becomes its own new task.
     expect(besideDecline.createTask).toHaveBeenCalledTimes(2);
   });
 
