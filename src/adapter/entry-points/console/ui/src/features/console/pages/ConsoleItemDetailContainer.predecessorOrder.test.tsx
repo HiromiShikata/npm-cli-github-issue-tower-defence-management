@@ -122,6 +122,7 @@ describe('predecessor ordering', () => {
     let triageAt = 0;
     let commentId = '';
     let triageBody: Record<string, unknown> = {};
+    let triagePredecessor: string | undefined;
     let commentBody: Record<string, unknown> = {};
     let commentStatusRequested = false;
     const response = (body: unknown) => ({ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body}) as Response;
@@ -144,6 +145,7 @@ describe('predecessor ordering', () => {
       if (url === '/api/triage') {
         triageAt = Date.now();
         triageBody = JSON.parse(String(init?.body));
+        triagePredecessor = (init?.headers as Record<string, string>)?.['x-console-predecessor-action-id'];
         return Promise.resolve(response({ok:true}));
       }
       return Promise.resolve(response({ok:true}));
@@ -162,7 +164,8 @@ describe('predecessor ordering', () => {
       await act(async () => { await jest.advanceTimersByTimeAsync(200); });
       expect(triageAt).not.toBe(0);
       expect(triageAt - acceptedAt).toBeLessThanOrEqual(200);
-      expect(triageBody.predecessorActionId).toBe(commentId);
+      expect(triageBody).not.toHaveProperty('predecessorActionId');
+      expect(triagePredecessor).toBe(commentId);
     } finally { view.unmount(); global.fetch = oldFetch; jest.useRealTimers(); }
   });
 
@@ -200,7 +203,7 @@ describe('predecessor ordering', () => {
   ])('sends the next $operation write promptly after acceptance with its predecessor ID', async ({ operation, paths }) => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
     const oldFetch = global.fetch;
-    const writes: Array<{ path: string; body: Record<string, unknown>; at: number }> = [];
+    const writes: Array<{ path: string; body: Record<string, unknown>; predecessor: string | undefined; at: number }> = [];
     let acceptFirst: (() => void) | undefined;
     let acceptedAt = 0;
     const response = (body: unknown) => ({ ok: true, status: 200, text: async () => JSON.stringify(body), json: async () => body }) as Response;
@@ -208,7 +211,7 @@ describe('predecessor ordering', () => {
       if (url === '/api/actionstatus') return Promise.resolve(response({ state: 'in_progress' }));
       if (paths.includes(url)) {
         const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
-        writes.push({ path: url, body, at: Date.now() });
+        writes.push({ path: url, body, predecessor: (init?.headers as Record<string, string>)?.['x-console-predecessor-action-id'], at: Date.now() });
         if (writes.length === 1) {
           return new Promise<Response>((resolve) => {
             acceptFirst = () => {
@@ -242,7 +245,8 @@ describe('predecessor ordering', () => {
       await act(async () => { await jest.advanceTimersByTimeAsync(200); });
       expect(writes.map((write) => write.path)).toEqual(paths);
       expect(writes[1].at - acceptedAt).toBeLessThanOrEqual(200);
-      expect(writes[1].body.predecessorActionId).toBe(writes[0].body.actionId);
+      expect(writes[1].body).not.toHaveProperty('predecessorActionId');
+      expect(writes[1].predecessor).toBe(writes[0].body.actionId);
     } finally {
       view.unmount();
       global.fetch = oldFetch;
@@ -271,8 +275,7 @@ describe('predecessor ordering', () => {
         });
       }
       if (url === '/api/triage') {
-        const body = JSON.parse(String(init?.body));
-        if (body.predecessorActionId === commentId) {
+        if ((init?.headers as Record<string, string>)?.['x-console-predecessor-action-id'] === commentId) {
           return Promise.resolve(response({ ok: true, state: 'failed', error: 'Predecessor failed' }));
         }
         githubWrites.push('close');
