@@ -34,28 +34,29 @@ describe('parseInboundServeConfig', () => {
     expect(parseInboundServeConfig(valid)).toEqual(valid);
   });
 
-  it('parses optional calendar decline configuration with defaults', () => {
+  it('parses the optional calendar decline configuration exactly', () => {
     const parsed = parseInboundServeConfig({
       ...valid,
       calendarDecline: {
-        calendarId: 'primary-calendar',
-        delegatedUserEmail: 'calendar.user@example.test',
-        serviceAccountKeyFilePath: '/tmp/calendar-service-account.json',
         ownerAddress: 'owner@example.test',
         internalDomains: ['example.test'],
-        stateFilePath: '/tmp/calendar-declines.json',
       },
     });
     expect(parsed.calendarDecline).toEqual({
-      calendarId: 'primary-calendar',
-      delegatedUserEmail: 'calendar.user@example.test',
-      serviceAccountKeyFilePath: '/tmp/calendar-service-account.json',
       ownerAddress: 'owner@example.test',
       internalDomains: ['example.test'],
-      lookAheadDays: 30,
-      pollIntervalMinutes: 5,
-      stateFilePath: '/tmp/calendar-declines.json',
     });
+  });
+
+  it('leaves absent calendar decline configuration undefined', () => {
+    expect(parseInboundServeConfig(valid).calendarDecline).toBeUndefined();
+  });
+
+  it.each(['ownerAddress', 'internalDomains'])('rejects calendar decline configuration missing %s', (key) => {
+    const value = key === 'ownerAddress'
+      ? { internalDomains: ['example.test'] }
+      : { ownerAddress: 'owner@example.test' };
+    expect(() => parseInboundServeConfig({ ...valid, calendarDecline: value })).toThrow(`calendarDecline.${key}`);
   });
 
   it('parses a valid optional consumed-code notice', () => {

@@ -1,5 +1,6 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import { isCalendarNotificationInboundMessage } from './inboundCalendarNotification';
+import { calendarDeclineToInboundMessage } from './inboundCalendarDecline';
 
 const baseMessage: InboundMessage = {
   messageId: 'm1',
@@ -15,6 +16,33 @@ const baseMessage: InboundMessage = {
 };
 
 describe('isCalendarNotificationInboundMessage', () => {
+  it('keeps a subject-only RSVP reply excluded without a decline header', () => {
+    expect(
+      isCalendarNotificationInboundMessage({
+        ...baseMessage,
+        senderAddress: 'guest@example.com',
+        subject: 'Declined: Sample meeting @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+      }),
+    ).toBe(true);
+  });
+
+  it('does not exclude the configured target decline direct-action message', () => {
+    const message = calendarDeclineToInboundMessage(
+      {
+        eventId: 'event-id-1',
+        eventSummary: 'Sample meeting',
+        startDateTimeIso: '2027-01-20T18:00:00.000Z',
+        attendeeEmail: 'guest@example.com',
+        attendeeDisplayName: 'Guest',
+        attendeeComment: null,
+        calendarId: 'calendar-id@example.com',
+      },
+      '2026-12-31T00:00:00Z',
+      'gmail-message-1',
+    );
+    expect(isCalendarNotificationInboundMessage(message)).toBe(false);
+  });
+
   it.each([
     {
       name: 'calendar.google.com sender',
