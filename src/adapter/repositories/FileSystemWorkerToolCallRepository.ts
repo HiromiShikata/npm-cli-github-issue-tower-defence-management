@@ -61,6 +61,11 @@ const parseState = (value: unknown): StoredState | null => {
 const sleep = async (milliseconds: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
+const errorCode = (error: unknown): unknown =>
+  typeof error === 'object' && error !== null && 'code' in error
+    ? error.code
+    : undefined;
+
 const acquireLock = async (lockPath: string): Promise<void> => {
   const startedAt = Date.now();
   while (Date.now() - startedAt < LOCK_TIMEOUT_MS) {
@@ -69,7 +74,7 @@ const acquireLock = async (lockPath: string): Promise<void> => {
       await handle.close();
       return;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== 'EEXIST') {
+      if (errorCode(error) !== 'EEXIST') {
         throw error;
       }
       try {
@@ -79,7 +84,7 @@ const acquireLock = async (lockPath: string): Promise<void> => {
           continue;
         }
       } catch (statError) {
-        if ((statError as NodeJS.ErrnoException).code !== 'ENOENT') {
+        if (errorCode(statError) !== 'ENOENT') {
           throw statError;
         }
       }
@@ -93,7 +98,7 @@ const acquireLock = async (lockPath: string): Promise<void> => {
 
 const releaseLock = async (lockPath: string): Promise<void> => {
   await unlink(lockPath).catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code !== 'ENOENT') {
+    if (errorCode(error) !== 'ENOENT') {
       throw error;
     }
   });
@@ -203,7 +208,7 @@ export class FileSystemWorkerToolCallRepository {
       try {
         await stat(this.params.stateFilePath);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+        if (errorCode(error) === 'ENOENT') {
           return {};
         }
         throw error;
