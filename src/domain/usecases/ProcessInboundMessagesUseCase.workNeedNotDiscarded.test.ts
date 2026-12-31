@@ -81,7 +81,8 @@ const fakesWith = (input: {
         {
           messageId: 'm1',
           category: input.category,
-          candidateIssueUrl: input.triageCandidateIssueUrl ??
+          candidateIssueUrl:
+            input.triageCandidateIssueUrl ??
             (input.category === 'record' && input.existingTask
               ? issueUrl
               : input.category === 'record'
