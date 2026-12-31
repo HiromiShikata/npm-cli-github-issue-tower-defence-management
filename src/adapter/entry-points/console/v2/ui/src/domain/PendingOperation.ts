@@ -43,6 +43,7 @@ export const PENDING_OPERATION_VALUE_KINDS: readonly (typeof pendingOperationVal
 export type PendingOperationKind = (typeof pendingOperationValueKinds)[number];
 
 export const PROJECT_TARGETED_PENDING_OPERATION_KINDS = [
+  'Story',
   'DeleteStory',
   'StoryAdd',
   'StoryRename',
