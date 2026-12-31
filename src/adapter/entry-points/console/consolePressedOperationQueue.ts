@@ -22,6 +22,7 @@ import {
   type ConsoleAttemptedWrite,
   type ConsoleCompletedWrite,
 } from '../../repositories/issue/consoleOperationWriteJournal';
+import { createFilePressedOperationOutcomeStore } from './pressedOperationOutcomeStore';
 
 export type ConsoleOperationResponse = {
   statusCode: number;
@@ -166,7 +167,20 @@ export const createConsolePressedOperationQueue = (params: {
   outcomes?: RateLimitWriteQueue;
 }) => {
   const inFlight = new Set<string>();
-  const outcomes = new Map<string, 'completed' | 'failed'>();
+  const outcomes = new Map<string, RateLimitQueuedWrite>();
+  const expired = (item: RateLimitQueuedWrite): boolean =>
+    params.now().getTime() - Date.parse(item.completedAt ?? item.enqueuedAt) >=
+    24 * 60 * 60 * 1000;
+  for (const item of params.outcomes?.list() ?? []) {
+    outcomes.set(item.id, item);
+  }
+  const evictExpired = (): void => {
+    for (const [id, item] of outcomes) {
+      if (!expired(item)) break;
+      params.outcomes?.remove(id);
+      outcomes.delete(id);
+    }
+  };
   const active = new Map<string, Promise<void>>();
   const recordOutcome = (
     entry: RateLimitQueuedWrite,
@@ -177,9 +191,8 @@ export const createConsolePressedOperationQueue = (params: {
     if (typeof actionId !== 'string' || visited.has(actionId)) return;
     visited.add(actionId);
     if (params.outcomes !== undefined) {
-      const stored = params.outcomes
-        .list()
-        .find((item) => item.id === actionId);
+      evictExpired();
+      const stored = outcomes.get(actionId);
       const outcomeEntry: RateLimitQueuedWrite = {
         id: actionId,
         method: 'outcome',
@@ -188,11 +201,26 @@ export const createConsolePressedOperationQueue = (params: {
         enqueuedAt: params.now().toISOString(),
         rateLimitResetAt: null,
         resendAttempts: 0,
+        completedAt: params.now().toISOString(),
       };
       if (stored === undefined) params.outcomes.append(outcomeEntry);
       else params.outcomes.update(outcomeEntry);
+      outcomes.delete(actionId);
+      outcomes.set(actionId, outcomeEntry);
+    } else {
+      const completedAt = params.now().toISOString();
+      outcomes.delete(actionId);
+      outcomes.set(actionId, {
+        id: actionId,
+        method: 'outcome',
+        tokenKey: '',
+        args: [outcome],
+        enqueuedAt: completedAt,
+        completedAt,
+        rateLimitResetAt: null,
+        resendAttempts: 0,
+      });
     }
-    outcomes.set(actionId, outcome);
     for (const dependent of params.queue.list()) {
       const operation = operationOf(dependent);
       if (operation.body.predecessorActionId !== actionId) continue;
@@ -212,14 +240,17 @@ export const createConsolePressedOperationQueue = (params: {
       return 'completed';
     if (operation.predecessorState !== undefined)
       return operation.predecessorState;
+    evictExpired();
+    const predecessorOutcome = outcomes.get(predecessor);
     const outcome =
-      outcomes.get(predecessor) ??
-      params.outcomes?.list().find((item) => item.id === predecessor)?.args[0];
+      predecessorOutcome !== undefined && !expired(predecessorOutcome)
+        ? predecessorOutcome.args[0]
+        : undefined;
     if (outcome === 'completed' || outcome === 'failed') return outcome;
     const entry = params.queue
       .list()
       .find((item) => operationOf(item).body.actionId === predecessor);
-    if (entry === undefined) return 'pending';
+    if (entry === undefined) return 'failed';
     return operationOf(entry).failed ||
       entry.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
       ? 'failed'
@@ -233,6 +264,7 @@ export const createConsolePressedOperationQueue = (params: {
     requestPath: string,
     body: Record<string, unknown>,
   ): RateLimitQueuedWrite => {
+    evictExpired();
     const operation: ConsolePressedOperation = {
       requestPath,
       body,
@@ -251,10 +283,12 @@ export const createConsolePressedOperationQueue = (params: {
     };
     const predecessor = body.predecessorActionId;
     if (typeof predecessor === 'string') {
+      evictExpired();
+      const predecessorOutcome = outcomes.get(predecessor);
       const outcome =
-        outcomes.get(predecessor) ??
-        params.outcomes?.list().find((item) => item.id === predecessor)
-          ?.args[0];
+        predecessorOutcome !== undefined && !expired(predecessorOutcome)
+          ? predecessorOutcome.args[0]
+          : undefined;
       if (outcome === 'completed' || outcome === 'failed')
         operation.predecessorState = outcome;
     }
@@ -305,6 +339,7 @@ export const createConsolePressedOperationQueue = (params: {
       accepted?: RateLimitQueuedWrite,
       dispatch: ConsoleOperationDispatch = params.dispatch,
     ): Promise<ConsoleOperationResponse> {
+      evictExpired();
       if (
         accepted === undefined &&
         typeof body.actionId === 'string' &&
@@ -465,7 +500,7 @@ export const createConsolePressedOperationQueue = (params: {
         if (
           operation.failed &&
           typeof operation.body.actionId === 'string' &&
-          outcomes.get(operation.body.actionId) === 'failed'
+          outcomes.get(operation.body.actionId)?.args[0] === 'failed'
         )
           continue;
         if (entry.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS)
@@ -631,9 +666,11 @@ export const createPressedOperationRuntime = (
   const pressedQueue = createConsolePressedOperationQueue({
     ...queueOptions,
     dispatch,
-    outcomes: createFileRateLimitWriteQueue(
-      join(directory, 'pressed-operation-outcomes.json'),
-    ),
+    outcomes: createFilePressedOperationOutcomeStore({
+      filePath: join(directory, 'pressed-operation-outcomes.jsonl'),
+      legacyFilePath: join(directory, 'pressed-operation-outcomes.json'),
+      now: queueOptions.now,
+    }),
   });
   return {
     resend: pressedQueue.resend,
