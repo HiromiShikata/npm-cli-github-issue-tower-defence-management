@@ -261,7 +261,7 @@ describe('resolvePreviousConsoleAccessTokens', () => {
 describe('reportPreviousConsoleAccessTokenWarnings', () => {
   it('reports every warning in order at error level', () => {
     const warnings = ['first warning', 'second warning'];
-    const reportError = jest.fn();
+    const reportError = jest.fn<void, [string]>();
 
     reportPreviousConsoleAccessTokenWarnings({ warnings, reportError });
 
