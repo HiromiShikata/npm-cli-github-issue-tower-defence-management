@@ -3472,9 +3472,14 @@ export class ProcessInboundMessagesUseCase {
                   },
                 }
               : judgement;
+        const hasRecordDestination =
+          linkedTaskIssueUrl !== undefined ||
+          threadTaskByMessageKey.get(messageKey) != null;
         const effectiveJudgement = judgementWithWorkNeed(
           resolvedJudgement,
-          gateWorkNeededByMessageKey.get(messageKey) ?? null,
+          hasRecordDestination
+            ? null
+            : (gateWorkNeededByMessageKey.get(messageKey) ?? null),
         );
         if (
           effectiveJudgement.category !== resolvedJudgement.category &&
