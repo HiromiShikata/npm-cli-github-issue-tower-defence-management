@@ -46,24 +46,44 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
   ): Promise<void> => {
     const repositories = this.listConsoleTabsRepositories();
     const advancedWatermarks = new Map<string, Date>();
+    const failedRepositories: string[] = [];
     try {
-      for (const repositoryNameWithOwner of repositoryNamesWithOwner) {
-        const watermark = await this.syncOneRepository(
-          repositories,
-          repositoryNameWithOwner,
-        );
-        if (watermark !== null) {
-          advancedWatermarks.set(repositoryNameWithOwner, watermark);
-        }
-      }
+      await Promise.all(
+        repositoryNamesWithOwner.map(async (repositoryNameWithOwner) => {
+          try {
+            const watermark = await this.syncOneRepository(
+              repositories,
+              repositoryNameWithOwner,
+            );
+            if (watermark !== null) {
+              advancedWatermarks.set(repositoryNameWithOwner, watermark);
+            }
+          } catch {
+            failedRepositories.push(repositoryNameWithOwner);
+          }
+        }),
+      );
     } finally {
       if (advancedWatermarks.size > 0) {
         for (const repository of repositories) {
           if (typeof repository.writeIssueUpdateWatermarks === 'function') {
-            repository.writeIssueUpdateWatermarks(advancedWatermarks);
+            const boardNames = new Set(
+              repository.listRepositoryNamesWithOwner(),
+            );
+            const boardWatermarks = new Map(
+              [...advancedWatermarks].filter(([name]) => boardNames.has(name)),
+            );
+            if (boardWatermarks.size > 0) {
+              repository.writeIssueUpdateWatermarks(boardWatermarks);
+            }
           }
         }
       }
+    }
+    if (failedRepositories.length > 0) {
+      throw new Error(
+        `Issue update listing failed or patch failed for repositories: ${failedRepositories.join(', ')}`,
+      );
     }
   };
 

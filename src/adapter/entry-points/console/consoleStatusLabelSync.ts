@@ -158,3 +158,34 @@ export const startConsoleStatusLabelSync = (input: {
     clearInterval(timer);
   };
 };
+
+export const startConsoleStatusLabelSyncBatch = (input: {
+  intervalMs: number;
+  listTargets: () => Promise<readonly string[]>;
+  runForTargets: (targets: readonly string[]) => Promise<void>;
+  onError: (target: string, error: unknown) => void;
+}): (() => void) => {
+  let stopped = false;
+  let inFlight = false;
+  const tick = async (): Promise<void> => {
+    if (stopped || inFlight) return;
+    inFlight = true;
+    try {
+      const targets = await input.listTargets();
+      if (!stopped) await input.runForTargets(targets);
+    } catch (error) {
+      input.onError('', error);
+    } finally {
+      inFlight = false;
+    }
+  };
+  const timer = setInterval(() => {
+    void tick();
+  }, input.intervalMs);
+  timer.unref();
+  void tick();
+  return () => {
+    stopped = true;
+    clearInterval(timer);
+  };
+};

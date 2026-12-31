@@ -33,7 +33,9 @@ describe('web server list item update watermarks', () => {
   });
 
   const setup = async (issues: ReturnType<typeof mock<IssueRepository>>) => {
-    const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-watermarks-'));
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-watermarks-'),
+    );
     directories.push(directory);
     const uiDistDir = path.join(directory, 'ui');
     fs.mkdirSync(uiDistDir, { recursive: true });
@@ -41,40 +43,71 @@ describe('web server list item update watermarks', () => {
     for (const [board, repositories] of boards) {
       const listPath = path.join(directory, board, 'prs', 'list.json');
       fs.mkdirSync(path.dirname(listPath), { recursive: true });
-      fs.writeFileSync(listPath, JSON.stringify({ items: repositories.map((repo) => ({
-        url: `https://github.com/${repo}/issues/1`, repo,
-        updatedAt: old.toISOString(), commentCount: 0,
-      })) }));
+      fs.writeFileSync(
+        listPath,
+        JSON.stringify({
+          items: repositories.map((repo) => ({
+            url: `https://github.com/${repo}/issues/1`,
+            repo,
+            updatedAt: old.toISOString(),
+            commentCount: 0,
+          })),
+        }),
+      );
       const store = new FileSystemConsoleTabsRepository(directory, board);
-      for (const repo of repositories) store.writeIssueUpdateWatermark(repo, old);
+      for (const repo of repositories)
+        store.writeIssueUpdateWatermark(repo, old);
     }
     const rename = jest.spyOn(fs, 'renameSync');
     const server = await startWebServer({
-      accessToken: 'token', uiDistDir, consoleDataOutputDir: directory,
-      inTmuxDataDir: null, dashboardDir: null, dashboardDataDir: null,
-      dashboardProjectNames: ['one', 'two'], port: 0,
+      accessToken: 'token',
+      uiDistDir,
+      consoleDataOutputDir: directory,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: ['one', 'two'],
+      port: 0,
       resolveIssueRepository: jest.fn(() => issues),
     });
     servers.push(server);
-    const writes = () => rename.mock.calls.filter(([, destination]) =>
-      String(destination).endsWith('.issue-update-watermarks.json'));
+    const writes = () =>
+      rename.mock.calls.filter(([, destination]) =>
+        String(destination).endsWith('.issue-update-watermarks.json'),
+      );
     const watermark = (board: string, repo: string) =>
-      new FileSystemConsoleTabsRepository(directory, board).readIssueUpdateWatermark(repo);
+      new FileSystemConsoleTabsRepository(
+        directory,
+        board,
+      ).readIssueUpdateWatermark(repo);
     return { directory, server, writes, watermark };
   };
 
-  const updates = (repo: string) => [{
-    url: `https://github.com/${repo}/issues/1`, updatedAt: advanced, commentCount: 1,
-  }];
+  const updates = (repo: string) => [
+    {
+      url: `https://github.com/${repo}/issues/1`,
+      updatedAt: advanced,
+      commentCount: 1,
+    },
+  ];
 
   it('writes each board once and persists every advanced repository watermark', async () => {
     const issues = mock<IssueRepository>();
-    issues.listRecentlyUpdatedIssues.mockImplementation(async (repo) => updates(repo));
+    issues.listRecentlyUpdatedIssues.mockImplementation(async (repo) =>
+      updates(repo),
+    );
     const { directory, writes, watermark } = await setup(issues);
     await jest.advanceTimersByTimeAsync(0);
     for (const [board, repositories] of boards) {
-      expect(writes().filter(([, dest]) => String(dest) === path.join(directory, board, '.issue-update-watermarks.json'))).toHaveLength(1);
-      for (const repo of repositories) expect(watermark(board, repo)).toEqual(advanced);
+      expect(
+        writes().filter(
+          ([, dest]) =>
+            String(dest) ===
+            path.join(directory, board, '.issue-update-watermarks.json'),
+        ),
+      ).toHaveLength(1);
+      for (const repo of repositories)
+        expect(watermark(board, repo)).toEqual(advanced);
     }
     expect(writes()).toHaveLength(2);
   });
@@ -87,7 +120,8 @@ describe('web server list item update watermarks', () => {
     await jest.advanceTimersByTimeAsync(10_000);
     expect(writes()).toHaveLength(0);
     for (const [board, repositories] of boards) {
-      for (const repo of repositories) expect(watermark(board, repo)).toEqual(old);
+      for (const repo of repositories)
+        expect(watermark(board, repo)).toEqual(old);
     }
   });
 
@@ -97,28 +131,48 @@ describe('web server list item update watermarks', () => {
       if (repo === 'acme/b') throw new Error('listing failed');
       return updates(repo);
     });
-    const error = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const error = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     const { watermark } = await setup(issues);
     await jest.advanceTimersByTimeAsync(0);
     expect(watermark('one', 'acme/a')).toEqual(advanced);
     expect(watermark('one', 'acme/b')).toEqual(old);
     expect(watermark('two', 'acme/c')).toEqual(advanced);
-    expect(issues.listRecentlyUpdatedIssues.mock.calls.some(([repo]) => repo === 'acme/c')).toBe(true);
-    expect(error.mock.calls.some((args) => args.some((arg) => inspect(arg).includes('acme/b')))).toBe(true);
+    expect(
+      issues.listRecentlyUpdatedIssues.mock.calls.some(
+        ([repo]) => repo === 'acme/c',
+      ),
+    ).toBe(true);
+    expect(
+      error.mock.calls.some((args) =>
+        args.some((arg) => inspect(arg).includes('acme/b')),
+      ),
+    ).toBe(true);
   });
 
   it('does not overlap a pending tick for the same board', async () => {
     const issues = mock<IssueRepository>();
     let finish: (value: ReturnType<typeof updates>) => void = () => undefined;
-    issues.listRecentlyUpdatedIssues.mockImplementation((repo) => repo === 'acme/a'
-      ? new Promise((resolve) => { finish = resolve; })
-      : Promise.resolve(updates(repo)));
+    issues.listRecentlyUpdatedIssues.mockImplementation((repo) =>
+      repo === 'acme/a'
+        ? new Promise((resolve) => {
+            finish = resolve;
+          })
+        : Promise.resolve(updates(repo)),
+    );
     const { writes } = await setup(issues);
     await jest.advanceTimersByTimeAsync(0);
     await jest.advanceTimersByTimeAsync(10_000);
-    expect(issues.listRecentlyUpdatedIssues.mock.calls.filter(([repo]) => repo === 'acme/a')).toHaveLength(1);
+    expect(
+      issues.listRecentlyUpdatedIssues.mock.calls.filter(
+        ([repo]) => repo === 'acme/a',
+      ),
+    ).toHaveLength(1);
     finish(updates('acme/a'));
     await jest.advanceTimersByTimeAsync(0);
-    expect(writes().filter(([, dest]) => String(dest).includes('/one/'))).toHaveLength(1);
+    expect(
+      writes().filter(([, dest]) => String(dest).includes('/one/')),
+    ).toHaveLength(1);
   });
 });
