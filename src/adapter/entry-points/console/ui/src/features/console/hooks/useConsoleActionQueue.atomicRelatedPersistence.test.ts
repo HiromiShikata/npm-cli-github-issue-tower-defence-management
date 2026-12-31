@@ -68,7 +68,10 @@ describe('useConsoleActionQueue related persistence failure', () => {
   ])(
     'sends both steps only through the direct route when the %s save fails',
     async (_failedRequest, failedActionId) => {
-      const payload = (actionId: string, apiPath: string): ConsoleOfflinePayload => ({
+      const payload = (
+        actionId: string,
+        apiPath: string,
+      ): ConsoleOfflinePayload => ({
         id: actionId,
         itemUrl: 'https://github.com/example/repo/issues/1',
         projectItemId: 'item-1',
