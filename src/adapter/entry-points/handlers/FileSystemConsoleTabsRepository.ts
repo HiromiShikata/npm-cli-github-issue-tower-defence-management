@@ -342,9 +342,11 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
       issueUpdateWatermarksFileName,
     );
     const existing = readIssueUpdateWatermarks(filePath) ?? {};
+    const value = watermark.toISOString();
+    if (existing[repositoryNameWithOwner] === value) return;
     writeJsonAtomic(filePath, {
       ...existing,
-      [repositoryNameWithOwner]: watermark.toISOString(),
+      [repositoryNameWithOwner]: value,
     });
   };
 
