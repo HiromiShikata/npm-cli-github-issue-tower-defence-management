@@ -118,3 +118,86 @@ export const loadTokens = (jsonPath: string): string[] | null => {
   if (entries === null) return null;
   return entries.map((e) => e.token);
 };
+
+export const DISABLED_SUBSCRIPTION_TOKEN_LIST_FILE_NAME =
+  'disabled-subscription-tokens.json';
+
+export type DisabledTokenListSource = {
+  jsonPath: string;
+  required: boolean;
+};
+
+export const resolveDisabledTokenListSource = (
+  explicitPath: string | null,
+): DisabledTokenListSource => {
+  if (explicitPath !== null) {
+    return { jsonPath: explicitPath, required: true };
+  }
+  const installRoot =
+    process.env.TDPM_INSTALL_ROOT !== undefined &&
+    process.env.TDPM_INSTALL_ROOT.length > 0
+      ? process.env.TDPM_INSTALL_ROOT
+      : path.join(os.homedir(), '.local', 'share', 'tdpm');
+  return {
+    jsonPath: path.join(
+      installRoot,
+      DISABLED_SUBSCRIPTION_TOKEN_LIST_FILE_NAME,
+    ),
+    required: false,
+  };
+};
+
+type DisabledJsonParseResult =
+  { type: 'parsed'; value: unknown } | { type: 'error'; name: string };
+
+const parseDisabledJson = (raw: string): DisabledJsonParseResult => {
+  try {
+    return { type: 'parsed', value: JSON.parse(raw) };
+  } catch (error) {
+    return {
+      type: 'error',
+      name: error instanceof Error ? error.name : 'SyntaxError',
+    };
+  }
+};
+
+export const loadDisabledTokens = (
+  source: DisabledTokenListSource,
+): string[] | null => {
+  const resolved = expandHome(source.jsonPath);
+  let raw: string;
+  try {
+    raw = fs.readFileSync(resolved, 'utf8');
+  } catch (error) {
+    if (isErrorWithCode(error, 'ENOENT')) {
+      if (!source.required) return null;
+      throw new Error(`Disabled token list file ${resolved} does not exist`, {
+        cause: error,
+      });
+    }
+    throw new Error(
+      `Could not read disabled token list file ${resolved}: ${errorMessageOf(error)}`,
+      { cause: error },
+    );
+  }
+
+  if (raw.trim() === '') {
+    throw new Error(`Disabled token list file ${resolved} is empty`);
+  }
+  const parseResult = parseDisabledJson(raw);
+  if (parseResult.type === 'error') {
+    throw new Error(
+      `Disabled token list file ${resolved} is not valid JSON (${parseResult.name})`,
+    );
+  }
+  const parsed = parseResult.value;
+  if (
+    !Array.isArray(parsed) ||
+    !parsed.every((item) => typeof item === 'string')
+  ) {
+    throw new Error(
+      `Disabled token list file ${resolved} must be a JSON array of strings`,
+    );
+  }
+  return parsed;
+};

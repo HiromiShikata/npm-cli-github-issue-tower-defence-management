@@ -11,6 +11,7 @@ import {
   LiveSessionOauthTokenSelectUseCase,
 } from '../../../domain/usecases/LiveSessionOauthTokenSelectUseCase';
 import { SEVEN_DAY_SPEND_DEADLINE_HOURS } from '../../../domain/usecases/OauthTokenSelectUseCase';
+import type { DisabledTokenListSource } from '../../proxy/TokenListLoader';
 import { FABLE_LIMIT_TYPE, hashToken } from '../../proxy/RateLimitCache';
 import { LiveSessionOauthTokenSelectHandler } from './LiveSessionOauthTokenSelectHandler';
 import {
@@ -1117,5 +1118,131 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     expect(
       output.diagnostics.filter((line) => line.includes(recordPath)),
     ).toHaveLength(1);
+  });
+
+  describe('disabled subscription token exclusion', () => {
+    const TOKEN_A = 'token-a-value';
+    const TOKEN_B = 'token-b-value';
+
+    const writeDisabledList = (content: string): string => {
+      const disabledPath = path.join(tempDir, 'disabled.json');
+      fs.writeFileSync(disabledPath, content);
+      return disabledPath;
+    };
+
+    const runWithDisabled = (
+      disabledTokenList: DisabledTokenListSource | null,
+    ) =>
+      buildHandler([]).handle({
+        tokenListJsonPath: tokenListPath,
+        cacheDirectory,
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+        sessionName: null,
+        disabledTokenList,
+      });
+
+    it('selects the remaining token and reports the excluded count when a listed token is disabled', () => {
+      writeTokenList([
+        { name: 'alice', token: TOKEN_A },
+        { name: 'bob', token: TOKEN_B },
+      ]);
+      const disabledPath = writeDisabledList(JSON.stringify([TOKEN_A]));
+
+      const output = runWithDisabled({
+        jsonPath: disabledPath,
+        required: true,
+      });
+
+      expect(output.selectedToken).toBe(TOKEN_B);
+      expect(output.selectedName).toBe('bob');
+      expect(output.diagnostics).toContain(
+        `Excluded 1 token(s) listed as disabled in ${disabledPath}.`,
+      );
+    });
+
+    it('reports that no token is eligible when every token is listed as disabled', () => {
+      writeTokenList([
+        { name: 'alice', token: TOKEN_A },
+        { name: 'bob', token: TOKEN_B },
+      ]);
+      const disabledPath = writeDisabledList(
+        JSON.stringify([TOKEN_A, TOKEN_B]),
+      );
+
+      const output = runWithDisabled({
+        jsonPath: disabledPath,
+        required: true,
+      });
+
+      expect(output.selectedToken).toBeNull();
+      expect(output.diagnostics).toContain(
+        `Excluded 2 token(s) listed as disabled in ${disabledPath}.`,
+      );
+      expect(
+        output.diagnostics.some((line) =>
+          line.startsWith('No eligible token:'),
+        ),
+      ).toBe(true);
+    });
+
+    it('keeps the selection unchanged when the listed token matches no token in the list', () => {
+      writeTokenList([
+        { name: 'alice', token: TOKEN_A },
+        { name: 'bob', token: TOKEN_B },
+      ]);
+      const withoutDisabled = runWithDisabled(null);
+      const disabledPath = writeDisabledList(JSON.stringify(['unknown-token']));
+
+      const withUnmatchedDisabledList = runWithDisabled({
+        jsonPath: disabledPath,
+        required: true,
+      });
+
+      expect(withUnmatchedDisabledList.selectedToken).toBe(
+        withoutDisabled.selectedToken,
+      );
+      expect(withUnmatchedDisabledList.selectedName).toBe(
+        withoutDisabled.selectedName,
+      );
+      expect(withUnmatchedDisabledList.diagnostics).toContain(
+        `Excluded 0 token(s) listed as disabled in ${disabledPath}.`,
+      );
+    });
+
+    it('excludes nothing and adds no diagnostic when the default source file is missing', () => {
+      writeTokenList([{ name: 'alice', token: TOKEN_A }]);
+
+      const output = runWithDisabled({
+        jsonPath: path.join(tempDir, 'absent-default.json'),
+        required: false,
+      });
+
+      expect(output.selectedToken).toBe(TOKEN_A);
+      expect(
+        output.diagnostics.some((line) => line.includes('listed as disabled')),
+      ).toBe(false);
+    });
+
+    it('excludes nothing when no disabled source is given', () => {
+      writeTokenList([{ name: 'alice', token: TOKEN_A }]);
+
+      const output = runWithDisabled(null);
+
+      expect(output.selectedToken).toBe(TOKEN_A);
+      expect(
+        output.diagnostics.some((line) => line.includes('listed as disabled')),
+      ).toBe(false);
+    });
+
+    it('throws naming the file, without the token value, when a required disabled file is missing', () => {
+      writeTokenList([{ name: 'alice', token: TOKEN_A }]);
+      const missingPath = path.join(tempDir, 'missing-explicit.json');
+
+      expect(() =>
+        runWithDisabled({ jsonPath: missingPath, required: true }),
+      ).toThrow(`Disabled token list file ${missingPath} does not exist`);
+    });
   });
 });

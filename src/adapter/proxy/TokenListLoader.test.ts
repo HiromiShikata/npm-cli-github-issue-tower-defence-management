@@ -1,7 +1,12 @@
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
-import { loadTokenEntries, loadTokens } from './TokenListLoader';
+import {
+  loadDisabledTokens,
+  loadTokenEntries,
+  loadTokens,
+  resolveDisabledTokenListSource,
+} from './TokenListLoader';
 
 const errorMessageOf = (action: () => unknown): string => {
   try {
@@ -269,5 +274,155 @@ describe('TokenListLoader', () => {
     } finally {
       fs.unlinkSync(targetPath);
     }
+  });
+});
+
+describe('loadDisabledTokens', () => {
+  let tempDir: string;
+
+  beforeEach(() => {
+    tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'disabled-token-loader-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  });
+
+  const cases: {
+    name: string;
+    content: string | null;
+    required: boolean;
+    expected: string[] | null | 'throws';
+  }[] = [
+    {
+      name: 'returns the listed tokens',
+      content: JSON.stringify(['token-a', 'token-b']),
+      required: true,
+      expected: ['token-a', 'token-b'],
+    },
+    {
+      name: 'returns an empty array for an empty JSON array',
+      content: '[]',
+      required: true,
+      expected: [],
+    },
+    {
+      name: 'returns null when the default source file is missing',
+      content: null,
+      required: false,
+      expected: null,
+    },
+    {
+      name: 'throws when a required source file is missing',
+      content: null,
+      required: true,
+      expected: 'throws',
+    },
+    {
+      name: 'throws when the file is empty',
+      content: '',
+      required: false,
+      expected: 'throws',
+    },
+    {
+      name: 'throws when the file holds only whitespace',
+      content: '  \n',
+      required: true,
+      expected: 'throws',
+    },
+    {
+      name: 'throws when the JSON is malformed',
+      content: '["token-a", ',
+      required: false,
+      expected: 'throws',
+    },
+    {
+      name: 'throws when the root is an object',
+      content: '{"token":"token-a"}',
+      required: false,
+      expected: 'throws',
+    },
+    {
+      name: 'throws when an element is not a string',
+      content: JSON.stringify([{ token: 'token-a' }]),
+      required: false,
+      expected: 'throws',
+    },
+  ];
+
+  it.each(cases)('$name', ({ content, required, expected }) => {
+    const jsonPath = path.join(tempDir, 'disabled.json');
+    if (content !== null) fs.writeFileSync(jsonPath, content);
+    const source = { jsonPath, required };
+
+    if (expected === 'throws') {
+      const message = errorMessageOf(() => loadDisabledTokens(source));
+      expect(message).toContain(jsonPath);
+      expect(message).not.toContain('token-a');
+      return;
+    }
+    expect(loadDisabledTokens(source)).toEqual(expected);
+  });
+});
+
+describe('resolveDisabledTokenListSource', () => {
+  const originalInstallRoot = process.env.TDPM_INSTALL_ROOT;
+
+  afterEach(() => {
+    if (originalInstallRoot === undefined) {
+      delete process.env.TDPM_INSTALL_ROOT;
+    } else {
+      process.env.TDPM_INSTALL_ROOT = originalInstallRoot;
+    }
+  });
+
+  const cases: {
+    name: string;
+    explicitPath: string | null;
+    installRoot: string | undefined;
+    expected: { jsonPath: string; required: boolean };
+  }[] = [
+    {
+      name: 'uses the explicit path as required',
+      explicitPath: '/tmp/explicit.json',
+      installRoot: undefined,
+      expected: { jsonPath: '/tmp/explicit.json', required: true },
+    },
+    {
+      name: 'uses TDPM_INSTALL_ROOT for the default file when set',
+      explicitPath: null,
+      installRoot: '/opt/tdpm-root',
+      expected: {
+        jsonPath: path.join(
+          '/opt/tdpm-root',
+          'disabled-subscription-tokens.json',
+        ),
+        required: false,
+      },
+    },
+    {
+      name: 'falls back to the home install root when TDPM_INSTALL_ROOT is empty',
+      explicitPath: null,
+      installRoot: '',
+      expected: {
+        jsonPath: path.join(
+          os.homedir(),
+          '.local',
+          'share',
+          'tdpm',
+          'disabled-subscription-tokens.json',
+        ),
+        required: false,
+      },
+    },
+  ];
+
+  it.each(cases)('$name', ({ explicitPath, installRoot, expected }) => {
+    if (installRoot === undefined) {
+      delete process.env.TDPM_INSTALL_ROOT;
+    } else {
+      process.env.TDPM_INSTALL_ROOT = installRoot;
+    }
+    expect(resolveDisabledTokenListSource(explicitPath)).toEqual(expected);
   });
 });

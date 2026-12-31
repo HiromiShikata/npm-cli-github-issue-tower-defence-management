@@ -211,6 +211,7 @@ import {
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
 import { LiveSessionOauthTokenSelectHandler } from '../handlers/LiveSessionOauthTokenSelectHandler';
+import { resolveDisabledTokenListSource } from '../../proxy/TokenListLoader';
 import {
   OauthTokenSelectHandler,
   resolveCacheDirectory,
@@ -519,6 +520,7 @@ type SelectLlmLaunchFlagsOptions = {
 
 type SelectLiveSessionOauthTokenOptions = {
   tokenListJsonPath?: string;
+  disabledTokenListJsonPath?: string;
   cacheDir?: string;
   fleetConfigFilePath?: string;
   sessionName?: string;
@@ -2245,7 +2247,11 @@ program
   )
   .option(
     '--tokenListJsonPath <path>',
-    'Path to the JSON array of { name, token, selectionWeight? } records. selectionWeight is an optional positive number (default 1) that scales this token concurrent live session limit; a smaller weight allows fewer simultaneous sessions and never bypasses eligibility filtering or starves a sole eligible token. Falls back to the CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH environment variable.',
+    'Path to the JSON array of { name, token, selectionWeight? } records. selectionWeight is an optional positive number (default 1) that scales this token concurrent live session limit; a smaller weight allows fewer simultaneous sessions and never bypasses eligibility filtering or starves a sole eligible token. Tokens listed as disabled in the --disabledTokenListJsonPath file are excluded by this command, so pass the full list unchanged. Falls back to the CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH environment variable.',
+  )
+  .option(
+    '--disabledTokenListJsonPath <path>',
+    'Path to a JSON array of token strings whose Claude Code subscription access is disabled; this command excludes them from the token list. Defaults to ${TDPM_INSTALL_ROOT:-~/.local/share/tdpm}/disabled-subscription-tokens.json, and a missing default file excludes nothing; a missing file given here is an error.',
   )
   .option(
     '--cacheDir <path>',
@@ -2279,6 +2285,9 @@ program
       nowEpochSeconds: Date.now() / 1000,
       selectionSettings,
       sessionName: options.sessionName ?? null,
+      disabledTokenList: resolveDisabledTokenListSource(
+        options.disabledTokenListJsonPath ?? null,
+      ),
     });
 
     for (const line of output.diagnostics) {

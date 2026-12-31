@@ -14,7 +14,12 @@ import {
   type OauthTokenCandidate,
   SEVEN_DAY_SPEND_DEADLINE_HOURS,
 } from '../../../domain/usecases/OauthTokenSelectUseCase';
-import { loadTokenEntries } from '../../proxy/TokenListLoader';
+import {
+  type DisabledTokenListSource,
+  expandHome,
+  loadDisabledTokens,
+  loadTokenEntries,
+} from '../../proxy/TokenListLoader';
 import { ingestFiveHourRejectionsFromWorkerLogs } from '../../proxy/remoteWorkerFiveHourRejection';
 import { ProcClaudeLiveSessionRepository } from '../../repositories/ProcClaudeLiveSessionRepository';
 import { buildOauthTokenCandidates } from '../../repositories/buildOauthTokenCandidates';
@@ -36,6 +41,7 @@ export type LiveSessionOauthTokenSelectHandlerInput = {
   nowEpochSeconds: number;
   selectionSettings: LiveSessionOauthTokenSelectionSettings;
   sessionName?: string | null;
+  disabledTokenList?: DisabledTokenListSource | null;
 };
 
 export type LiveSessionOauthTokenSelectHandlerOutput = {
@@ -83,8 +89,22 @@ export class LiveSessionOauthTokenSelectHandler {
       cacheBaseDirectory: cacheDirectory,
     });
 
+    const diagnostics: string[] = [];
+    const disabledTokenList = input.disabledTokenList ?? null;
+    const disabledTokens =
+      disabledTokenList === null ? null : loadDisabledTokens(disabledTokenList);
+    const usableEntries =
+      disabledTokens === null
+        ? entries
+        : entries.filter((entry) => !disabledTokens.includes(entry.token));
+    if (disabledTokenList !== null && disabledTokens !== null) {
+      diagnostics.push(
+        `Excluded ${entries.length - usableEntries.length} token(s) listed as disabled in ${expandHome(disabledTokenList.jsonPath)}.`,
+      );
+    }
+
     const candidates = buildOauthTokenCandidates(
-      entries,
+      usableEntries,
       cacheDirectory,
       input.nowEpochSeconds,
     ).map((candidate) => ({
@@ -95,7 +115,6 @@ export class LiveSessionOauthTokenSelectHandler {
     const liveSessions = this.liveSessionRepository.listLiveSessions();
 
     const sessionName = input.sessionName ?? null;
-    const diagnostics: string[] = [];
     let preferredToken: string | null = null;
     let preferredFingerprint: string | null = null;
     let previousRecordDiagnostic: string | null = null;
