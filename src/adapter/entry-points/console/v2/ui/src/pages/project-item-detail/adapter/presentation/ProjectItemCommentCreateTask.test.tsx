@@ -16,6 +16,7 @@ const makeScreen = (): ScreenData => ({
     name: 'Project',
     githubProjectUrl: 'https://github.com/example/project',
   },
+  defaultNameWithOwner: 'example/repository',
   stories: [],
   rejectedOperationCount: 0,
   items: [
@@ -177,6 +178,7 @@ describe('ProjectItemCommentCreateTask', () => {
       type: 'CreateTaskStatus',
       nameWithOwner: 'example/repository',
       title: 'Task from comment',
+      itemTitle: 'Item',
     });
     root.unmount();
   });
@@ -224,7 +226,10 @@ describe('ProjectItemCommentCreateTask', () => {
 
   it('disables task creation when the screen has no default repository', async () => {
     const onSubmit = vi.fn(async () => true);
-    const { container, root } = await renderView(onSubmit);
+    const { container, root } = await renderViewWithScreen(
+      { ...makeScreen(), defaultNameWithOwner: null },
+      onSubmit,
+    );
 
     const createTaskButton = container.querySelector<HTMLButtonElement>(
       '[data-action="CreateTaskStatus"]',
