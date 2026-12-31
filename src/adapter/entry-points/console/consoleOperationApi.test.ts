@@ -123,7 +123,7 @@ const uploadPlaceholderResultsOf = (
     body.results.length !== 1
   )
     throw new Error('upload placeholder was not returned');
-  const [result] = body.results;
+  const result: unknown = body.results[0];
   if (
     !isRecord(result) ||
     typeof result.status !== 'string' ||
