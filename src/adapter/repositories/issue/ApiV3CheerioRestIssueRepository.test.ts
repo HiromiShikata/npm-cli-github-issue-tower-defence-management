@@ -22765,6 +22765,24 @@ describe('CI gate for pull requests in repositories without CI', () => {
     },
   );
 
+  it.each([403, 404, 500])(
+    'passes a pull request with one successful check run when the workflow list answers HTTP %i',
+    async (statusCode) => {
+      mockGateRest({
+        workflowList: jsonResponse({}, statusCode),
+        checkRuns: {
+          total_count: 1,
+          check_runs: [{ id: 1, name: 'ci', conclusion: 'success' }],
+        },
+      });
+      const { repository } = createRepository();
+
+      const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+      expect(status?.isPassedAllCiJob).toBe(true);
+    },
+  );
+
   it.each([
     {
       name: 'branch rules',
