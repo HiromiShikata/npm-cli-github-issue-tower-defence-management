@@ -695,6 +695,7 @@ describe('ProjectItemDetailView editing affordances', () => {
     onSubmit: ReturnType<
       typeof vi.fn<(action: ProjectItemDetailSubmitAction) => Promise<boolean>>
     >,
+    issueOperationsEnabled = true,
   ) => {
     const container = document.createElement('div');
     document.body.append(container);
@@ -707,6 +708,7 @@ describe('ProjectItemDetailView editing affordances', () => {
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={onSubmit}
           notice={null}
+          issueOperationsEnabled={issueOperationsEnabled}
         />,
       );
     });
@@ -912,4 +914,78 @@ describe('ProjectItemDetailView editing affordances', () => {
     root.unmount();
     container.remove();
   });
+
+  it.each([
+    {
+      name: 'the write flag is on',
+      issueOperationsEnabled: true,
+      bodyCheckboxCount: 1,
+      commentCheckboxCount: 1,
+      titleEditorCount: 1,
+    },
+    {
+      name: 'the write flag is off',
+      issueOperationsEnabled: false,
+      bodyCheckboxCount: 0,
+      commentCheckboxCount: 0,
+      titleEditorCount: 0,
+    },
+  ])(
+    'renders body, comment and title edit controls only when $name',
+    async ({
+      issueOperationsEnabled,
+      bodyCheckboxCount,
+      commentCheckboxCount,
+      titleEditorCount,
+    }) => {
+      const onSubmit = vi.fn<
+        (action: ProjectItemDetailSubmitAction) => Promise<boolean>
+      >(async () => true);
+
+      const bodyView = renderView(
+        makeScreen({ body: '- [ ] task' }),
+        onSubmit,
+        issueOperationsEnabled,
+      );
+      expect(
+        bodyView.container.querySelectorAll('input[type="checkbox"]'),
+      ).toHaveLength(bodyCheckboxCount);
+      act(() => bodyView.root.unmount());
+      bodyView.container.remove();
+
+      const commentBase = makeScreen({ commentCount: 1 });
+      const commentScreen: ScreenData = {
+        ...commentBase,
+        itemDetail:
+          commentBase.itemDetail === null
+            ? null
+            : {
+                ...commentBase.itemDetail,
+                comments: commentBase.itemDetail.comments.map((comment) => ({
+                  ...comment,
+                  body: '- [ ] comment task',
+                })),
+              },
+      };
+      const commentView = renderView(
+        commentScreen,
+        onSubmit,
+        issueOperationsEnabled,
+      );
+      expect(
+        commentView.container.querySelectorAll(
+          'article.console-comment input[type="checkbox"]',
+        ),
+      ).toHaveLength(commentCheckboxCount);
+      expect(
+        commentView.container.querySelectorAll(
+          '[aria-label="Edit title"]',
+        ),
+      ).toHaveLength(titleEditorCount);
+      act(() => commentView.root.unmount());
+      commentView.container.remove();
+
+      expect(onSubmit).not.toHaveBeenCalled();
+    },
+  );
 });

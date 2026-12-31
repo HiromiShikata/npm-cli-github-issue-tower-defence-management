@@ -30,6 +30,7 @@ const seedLocalDatabase = async (
   page: Page,
   seededBody = '**Stored body text**',
   seededLatestComment = 'Latest fictional comment',
+  seededIssueOperationsEnabled = true,
 ) => {
   await page.goto('/v2/icon.svg');
   await page.evaluate(() => {
@@ -48,6 +49,7 @@ const seedLocalDatabase = async (
       seededProjectItemId,
       seededBody,
       seededLatestComment,
+      seededIssueOperationsEnabled,
     }) => {
       await new Promise<void>((resolve, reject) => {
         const request = indexedDB.open('tdpm-console-v2');
@@ -132,6 +134,7 @@ const seedLocalDatabase = async (
           });
           transaction.objectStore('projectItemDetails').put({
             projectItemId: seededProjectItemId,
+            issueOperationsEnabled: seededIssueOperationsEnabled,
             title: 'Fictional pull request',
             body: seededBody,
             updatedAt: '2026-12-25T00:00:00.000Z',
@@ -214,6 +217,7 @@ const seedLocalDatabase = async (
       seededProjectItemId: projectItemId,
       seededBody,
       seededLatestComment,
+      seededIssueOperationsEnabled,
     },
   );
 };
@@ -1728,4 +1732,80 @@ test('shows the title editor and enabled checkboxes with operations off, and ret
     page.getByText('Renamed fictional item', { exact: true }),
   ).toHaveCount(0);
   expect(sent.map(({ kind }) => kind)).toEqual(['IssueRename']);
+});
+
+const writeFlagBody = '- [ ] Fictional task\n- [ ] Second fictional task';
+const writeFlagComment = '* [ ] Fictional comment task';
+
+const serverDetailForWriteFlag = (issueOperationsEnabled: boolean) =>
+  serverDetailAfterEdit({
+    body: writeFlagBody,
+    issueOperationsEnabled,
+    comments: [
+      {
+        commentId: 'fictional-comment-3',
+        projectItemId,
+        author: 'fictional-author',
+        body: writeFlagComment,
+        createdAt: '2026-12-24T03:00:00.000Z',
+      },
+    ],
+  });
+
+test('shows the title editor and the body and comment checkboxes, and submits a body toggle, when the write flag is on', async ({
+  page,
+}) => {
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(serverDetailForWriteFlag(true)),
+    });
+  });
+  await seedLocalDatabase(page, writeFlagBody, writeFlagComment, true);
+  await page.goto(detailUrl);
+  await expect(page.locator('h1.console-detail-title')).toContainText(
+    'Fictional pull request',
+  );
+  await expandDescription(page);
+  await expect(
+    page.getByRole('button', { name: 'Edit title', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page.locator('.console-markdown').getByRole('checkbox'),
+  ).toHaveCount(2);
+  await expect(
+    page.locator('article.console-comment').getByRole('checkbox'),
+  ).toHaveCount(1);
+  await assertCheckboxSubmit(
+    page,
+    page.locator('.console-markdown').getByRole('checkbox').nth(1),
+    'IssueBodyUpdate',
+    {
+      body: '- [ ] Fictional task\n- [x] Second fictional task',
+    },
+  );
+});
+
+test('hides the title editor and the body and comment checkboxes, and sends nothing, when the write flag is off', async ({
+  page,
+}) => {
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(serverDetailForWriteFlag(false)),
+    });
+  });
+  await seedLocalDatabase(page, writeFlagBody, writeFlagComment, false);
+  await page.goto(detailUrl);
+  await expect(page.locator('h1.console-detail-title')).toContainText(
+    'Fictional pull request',
+  );
+  await expandDescription(page);
+  await expect(
+    page.getByRole('button', { name: 'Edit title', exact: true }),
+  ).toHaveCount(0);
+  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  await expect.poll(() => readPendingOperations(page)).toHaveLength(0);
 });
