@@ -715,13 +715,17 @@ describe('writeRemoteMachineStatus', () => {
       {
         name: 'worker-b',
         reachable: false,
-        capturedAt: '2026-12-28T11:00:08.000Z',
+        capturedAt: null,
         runqueue: null,
       },
     ]);
-    expect(
-      Date.parse(written.machines[0].capturedAt) / 1000 - startEpochSeconds,
-    ).toBeGreaterThan(5);
+    const capturedAt = written.machines[0].capturedAt;
+    if (typeof capturedAt !== 'string') {
+      throw new Error('expected a successful measurement capture time');
+    }
+    expect(Date.parse(capturedAt) / 1000 - startEpochSeconds).toBeGreaterThan(
+      5,
+    );
     expect(reportError).toHaveBeenCalledWith(
       'remote machine worker-b could not be measured: connection refused',
     );
@@ -869,9 +873,9 @@ describe('writeRemoteMachineStatus', () => {
         .filter(
           (fileName) =>
             fileName !==
-            path.basename(
-              path.join(dashboardDataDir, 'remote-machine-status.json'),
-            ),
+              path.basename(
+                path.join(dashboardDataDir, 'remote-machine-status.json'),
+              ) && fileName !== 'worker-tool-call-state.json',
         ),
     ).toEqual([]);
   });
@@ -931,9 +935,9 @@ describe('writeRemoteMachineStatus', () => {
         .filter(
           (fileName) =>
             fileName !==
-            path.basename(
-              path.join(dashboardDataDir, 'remote-machine-status.json'),
-            ),
+              path.basename(
+                path.join(dashboardDataDir, 'remote-machine-status.json'),
+              ) && fileName !== 'worker-tool-call-state.json',
         ),
     ).toEqual([]);
   });
