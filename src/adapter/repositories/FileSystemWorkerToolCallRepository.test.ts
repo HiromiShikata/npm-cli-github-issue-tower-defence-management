@@ -157,6 +157,34 @@ describe('FileSystemWorkerToolCallRepository', () => {
     });
   });
 
+  it('counts long lines across read chunks and waits for a trailing newline', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      const logPath = join(directory, 'worker.log');
+      const longToolResultLine = `${logLine('2026-12-30T11:30:00.000Z')}\n`;
+      const paddedToolResultLine = `${JSON.stringify({
+        written_at: '2026-12-30T11:30:00.000Z',
+        tool_result: true,
+        padding: 'x'.repeat(700 * 1024),
+      })}\n`;
+      writeFileSync(
+        logPath,
+        'aw phase log-opened run host\n' +
+          paddedToolResultLine +
+          paddedToolResultLine +
+          longToolResultLine.slice(0, -1),
+      );
+      const workerRepository = repository(directory);
+
+      await expect(workerRepository.countByHostname(nowMs)).resolves.toEqual(
+        new Map([['host', 2]]),
+      );
+      writeFileSync(logPath, '\n', { flag: 'a' });
+      await expect(workerRepository.countByHostname(nowMs)).resolves.toEqual(
+        new Map([['host', 3]]),
+      );
+    });
+  });
+
   it('resets state when a log is truncated and counts only its new content', async () => {
     await runWithTemporaryDirectory(async (directory) => {
       const logPath = join(directory, 'worker.log');
