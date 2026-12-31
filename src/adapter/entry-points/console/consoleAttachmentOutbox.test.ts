@@ -481,6 +481,96 @@ describe('console attachment outbox', () => {
     }
   });
 
+  test('delivers a persisted triage write with its resolved image after an outbox restart', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-triage-restart-'),
+    );
+    try {
+      const first = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const pendingUpload = uploadMock().mockImplementation(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => {}),
+      );
+      const uploadResponse = await handleAttachmentUpload(
+        makeContext(first, pendingUpload),
+        {
+          pjcode: 'acme',
+          url: issueUrl,
+          files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
+        },
+      );
+      const placeholder = markdownFromUploadResponse(uploadResponse);
+      const attachmentId = (await first.referencedIds(placeholder))[0];
+      if (attachmentId === undefined) throw new Error('attachment id missing');
+      await first.deferWrite(
+        '/api/triage',
+        {
+          pjcode: 'acme',
+          action: 'close',
+          issueUrl,
+          projectItemId: 'PVTI_close_contract',
+          commentBody: `[a.txt](${placeholder.match(/server-attachment:[^)]+/)?.[0]})`,
+        },
+        [attachmentId],
+      );
+
+      const restarted = new ConsoleAttachmentOutbox({ directory });
+      const upload = uploadMock().mockResolvedValue([
+        {
+          fileName: 'a.txt',
+          status: 'uploaded',
+          markdown: '[a.txt](https://github.com/user-attachments/a)',
+        },
+      ]);
+      const write = executeWrite();
+      await restarted.processDue({ uploadAttachment: upload, executeWrite: write });
+
+      expect(write).toHaveBeenCalledWith(
+        '/api/triage',
+        expect.objectContaining({
+          commentBody: '[a.txt](https://github.com/user-attachments/a)',
+        }),
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('omits the comment body when a persisted triage retry already posted it', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-triage-retry-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({ directory });
+      await outbox.deferWrite(
+        '/api/triage',
+        {
+          action: 'close',
+          issueUrl,
+          projectItemId: 'PVTI_close_contract',
+          commentBody: '[a.txt](server-attachment:attachment-id)',
+        },
+        [],
+      );
+      const write = executeWrite().mockResolvedValue({
+        statusCode: 502,
+        body: { ok: false, commentPosted: true, error: 'close failed' },
+      });
+
+      await outbox.processDue({ uploadAttachment: uploadMock(), executeWrite: write });
+
+      const files = await fs.readdir(join(directory, 'writes'));
+      const persisted = JSON.parse(
+        await fs.readFile(join(directory, 'writes', files[0]!), 'utf8'),
+      ) as { body: Record<string, unknown> };
+      expect(persisted.body).not.toHaveProperty('commentBody');
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test('logs a rate-limited upload failure but does not retry it before its retry time', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),

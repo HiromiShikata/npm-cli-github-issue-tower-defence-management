@@ -720,6 +720,71 @@ describe('consoleOperationApi', () => {
         fs.rmSync(directory, { recursive: true, force: true });
       }
     });
+
+    it('delivers a persisted triage write through the real handler after a restart', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-triage-restart-real-handler-'),
+      );
+      const first = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const pendingUpload = jest.fn(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => {}),
+      );
+      try {
+        const stored = await first.storeUpload(
+          {
+            issueOrPullRequestUrl: 'https://github.com/o/r/issues/1',
+            fileName: 'a.txt',
+            content: new Uint8Array([1]),
+          },
+          pendingUpload,
+        );
+        const attachmentId = (await first.referencedIds(stored.markdown))[0];
+        if (attachmentId === undefined) throw new Error('attachment id missing');
+        await first.deferWrite(
+          '/api/triage',
+          {
+            pjcode: 'acme',
+            action: 'close',
+            issueUrl: 'https://github.com/o/r/issues/1',
+            projectItemId: 'PVTI_close_contract',
+            commentBody: `[a.txt](server-attachment:${attachmentId})`,
+          },
+          [attachmentId],
+        );
+
+        const restarted = new ConsoleAttachmentOutbox({ directory });
+        const upload = jest.fn().mockResolvedValue([
+          {
+            fileName: 'a.txt',
+            status: 'uploaded' as const,
+            markdown: '[a.txt](https://github.com/user-attachments/a)',
+          },
+        ]);
+        issueRepository.createCommentByUrl.mockResolvedValue({
+          id: 901,
+          author: 'authenticated-user',
+          body: '',
+          createdAt: new Date(0),
+        });
+        const write = jest.fn(async (requestPath: string, body: Record<string, unknown>) => {
+          if (requestPath !== '/api/triage')
+            throw new Error(`unexpected request path: ${requestPath}`);
+          return handleTriage({ ...context, attachmentOutbox: restarted }, body);
+        });
+        await restarted.processDue({ uploadAttachment: upload, executeWrite: write });
+
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+          'https://github.com/o/r/issues/1',
+          '[a.txt](https://github.com/user-attachments/a)',
+        );
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
   });
 
   const contextForProject = (
