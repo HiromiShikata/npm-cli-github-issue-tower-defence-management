@@ -844,9 +844,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
           workflowManagementStory: { id: 'wms', name: 'workflow management' },
         },
       };
-      projectRepository.getProject.mockResolvedValue(
-        projectWithStoryOption,
-      );
+      projectRepository.getProject.mockResolvedValue(projectWithStoryOption);
       graphqlProjectItemRepository.fetchProjectItems.mockResolvedValue({
         issues: [
           {

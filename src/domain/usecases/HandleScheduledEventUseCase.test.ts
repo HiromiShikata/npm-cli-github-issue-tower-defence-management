@@ -2941,7 +2941,7 @@ describe('HandleScheduledEventUseCase', () => {
             remoteIssues: [
               buildStoryIssue({
                 number: 77,
-                itemId: null as unknown as string,
+                itemId: '',
                 storyOptionId: null,
                 story: null,
               }),
@@ -2984,7 +2984,7 @@ describe('HandleScheduledEventUseCase', () => {
             remoteIssues: [
               buildStoryIssue({
                 number: 77,
-                itemId: null as unknown as string,
+                itemId: '',
                 storyOptionId: null,
                 story: null,
               }),
