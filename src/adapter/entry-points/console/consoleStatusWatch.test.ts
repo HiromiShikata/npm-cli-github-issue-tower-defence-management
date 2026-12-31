@@ -541,8 +541,9 @@ describe('console status watch', () => {
       'https://github.com/acme/repo/issues/1',
       'https://github.com/acme/repo/issues/2',
     ]);
-    expect(deps.rewriteLists).toHaveBeenCalledWith('acme');
+    expect(deps.rewriteLists).not.toHaveBeenCalledWith('acme');
     expect(deps.rewriteLists).not.toHaveBeenCalledWith('globex');
+    expect(deps.rewriteLists).toHaveBeenCalledTimes(0);
   });
 
   it('does not request or write when there is no cache', async () => {

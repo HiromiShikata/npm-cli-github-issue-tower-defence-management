@@ -1,7 +1,10 @@
 import * as fs from 'fs';
 import * as path from 'path';
 import type { Issue } from '../../../domain/entities/Issue';
-import { restoreIssueDateFields } from '../../repositories/ProjectIssuesCacheRepository';
+import {
+  readProjectCacheWithPendingPatches,
+  restoreIssueDateFields,
+} from '../../repositories/ProjectIssuesCacheRepository';
 import {
   CODEX_SEVEN_DAY_WINDOW_DIR_NAME,
   CodexSevenDayWindowState,
@@ -238,7 +241,9 @@ export const readProjectRowWithFreshness = (
     capturedAt !== null
   ) {
     const cacheData = parseTdpmCacheData(
-      readJsonFile(path.join(allIssuesCacheDir, 'latest.json')),
+      readProjectCacheWithPendingPatches(allIssuesCacheDir, () =>
+        readJsonFile(path.join(allIssuesCacheDir, 'latest.json')),
+      ),
     );
     if (cacheData !== null && cacheData.lastFetchedAt > capturedAt) {
       try {

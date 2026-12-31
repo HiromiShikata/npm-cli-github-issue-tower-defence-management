@@ -336,16 +336,33 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
     repositoryNameWithOwner: string,
     watermark: Date,
   ): void => {
+    this.writeIssueUpdateWatermarks(
+      new Map([[repositoryNameWithOwner, watermark]]),
+    );
+  };
+
+  writeIssueUpdateWatermarks = (
+    watermarks: ReadonlyMap<string, Date>,
+  ): void => {
     const filePath = path.join(
       this.consoleDataOutputDir,
       this.pjcode,
       issueUpdateWatermarksFileName,
     );
-    const existing = readIssueUpdateWatermarks(filePath) ?? {};
-    writeJsonAtomic(filePath, {
-      ...existing,
-      [repositoryNameWithOwner]: watermark.toISOString(),
-    });
+    const next: Record<string, string> = {
+      ...(readIssueUpdateWatermarks(filePath) ?? {}),
+    };
+    let changed = false;
+    for (const [repositoryNameWithOwner, watermark] of watermarks) {
+      const stored = next[repositoryNameWithOwner];
+      if (stored !== undefined && Date.parse(stored) >= watermark.getTime()) {
+        continue;
+      }
+      next[repositoryNameWithOwner] = watermark.toISOString();
+      changed = true;
+    }
+    if (!changed) return;
+    writeJsonAtomic(filePath, next);
   };
 
   moveItemToQueuedTab(

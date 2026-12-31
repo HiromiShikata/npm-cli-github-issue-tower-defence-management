@@ -1,6 +1,7 @@
 import {
-  buildMermaidFrameDocument,
+  buildMermaidFrameReceiverDocument,
   MERMAID_FRAME_SCRIPT_PATH,
+  toInlineScriptText,
 } from '../../../../../mermaidFrameInlineDocument';
 
 export const MERMAID_FRAME_SCRIPT_URL = `${MERMAID_FRAME_SCRIPT_PATH}?v=${encodeURIComponent(__CONSOLE_BUNDLE_VERSION__)}`;
@@ -31,12 +32,17 @@ const settleWithin = <T>(promise: Promise<T>, timeoutMs: number): Promise<T> =>
 const isJavaScriptResponse = (response: Response): boolean =>
   (response.headers?.get('content-type') ?? '').includes('javascript');
 
-let loadedDocument: string | null = null;
-let pendingLoad: Promise<string | null> | null = null;
-const listeners = new Set<(frameDocument: string) => void>();
+export type MermaidFrameDocument = {
+  receiverDocument: string;
+  script: string;
+};
+
+let loadedDocument: MermaidFrameDocument | null = null;
+let pendingLoad: Promise<MermaidFrameDocument | null> | null = null;
+const listeners = new Set<(frameDocument: MermaidFrameDocument) => void>();
 
 export const subscribeMermaidFrameDocument = (
-  listener: (frameDocument: string) => void,
+  listener: (frameDocument: MermaidFrameDocument) => void,
 ): (() => void) => {
   listeners.add(listener);
   return () => {
@@ -44,12 +50,12 @@ export const subscribeMermaidFrameDocument = (
   };
 };
 
-export const readLoadedMermaidFrameDocument = (): string | null =>
+export const readLoadedMermaidFrameDocument = (): MermaidFrameDocument | null =>
   loadedDocument;
 
 export const loadMermaidFrameDocument = (
   fetcher: typeof fetch | undefined = globalThis.fetch,
-): Promise<string | null> => {
+): Promise<MermaidFrameDocument | null> => {
   if (loadedDocument !== null) {
     return Promise.resolve(loadedDocument);
   }
@@ -69,7 +75,10 @@ export const loadMermaidFrameDocument = (
       if (scriptText === null) {
         return null;
       }
-      const builtDocument = buildMermaidFrameDocument(scriptText);
+      const builtDocument = {
+        receiverDocument: buildMermaidFrameReceiverDocument(),
+        script: toInlineScriptText(scriptText),
+      };
       loadedDocument = builtDocument;
       for (const listener of listeners) {
         listener(builtDocument);

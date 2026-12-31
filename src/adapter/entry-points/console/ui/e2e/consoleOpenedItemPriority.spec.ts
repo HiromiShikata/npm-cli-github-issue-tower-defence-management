@@ -1,4 +1,4 @@
-import { devices, expect, test } from '@playwright/test';
+import { devices, expect, type Response, test } from '@playwright/test';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const DETAIL_VISIBLE_BUDGET_MS = 2000;
@@ -7,6 +7,14 @@ const MOBILE_LATENCY_MS = 150;
 const MOBILE_THROUGHPUT_BYTES_PER_SECOND = 187500;
 const OPENED_ITEM_TITLE = 'Priority issue 40';
 const OPENED_ITEM_COMMENT = 'Console E2E fixture comment 4039.';
+
+const logResponseBodySize = async (
+  response: Response,
+  label: string,
+): Promise<void> => {
+  const { responseBodySize } = await response.request().sizes();
+  console.log(`${label} response body size ${responseBodySize} bytes`);
+};
 
 test.use({ ...devices['Pixel 7'] });
 
@@ -27,6 +35,7 @@ test('shows the opened item description and comments before 76 background summar
       imageDelayMs: 100,
     },
   });
+  const responseBodySizeLogs: Promise<void>[] = [];
   try {
     const inFlightComments = new Set<string>();
     page.on('request', (request) => {
@@ -40,7 +49,7 @@ test('shows the opened item description and comments before 76 background summar
     page.on('requestfailed', forgetComment);
     let openedCommentsResponseLogged = false;
     let otherCommentsResponseLogged = false;
-    page.on('response', async (response) => {
+    page.on('response', (response) => {
       const responseUrl = new URL(response.url());
       if (
         !openedCommentsResponseLogged &&
@@ -48,9 +57,8 @@ test('shows the opened item description and comments before 76 background summar
         responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
       ) {
         openedCommentsResponseLogged = true;
-        const { responseBodySize } = await response.request().sizes();
-        console.log(
-          `opened item comments response body size ${responseBodySize} bytes`,
+        responseBodySizeLogs.push(
+          logResponseBodySize(response, 'opened item comments'),
         );
       }
       if (
@@ -59,9 +67,8 @@ test('shows the opened item description and comments before 76 background summar
         !responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
       ) {
         otherCommentsResponseLogged = true;
-        const { responseBodySize } = await response.request().sizes();
-        console.log(
-          `other item comments response body size ${responseBodySize} bytes`,
+        responseBodySizeLogs.push(
+          logResponseBodySize(response, 'other item comments'),
         );
       }
     });
@@ -145,6 +152,7 @@ test('shows the opened item description and comments before 76 background summar
       )
       .toBe(76);
   } finally {
+    await Promise.all(responseBodySizeLogs);
     await harness.stop();
   }
 });
@@ -166,6 +174,7 @@ test('shows the opened item description and comments within the detail budget wi
       imageDelayMs: 100,
     },
   });
+  const responseBodySizeLogs: Promise<void>[] = [];
   try {
     const inFlightComments = new Set<string>();
     page.on('request', (request) => {
@@ -179,7 +188,7 @@ test('shows the opened item description and comments within the detail budget wi
     page.on('requestfailed', forgetComment);
     let openedCommentsResponseLogged = false;
     let otherCommentsResponseLogged = false;
-    page.on('response', async (response) => {
+    page.on('response', (response) => {
       const responseUrl = new URL(response.url());
       if (
         !openedCommentsResponseLogged &&
@@ -187,9 +196,8 @@ test('shows the opened item description and comments within the detail budget wi
         responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
       ) {
         openedCommentsResponseLogged = true;
-        const { responseBodySize } = await response.request().sizes();
-        console.log(
-          `opened item comments response body size ${responseBodySize} bytes`,
+        responseBodySizeLogs.push(
+          logResponseBodySize(response, 'opened item comments'),
         );
       }
       if (
@@ -198,9 +206,8 @@ test('shows the opened item description and comments within the detail budget wi
         !responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
       ) {
         otherCommentsResponseLogged = true;
-        const { responseBodySize } = await response.request().sizes();
-        console.log(
-          `other item comments response body size ${responseBodySize} bytes`,
+        responseBodySizeLogs.push(
+          logResponseBodySize(response, 'other item comments'),
         );
       }
     });
@@ -255,6 +262,7 @@ test('shows the opened item description and comments within the detail budget wi
     expect(descriptionVisible).toBe(true);
     expect(descriptionVisibleMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
   } finally {
+    await Promise.all(responseBodySizeLogs);
     await harness.stop();
   }
 });

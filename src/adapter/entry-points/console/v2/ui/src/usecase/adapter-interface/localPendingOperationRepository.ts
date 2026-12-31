@@ -20,6 +20,7 @@ export type PendingOperationValueOperation = {
     state: 'Queued' | 'Sending' | 'Rejected';
     attemptCount: number;
     rejectionReason: string | null;
+    rejectedAt?: Date | null;
     createdAt: Date;
   } & Extract<PendingOperationValuePayload, { kind: Kind }>;
 }[PendingOperationValueKind];

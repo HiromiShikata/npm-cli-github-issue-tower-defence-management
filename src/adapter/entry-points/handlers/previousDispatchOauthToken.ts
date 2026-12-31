@@ -14,6 +14,7 @@ type PreviousDispatchRecord = {
   tokenFingerprint: string;
   selectedAtEpochSeconds: number;
   lastDispatchEndedAtEpochSeconds?: number | null;
+  apiErrorTokenFingerprint?: string | null;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -30,7 +31,11 @@ const isPreviousDispatchRecord = (
   (value.lastDispatchEndedAtEpochSeconds === undefined ||
     value.lastDispatchEndedAtEpochSeconds === null ||
     (typeof value.lastDispatchEndedAtEpochSeconds === 'number' &&
-      Number.isFinite(value.lastDispatchEndedAtEpochSeconds)));
+      Number.isFinite(value.lastDispatchEndedAtEpochSeconds))) &&
+  (value.apiErrorTokenFingerprint === undefined ||
+    value.apiErrorTokenFingerprint === null ||
+    (typeof value.apiErrorTokenFingerprint === 'string' &&
+      FINGERPRINT_PATTERN.test(value.apiErrorTokenFingerprint)));
 
 const errorCodeOf = (error: unknown): string | null =>
   isRecord(error) && typeof error.code === 'string' ? error.code : null;
@@ -104,6 +109,9 @@ const readAllRecords = (
             lastDispatchEndedAtEpochSeconds:
               value.lastDispatchEndedAtEpochSeconds,
           }),
+      ...(value.apiErrorTokenFingerprint === undefined
+        ? {}
+        : { apiErrorTokenFingerprint: value.apiErrorTokenFingerprint }),
     };
   }
   return { records, diagnostic: null };
@@ -152,6 +160,7 @@ export const readPreviousDispatchRecord = (
 ): {
   tokenFingerprint: string | null;
   lastDispatchEndedAtEpochSeconds: number | null;
+  apiErrorTokenFingerprint?: string | null;
   diagnostic: string | null;
 } => {
   const result = readAllRecords(recordPath);
@@ -167,6 +176,10 @@ export const readPreviousDispatchRecord = (
     tokenFingerprint: record?.tokenFingerprint ?? null,
     lastDispatchEndedAtEpochSeconds:
       record?.lastDispatchEndedAtEpochSeconds ?? null,
+    ...(record?.apiErrorTokenFingerprint === undefined ||
+    record.apiErrorTokenFingerprint === null
+      ? {}
+      : { apiErrorTokenFingerprint: record.apiErrorTokenFingerprint }),
     diagnostic: null,
   };
 };
@@ -187,6 +200,27 @@ export const writeSelectedTokenFingerprint = (
       tokenFingerprint,
       selectedAtEpochSeconds: nowEpochSeconds,
       lastDispatchEndedAtEpochSeconds: null,
+    };
+    return writeRecordsAtomically(recordPath, records);
+  });
+};
+
+export const markApiErrorTokenFingerprint = (
+  recordPath: string,
+  sessionName: string,
+  nowEpochSeconds: number,
+): string | null => {
+  return withRecordFileLock(recordPath, () => {
+    const result = readAllRecords(recordPath);
+    if (result.diagnostic !== null) return result.diagnostic;
+    const records = pruneRecords(result.records, nowEpochSeconds);
+    const record = records[sessionName];
+    if (record === undefined) {
+      return `No token selection is recorded for session name ${sessionName}.`;
+    }
+    records[sessionName] = {
+      ...record,
+      apiErrorTokenFingerprint: record.tokenFingerprint,
     };
     return writeRecordsAtomically(recordPath, records);
   });

@@ -7,6 +7,7 @@ import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
+import { buildConsoleOperationMarker } from '../../../domain/usecases/consoleOperationMarker';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import { createFileRateLimitWriteQueue } from '../../repositories/issue/rateLimitWriteQueue';
 import { startWebServer, stopWebServer } from './webServer';
@@ -109,6 +110,23 @@ const request = (
 
 const pendingRequests = new Set<Promise<unknown>>();
 
+const waitForWriteStarted = async (started: Promise<void>): Promise<void> => {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      started,
+      new Promise<never>((_resolve, reject) => {
+        timeout = setTimeout(
+          () => reject(new Error('write did not start')),
+          2000,
+        );
+      }),
+    ]);
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
 const options = (
   dataDir: string,
   issueRepository: ReturnType<typeof mock<IssueRepository>>,
@@ -168,6 +186,7 @@ describe('console action status latency HTTP contract', () => {
       isPr: false,
     });
     issueRepository.getAuthenticatedUserLogin.mockResolvedValue('octocat');
+    issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
     issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
     issueRepository.createNewIssue.mockResolvedValue(1);
     issueRepository.addIssueToProject.mockResolvedValue('item-1');
@@ -560,10 +579,17 @@ describe('console action status latency HTTP contract', () => {
     const firstWrite = new Promise<void>((resolve) => {
       releaseFirst = resolve;
     });
+    let markFirstWriteStarted: () => void = () => undefined;
+    const firstWriteStarted = new Promise<void>((resolve) => {
+      markFirstWriteStarted = resolve;
+    });
     const writes: string[] = [];
     issueRepository.closeIssueByUrl.mockImplementation(async (issueUrl) => {
       writes.push(issueUrl);
-      if (writes.length === 1) await firstWrite;
+      if (writes.length === 1) {
+        markFirstWriteStarted();
+        await firstWrite;
+      }
     });
     const server = await startWebServer(
       options(dataDir, issueRepository, projectRepository),
@@ -586,7 +612,7 @@ describe('console action status latency HTTP contract', () => {
         actionId: 'same-item-second',
         acceptsInProgress: true,
       });
-      await new Promise<void>((resolve) => setTimeout(resolve, 20));
+      await waitForWriteStarted(firstWriteStarted);
       expect(writes).toEqual(['https://github.com/acme/repo/issues/1']);
       releaseFirst();
       await Promise.all([first, second]);
@@ -612,6 +638,10 @@ describe('console action status latency HTTP contract', () => {
       const firstWrite = new Promise<void>((resolve) => {
         releaseFirst = resolve;
       });
+      let markFirstWriteStarted: () => void = () => undefined;
+      const firstWriteStarted = new Promise<void>((resolve) => {
+        markFirstWriteStarted = resolve;
+      });
       const writes: string[] = [];
       const postedComment = {
         id: 1,
@@ -620,7 +650,10 @@ describe('console action status latency HTTP contract', () => {
         createdAt: new Date('2026-01-01T00:00:00.000Z'),
       };
       const holdFirstWrite = async (): Promise<void> => {
-        if (writes.length === 1) await firstWrite;
+        if (writes.length === 1) {
+          markFirstWriteStarted();
+          await firstWrite;
+        }
       };
       issueRepository.createCommentByUrl.mockImplementation(
         async (issueUrl, body) => {
@@ -657,7 +690,7 @@ describe('console action status latency HTTP contract', () => {
       const routes = { comment: '/api/comment', triage: '/api/triage' };
       try {
         const first = request(server, routes[firstRoute], bodies[firstRoute]);
-        await new Promise<void>((resolve) => setTimeout(resolve, 20));
+        await waitForWriteStarted(firstWriteStarted);
         const second = request(
           server,
           routes[secondRoute],
@@ -666,7 +699,7 @@ describe('console action status latency HTTP contract', () => {
         await new Promise<void>((resolve) => setTimeout(resolve, 20));
         expect(writes).toEqual([
           firstRoute === 'comment'
-            ? 'comment:First action comment'
+            ? `comment:First action comment\n${buildConsoleOperationMarker(commentBody.actionId, 'createCommentByUrl#0')}`
             : 'close:https://github.com/acme/repo/issues/1',
         ]);
         const firstAccepted = await Promise.race([
@@ -694,12 +727,12 @@ describe('console action status latency HTTP contract', () => {
         expect(writes).toEqual(
           firstRoute === 'comment'
             ? [
-                'comment:First action comment',
+                `comment:First action comment\n${buildConsoleOperationMarker(commentBody.actionId, 'createCommentByUrl#0')}`,
                 'close:https://github.com/acme/repo/issues/1',
               ]
             : [
                 'close:https://github.com/acme/repo/issues/1',
-                'comment:First action comment',
+                `comment:First action comment\n${buildConsoleOperationMarker(commentBody.actionId, 'createCommentByUrl#0')}`,
               ],
         );
       } finally {

@@ -50,7 +50,9 @@ const isConsoleActionRecord = (value: unknown): value is ConsoleActionRecord =>
   Number.isInteger(value.statusCode) &&
   isRecord(value.body);
 
-const isPendingIntent = (record: ConsoleActionRecord): boolean =>
+export const isPendingIntent = (
+  record: Pick<ConsoleActionRecord, 'body'>,
+): boolean =>
   (record.body.ok === false && record.body.issueCreated === true) ||
   (!('issueUrl' in record.body) &&
     (record.body.issueCreationPending === true ||
@@ -207,6 +209,33 @@ const isRetainedRecord = (
 ): boolean =>
   isPendingIntent(record) ||
   nowMs - record.recordedAtMs <= ACTION_RESULT_RETENTION_MS;
+
+export const readConsoleActionRecordById = (
+  consoleDataOutputDir: string,
+  actionId: string,
+  nowMs: number,
+): ConsoleActionRecord | null => {
+  const parsed = readActionResultsFile(consoleDataOutputDir);
+  if (parsed === null) return null;
+  if (!isRecord(parsed)) {
+    console.error(
+      '[consoleActionResultStore] action results must be an object',
+    );
+    return null;
+  }
+  if (!Object.prototype.hasOwnProperty.call(parsed, actionId)) return null;
+  const value = parsed[actionId];
+  if (!isConsoleActionRecord(value)) {
+    console.error(
+      '[consoleActionResultStore] action result has an invalid shape',
+      { actionId },
+    );
+    return null;
+  }
+  return isRetainedRecord(value, nowMs)
+    ? { ...value, body: { ...value.body } }
+    : null;
+};
 
 export const readRawConsoleActionRecords = (
   consoleDataOutputDir: string,

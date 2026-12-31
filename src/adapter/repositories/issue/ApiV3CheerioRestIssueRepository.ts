@@ -53,6 +53,7 @@ import {
   restoreIssueDateFields,
   isProject,
   buildStoryIssueUrlByOptionName,
+  readProjectCacheWithPendingPatches,
   ProjectIssuesCacheDependencies,
   ProjectIssuesCacheRepository,
   ProjectIssuesCacheSession,
@@ -2249,13 +2250,13 @@ export class ApiV3CheerioRestIssueRepository
         }
         let raw: unknown;
         try {
-          const valueStr = this.localStorageRepository.read(
-            `${cacheDirPath}/latest.json`,
-          );
-          if (!valueStr) {
-            continue;
-          }
-          raw = JSON.parse(valueStr);
+          raw = readProjectCacheWithPendingPatches(cacheDirPath, () => {
+            const valueStr = this.localStorageRepository.read(
+              `${cacheDirPath}/latest.json`,
+            );
+            if (!valueStr) return null;
+            return JSON.parse(valueStr);
+          });
         } catch {
           continue;
         }
@@ -5637,6 +5638,7 @@ export class ApiV3CheerioRestIssueRepository
   approvePullRequest = async (
     prUrl: string,
     ownerSeenHeadSha?: string | null,
+    reviewBody?: string | null,
   ): Promise<void> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     const approveUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/reviews`;
@@ -5651,6 +5653,7 @@ export class ApiV3CheerioRestIssueRepository
           },
           body: JSON.stringify({
             event: 'APPROVE',
+            ...(reviewBody == null ? {} : { body: reviewBody }),
             ...(ownerSeenHeadSha === undefined || ownerSeenHeadSha === null
               ? {}
               : { commit_id: ownerSeenHeadSha }),

@@ -5,6 +5,7 @@ import {
   type ConsoleStatusLabelSyncContext,
   type ConsoleStatusLabelSyncIssueRepository,
   startConsoleStatusLabelSync,
+  startConsoleStatusLabelSyncBatch,
   startConsoleStatusLabelSyncForProjects,
   syncStatusLabelsOfProject,
 } from './consoleStatusLabelSync';
@@ -577,5 +578,51 @@ describe('startConsoleStatusLabelSyncForProjects', () => {
       writeCount: 4,
       onErrorCalls: 0,
     });
+  });
+});
+
+describe('startConsoleStatusLabelSyncBatch', () => {
+  beforeEach(() => {
+    jest.useFakeTimers();
+  });
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.useRealTimers();
+  });
+
+  it('keeps a target in flight while its later run is pending, even after an earlier batch finishes', async () => {
+    const calls: string[][] = [];
+    let releaseSecondTarget: () => void = () => undefined;
+    const runForTargets = async (
+      targets: readonly string[],
+      settle: (target: string) => void,
+    ): Promise<void> => {
+      calls.push([...targets]);
+      if (calls.length === 1) {
+        settle('acme/a');
+        await new Promise<void>((done) => {
+          releaseSecondTarget = done;
+        });
+        settle('acme/b');
+        return;
+      }
+      await new Promise<void>(() => undefined);
+    };
+    const stop = startConsoleStatusLabelSyncBatch({
+      intervalMs: 1_000,
+      listTargets: async () => ['acme/a', 'acme/b'],
+      runForTargets,
+      onError: () => undefined,
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(1_000);
+    releaseSecondTarget();
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(1_000);
+    stop();
+    expect(calls).toHaveLength(3);
+    expect(calls[0]).toEqual(['acme/a', 'acme/b']);
+    expect(calls[1]).toEqual(['acme/a']);
+    expect(calls[2]).toEqual(['acme/b']);
   });
 });

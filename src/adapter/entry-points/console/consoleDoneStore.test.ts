@@ -109,6 +109,29 @@ describe('consoleDoneStore', () => {
   });
 
   describe('resetDoneProjectItemIds', () => {
+    it.each(['missing', 'corrupt'])(
+      'logs a %s done file read failure and writes an empty record',
+      (fileState) => {
+        const filePath = doneFilePathForTab(baseDir, 'acme', 'prs');
+        if (fileState === 'corrupt') {
+          fs.mkdirSync(path.dirname(filePath), { recursive: true });
+          fs.writeFileSync(filePath, '{ not json');
+        }
+        const errorLog = jest.spyOn(console, 'error').mockImplementation();
+
+        resetDoneProjectItemIds(baseDir, 'acme', 'prs');
+
+        expect(JSON.parse(fs.readFileSync(filePath, 'utf-8'))).toEqual({
+          projectItemIds: [],
+        });
+        expect(errorLog).toHaveBeenCalled();
+        expect(errorLog.mock.calls[0]?.[0]).toBe(
+          `Failed to read console done record: ${filePath}`,
+        );
+        errorLog.mockRestore();
+      },
+    );
+
     it('clears an accumulated done file to an empty record', () => {
       recordDoneProjectItemId(baseDir, 'acme', 'prs', 'PVTI_1');
       recordDoneProjectItemId(baseDir, 'acme', 'prs', 'PVTI_2');
@@ -132,6 +155,24 @@ describe('consoleDoneStore', () => {
   });
 
   describe('resetDoneProjectItemIdsAcrossTabs', () => {
+    it('does not atomically rewrite done files that are already empty', () => {
+      resetDoneProjectItemIdsAcrossTabs(baseDir, 'acme');
+      const fileStats = new Map(
+        CONSOLE_DONE_TAB_NAMES.map((tab) => {
+          const filePath = doneFilePathForTab(baseDir, 'acme', tab);
+          return [filePath, fs.statSync(filePath)];
+        }),
+      );
+
+      resetDoneProjectItemIdsAcrossTabs(baseDir, 'acme');
+
+      for (const tab of CONSOLE_DONE_TAB_NAMES) {
+        const filePath = doneFilePathForTab(baseDir, 'acme', tab);
+        expect(readDoneProjectItemIds(baseDir, 'acme', tab)).toEqual([]);
+        expect(fs.statSync(filePath).ino).toBe(fileStats.get(filePath)?.ino);
+      }
+    });
+
     it('clears the done file of every tab including in-tmux-by-human', () => {
       expect(CONSOLE_DONE_TAB_NAMES).toContain('in-tmux-by-human');
       for (const tab of CONSOLE_DONE_TAB_NAMES) {

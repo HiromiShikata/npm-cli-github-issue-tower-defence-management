@@ -63,6 +63,7 @@ jest.mock('../../repositories/LocalStorageRepository', () => ({
 }));
 jest.mock('../../repositories/LocalStorageCacheRepository', () => ({
   LocalStorageCacheRepository: jest.fn().mockImplementation(() => ({
+    getSingleFingerprint: jest.fn().mockResolvedValue(null),
     getSingle: jest.fn().mockResolvedValue(undefined),
     setSingle: jest.fn().mockResolvedValue(undefined),
     withLock: jest.fn(async (_key: string, fn: () => Promise<unknown>) => fn()),
@@ -124,7 +125,9 @@ jest.mock('../../repositories/OauthAPIClaudeRepository', () => ({
   })),
 }));
 jest.mock('../../repositories/GitHubIssueCommentRepository', () => ({
-  GitHubIssueCommentRepository: jest.fn().mockImplementation(() => ({})),
+  GitHubIssueCommentRepository: jest.fn().mockImplementation(() => ({
+    getCommentsFromIssue: jest.fn().mockResolvedValue([]),
+  })),
 }));
 jest.mock('../../repositories/FetchWebhookRepository', () => ({
   FetchWebhookRepository: jest.fn().mockImplementation(() => ({
@@ -160,6 +163,7 @@ import * as ensureConsoleRunningModule from '../console/ensureConsoleRunning';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 
 import type { StartWebServerOptions } from '../console/webServer';
+import type { registerConsoleStopSignalHandlers } from '../console/consoleStopSignalHandlers';
 import { LETS_ENCRYPT_PRODUCTION_DIRECTORY_URL } from '../console/dockerLegoCertificate';
 
 const mockStartWebServer = jest
@@ -168,16 +172,35 @@ const mockStartWebServer = jest
     close: jest.fn(),
     address: jest.fn().mockReturnValue({ port: 9980 }),
   });
+const mockDrainWebServer = jest
+  .fn<Promise<void>, [unknown, { timeoutMs: number }]>()
+  .mockResolvedValue(undefined);
+const mockRegisterConsoleStopSignalHandlers = jest.fn<
+  void,
+  [Parameters<typeof registerConsoleStopSignalHandlers>[0]]
+>();
 jest.mock('../console/webServer', () => {
   const actual: Record<string, unknown> = jest.requireActual(
     '../console/webServer',
   );
   return {
     ...actual,
+    drainWebServer: (...args: Parameters<typeof mockDrainWebServer>) =>
+      mockDrainWebServer(...args),
     startWebServer: (options: StartWebServerOptions): Promise<unknown> =>
       mockStartWebServer(options),
   };
 });
+jest.mock(
+  '../console/consoleStopSignalHandlers',
+  () => ({
+    CONSOLE_STOP_DRAIN_TIMEOUT_MS: 60000,
+    registerConsoleStopSignalHandlers: (
+      ...args: Parameters<typeof mockRegisterConsoleStopSignalHandlers>
+    ) => mockRegisterConsoleStopSignalHandlers(...args),
+  }),
+  { virtual: true },
+);
 jest.mock('../console/readOnlyTokenRotator', () => {
   const actual = jest.requireActual<
     typeof import('../console/readOnlyTokenRotator')
@@ -202,6 +225,8 @@ jest.mock('./githubAppTokenMinter', () => {
 });
 import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
 import { mintReadOnlyTokensFromKeyPaths } from './githubAppTokenMinter';
+
+const anyEpochMilliseconds: unknown = expect.any(Number);
 
 describe('CLI', () => {
   const originalEnv = process.env;
@@ -762,6 +787,41 @@ describe('CLI', () => {
         processExitSpy.mockRestore();
         consoleErrorSpy.mockRestore();
       }
+    });
+  });
+
+  describe('standard stream errors', () => {
+    const epipe = (): Error =>
+      Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+
+    it('exits 1 without creating an error report when the stdout reader has gone', async () => {
+      process.env = {
+        ...originalEnv,
+        GH_TOKEN: 'test-token',
+        TDPM_ERROR_REPORT_REPOSITORY: 'test-owner/test-repo',
+      };
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const exitSpy = jest
+        .spyOn(process, 'exit')
+        .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
+      const fetchSpy = jest.spyOn(global, 'fetch');
+      await runCliProgram(
+        [
+          'node',
+          'cli',
+          'recordLiveSessionOauthTokenDispatchEnd',
+          '--sessionName',
+          'stdout-epipe-test',
+          '--cacheDir',
+          tmpDir,
+        ],
+        reportFatalErrorAndExit,
+      );
+
+      expect(() => process.stdout.emit('error', epipe())).not.toThrow();
+
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(fetchSpy).not.toHaveBeenCalled();
     });
   });
 
@@ -3820,6 +3880,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           'consecutive-same-reason-failure[blocking_limit]:1/3',
         );
         expect(readStoredWorkerSessionFailureStreak()).toEqual({
+          lastFailureAtEpochMs: anyEpochMilliseconds,
           issueUrl: workerSessionIssueUrl,
           terminalReason: 'blocking_limit',
           consecutiveFailureCount: 1,
@@ -3843,6 +3904,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           expect.not.objectContaining({ promptTooLongOnResume: true }),
         );
         expect(readStoredWorkerSessionFailureStreak()).toEqual({
+          lastFailureAtEpochMs: anyEpochMilliseconds,
           issueUrl: workerSessionIssueUrl,
           terminalReason: 'blocking_limit',
           consecutiveFailureCount: 1,
@@ -3914,6 +3976,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           `consecutive-same-reason-failure-max-reached: moving to Failed Preparation, count=3, reason=api_error, url=${workerSessionIssueUrl}`,
         );
         expect(readStoredWorkerSessionFailureStreak()).toEqual({
+          lastFailureAtEpochMs: anyEpochMilliseconds,
           issueUrl: workerSessionIssueUrl,
           terminalReason: 'api_error',
           consecutiveFailureCount: 3,
@@ -4047,9 +4110,10 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           expect(mockRun).toHaveBeenCalledWith(
             expect.not.objectContaining({ moveToFailedPreparation: true }),
           );
-          expect(readStoredWorkerSessionFailureStreak()).toEqual(
-            expectedStreak,
-          );
+          expect(readStoredWorkerSessionFailureStreak()).toEqual({
+            ...expectedStreak,
+            lastFailureAtEpochMs: anyEpochMilliseconds,
+          });
         },
       );
 
@@ -4159,6 +4223,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             ),
           ).toEqual(['consecutive-same-reason-failure[api_error]:3/3']);
           expect(readStoredWorkerSessionFailureStreak()).toEqual({
+            lastFailureAtEpochMs: anyEpochMilliseconds,
             issueUrl: workerSessionIssueUrl,
             terminalReason: 'api_error',
             consecutiveFailureCount: 3,
@@ -4304,6 +4369,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             expect.stringContaining('rate-limited'),
           );
           expect(readStoredWorkerSessionFailureStreak()).toEqual({
+            lastFailureAtEpochMs: anyEpochMilliseconds,
             issueUrl: workerSessionIssueUrl,
             terminalReason: 'api_error',
             consecutiveFailureCount: 2,
@@ -5202,6 +5268,50 @@ ${removedSettingName}: 'claude-sonnet-4-6'
 
       jest.mocked(fs.existsSync).mockImplementation(actualFsModule.existsSync);
       logSpy.mockRestore();
+    });
+
+    it('registers stop signal handling for the started server', async () => {
+      writeConfig({ ...defaultConfig, consoleAccessToken: 'config-token' });
+      const actualFsModule: typeof fs = jest.requireActual('fs');
+      const expectedUiDistIndexHtmlPath = path.join(
+        __dirname,
+        '..',
+        'console',
+        'ui-dist',
+        'index.html',
+      );
+      jest
+        .mocked(fs.existsSync)
+        .mockImplementation((checkedPath) =>
+          checkedPath === expectedUiDistIndexHtmlPath
+            ? true
+            : actualFsModule.existsSync(checkedPath),
+        );
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'serveWeb',
+        '--configFilePath',
+        configFilePath,
+        '--dashboardProjectNames',
+        'acme,globex',
+      ]);
+
+      expect(mockRegisterConsoleStopSignalHandlers).toHaveBeenCalledTimes(1);
+      const registration =
+        mockRegisterConsoleStopSignalHandlers.mock.calls[0][0];
+      expect(registration.processHandle).toBe(process);
+      expect(typeof registration.drain).toBe('function');
+      await registration.drain();
+      expect(mockDrainWebServer).toHaveBeenCalledWith(
+        expect.objectContaining<{ close: unknown }>({
+          close: expect.any(Function),
+        }),
+        { timeoutMs: 60000 },
+      );
+
+      jest.mocked(fs.existsSync).mockImplementation(actualFsModule.existsSync);
     });
 
     it.each([

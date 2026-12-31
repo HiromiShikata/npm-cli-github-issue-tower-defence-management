@@ -95,6 +95,7 @@ describe('ServeInboundMessagesUseCase non-chat HTTP failures', () => {
       })),
     };
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: (
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>

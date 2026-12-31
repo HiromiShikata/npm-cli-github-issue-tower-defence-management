@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
 import * as net from 'net';
+import * as tls from 'node:tls';
 import * as os from 'os';
 import * as path from 'path';
 import { promisify } from 'util';
@@ -99,6 +100,7 @@ import { injectConsoleBundleVersionMeta } from './ui/src/features/console/lib/co
 import type { WebServerOptions } from './webServer';
 import {
   buildTokenCookie,
+  authorizeConsoleRequest,
   CONSOLE_TOKEN_COOKIE,
   CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
   CONSOLE_TOKEN_HEADER,
@@ -110,6 +112,7 @@ import {
   extractProvidedToken,
   createConsoleRejectionLogLimiter,
   describePresentedConsoleToken,
+  drainWebServer,
   formatRejectedConsoleAccessTokenLog,
   formatPreviousConsoleAccessTokenLog,
   handleWebRequest,
@@ -294,6 +297,134 @@ describe('webServer pure helpers', () => {
       { name: 'missing token', provided: undefined, expected: false },
     ])('returns $expected for $name', ({ provided, expected }) => {
       expect(isTokenValid('expected', provided ?? null)).toBe(expected);
+    });
+  });
+
+  describe('authorizeConsoleRequest', () => {
+    const now = new Date('2026-12-25T01:02:03.456Z');
+    const currentToken = 'current-console-token';
+    const previousToken = 'previous-console-token';
+    const expiredPreviousAccessToken: PreviousConsoleAccessToken = {
+      token: previousToken,
+      expiresAt: new Date('2026-12-24T01:02:03.456Z'),
+    };
+    const validPreviousAccessToken: PreviousConsoleAccessToken = {
+      token: previousToken,
+      expiresAt: new Date('2026-12-26T01:02:03.456Z'),
+    };
+
+    it.each([
+      {
+        name: 'authorizes a current cookie over an expired query token',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: undefined,
+        cookieToken: currentToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'authorizes a current cookie over an expired header token',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: null,
+        headerToken: previousToken,
+        cookieToken: currentToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'rejects an expired previous token presented alone',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: undefined,
+        cookieToken: null,
+        expected: { outcome: 'rejected' },
+      },
+      {
+        name: 'authorizes a current query token over valid previous tokens',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: currentToken,
+        headerToken: previousToken,
+        cookieToken: previousToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'authorizes a valid previous cookie after a garbage query token',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: 'garbage-token',
+        headerToken: undefined,
+        cookieToken: previousToken,
+        expected: { outcome: 'previous', via: 'cookie' },
+      },
+      {
+        name: 'rejects when all presented tokens are invalid',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: 'garbage-query-token',
+        headerToken: 'garbage-header-token',
+        cookieToken: 'garbage-cookie-token',
+        expected: { outcome: 'rejected' },
+      },
+      {
+        name: 'rejects a valid previous cookie when secure is false',
+        secure: false,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: null,
+        headerToken: undefined,
+        cookieToken: previousToken,
+        expected: { outcome: 'rejected' },
+      },
+      {
+        name: 'previous via query when two valid previous tokens are presented',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: previousToken,
+        cookieToken: null,
+        expected: { outcome: 'previous', via: 'query' },
+      },
+    ])(
+      '$name',
+      ({
+        secure,
+        previousAccessToken,
+        queryToken,
+        headerToken,
+        cookieToken,
+        expected,
+      }) => {
+        expect(
+          authorizeConsoleRequest({
+            accessToken: currentToken,
+            previousAccessToken,
+            secure,
+            now,
+            queryToken,
+            headerToken,
+            cookieToken,
+          }),
+        ).toEqual(expected);
+      },
+    );
+
+    it('keeps the first-token description for an expired query token and current cookie', () => {
+      const queryToken = 'expired-query-token';
+      expect(
+        describePresentedConsoleToken({
+          queryToken,
+          headerToken: undefined,
+          cookieToken: currentToken,
+        }),
+      ).toEqual({
+        via: 'query',
+        tokenSha256Prefix: createHash('sha256')
+          .update(queryToken, 'utf8')
+          .digest('hex')
+          .slice(0, 8),
+      });
     });
   });
 
@@ -3848,6 +3979,237 @@ describe('webServer new routes integration', () => {
     }
   });
 
+  it('returns 503 without writing when reorderstory arrives during server drain', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    let writeCount = 0;
+    const updateStoryList = async (): Promise<never[]> => {
+      writeCount += 1;
+      return Promise.resolve([]);
+    };
+    const projectWithStory: Project = {
+      ...mock<Project>(),
+      id: 'PVT_1',
+      url: 'https://github.com/orgs/acme-labs/projects/1',
+      status: {
+        name: 'Status',
+        fieldId: 'statusField',
+        statuses: [],
+      },
+      story: {
+        name: 'Story',
+        fieldId: 'storyField',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'opt_first',
+            name: 'First story',
+            color: 'BLUE',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow' },
+      },
+    };
+    const options: Parameters<typeof startWebServer>[0] = {
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: projectWithStory } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      resolveProjectRepository: () => ({
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(projectWithStory),
+      }),
+      port: 0,
+    };
+    const server = await startWebServer(options);
+    try {
+      await drainWebServer(server, { timeoutMs: 1000 });
+      const payload = JSON.stringify({
+        pjcode: 'acme',
+        storyOptionId: 'opt_first',
+        direction: 'down',
+      });
+      const request = new http.IncomingMessage(new net.Socket());
+      request.method = 'POST';
+      request.url = `/api/reorderstory?k=${testToken}`;
+      request.headers = {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(payload)),
+      };
+      Object.defineProperty(request, 'socket', {
+        value: { remoteAddress: '203.0.113.10' },
+      });
+      request.push(payload);
+      request.push(null);
+      const response = mock<http.ServerResponse>();
+      await handleWebRequest(options, request, response, false);
+      expect(response.writeHead.mock.calls[0]?.[0]).toBe(503);
+      expect(writeCount).toBe(0);
+    } finally {
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    {
+      route: '/api/storycolor',
+      body: { storyOptionId: 'opt_first', newColor: 'GREEN' },
+    },
+    {
+      route: '/api/addstory',
+      body: { storyName: 'Added story', color: 'BLUE' },
+    },
+    {
+      route: '/api/renamestory',
+      body: { storyOptionId: 'opt_first', newName: 'Renamed story' },
+    },
+    {
+      route: '/api/deletestory',
+      body: { storyOptionId: 'opt_second' },
+    },
+    {
+      route: '/api/storydescription',
+      body: { storyOptionId: 'opt_first', description: 'Description' },
+    },
+  ])(
+    'accepts $route while a reorderstory write is held and runs its write after the reorder write',
+    async ({ route, body }) => {
+      const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+      const reorderActionId = `reorder-held-${route.replace('/api/', '')}`;
+      const operationActionId = `accepted-during-hold-${route.replace('/api/', '')}`;
+      let startReorderWrite: () => void = () => undefined;
+      const reorderWriteHasStarted = new Promise<void>((resolve) => {
+        startReorderWrite = resolve;
+      });
+      let releaseReorderWrite: () => void = () => undefined;
+      const reorderWriteReleased = new Promise<void>((resolve) => {
+        releaseReorderWrite = resolve;
+      });
+      let finishOperationWrite: () => void = () => undefined;
+      const operationWriteFinished = new Promise<void>((resolve) => {
+        finishOperationWrite = resolve;
+      });
+      const writeEvents: string[] = [];
+      let writeCount = 0;
+      let completedWrites = 0;
+      const updateStoryList = jest.fn(async (): Promise<never[]> => {
+        const writeIndex = writeCount;
+        writeCount += 1;
+        writeEvents.push(`start:${writeIndex}`);
+        if (writeIndex === 0) {
+          startReorderWrite();
+          await reorderWriteReleased;
+        }
+        writeEvents.push(`end:${writeIndex}`);
+        completedWrites += 1;
+        if (writeIndex === 1) finishOperationWrite();
+        return [];
+      });
+      const projectWithTwoStories: Project = {
+        ...mock<Project>(),
+        id: 'PVT_1',
+        url: 'https://github.com/orgs/acme-labs/projects/1',
+        status: {
+          name: 'Status',
+          fieldId: 'statusField',
+          statuses: [],
+        },
+        story: {
+          name: 'Story',
+          fieldId: 'storyField',
+          databaseId: 1,
+          stories: [
+            {
+              id: 'opt_first',
+              name: 'First story',
+              color: 'BLUE',
+              description: '',
+            },
+            {
+              id: 'opt_second',
+              name: 'Second story',
+              color: 'GREEN',
+              description: '',
+            },
+          ],
+          workflowManagementStory: { id: 'wms', name: 'workflow' },
+        },
+      };
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir: null,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir: null,
+        dashboardProjectNames: [],
+        issueRepository: mock<IssueRepository>(),
+        resolveProject: async (pjcode) =>
+          pjcode === 'acme' ? { pjcode, project: projectWithTwoStories } : null,
+        isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+        resolveProjectRepository: () => ({
+          updateStoryList,
+          getProject: jest.fn().mockResolvedValue(projectWithTwoStories),
+        }),
+        port: 0,
+      });
+      try {
+        const reorderResponse = await request(
+          server,
+          'POST',
+          `/api/reorderstory?k=${testToken}`,
+          {
+            pjcode: 'acme',
+            storyOptionId: 'opt_first',
+            direction: 'down',
+            actionId: reorderActionId,
+            acceptsInProgress: true,
+          },
+        );
+        expect(reorderResponse.statusCode).toBe(200);
+        expect(JSON.parse(reorderResponse.body)).toEqual({
+          ok: true,
+          state: 'in_progress',
+          actionId: reorderActionId,
+        });
+        await reorderWriteHasStarted;
+        const operationResponse = await request(
+          server,
+          'POST',
+          `${route}?k=${testToken}`,
+          {
+            pjcode: 'acme',
+            ...body,
+            actionId: operationActionId,
+            acceptsInProgress: true,
+          },
+        );
+        expect(operationResponse.statusCode).toBe(200);
+        expect(JSON.parse(operationResponse.body)).toEqual({
+          ok: true,
+          state: 'in_progress',
+          actionId: operationActionId,
+        });
+        expect(completedWrites).toBe(0);
+        expect(writeEvents).toEqual(['start:0']);
+        releaseReorderWrite();
+        await operationWriteFinished;
+        expect(writeEvents).toEqual(['start:0', 'end:0', 'start:1', 'end:1']);
+      } finally {
+        releaseReorderWrite();
+        await closeServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    },
+  );
+
   it('returns 502 with the GitHub error message when reorderstory receives a GraphQL response without data', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const gitHubMessage = 'API rate limit already exceeded for user ID 1.';
@@ -4438,6 +4800,7 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
   const startServer = async (overrides: {
     dashboardDir: string | null;
     dashboardDataDir: string | null;
+    previousAccessToken?: PreviousConsoleAccessToken | null;
   }): Promise<{ server: http.Server; tmpDir: string }> => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
@@ -4445,6 +4808,7 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
+      previousAccessToken: overrides.previousAccessToken ?? null,
       dashboardDir: overrides.dashboardDir,
       dashboardDataDir: overrides.dashboardDataDir,
       dashboardProjectNames: ['acme', 'initech'],
@@ -4452,6 +4816,65 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
     });
     return { server, tmpDir };
   };
+
+  it.each<{
+    name: string;
+    pathname: string;
+    headers: Record<string, string>;
+    expectedStatusCode: number;
+  }>([
+    {
+      name: 'current cookie wins over an expired query token on the dashboard',
+      pathname: '/tdpm.txt?k=expired-previous-token',
+      headers: { cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}` },
+      expectedStatusCode: 200,
+    },
+    {
+      name: 'current cookie wins over expired query and header tokens on the dashboard',
+      pathname: '/tdpm.txt?k=expired-previous-token',
+      headers: {
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+        [CONSOLE_TOKEN_HEADER]: 'expired-previous-token',
+      },
+      expectedStatusCode: 200,
+    },
+    {
+      name: 'current cookie authorizes an unknown API path despite an expired header token',
+      pathname: '/api/nope',
+      headers: {
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+        [CONSOLE_TOKEN_HEADER]: 'expired-previous-token',
+      },
+      expectedStatusCode: 404,
+    },
+    {
+      name: 'an expired previous query token alone is unauthorized on the dashboard',
+      pathname: '/tdpm.txt?k=expired-previous-token',
+      headers: {},
+      expectedStatusCode: 401,
+    },
+  ])('$name', async ({ pathname, headers, expectedStatusCode }) => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: null,
+      previousAccessToken: {
+        token: 'expired-previous-token',
+        expiresAt: new Date('2026-12-24T01:02:03.456Z'),
+      },
+    });
+    try {
+      const response = await requestServer(server, pathname, 'GET', headers);
+      expect(response.statusCode).toBe(expectedStatusCode);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
   it('composes /tdpm.txt from the data files when dashboardDataDir is set and every file is present', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-data-'));
@@ -7741,7 +8164,7 @@ describe('webServer HTTPS certificate handling', () => {
       .mockResolvedValue({ exitCode: 0, output: '' });
     const intervalSpy = jest.spyOn(global, 'setInterval');
     const setSecureContextSpy = jest.spyOn(
-      https.Server.prototype,
+      tls.Server.prototype,
       'setSecureContext',
     );
     const server = await startWebServer({

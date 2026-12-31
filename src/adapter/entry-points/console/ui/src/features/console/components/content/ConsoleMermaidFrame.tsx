@@ -1,4 +1,8 @@
 import { type MutableRefObject, useEffect, useRef, useState } from 'react';
+import {
+  MERMAID_FRAME_SCRIPT_MESSAGE_TYPE,
+  MERMAID_FRAME_SCRIPT_READY_MESSAGE_TYPE,
+} from '../../../../../../mermaidFrameInlineDocument';
 import type { MermaidFrameDocumentState } from '../../hooks/useMermaidFrameDocument';
 import {
   createMermaidFrameFillRequest,
@@ -55,6 +59,8 @@ export const ConsoleMermaidFrame = ({
     usesFrameDocument && providedDocument !== undefined
       ? providedDocument
       : failedMermaidFrameDocument;
+  const frameDocumentRef = useRef({ usesFrameDocument, frameDocument });
+  frameDocumentRef.current = { usesFrameDocument, frameDocument };
   const shouldRenderFrame =
     !usesFrameDocument || frameDocument.status !== 'pending';
   const [isFrameLoaded, setIsFrameLoaded] = useState(false);
@@ -119,6 +125,15 @@ export const ConsoleMermaidFrame = ({
       if (frameWindow === null || event.source !== frameWindow) {
         return;
       }
+      const { usesFrameDocument, frameDocument } = frameDocumentRef.current;
+      if (
+        usesFrameDocument &&
+        frameDocument.status === 'ready' &&
+        event.data?.type === MERMAID_FRAME_SCRIPT_READY_MESSAGE_TYPE
+      ) {
+        setIsFrameLoaded(true);
+        return;
+      }
       const response = parseMermaidFrameResponse(event.data);
       if (response === null || response.requestId !== requestIdRef.current) {
         return;
@@ -167,7 +182,19 @@ export const ConsoleMermaidFrame = ({
           title="Mermaid diagram"
           sandbox="allow-scripts"
           className="console-mermaid-frame"
-          onLoad={() => setIsFrameLoaded(true)}
+          onLoad={() => {
+            if (usesFrameDocument && frameDocument.status === 'ready') {
+              frameRef.current?.contentWindow?.postMessage(
+                {
+                  type: MERMAID_FRAME_SCRIPT_MESSAGE_TYPE,
+                  script: frameDocument.script,
+                },
+                '*',
+              );
+              return;
+            }
+            setIsFrameLoaded(true);
+          }}
           style={{
             height: state.status === 'ready' ? state.height : 0,
           }}

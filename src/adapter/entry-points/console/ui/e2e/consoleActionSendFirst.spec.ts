@@ -170,6 +170,99 @@ test('sends an action before slow media and keeps it hidden across reopen', asyn
   }
 });
 
+test('resends a held direct send within five seconds after its undo window while eight slow images load', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    mediaResponse: {
+      body: fs.readFileSync(
+        path.join(__dirname, 'fixtures', 'csp-sample.webm'),
+      ),
+      contentType: 'video/webm',
+    },
+    mediaResponseDelayMs: 9_000,
+    mediaTcpProxy: { bytesPerSecond: 16_000 },
+    commentBody: PRIORITY_VIDEO_URL,
+    openedItemPriorityLoad: {
+      itemCount: 76,
+      commentDelayMs: 100,
+      bodyDelayMs: 100,
+      imagesPerItem: 8,
+      videosPerItem: 1,
+      imageDelayMs: 9_000,
+      imageBytes: 200 * 1024,
+    },
+  });
+  try {
+    await page.route('**/api/attachment-kind**', async (route) => {
+      const url = new URL(route.request().url());
+      await route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify({
+          kind:
+            url.searchParams.get('url') === PRIORITY_VIDEO_URL
+              ? 'video'
+              : 'image',
+        }),
+      });
+    });
+    const requests: Array<{ actionId: string; receivedAt: number }> = [];
+    await page.route(/\/api\/(comment|triage)\b/, async (route) => {
+      await (route.request().method() === 'POST'
+        ? (async () => {
+            const body = route.request().postDataJSON() as { actionId: string };
+            const requestNumber = requests.length;
+            requests.push({ actionId: body.actionId, receivedAt: Date.now() });
+            await (requestNumber === 0
+              ? new Promise<void>(() => {})
+              : route.continue());
+          })()
+        : route.continue());
+    });
+    await openPriorityItem(page, harness);
+    await showDescription(page, ITEM_TITLE);
+    await expect(page.locator('.console-detail img')).toHaveCount(8);
+    await expect
+      .poll(() => harness.loadStats().githubPeakInFlightImageFetches, {
+        timeout: 20_000,
+      })
+      .toBeGreaterThan(0);
+
+    await page.locator('.console-composer-input').fill(ACTION_BODY);
+    const pressedAt = Date.now();
+    await page
+      .getByRole('button', { name: 'Comment & Awaiting Workspace' })
+      .click();
+    await page.waitForTimeout(UNDO_WINDOW_SECONDS * 1_000);
+    await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(1);
+    const actionId = requests[0].actionId;
+    const firstSentAt = requests[0].receivedAt;
+    await expect
+      .poll(() => requests.length, { timeout: 5_000 })
+      .toBeGreaterThanOrEqual(2);
+    const receiptSeconds =
+      (requests[1].receivedAt - pressedAt) / 1_000 - UNDO_WINDOW_SECONDS;
+    const firstToSecondSeconds = (requests[1].receivedAt - firstSentAt) / 1_000;
+    console.log(`SEND_TO_RECEIPT_SECONDS=${receiptSeconds.toFixed(3)}`);
+    console.log(`FIRST_TO_SECOND_SECONDS=${firstToSecondSeconds.toFixed(3)}`);
+    expect(requests[1].actionId).toBe(actionId);
+    expect(firstSentAt - pressedAt).toBeGreaterThanOrEqual(
+      UNDO_WINDOW_SECONDS * 1_000,
+    );
+    expect(firstToSecondSeconds).toBeLessThan(5);
+    expect(receiptSeconds).toBeLessThan(5);
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls.filter((call) => call.body.includes(ACTION_BODY))
+            .length,
+      )
+      .toBe(1);
+  } finally {
+    await harness.stop();
+  }
+});
+
 test('sends an action before eight slow videos', async ({ page }) => {
   const harness = await startConsoleE2eHarness({
     mediaResponse: {
@@ -243,6 +336,69 @@ https://github.com/user-attachments/assets/priority-video-8`,
     expect(
       harness.loadStats().consoleProxyMediaRequestsAtLastCommentPost,
     ).toBeGreaterThan(0);
+  } finally {
+    await harness.stop();
+  }
+});
+
+test('keeps a pressed action hidden after reopening the page while its first send is still held', async ({
+  page,
+}) => {
+  const harness = await startConsoleE2eHarness({
+    openedItemPriorityLoad: {
+      itemCount: 76,
+      commentDelayMs: 100,
+      bodyDelayMs: 100,
+      imagesPerItem: 1,
+    },
+  });
+  try {
+    const requests: Array<{ actionId: string; receivedAt: number }> = [];
+    let releaseSecondSend: () => void = () => undefined;
+    const secondSendReleased = new Promise<void>((resolve) => {
+      releaseSecondSend = resolve;
+    });
+    await page.route(/\/api\/(comment|triage)\b/, async (route) => {
+      await (route.request().method() === 'POST'
+        ? (async () => {
+            const body = route.request().postDataJSON() as { actionId: string };
+            const requestNumber = requests.length;
+            requests.push({ actionId: body.actionId, receivedAt: Date.now() });
+            await (requestNumber === 0
+              ? new Promise<void>(() => {})
+              : secondSendReleased.then(() => route.continue()));
+          })()
+        : route.continue());
+    });
+    await openPriorityItem(page, harness);
+    await page.locator('.console-composer-input').fill(ACTION_BODY);
+    await page
+      .getByRole('button', { name: 'Comment & Awaiting Workspace' })
+      .click();
+    await page.waitForTimeout(UNDO_WINDOW_SECONDS * 1_000);
+    await expect.poll(() => requests.length, { timeout: 5_000 }).toBe(1);
+    await expect
+      .poll(() => requests.length, { timeout: 5_000 })
+      .toBeGreaterThanOrEqual(2);
+
+    await page.goto(harness.appUrl);
+    await page.waitForFunction(
+      () => navigator.serviceWorker.controller !== null,
+    );
+    await expect(
+      page.locator('.console-item-row', { hasText: NEXT_ITEM_TITLE }),
+    ).toBeVisible();
+    await expect(
+      page.locator('.console-item-row', { hasText: ITEM_TITLE }),
+    ).toHaveCount(0);
+    releaseSecondSend();
+    await expect
+      .poll(
+        () =>
+          harness.commentCalls.filter((call) => call.body.includes(ACTION_BODY))
+            .length,
+      )
+      .toBe(1);
   } finally {
     await harness.stop();
   }

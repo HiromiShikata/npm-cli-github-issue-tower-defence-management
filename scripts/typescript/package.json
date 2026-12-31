@@ -14,13 +14,13 @@
     "@types/node": "^26.6.12",
     "@typescript/native": "npm:typescript@7.1.2",
     "eslint": "^10.17.0",
-    "eslint-plugin-import-x": "^4.20.4",
+    "eslint-plugin-import-x": "^4.20.5",
     "eslint-plugin-unused-imports": "^4.4.1",
     "jest": "^30.5.2",
-    "jest-html-reporter": "^4.4.3",
+    "jest-html-reporter": "^4.4.4",
     "jest-junit": "^17.0.0",
-    "ts-jest": "^29.4.15",
-    "tsx": "4.23.16",
+    "ts-jest": "^29.4.16",
+    "tsx": "4.23.18",
     "typescript": "6.0.3",
     "typescript-eslint": "8.79.0"
   },
@@ -65,7 +65,7 @@
     "baseline-browser-mapping": "2.11.46",
     "brace-expansion": "5.1.6",
     "caniuse-lite": "1.0.30001835",
-    "electron-to-chromium": "1.5.515",
+    "electron-to-chromium": "1.5.516",
     "fb-watchman": "2.0.4",
     "glob": {
       "path-scurry": "4.1.8"
@@ -74,7 +74,7 @@
     "node-releases": "2.0.71",
     "path-scurry": {
       ".": "4.1.8",
-      "lru-cache": "11.6.0"
+      "lru-cache": "11.6.8"
     },
     "@babel/generator": "7.29.17",
     "@babel/helpers": "7.29.17",

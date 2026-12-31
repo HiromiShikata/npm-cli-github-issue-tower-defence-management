@@ -1,4 +1,5 @@
 import { render, screen, waitFor } from '@testing-library/react';
+import { buildMermaidFrameReceiverDocument } from '../../../../../../mermaidFrameInlineDocument';
 import { useMermaidFrameDocument } from '../../hooks/useMermaidFrameDocument';
 import { resetMermaidFrameDocumentLoaderForTest } from '../../lib/mermaidFrameDocumentLoader';
 import { ConsoleMermaidFrame } from './ConsoleMermaidFrame';
@@ -62,7 +63,10 @@ describe('ConsoleMermaidFrame frame document', () => {
 
     await waitFor(() => {
       expect(getFrame().getAttribute('srcdoc')).toContain(
-        '<script>window.frameScriptRan = true;</script>',
+        buildMermaidFrameReceiverDocument(),
+      );
+      expect(getFrame().getAttribute('srcdoc')).not.toContain(
+        'window.frameScriptRan = true;',
       );
     });
     const frame = getFrame();
@@ -94,7 +98,11 @@ describe('ConsoleMermaidFrame frame document', () => {
         code="graph TD; A-->B;"
         fillWidth={false}
         frameSource="data:text/html,mock"
-        frameDocument={{ status: 'ready', document: '<html></html>' }}
+        frameDocument={{
+          status: 'ready',
+          document: '<html></html>',
+          script: 'window.frameScriptRan = true;',
+        }}
       />,
     );
 

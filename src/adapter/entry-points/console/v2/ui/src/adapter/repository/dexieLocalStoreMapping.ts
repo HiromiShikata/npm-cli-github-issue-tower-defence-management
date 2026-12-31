@@ -454,6 +454,14 @@ export const toPendingOperationRow = (
   state: operation.state,
   attemptCount: operation.attemptCount,
   rejectionReason: operation.rejectionReason,
+  ...(operation.rejectedAt === undefined
+    ? {}
+    : {
+        rejectedAt:
+          operation.rejectedAt === null
+            ? null
+            : dateToIso(operation.rejectedAt),
+      }),
   createdAt: dateToIso(operation.createdAt),
 });
 export const fromPendingOperationRow = (
@@ -497,6 +505,9 @@ export const fromPendingOperationRow = (
     state,
     attemptCount: number(value.attemptCount),
     rejectionReason: nullableString(value.rejectionReason),
+    ...(value.rejectedAt === undefined
+      ? {}
+      : { rejectedAt: nullableIsoToDate(value.rejectedAt) }),
     createdAt: isoToDate(value.createdAt),
   } as PendingOperationValueOperation;
 };

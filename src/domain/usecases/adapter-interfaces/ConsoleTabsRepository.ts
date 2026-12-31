@@ -12,6 +12,7 @@ export interface ConsoleTabsRepository {
     repositoryNameWithOwner: string,
     watermark: Date,
   ): void;
+  writeIssueUpdateWatermarks?(watermarks: ReadonlyMap<string, Date>): void;
   patchIssueTabTransition(params: {
     projectItemId: string;
     item: ConsoleListItem;

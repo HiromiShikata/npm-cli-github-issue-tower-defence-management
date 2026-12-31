@@ -70,6 +70,7 @@ const buildInMemoryLocalStorageRepository = (): LocalStorageRepository => {
   const directoryOf = (path: string): string =>
     path.split('/').slice(0, -1).join('/');
   return {
+    statFingerprint: () => null,
     write: (path, value) => {
       files.set(path, value);
     },
