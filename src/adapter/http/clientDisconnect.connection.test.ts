@@ -35,9 +35,11 @@ const waitFor = <T>(promise: Promise<T>, milliseconds: number): Promise<T> =>
 
 describe('client disconnect while the request body is being read', () => {
   it('HTTP/2: a body cut mid-stream rejects and is classified as a client disconnect', async () => {
+    let clientSession: http2.ClientHttp2Session | undefined;
     const observed = new Promise<Observed>((resolve) => {
       const server = http2.createServer();
       server.on('request', (request, response) => {
+        request.once('data', () => clientSession?.destroy());
         readBoundedRequestBody(request)
           .then(() => undefined)
           .catch((error: unknown) => {
@@ -54,6 +56,7 @@ describe('client disconnect while the request body is being read', () => {
       });
       void listen(server).then((port) => {
         const session = http2.connect(`http://127.0.0.1:${port}`);
+        clientSession = session;
         session.on('error', () => undefined);
         const stream = session.request({
           ':method': 'POST',
@@ -61,7 +64,6 @@ describe('client disconnect while the request body is being read', () => {
         });
         stream.on('error', () => undefined);
         stream.write('{"partial"');
-        setTimeout(() => session.destroy(), 150);
       });
     });
 
@@ -74,9 +76,11 @@ describe('client disconnect while the request body is being read', () => {
   });
 
   it('HTTP/2: the web push subscription body reader rejects when the body is cut mid-stream', async () => {
+    let clientSession: http2.ClientHttp2Session | undefined;
     const observed = new Promise<Observed>((resolve) => {
       const server = http2.createServer();
       server.on('request', (request, response) => {
+        request.once('data', () => clientSession?.destroy());
         readConsoleWebPushSubscriptionBody(request)
           .then(() => undefined)
           .catch((error: unknown) => {
@@ -93,6 +97,7 @@ describe('client disconnect while the request body is being read', () => {
       });
       void listen(server).then((port) => {
         const session = http2.connect(`http://127.0.0.1:${port}`);
+        clientSession = session;
         session.on('error', () => undefined);
         const stream = session.request({
           ':method': 'POST',
@@ -100,7 +105,6 @@ describe('client disconnect while the request body is being read', () => {
         });
         stream.on('error', () => undefined);
         stream.write('{"endpoint":');
-        setTimeout(() => session.destroy(), 150);
       });
     });
 
