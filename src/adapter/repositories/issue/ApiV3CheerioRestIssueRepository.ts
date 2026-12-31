@@ -3758,8 +3758,6 @@ export class ApiV3CheerioRestIssueRepository
         console.warn(
           `Rate limited fetching CI contexts for ${owner}/${repo}@${commitSha}; returning cached state from ${ageSeconds}s ago`,
         );
-        // An empty cached list is not evidence that the commit has no checks:
-        // the live read that would have confirmed it was rate-limited.
         const cachedStateUnreadable =
           diskCache.unreadable === true || diskCache.contexts.length === 0;
         this.commitCiContextsInMemoryCache.set(inMemoryCacheKey, {
