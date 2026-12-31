@@ -30,14 +30,8 @@ export type InboundServeConfig = {
     chatDelegatedUserEmail?: string;
   };
   calendarDecline?: {
-    calendarId: string;
-    delegatedUserEmail: string;
-    serviceAccountKeyFilePath: string;
     ownerAddress: string;
     internalDomains: string[];
-    lookAheadDays: number;
-    pollIntervalMinutes: number;
-    stateFilePath: string;
   };
 };
 const record = (v: unknown): v is Record<string, unknown> =>
@@ -105,25 +99,11 @@ const calendarDecline = (
     throw new Error(
       'calendarDecline.internalDomains must be a non-empty string array',
     );
-  const positiveDefault = (key: string, defaultValue: number): number =>
-    value[key] === undefined
-      ? defaultValue
-      : pos(value, key, 'calendarDecline');
   return {
-    calendarId: str(value, 'calendarId', 'calendarDecline'),
-    delegatedUserEmail: str(value, 'delegatedUserEmail', 'calendarDecline'),
-    serviceAccountKeyFilePath: str(
-      value,
-      'serviceAccountKeyFilePath',
-      'calendarDecline',
-    ),
     ownerAddress: str(value, 'ownerAddress', 'calendarDecline'),
     internalDomains: value.internalDomains.filter(
       (entry): entry is string => typeof entry === 'string',
     ),
-    lookAheadDays: positiveDefault('lookAheadDays', 30),
-    pollIntervalMinutes: positiveDefault('pollIntervalMinutes', 5),
-    stateFilePath: str(value, 'stateFilePath', 'calendarDecline'),
   };
 };
 export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {

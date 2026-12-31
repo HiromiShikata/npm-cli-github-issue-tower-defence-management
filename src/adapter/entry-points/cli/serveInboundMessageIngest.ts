@@ -6,8 +6,8 @@ import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { PersonToUsJudgement } from '../../../domain/services/inboundMessage/inboundStatusWakeTrigger';
-import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundTaskRepository } from '../../../domain/usecases/adapter-interfaces/InboundTaskRepository';
+import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { InboundProcessedStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
 import type { InboundServeStateRepository } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import type {
@@ -59,19 +59,12 @@ import { GmailInboundApi } from '../../repositories/GmailInboundApi';
 import { GoogleChatInboundSubscriptionApi } from '../../repositories/GoogleChatInboundSubscriptionApi';
 import { GoogleChatSpaceApi } from '../../repositories/GoogleChatSpaceApi';
 import { googleServiceAccountClient } from './googleServiceAccountClient';
-import { GoogleCalendarDeclineSource } from './googleCalendarDeclineSource';
 import { createNonOverlappingRun } from './createNonOverlappingRun';
-import {
-  calendarDeclineConversationIdPrefix,
-  calendarDeclineKeyOf,
-  calendarDeclineToInboundMessage,
-  detectNewCalendarDeclines,
-} from '../../../domain/services/inboundMessage/inboundCalendarDecline';
-import { inboundMessageKeyOf } from '../../../domain/services/inboundMessage/inboundTaskComment';
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
 import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import { NodeFileInboundServeStateRepository } from '../../repositories/NodeFileInboundServeStateRepository';
 import { NodeFileInboundPendingIngestRecordRepository } from '../../repositories/NodeFileInboundPendingIngestRecordRepository';
+import { calendarDeclineConversationIdPrefix } from '../../../domain/services/inboundMessage/inboundCalendarDecline';
 import { NodeFileInboundStageTimingWriter } from '../../repositories/NodeFileInboundStageTimingWriter';
 import {
   createServeIngestRecorder,
@@ -123,7 +116,6 @@ type ServeAdapters = {
   threadAnswerRepository?: InboundThreadAnswerRepository;
   ownerReplyTask?: { bodyNote: string };
   ownerSenderIds?: string[];
-  calendarDeclineSource?: GoogleCalendarDeclineSource;
   cycleSnapshot?: {
     beginCycle(): void;
     endCycle(): void;
@@ -150,24 +142,7 @@ export type ServeInboundMessageAdapterFactory = (input: {
     message: InboundMessage,
   ) => Promise<PersonToUsJudgement>;
 }) => Promise<ServeAdapters>;
-const retryableMessageOutcomeNames: ReadonlyArray<
-  InboundMessageOutcome['outcome']
-> = ['failed', 'rateLimited', 'searchRateLimited', 'unjudged'];
 
-const isMessagePersistable = (
-  messageKey: string,
-  outcomes: readonly InboundMessageOutcome[],
-): boolean => {
-  const ownOutcomes = outcomes.filter(
-    (outcome) => outcome.messageKey === messageKey,
-  );
-  return (
-    ownOutcomes.length > 0 &&
-    ownOutcomes.every(
-      (outcome) => !retryableMessageOutcomeNames.includes(outcome.outcome),
-    )
-  );
-};
 
 const dryTaskRepository = (
   logWriter: InboundLogWriter,
@@ -363,13 +338,6 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
         : { bodyNote: operationsConfig.ownerReplyTaskBodyNote },
     ownerSenderIds: operationsConfig.ownerSenderIds,
     cycleSnapshot,
-    ...(config.calendarDecline === undefined
-      ? {}
-      : {
-          calendarDeclineSource: new GoogleCalendarDeclineSource(
-            config.calendarDecline,
-          ),
-        }),
   };
 };
 export const serveInboundMessageIngest = async (
@@ -711,88 +679,6 @@ export const serveInboundMessageIngest = async (
       ),
     );
   };
-  const pollCalendarDeclines = async (): Promise<void> => {
-    const calendarConfig = config.calendarDecline;
-    const source = adapters.calendarDeclineSource;
-    if (calendarConfig === undefined || source === undefined) return;
-    const nowIso = adapters.clock.nowIso();
-    const events = await source.listUpcomingEvents({
-      nowIso,
-      lookAheadDays: calendarConfig.lookAheadDays,
-    });
-    const statePath = calendarConfig.stateFilePath;
-    let seenKeys: Set<string>;
-    let firstRun = false;
-    try {
-      const state: unknown = JSON.parse(fs.readFileSync(statePath, 'utf8'));
-      if (
-        !record(state) ||
-        state.version !== 1 ||
-        !Array.isArray(state.seenKeys)
-      )
-        throw new Error(`invalid calendar decline state file: ${statePath}`);
-      seenKeys = new Set(
-        state.seenKeys.filter((key): key is string => typeof key === 'string'),
-      );
-    } catch (error: unknown) {
-      const code =
-        error instanceof Error && 'code' in error ? error.code : undefined;
-      if (code !== 'ENOENT') throw error;
-      seenKeys = new Set();
-      firstRun = true;
-    }
-    const detected = detectNewCalendarDeclines({
-      events,
-      ownerAddress: calendarConfig.ownerAddress,
-      internalDomains: calendarConfig.internalDomains,
-      seenKeys,
-      nowIso,
-    });
-    const writeState = (keys: string[]): void => {
-      const temporaryPath = `${statePath}.${process.pid}.tmp`;
-      fs.writeFileSync(
-        temporaryPath,
-        `${JSON.stringify({ version: 1, seenKeys: keys }, null, 2)}\n`,
-        'utf8',
-      );
-      fs.renameSync(temporaryPath, statePath);
-    };
-    if (firstRun) {
-      writeState(detected.keys);
-      return;
-    }
-    const unsettledKeys = new Set<string>();
-    if (detected.declines.length > 0) {
-      const declines = detected.declines.map((decline) => ({
-        stateKey: calendarDeclineKeyOf(decline.eventId, decline.attendeeEmail),
-        message: calendarDeclineToInboundMessage(decline, nowIso),
-      }));
-      const messages = declines.map((entry) => entry.message);
-      const result = await processMessages.execute({
-        project,
-        triageModel: ingest.triageModel,
-        criteriaText: loadCriteriaText(),
-        messages,
-        reserveNewTask: () => true,
-      });
-      await adapters.recordIngestResult({
-        outcomes: result.outcomes,
-        messages,
-        nowIso,
-      });
-      for (const { stateKey, message } of declines) {
-        if (
-          !isMessagePersistable(inboundMessageKeyOf(message), result.outcomes)
-        )
-          unsettledKeys.add(stateKey);
-      }
-    }
-    writeState(
-      [...new Set([...seenKeys, ...detected.keys])].filter(
-        (key) => !unsettledKeys.has(key),
-      ),
-    );
-  };
   void createPullLoop(
     'Gmail pull',
     'gmail',
@@ -826,13 +712,6 @@ export const serveInboundMessageIngest = async (
       createNonOverlappingRun(() => statusWake.retryPending()),
     );
   }
-  if (config.calendarDecline !== undefined)
-    interval(
-      'Calendar decline poll',
-      config.calendarDecline.pollIntervalMinutes,
-      null,
-      createNonOverlappingRun(pollCalendarDeclines),
-    );
   try {
     await fatal;
   } finally {

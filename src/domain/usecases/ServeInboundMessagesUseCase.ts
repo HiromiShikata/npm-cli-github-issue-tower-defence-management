@@ -68,6 +68,7 @@ import {
   reserveNewTaskSlot,
 } from '../services/inboundMessage/newTaskReservation';
 import { isRecord } from './isRecord';
+import { resolveGmailCalendarDecline } from '../services/inboundMessage/inboundCalendarDeclineGmail';
 const ONE_HOUR_IN_MILLISECONDS = 60 * 60 * 1000;
 type InboundStageTimingState = {
   pullStartedAtIso: string | null;
@@ -149,6 +150,19 @@ export class ServeInboundMessagesUseCase {
     this.chatConstructionTimeIso = this.d.clock.nowIso();
     this.namedState = namedServeStateRepository(this.d.stateRepository);
     this.namedStall = namedStallIssueRepository(this.d.stallIssueRepository);
+  }
+  private async gmailInboundMessageOf(raw: GmailMessageResource): Promise<InboundMessage> {
+    const decline = await resolveGmailCalendarDecline({
+      gmailMessage: raw,
+      observedAtIso: this.d.clock.nowIso(),
+      config: this.d.config.calendarDecline,
+      fetchAttachment: async (messageId, attachmentId) => {
+        if (this.d.gmailApi.getAttachment === undefined)
+          throw new Error('Gmail attachment fetch unavailable');
+        return this.d.gmailApi.getAttachment(messageId, attachmentId);
+      },
+    });
+    return decline ?? gmailMessageToInboundMessageWithThreadHeaders(raw);
   }
   private processInbound(
     input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
@@ -287,7 +301,7 @@ export class ServeInboundMessagesUseCase {
             ],
           }));
       } else {
-        const message = gmailMessageToInboundMessageWithThreadHeaders(raw);
+        const message = await this.gmailInboundMessageOf(raw);
         const isOtherMessage = otherMessageIds.has(id);
         const isWithinOtherMessageThreshold =
           !isOtherMessage ||
@@ -736,9 +750,7 @@ export class ServeInboundMessagesUseCase {
                 ),
               }));
           } else
-            pendingMessages.push(
-              gmailMessageToInboundMessageWithThreadHeaders(raw),
-            );
+            pendingMessages.push(await this.gmailInboundMessageOf(raw));
         }
         if (pendingMessages.length > 0) {
           const deliveryUnitIndex = units
@@ -1765,7 +1777,7 @@ export class ServeInboundMessagesUseCase {
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
       if (raw !== null)
-        messages.push(gmailMessageToInboundMessageWithThreadHeaders(raw));
+        messages.push(await this.gmailInboundMessageOf(raw));
       else if (!this.d.dryRun)
         this.namedState.update((current) => ({
           consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
