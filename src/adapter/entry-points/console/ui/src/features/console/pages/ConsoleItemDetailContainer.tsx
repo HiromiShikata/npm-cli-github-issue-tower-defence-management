@@ -52,6 +52,7 @@ import {
   ISSUE_RENAME_OPERATION_PATH,
   isNetworkError,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
+  subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
 import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
 import { removeConsoleOpenedItemMediaPreview } from '../lib/consoleOpenedItemMediaPreview';
@@ -1372,6 +1373,12 @@ export const ConsoleItemDetailContainer = ({
         consoleActionStepsRun(
           [
             async () => {
+              let acceptedSendId: string | null = null;
+              const unsubscribe = subscribeConsoleActionAccepted((actionId) => {
+                if (actionId === commentActionId && acceptedSendId === null) {
+                  acceptedSendId = recordUnsentCommentSend(item.projectItemId, resolvedBody);
+                }
+              });
               try {
                 const comment = await operations.addComment(
                   item,
@@ -1382,11 +1389,15 @@ export const ConsoleItemDetailContainer = ({
                 );
                 if (unsentSendId !== null)
                   settleUnsentCommentSend(unsentSendId);
+                if (acceptedSendId !== null) settleUnsentCommentSend(acceptedSendId);
                 setPostedComments((previous) => [...previous, comment]);
               } catch (cause) {
                 if (unsentSendId !== null)
                   restoreUnsentCommentSend(unsentSendId);
+                if (acceptedSendId !== null) restoreUnsentCommentSend(acceptedSendId);
                 throw cause;
+              } finally {
+                unsubscribe();
               }
             },
             () =>
@@ -1399,6 +1410,7 @@ export const ConsoleItemDetailContainer = ({
               ),
           ],
           sentStepCount,
+          [commentActionId, closeActionId],
         ),
       offline: [
         withConsoleActionTiming(
@@ -1459,6 +1471,7 @@ export const ConsoleItemDetailContainer = ({
               ),
           ],
           sentStepCount,
+          [commentActionId, closeActionId],
         ),
       offline: [
         withConsoleActionTiming(
@@ -1626,6 +1639,7 @@ export const ConsoleItemDetailContainer = ({
           await consoleActionStepsRun(
             planned.map((step) => step.run),
             sentStepCount,
+            planned.map((step) => String(step.offline.requestBody.actionId)),
           );
         } catch (caught: unknown) {
           if (

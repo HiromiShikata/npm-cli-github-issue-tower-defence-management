@@ -16,6 +16,7 @@ import {
   ConsoleOperationRejectedError,
   ConsoleOperationTimeoutError,
   isNetworkError,
+  setConsoleActionPredecessor,
   setElapsedCommentFailureHandler,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
@@ -84,6 +85,7 @@ export type ConsoleOfflinePayload = {
   requestBody: Record<string, unknown>;
   id?: string;
   actionId?: string;
+  predecessorActionId?: string;
   storyWrite?: ConsoleStoryWrite | null;
   optimisticStory?: ConsoleStoryEntry;
 };
@@ -220,21 +222,35 @@ export const isHeldOfflineCommitFailure = (
 export const consoleActionStepsRun = async (
   steps: ReadonlyArray<() => Promise<void>>,
   sentStepCount = 0,
+  actionIds?: ReadonlyArray<string>,
 ): Promise<void> => {
-  for (
-    let stepIndex = sentStepCount;
-    stepIndex < steps.length;
-    stepIndex += 1
-  ) {
+  const completions: Promise<void>[] = [];
+  for (let stepIndex = sentStepCount; stepIndex < steps.length; stepIndex += 1) {
+    const actionId = actionIds?.[stepIndex];
+    let unsubscribe = () => {};
+    const accepted = new Promise<void>((resolve) => {
+      unsubscribe = subscribeConsoleActionAccepted((id) => {
+        if (id === actionId) resolve();
+      });
+    });
+    const completion = steps[stepIndex]().catch((cause: unknown) => {
+      throw stepIndex === 0 ? cause : new ConsoleActionPartiallySentError(stepIndex, cause);
+    });
+    completions.push(completion);
+    void completion.catch(() => {});
     try {
-      await steps[stepIndex]();
-    } catch (cause: unknown) {
-      if (stepIndex === 0) {
-        throw cause;
+      if (actionId !== undefined && stepIndex < steps.length - 1) {
+        await Promise.race([accepted, completion]);
+      } else {
+        await completion;
       }
-      throw new ConsoleActionPartiallySentError(stepIndex, cause);
+    } catch (cause) {
+      unsubscribe();
+      throw cause;
     }
+    unsubscribe();
   }
+  await Promise.all(completions);
 };
 
 const isSilentTransientAttachmentFailure = (cause: unknown): boolean =>
@@ -944,6 +960,11 @@ export const useConsoleActionQueue = (
         };
         return descriptor;
       });
+      for (let index = 1; index < persisted.length; index += 1) {
+        const previousId = persisted[index - 1].id;
+        setConsoleActionPredecessor(persisted[index].id, previousId);
+        persisted[index].predecessorActionId = previousId;
+      }
       const entryAction: ConsoleQueuedAction =
         persisted.length > 0
           ? { ...action, offline: persisted as ConsoleOfflinePayload[] }

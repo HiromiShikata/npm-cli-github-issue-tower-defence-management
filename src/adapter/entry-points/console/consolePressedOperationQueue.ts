@@ -36,6 +36,7 @@ type ConsolePressedOperation = {
   completedWrites: ConsoleCompletedWrite[];
   attemptedWrites: ConsoleAttemptedWrite[];
   failed?: boolean;
+  predecessorState?: 'completed' | 'failed';
 };
 
 type ConsoleOperationDispatch = (
@@ -149,6 +150,11 @@ const operationOf = (item: RateLimitQueuedWrite): ConsolePressedOperation => {
     completedWrites: operation.completedWrites,
     attemptedWrites: operation.attemptedWrites ?? [],
     failed: operation.failed === true,
+    predecessorState:
+      operation.predecessorState === 'completed' ||
+      operation.predecessorState === 'failed'
+        ? operation.predecessorState
+        : undefined,
   };
 };
 
@@ -157,8 +163,67 @@ export const createConsolePressedOperationQueue = (params: {
   now: () => Date;
   log: (line: string) => void;
   dispatch: ConsoleOperationDispatch;
+  outcomes?: RateLimitWriteQueue;
 }) => {
   const inFlight = new Set<string>();
+  const outcomes = new Map<string, 'completed' | 'failed'>();
+  const active = new Map<string, Promise<void>>();
+  const recordOutcome = (
+    entry: RateLimitQueuedWrite,
+    outcome: 'completed' | 'failed',
+  ): void => {
+    const actionId = operationOf(entry).body.actionId;
+    if (typeof actionId !== 'string') return;
+    if (params.outcomes !== undefined) {
+      const stored = params.outcomes
+        .list()
+        .find((item) => item.id === actionId);
+      const outcomeEntry: RateLimitQueuedWrite = {
+        id: actionId,
+        method: 'outcome',
+        tokenKey: '',
+        args: [outcome],
+        enqueuedAt: params.now().toISOString(),
+        rateLimitResetAt: null,
+        resendAttempts: 0,
+      };
+      if (stored === undefined) params.outcomes.append(outcomeEntry);
+      else params.outcomes.update(outcomeEntry);
+    }
+    outcomes.set(actionId, outcome);
+    for (const dependent of params.queue.list()) {
+      const operation = operationOf(dependent);
+      if (operation.body.predecessorActionId !== actionId) continue;
+      operation.predecessorState = outcome;
+      dependent.args[0] = operation;
+      params.queue.update(dependent);
+    }
+  };
+  const predecessorStateOf = (
+    operation: ConsolePressedOperation,
+  ): 'completed' | 'failed' | 'pending' => {
+    const predecessor = operation.body.predecessorActionId;
+    if (typeof predecessor !== 'string' || predecessor.length === 0)
+      return 'completed';
+    if (operation.predecessorState !== undefined)
+      return operation.predecessorState;
+    const outcome =
+      outcomes.get(predecessor) ??
+      params.outcomes?.list().find((item) => item.id === predecessor)?.args[0];
+    if (outcome === 'completed' || outcome === 'failed') return outcome;
+    const entry = params.queue
+      .list()
+      .find((item) => operationOf(item).body.actionId === predecessor);
+    if (entry === undefined) return 'pending';
+    return operationOf(entry).failed ||
+      entry.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS
+      ? 'failed'
+      : 'pending';
+  };
+  const failedResponse = (): ConsoleOperationResponse => ({
+    statusCode: 409,
+    body: { ok: false, error: 'Predecessor operation failed' },
+  });
   const accept = (
     requestPath: string,
     body: Record<string, unknown>,
@@ -179,18 +244,52 @@ export const createConsolePressedOperationQueue = (params: {
       rateLimitResetAt: null,
       resendAttempts: 0,
     };
+    const predecessor = body.predecessorActionId;
+    if (typeof predecessor === 'string') {
+      const outcome =
+        outcomes.get(predecessor) ??
+        params.outcomes?.list().find((item) => item.id === predecessor)
+          ?.args[0];
+      if (outcome === 'completed' || outcome === 'failed')
+        operation.predecessorState = outcome;
+    }
     params.queue.append(entry);
     inFlight.add(entry.id);
     return entry;
   };
   return {
     accept,
-    run: async (
+    status: (actionId: unknown): ConsoleOperationResponse | null => {
+      if (typeof actionId !== 'string') return null;
+      const entry = params.queue.list().find((item) => {
+        const operation = operationOf(item);
+        return (
+          operation.body.actionId === actionId &&
+          typeof operation.body.predecessorActionId === 'string'
+        );
+      });
+      if (entry === undefined) return null;
+      const operation = operationOf(entry);
+      const failed =
+        operation.failed === true || predecessorStateOf(operation) === 'failed';
+      return failed
+        ? {
+            statusCode: 200,
+            body: {
+              ok: true,
+              state: 'failed',
+              statusCode: 409,
+              error: 'Predecessor operation failed',
+            },
+          }
+        : { statusCode: 200, body: { ok: true, state: 'in_progress' } };
+    },
+    run: async function run(
       requestPath: string,
       body: Record<string, unknown>,
       accepted?: RateLimitQueuedWrite,
       dispatch: ConsoleOperationDispatch = params.dispatch,
-    ): Promise<ConsoleOperationResponse> => {
+    ): Promise<ConsoleOperationResponse> {
       if (
         accepted === undefined &&
         typeof body.actionId === 'string' &&
@@ -206,9 +305,51 @@ export const createConsolePressedOperationQueue = (params: {
       )
         return { statusCode: 200, body: { ok: true, queued: true } };
       const entry = accepted ?? accept(requestPath, body);
+      const storedEntry = params.queue
+        .list()
+        .find((item) => item.id === entry.id);
+      if (storedEntry !== undefined) entry.args = storedEntry.args;
       const operation = operationOf(entry);
+      const predecessorState = predecessorStateOf(operation);
+      if (predecessorState !== 'completed') {
+        if (predecessorState === 'failed') {
+          operation.failed = true;
+          entry.args[0] = operation;
+          params.queue.update(entry);
+          recordOutcome(entry, 'failed');
+          inFlight.delete(entry.id);
+          return failedResponse();
+        }
+        const predecessor = operation.body.predecessorActionId;
+        const predecessorTask =
+          typeof predecessor === 'string' ? active.get(predecessor) : undefined;
+        inFlight.delete(entry.id);
+        if (predecessorTask === undefined)
+          return { statusCode: 200, body: { ok: true, queued: true } };
+        const backgroundTask = predecessorTask
+          .catch(() => {})
+          .then(async () => {
+            const current = params.queue
+              .list()
+              .find((item) => item.id === entry.id);
+            if (current === undefined) return;
+            const result = await run(requestPath, body, current, dispatch);
+            await result.backgroundTask;
+            if (
+              result.statusCode >= 300 ||
+              (isRecord(result.body) && result.body.ok === false)
+            )
+              throw new Error('Predecessor operation failed');
+          });
+        return {
+          statusCode: 200,
+          body: { ok: true, state: 'in_progress', actionId: body.actionId },
+          backgroundTask,
+        };
+      }
       const finishFailure = (error: unknown): void => {
         if (!isGitHubRateLimitError(error)) {
+          recordOutcome(entry, 'failed');
           if (operation.attemptedWrites.length === 0)
             params.queue.remove(entry.id);
           else {
@@ -223,6 +364,20 @@ export const createConsolePressedOperationQueue = (params: {
         );
         params.queue.update(entry);
       };
+      let resolveActive: () => void = () => undefined;
+      const activeTask = new Promise<void>((resolve) => {
+        resolveActive = resolve;
+      });
+      if (typeof body.actionId === 'string')
+        active.set(body.actionId, activeTask);
+      const finishActive = (): void => {
+        if (
+          typeof body.actionId === 'string' &&
+          active.get(body.actionId) === activeTask
+        )
+          active.delete(body.actionId);
+        resolveActive();
+      };
       try {
         const response = await dispatchWithJournal(
           operation,
@@ -231,26 +386,43 @@ export const createConsolePressedOperationQueue = (params: {
           params.now,
         );
         if (response.backgroundTask === undefined) {
+          recordOutcome(
+            entry,
+            response.statusCode >= 300 ||
+              (isRecord(response.body) &&
+                (response.body.ok === false ||
+                  response.body.elapsedCommentFailed === true))
+              ? 'failed'
+              : 'completed',
+          );
           params.queue.remove(entry.id);
           inFlight.delete(entry.id);
+          finishActive();
           return response;
         }
-        return {
-          ...response,
-          backgroundTask: response.backgroundTask
-            .then(() => {
-              params.queue.remove(entry.id);
-            })
-            .catch(finishFailure)
-            .finally(() => {
-              inFlight.delete(entry.id);
-            }),
-        };
+        const backgroundTask = response.backgroundTask
+          .then(() => {
+            recordOutcome(
+              entry,
+              response.statusCode >= 300 ||
+                (isRecord(response.body) && response.body.ok === false)
+                ? 'failed'
+                : 'completed',
+            );
+            params.queue.remove(entry.id);
+          })
+          .catch(finishFailure)
+          .finally(() => {
+            inFlight.delete(entry.id);
+            finishActive();
+          });
+        return { ...response, backgroundTask };
       } catch (error) {
         try {
           finishFailure(error);
         } finally {
           inFlight.delete(entry.id);
+          finishActive();
         }
         return { statusCode: 200, body: { ok: true, queued: true } };
       }
@@ -262,7 +434,10 @@ export const createConsolePressedOperationQueue = (params: {
           params.queue
             .list()
             .filter(
-              (entry) => !inFlight.has(entry.id) && !operationOf(entry).failed,
+              (entry) =>
+                !inFlight.has(entry.id) &&
+                !operationOf(entry).failed &&
+                predecessorStateOf(operationOf(entry)) === 'completed',
             ),
       };
       await resendQueuedRateLimitWrites({
@@ -296,10 +471,12 @@ export const createConsolePressedOperationQueue = (params: {
                 'ok' in response.body &&
                 response.body.ok === false)
             ) {
+              recordOutcome(entry, 'failed');
               throw new Error(
                 `Pressed operation replay failed (HTTP ${response.statusCode})`,
               );
             }
+            recordOutcome(entry, 'completed');
           },
         }),
       });
@@ -403,10 +580,14 @@ export const createPressedOperationRuntime = (
   const pressedQueue = createConsolePressedOperationQueue({
     ...queueOptions,
     dispatch,
+    outcomes: createFileRateLimitWriteQueue(
+      join(directory, 'pressed-operation-outcomes.json'),
+    ),
   });
   return {
     resend: pressedQueue.resend,
     accept: pressedQueue.accept,
+    status: pressedQueue.status,
     run: (
       requestPath: string,
       body: Record<string, unknown>,

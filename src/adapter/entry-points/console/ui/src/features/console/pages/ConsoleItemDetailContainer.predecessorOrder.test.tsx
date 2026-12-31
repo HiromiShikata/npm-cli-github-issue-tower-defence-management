@@ -2,7 +2,6 @@ import 'fake-indexeddb/auto';
 import { act, fireEvent, render, waitFor } from '@testing-library/react';
 import type { ComponentProps } from 'react';
 import { ConsoleOfflineSubmitBar } from '../components/operations/ConsoleOfflineSubmitBar';
-import * as unsentCommentSendStorage from '../logic/unsentCommentSendStorage';
 import { whenPersistedWritesSettled } from '../hooks/consoleActionDelivery';
 import { useConsoleActionQueue } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
@@ -10,6 +9,7 @@ import { useConsoleOperations } from '../hooks/useConsoleOperations';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { ResourceCache } from '../lib/resourceCache';
 import type { ConsoleChangedFile, ConsoleComment, ConsoleRelatedPullRequest } from '../logic/types';
+import * as unsentCommentSendStorage from '../logic/unsentCommentSendStorage';
 import { consoleChangedFilesFixture, consoleListItemsFixture, consoleStatusOptionsFixture, consoleStoryColorsFixture } from '../testing/fixtures';
 import { ConsoleItemDetailContainer } from './ConsoleItemDetailContainer';
 
@@ -109,6 +109,21 @@ const DurableSubmitQueueHarness = ({
       pjcode="acme"
     />
   );
+};
+
+const Harness = () => {
+  const queue = useConsoleActionQueue({ projectCode: 'acme' });
+  const operations = useConsoleOperations('acme');
+  return <>
+    <ConsoleItemDetailContainer tab="todo-by-human" item={issueItem} caches={buildCaches()} operations={operations}
+      statusOptions={consoleStatusOptionsFixture} storyOptions={[]} agentOptions={[]} storyColors={consoleStoryColorsFixture}
+      storyName="TDPM Console port" overlayStatus={null} now={Date.parse('2026-06-19T12:00:00.000Z')} pjcode="acme"
+      onQueueAction={(input) => queue.enqueue({ message: 'test action', color: 'blue', commit: input.commit,
+        commitWithActionId: input.commitWithActionId, onUncommitted: input.onUncommitted, offline: input.offline, advance: () => {} })} />
+    <ConsoleOfflineSubmitBar isOnline={true} dataGeneratedAt={null} nextCheckAt={null} queued={[]}
+      failed={queue.consoleFailedSubmits.map((submit) => ({ id: submit.id, label: submit.apiPath === '/api/triage' ? 'Close' : 'Comment', reason: submit.failedReason ?? null }))}
+      flush={null} onRetry={() => {}} onRetryAll={() => {}} onDiscard={() => {}} />
+  </>;
 };
 
 describe('predecessor ordering', () => {
@@ -282,20 +297,6 @@ describe('predecessor ordering', () => {
       }
       return Promise.resolve(response({ ok: true }));
     }) as unknown as typeof fetch;
-    const Harness = () => {
-      const queue = useConsoleActionQueue({ projectCode: 'acme' });
-      const operations = useConsoleOperations('acme');
-      return <>
-        <ConsoleItemDetailContainer tab="todo-by-human" item={issueItem} caches={buildCaches()} operations={operations}
-          statusOptions={consoleStatusOptionsFixture} storyOptions={[]} agentOptions={[]} storyColors={consoleStoryColorsFixture}
-          storyName="TDPM Console port" overlayStatus={null} now={Date.parse('2026-06-19T12:00:00.000Z')} pjcode="acme"
-          onQueueAction={(input) => queue.enqueue({ message: 'test action', color: 'blue', commit: input.commit,
-            commitWithActionId: input.commitWithActionId, onUncommitted: input.onUncommitted, offline: input.offline, advance: () => {} })} />
-        <ConsoleOfflineSubmitBar isOnline={true} dataGeneratedAt={null} nextCheckAt={null} queued={[]}
-          failed={queue.consoleFailedSubmits.map((submit) => ({ id: submit.id, label: submit.apiPath === '/api/triage' ? 'Close' : 'Comment', reason: submit.failedReason ?? null }))}
-          flush={null} onRetry={() => {}} onRetryAll={() => {}} onDiscard={() => {}} />
-      </>;
-    };
     const view = render(<Harness />);
     try {
       fireEvent.change(view.getByPlaceholderText('Leave a comment…'), { target: { value: 'Keep this draft' } });
