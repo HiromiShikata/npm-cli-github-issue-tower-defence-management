@@ -42,7 +42,8 @@ describe('pressed operation outcome records', () => {
   it('expires outcomes after 30 days while retaining younger outcomes', async () => {
     const cases = [
       {
-        elapsed: 29 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000 + 59 * 60 * 1000,
+        elapsed:
+          29 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000 + 59 * 60 * 1000,
         present: true,
       },
       { elapsed: 30 * 24 * 60 * 60 * 1000 + 1, present: false },
