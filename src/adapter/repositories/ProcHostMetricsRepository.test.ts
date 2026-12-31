@@ -325,4 +325,26 @@ describe('ProcHostMetricsRepository', () => {
     fs.writeFileSync(cgroupPath, 'usage_usec 8\n');
     expect(repository.readWorkerCpuUserUsec()).toBeNull();
   });
+
+  it('reports a worker cgroup read error and returns null', () => {
+    const cgroupPath = path.join(procDirectory, 'cpu.stat');
+    fs.mkdirSync(cgroupPath);
+    const reportError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const repository = new ProcHostMetricsRepository(
+      procDirectory,
+      async () => {},
+      () => ({ blocks: 1, bfree: 1, bavail: 1 }),
+      '/',
+      path.join(procDirectory, 'runqueue.state'),
+      () => '202601.example',
+      cgroupPath,
+      () => 4,
+    );
+
+    expect(repository.readWorkerCpuUserUsec()).toBeNull();
+    expect(reportError).toHaveBeenCalled();
+    reportError.mockRestore();
+  });
 });

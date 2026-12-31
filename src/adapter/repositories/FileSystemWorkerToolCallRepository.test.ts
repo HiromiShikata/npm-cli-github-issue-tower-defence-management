@@ -7,8 +7,17 @@ import {
   utimesSync,
   writeFileSync,
 } from 'fs';
+import * as fsPromises from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
+
+jest.mock('fs/promises', () => {
+  const actual = jest.requireActual('fs/promises');
+  return {
+    ...actual,
+    unlink: jest.fn(actual.unlink),
+  };
+});
 
 import {
   FileSystemWorkerToolCallRepository,
@@ -399,6 +408,53 @@ describe('FileSystemWorkerToolCallRepository', () => {
           lockTimeoutMs: 1,
         }).countByHostname(nowMs),
       ).resolves.toEqual(new Map([['host', 1]]));
+    });
+  });
+
+  it('reports malformed tool result lines once per file read without counting them', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      const errors: string[] = [];
+      writeFileSync(
+        join(directory, 'worker.log'),
+        'aw phase log-opened run host\n' +
+          '{"tool_result":\n' +
+          '{"tool_result": invalid}\n',
+      );
+
+      await expect(
+        repository(directory, (message) =>
+          errors.push(message),
+        ).countByHostname(nowMs),
+      ).resolves.toEqual(new Map());
+      expect(errors).toHaveLength(1);
+      expect(errors[0]).toContain('worker.log');
+    });
+  });
+
+  it('reports a failure to remove temporary state once', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      const errors: string[] = [];
+      const originalUnlink =
+        jest.requireActual<typeof import('fs/promises')>('fs/promises').unlink;
+      jest.mocked(fsPromises.unlink).mockImplementation((filePath) => {
+        if (String(filePath).includes('.tmp')) {
+          const error = Object.assign(new Error('remove failed'), {
+            code: 'EIO',
+          });
+          return Promise.reject(error);
+        }
+        return originalUnlink(filePath);
+      });
+
+      await expect(
+        repository(directory, (message) =>
+          errors.push(message),
+        ).countByHostname(nowMs),
+      ).resolves.toEqual(new Map());
+      expect(errors.some((message) => message.includes('remove failed'))).toBe(
+        true,
+      );
+      jest.mocked(fsPromises.unlink).mockImplementation(originalUnlink);
     });
   });
 });

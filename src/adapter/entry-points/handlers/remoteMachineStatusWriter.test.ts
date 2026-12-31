@@ -1076,3 +1076,81 @@ describe('REMOTE_METRICS_COMMAND', () => {
     expect(sections[7].trim()).not.toBe('');
   });
 });
+
+describe('remote machine status read failures', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+    for (const temporaryPath of temporaryPaths.splice(0)) {
+      fs.rmSync(temporaryPath, { recursive: true, force: true });
+    }
+  });
+
+  it.each([
+    ['invalid JSON', '{not-json'],
+    [
+      'missing machines',
+      JSON.stringify({ capturedAt: '2026-11-25T00:00:00.000Z' }),
+    ],
+  ])(
+    'reports and preserves an existing status file when worker-hosts parsing fails and the file is %s',
+    async (_name, content) => {
+      const dashboardDataDir = makeTempDirectory();
+      const workerHostsPath = makeTempFile('hosts: [\n');
+      const outputPath = path.join(
+        dashboardDataDir,
+        'remote-machine-status.json',
+      );
+      fs.writeFileSync(outputPath, content);
+      const reportError = jest.fn<void, [string]>();
+
+      await writeRemoteMachineStatus({
+        dashboardDataDir,
+        workerHostsPath,
+        workerLogDirectory: makeTempDirectory(),
+        readFile: () => {
+          throw new Error('worker hosts unavailable');
+        },
+        reportError,
+      });
+
+      expect(reportError).toHaveBeenCalledWith(
+        expect.stringContaining(outputPath),
+      );
+      expect(fs.readFileSync(outputPath, 'utf8')).toBe(content);
+    },
+  );
+
+  it('reports and preserves an unreadable status file on the normal measurement path', async () => {
+    const dashboardDataDir = makeTempDirectory();
+    const workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n',
+    );
+    const outputPath = path.join(
+      dashboardDataDir,
+      'remote-machine-status.json',
+    );
+    const content = '{not-json';
+    fs.writeFileSync(outputPath, content);
+    const reportError = jest.fn<void, [string]>();
+
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
+      runRemoteCommand: jest.fn((invocation: { args: string[] }) =>
+        Promise.resolve(
+          invocation.args[invocation.args.length - 1] ===
+            REMOTE_SUBAGENT_FACTS_COMMAND
+            ? factsOutput
+            : metricsOutput,
+        ),
+      ),
+      reportError,
+    });
+
+    expect(reportError).toHaveBeenCalledWith(
+      expect.stringContaining(outputPath),
+    );
+    expect(fs.readFileSync(outputPath, 'utf8')).toBe(content);
+  });
+});

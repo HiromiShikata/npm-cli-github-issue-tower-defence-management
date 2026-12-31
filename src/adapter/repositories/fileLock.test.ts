@@ -1,6 +1,15 @@
 import { mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'fs';
 import { tmpdir } from 'os';
 import { join } from 'path';
+import * as fsPromises from 'fs/promises';
+
+jest.mock('fs/promises', () => {
+  const actual = jest.requireActual('fs/promises');
+  return {
+    ...actual,
+    utimes: jest.fn(actual.utimes),
+  };
+});
 
 import { withExclusiveFileLock } from './fileLock';
 
@@ -53,6 +62,28 @@ describe('withExclusiveFileLock', () => {
       await expect(
         withExclusiveFileLock(lockPath, async () => 'acquired', 1000, 400),
       ).resolves.toBe('acquired');
+    });
+  });
+
+  it('reports a non-missing lock refresh failure', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      const lockPath = join(directory, 'status.lock');
+      const error = Object.assign(new Error('refresh failed'), { code: 'EIO' });
+      jest.mocked(fsPromises.utimes).mockRejectedValue(error);
+      const reportError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => {});
+
+      await withExclusiveFileLock(
+        lockPath,
+        async () => {
+          await sleep(60);
+        },
+        1000,
+        40,
+      );
+
+      expect(reportError).toHaveBeenCalled();
     });
   });
 });

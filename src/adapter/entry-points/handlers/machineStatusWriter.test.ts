@@ -301,4 +301,28 @@ describe('writeMachineStatus', () => {
     });
     expect(fs.readdirSync(dir)).toEqual([]);
   });
+
+  it('reports a corrupt previous worker sample and leaves the worker measurement unavailable', async () => {
+    const { repository } = buildHostMetricsRepository(procDirectory);
+    const machineStatusPath = path.join(dir, 'machine-status.json');
+    fs.writeFileSync(machineStatusPath, '{not-json');
+    const reportError = jest.fn<void, [string]>();
+
+    await writeMachineStatus({
+      dashboardDataDir: dir,
+      allIssuesCacheDir: null,
+      hostMetricsRepository: repository,
+      workerLogDirectory,
+      reportError,
+      now: new Date('2026-06-26T12:00:00.000Z'),
+    });
+
+    expect(reportError).toHaveBeenCalledWith(
+      expect.stringContaining(machineStatusPath),
+    );
+    expect(readJson(machineStatusPath)).toMatchObject({
+      workerCpuPct: null,
+      workerCpuSample: null,
+    });
+  });
 });
