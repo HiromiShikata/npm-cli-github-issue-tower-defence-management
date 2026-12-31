@@ -175,7 +175,16 @@ const getRevokedConsoleAccessTokenSha256Value = (
       'revokedConsoleAccessTokenSha256 must be a list of lowercase SHA-256 hex digests.',
     );
   }
-  return value;
+  const digests: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      throw new Error(
+        'revokedConsoleAccessTokenSha256 must be a list of lowercase SHA-256 hex digests.',
+      );
+    }
+    digests.push(entry);
+  }
+  return digests;
 };
 
 const getPreviousConsoleAccessTokensValue = (
