@@ -244,6 +244,7 @@ test('manages rejected operations through the dialog online and offline', async 
     dialogTab ?? '',
   );
 
+  await context.setOffline(false);
   await page.reload();
   await expect(page.getByTestId('rejected-operation-count')).toHaveCount(0);
   await expect(
