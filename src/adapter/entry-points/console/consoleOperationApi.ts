@@ -4880,24 +4880,20 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
     >();
     for (const [entryIndex, entry] of runningEntries.entries()) {
       const result =
-        entry.kind === 'sort' &&
-        runningEntries.length > 1 &&
-        !runningEntries.some((groupEntry) => groupEntry.kind === 'add')
-          ? { stories }
-          : entry.kind === 'add' &&
-              runningEntries.length === 1 &&
-              isNonEmptyString(entry.body.storyName) &&
-              (entry.body.color === undefined || isStoryColor(entry.body.color))
-            ? {
-                stories: toProvisionalFieldOptions(
-                  buildStoryListWithNew(
-                    stories,
-                    entry.body.storyName,
-                    entry.body.color ?? 'RED',
-                  ),
+        entry.kind === 'add' &&
+        runningEntries.length === 1 &&
+        isNonEmptyString(entry.body.storyName) &&
+        (entry.body.color === undefined || isStoryColor(entry.body.color))
+          ? {
+              stories: toProvisionalFieldOptions(
+                buildStoryListWithNew(
+                  stories,
+                  entry.body.storyName,
+                  entry.body.color ?? 'RED',
                 ),
-              }
-            : await applyStoryChange(entry, stories);
+              ),
+            }
+          : await applyStoryChange(entry, stories);
       if (result.error === undefined) {
         stories = result.stories;
         if (entry.kind === 'add') {

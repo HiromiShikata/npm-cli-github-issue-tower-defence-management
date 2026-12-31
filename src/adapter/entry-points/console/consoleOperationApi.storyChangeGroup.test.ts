@@ -490,7 +490,6 @@ describe('story option change groups', () => {
     );
     expect(writes).toBe(2);
     expect(repository.updateStoryList.mock.calls[1]?.[1]).toEqual([
-      { id: 'option-b', name: 'Story B', color: 'GRAY', description: '' },
       { id: 'option-a', name: 'Story A', color: 'BLUE', description: '' },
       {
         id: 'option-c',
@@ -499,6 +498,7 @@ describe('story option change groups', () => {
         description: 'Updated description',
       },
       { id: 'option-d', name: 'Story D', color: 'PINK', description: '' },
+      { id: 'option-b', name: 'Story B', color: 'GRAY', description: '' },
     ]);
   });
 

@@ -2337,11 +2337,6 @@ const handleOperationApi = async (
         );
         if (validationFailure !== null) return validationFailure;
       }
-      const operationPromise =
-        requestPath.includes('story') ||
-        requestPath === '/api/sortstoriesbycolor'
-          ? executeOperation()
-          : null;
       const acceptedId = actionIdOfRequestBody(body);
       const reserved =
         acceptedId !== null && reserveConsoleOperation(context, acceptedId);
@@ -2379,6 +2374,11 @@ const handleOperationApi = async (
           acceptedAt: new Date(Date.now()).toISOString(),
         });
       }
+      const operationPromise =
+        requestPath.includes('story') ||
+        requestPath === '/api/sortstoriesbycolor'
+          ? executeOperation()
+          : null;
       const operation = (operationPromise ?? executeOperation())
         .then(async (result) => {
           if (result === null) return;
