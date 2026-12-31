@@ -132,6 +132,24 @@ describe('consoleDoneStore', () => {
   });
 
   describe('resetDoneProjectItemIdsAcrossTabs', () => {
+    it('does not atomically rewrite done files that are already empty', () => {
+      resetDoneProjectItemIdsAcrossTabs(baseDir, 'acme');
+      const fileStats = new Map(
+        CONSOLE_DONE_TAB_NAMES.map((tab) => {
+          const filePath = doneFilePathForTab(baseDir, 'acme', tab);
+          return [filePath, fs.statSync(filePath)];
+        }),
+      );
+
+      resetDoneProjectItemIdsAcrossTabs(baseDir, 'acme');
+
+      for (const tab of CONSOLE_DONE_TAB_NAMES) {
+        const filePath = doneFilePathForTab(baseDir, 'acme', tab);
+        expect(readDoneProjectItemIds(baseDir, 'acme', tab)).toEqual([]);
+        expect(fs.statSync(filePath).ino).toBe(fileStats.get(filePath)?.ino);
+      }
+    });
+
     it('clears the done file of every tab including in-tmux-by-human', () => {
       expect(CONSOLE_DONE_TAB_NAMES).toContain('in-tmux-by-human');
       for (const tab of CONSOLE_DONE_TAB_NAMES) {

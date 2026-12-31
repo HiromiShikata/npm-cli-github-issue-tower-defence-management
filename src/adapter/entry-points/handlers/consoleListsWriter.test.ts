@@ -207,6 +207,122 @@ describe('writeConsoleLists', () => {
     expect(fs.existsSync(`${tabFile('prs')}.tmp`)).toBe(false);
   });
 
+  it('uses a hard link for each existing list backup and removes it after success', () => {
+    writeConsoleLists({
+      consoleDataOutputDir: outDir,
+      pjcode: 'demo',
+      assigneeLogin: ASSIGNEE,
+      project,
+      issues: [],
+      generatedAt: '2026-06-14T07:22:33Z',
+    });
+    const originalLink = fs.linkSync;
+    const linkedInodes: Array<[number, number]> = [];
+    const link = jest.spyOn(fs, 'linkSync').mockImplementation((src, dest) => {
+      originalLink(src, dest);
+      linkedInodes.push([fs.statSync(src).ino, fs.statSync(dest).ino]);
+    });
+
+    writeConsoleLists({
+      consoleDataOutputDir: outDir,
+      pjcode: 'demo',
+      assigneeLogin: ASSIGNEE,
+      project,
+      issues: [],
+      generatedAt: '2026-06-14T07:22:34Z',
+    });
+
+    expect(link).toHaveBeenCalled();
+    expect(linkedInodes.length).toBeGreaterThan(0);
+    expect(
+      linkedInodes.every(
+        ([sourceInode, backupInode]) => sourceInode === backupInode,
+      ),
+    ).toBe(true);
+    for (const tab of [
+      'workflow-blocker',
+      'prs',
+      'failed-preparation',
+      'todo-by-human',
+    ]) {
+      expect(fs.existsSync(`${tabFile(tab)}.bak.${process.pid}`)).toBe(false);
+    }
+    link.mockRestore();
+  });
+
+  it('falls back to copying a list backup when hard links are unavailable', () => {
+    writeConsoleLists({
+      consoleDataOutputDir: outDir,
+      pjcode: 'demo',
+      assigneeLogin: ASSIGNEE,
+      project,
+      issues: [],
+      generatedAt: '2026-06-14T07:22:33Z',
+    });
+    const originalCopy = fs.copyFileSync;
+    const copiedContents: Array<[string, string]> = [];
+    const copy = jest.spyOn(fs, 'copyFileSync');
+    const link = jest.spyOn(fs, 'linkSync').mockImplementation(() => {
+      throw Object.assign(new Error('cross-device link'), { code: 'EXDEV' });
+    });
+    copy.mockImplementation((src, dest, mode) => {
+      originalCopy(src, dest, mode);
+      copiedContents.push([
+        fs.readFileSync(src, 'utf8'),
+        fs.readFileSync(dest, 'utf8'),
+      ]);
+    });
+
+    expect(() =>
+      writeConsoleLists({
+        consoleDataOutputDir: outDir,
+        pjcode: 'demo',
+        assigneeLogin: ASSIGNEE,
+        project,
+        issues: [],
+        generatedAt: '2026-06-14T07:22:34Z',
+      }),
+    ).not.toThrow();
+
+    expect(link).toHaveBeenCalled();
+    expect(copy).toHaveBeenCalled();
+    expect(copiedContents.length).toBeGreaterThan(0);
+    expect(copiedContents.every(([source, backup]) => source === backup)).toBe(
+      true,
+    );
+    link.mockRestore();
+    copy.mockRestore();
+  });
+
+  it('replaces a stale backup left at the process-specific path', () => {
+    writeConsoleLists({
+      consoleDataOutputDir: outDir,
+      pjcode: 'demo',
+      assigneeLogin: ASSIGNEE,
+      project,
+      issues: [],
+      generatedAt: '2026-06-14T07:22:33Z',
+    });
+    const backupPath = `${tabFile('prs')}.bak.${process.pid}`;
+    fs.writeFileSync(backupPath, 'stale backup');
+    const link = jest.spyOn(fs, 'linkSync');
+
+    expect(() =>
+      writeConsoleLists({
+        consoleDataOutputDir: outDir,
+        pjcode: 'demo',
+        assigneeLogin: ASSIGNEE,
+        project,
+        issues: [],
+        generatedAt: '2026-06-14T07:22:34Z',
+      }),
+    ).not.toThrow();
+
+    expect(link).toHaveBeenCalled();
+    expect(fs.existsSync(backupPath)).toBe(false);
+    link.mockRestore();
+  });
+
   it('does not overwrite a .tmp file left by a concurrent process', () => {
     const concurrentTmpPath = `${tabFile('prs')}.tmp`;
     const sentinelContent = '{"sentinel": true}';
