@@ -109,6 +109,30 @@ const errorMessageOf = (body: unknown): string => {
   return body.error;
 };
 
+type UploadPlaceholderResult = {
+  status: string;
+  markdown: string;
+};
+
+const uploadPlaceholderResultsOf = (
+  body: unknown,
+): [UploadPlaceholderResult] => {
+  if (
+    !isRecord(body) ||
+    !Array.isArray(body.results) ||
+    body.results.length !== 1
+  )
+    throw new Error('upload placeholder was not returned');
+  const [result] = body.results;
+  if (
+    !isRecord(result) ||
+    typeof result.status !== 'string' ||
+    typeof result.markdown !== 'string'
+  )
+    throw new Error('upload placeholder was not returned');
+  return [{ status: result.status, markdown: result.markdown }];
+};
+
 describe('consoleOperationApi', () => {
   let baseDir: string;
   let issueRepository: ReturnType<
@@ -7478,13 +7502,7 @@ describe('consoleOperationApi', () => {
           url: 'https://github.com/o/r/issues/1',
           files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
         });
-        const results = (upload.body as { results?: unknown }).results;
-        if (!Array.isArray(results) || results.length !== 1)
-          throw new Error('upload placeholder was not returned');
-        const placeholder = results[0] as {
-          status: string;
-          markdown: string;
-        };
+        const [placeholder] = uploadPlaceholderResultsOf(upload.body);
         if (placeholder.status !== 'uploaded')
           throw new Error('upload result has no placeholder status');
         const response = await handleTriage(nextContext, {
@@ -7546,13 +7564,7 @@ describe('consoleOperationApi', () => {
           url: prUrl,
           files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
         });
-        const results = (upload.body as { results?: unknown }).results;
-        if (!Array.isArray(results) || results.length !== 1)
-          throw new Error('upload placeholder was not returned');
-        const placeholder = results[0] as {
-          status: string;
-          markdown: string;
-        };
+        const [placeholder] = uploadPlaceholderResultsOf(upload.body);
         if (placeholder.status !== 'uploaded')
           throw new Error('upload result has no placeholder status');
         const response = await handleReview(nextContext, {
@@ -7584,6 +7596,162 @@ describe('consoleOperationApi', () => {
         fs.rmSync(directory, { recursive: true, force: true });
       }
     });
+
+    it.each(['close', 'unnecessary', 'request_changes'] as const)(
+      'replaces the pending image in the %s review comment without reposting it',
+      async (action) => {
+        const directory = fs.mkdtempSync(
+          path.join(os.tmpdir(), `console-review-${action}-replacement-`),
+        );
+        let resolveUpload!: (results: IssueAttachmentUploadResult[]) => void;
+        const uploadAttachment = jest.fn(
+          () =>
+            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+              resolveUpload = resolve;
+            }),
+        );
+        const attachmentOutbox = new ConsoleAttachmentOutbox({
+          directory,
+          inlineUploadWaitMs: 0,
+        });
+        const prUrl = 'https://github.com/o/r/pull/1';
+        const issueUrl = 'https://github.com/o/r/issues/1';
+        const projectItemId = `PVTI_review_${action}`;
+        const elapsedAction = formatConsoleElapsedTimeLine({
+          openedToActionMs: 192_000,
+          action,
+        });
+        try {
+          const nextContext: ConsoleOperationContext = {
+            ...context,
+            attachmentOutbox,
+            issueAttachmentRepository: { uploadAttachment },
+          };
+          issueRepository.getAllIssues.mockResolvedValue({
+            issues: [
+              projectItemFor(
+                projectItemId,
+                action === 'request_changes' ? prUrl : issueUrl,
+                action === 'request_changes',
+              ),
+            ],
+            project,
+            cacheUsed: false,
+          });
+          issueRepository.findRelatedOpenPRs.mockResolvedValue([
+            {
+              url: prUrl,
+              branchName: null,
+              createdAt: new Date(0),
+              isDraft: false,
+              isConflicted: false,
+              mergeable: 'MERGEABLE',
+              isPassedAllCiJob: true,
+              isCiStateSuccess: true,
+              isBranchOutOfDate: false,
+              isResolvedAllReviewComments: true,
+              missingRequiredCheckNames: [],
+              reviewDecision: null,
+              ciStatusAvailability: 'AVAILABLE',
+            },
+          ]);
+          issueRepository.getIssueByUrl.mockResolvedValue({
+            ...issue,
+            org: 'o',
+            repo: 'r',
+            number: 1,
+            url: issueUrl,
+            labels: [],
+          });
+          issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue({
+            ...issue,
+            org: 'o',
+            repo: 'r',
+            number: 1,
+            url: issueUrl,
+            labels: [],
+          });
+          const upload = await handleAttachmentUpload(nextContext, {
+            pjcode: 'acme',
+            url: prUrl,
+            files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
+          });
+          const [placeholder] = uploadPlaceholderResultsOf(upload.body);
+          if (placeholder.status !== 'uploaded')
+            throw new Error('upload result has no placeholder status');
+          const response = await handleReview(nextContext, {
+            pjcode: 'acme',
+            action,
+            actionId: `review-${action}-replacement`,
+            prUrl,
+            issueUrl: action === 'request_changes' ? undefined : issueUrl,
+            projectItemId,
+            commentBody: `Before\n${placeholder.markdown}\nAfter`,
+            elapsedAction: action,
+            openedToActionMs: 192_000,
+          });
+
+          expect(response.body).toMatchObject({ ok: true });
+          expect(issueRepository.updateStatus).toHaveBeenCalled();
+          if (action === 'request_changes') {
+            expect(
+              issueRepository.requestChangesWithInlineComment,
+            ).toHaveBeenCalledWith(
+              prUrl,
+              null,
+              expect.stringContaining(placeholder.markdown),
+              null,
+            );
+          } else {
+            expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+              prUrl,
+              expect.stringContaining(placeholder.markdown),
+            );
+          }
+
+          issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+            {
+              id: 1,
+              author: 'test-user',
+              body: `Edited before\n${placeholder.markdown}\nEdited after\n${elapsedAction}`,
+              createdAt: new Date(0),
+            },
+          ]);
+          resolveUpload([
+            {
+              fileName: 'image.png',
+              status: 'uploaded',
+              markdown:
+                '![image.png](https://github.com/user-attachments/image)',
+            },
+          ]);
+          const executeWrite = jest.fn(
+            async (writePath: string, body: Record<string, unknown>) =>
+              writePath === '/api/comment'
+                ? handleIssueCommentBodyUpdate(nextContext, body)
+                : { statusCode: 200, body: { ok: true } },
+          );
+          await attachmentOutbox.processDue({
+            uploadAttachment,
+            executeWrite,
+          });
+
+          expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(
+            action === 'request_changes' ? 0 : 1,
+          );
+          expect(
+            issueRepository.requestChangesWithInlineComment,
+          ).toHaveBeenCalledTimes(action === 'request_changes' ? 1 : 0);
+          expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+            { org: 'o', repo: 'r', commentId: 1 },
+            `Edited before\n![image.png](https://github.com/user-attachments/image)\nEdited after\n${elapsedAction}`,
+          );
+        } finally {
+          resolveUpload([]);
+          fs.rmSync(directory, { recursive: true, force: true });
+        }
+      },
+    );
   });
 
   describe('handleCreateIssue', () => {

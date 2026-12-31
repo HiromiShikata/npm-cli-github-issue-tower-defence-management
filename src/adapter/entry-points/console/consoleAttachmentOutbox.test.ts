@@ -340,7 +340,20 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('stops after the original comment was deleted instead of creating another comment', async () => {
+  test.each([
+    {
+      name: 'the original comment was deleted',
+      error: 'comment not found',
+      expectedWriteCount: 1,
+    },
+    {
+      name: 'the issue was not found',
+      error: 'issue not found',
+      expectedWriteCount: 2,
+    },
+  ])(
+    'handles a 404 only when $name',
+    async ({ error, expectedWriteCount }) => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -353,7 +366,7 @@ describe('console attachment outbox', () => {
       );
       const write = executeWrite().mockResolvedValue({
         statusCode: 404,
-        body: { ok: false, error: 'comment not found' },
+        body: { ok: false, error },
       });
 
       await outbox.processDue({
@@ -365,11 +378,12 @@ describe('console attachment outbox', () => {
         executeWrite: write,
       });
 
-      expect(write).toHaveBeenCalledTimes(1);
+      expect(write).toHaveBeenCalledTimes(expectedWriteCount);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-  });
+    },
+  );
 
   test('keeps a legacy persisted write and delivers it after the outbox restarts', async () => {
     const directory = await mkdtemp(
