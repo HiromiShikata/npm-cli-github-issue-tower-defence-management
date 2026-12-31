@@ -29,7 +29,13 @@ const seedLocalDatabase = async (page: Page) => {
         request.onsuccess = () => {
           const database = request.result;
           const transaction = database.transaction(
-            ['projects', 'projectItems', 'pendingOperations', 'stories'],
+            [
+              'projects',
+              'projectItems',
+              'projectItemDetails',
+              'pendingOperations',
+              'stories',
+            ],
             'readwrite',
           );
           const pendingOperations =
@@ -46,6 +52,19 @@ const seedLocalDatabase = async (page: Page) => {
             pjcode: seededProjectCode,
             name: 'Fictional Project',
             githubProjectUrl: 'https://github.com/example/fictitious',
+          });
+          transaction.objectStore('projectItemDetails').put({
+            projectItemId: 'fictional-issue',
+            title: 'Fictional issue',
+            body: '**Fictional issue body**',
+            updatedAt: '2026-12-25T00:00:00.000Z',
+            url: 'https://github.com/example/fictitious/issues/43',
+            labels: ['fictional-issue-label'],
+            state: 'open',
+            stateReason: null,
+            crossReferences: [],
+            pullRequest: null,
+            relatedPullRequests: [],
           });
           transaction.objectStore('stories').put({
             pjcode: seededProjectCode,
@@ -260,6 +279,7 @@ test('resends from the dialog on an item detail page', async ({ page }) => {
   await expect(
     dialog.getByRole('heading', { name: 'Rejected operations (4)' }),
   ).toBeVisible();
+  await expect(page.locator('body')).toContainText('Fictional issue body');
   await dialog
     .getByRole('button', { name: 'Resend', exact: true })
     .first()
@@ -269,6 +289,30 @@ test('resends from the dialog on an item detail page', async ({ page }) => {
   ).toBeVisible();
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
+  await expect(page.getByText('Loading project item detail')).toHaveCount(0);
+  await expect(page.locator('body')).toContainText('Fictional issue body');
+});
+
+test('discards from the dialog on an item detail page', async ({ page }) => {
+  await seedLocalDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}/items/fictional-issue`);
+  await page.getByRole('button', { name: /Rejected operations.*4/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('heading', { name: 'Rejected operations (4)' }),
+  ).toBeVisible();
+  await expect(page.locator('body')).toContainText('Fictional issue body');
+  await dialog
+    .getByRole('button', { name: 'Discard', exact: true })
+    .first()
+    .click();
+  await expect(
+    dialog.getByRole('heading', { name: 'Rejected operations (3)' }),
+  ).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
+  await expect(page.getByText('Loading project item detail')).toHaveCount(0);
+  await expect(page.locator('body')).toContainText('Fictional issue body');
 });
 
 test('shows an alert when the operation is already gone from the device', async ({
@@ -321,4 +365,44 @@ test('shows an alert when the operation is already gone from the device', async 
   await expect(
     dialog.getByRole('heading', { name: 'Rejected operations (0)' }),
   ).toBeVisible();
+});
+
+test('shows an alert when the device store cannot be opened for the dialog', async ({
+  page,
+}) => {
+  await seedLocalDatabase(page);
+  await page.goto(projectPath);
+  await expect(page.getByTestId('rejected-operation-count')).toContainText('4');
+  await page.evaluate(() => {
+    Object.defineProperty(indexedDB, 'open', {
+      configurable: true,
+      value: () => {
+        throw new Error('open refused');
+      },
+    });
+  });
+  await page.getByRole('button', { name: /Rejected operations.*4/ }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(
+    'Could not read the rejected operations.',
+  );
+});
+
+test('shows an alert when the rejected operations cannot be read from the device', async ({
+  page,
+}) => {
+  await seedLocalDatabase(page);
+  await page.goto(projectPath);
+  await expect(page.getByTestId('rejected-operation-count')).toContainText('4');
+  await page.evaluate(() => {
+    Object.defineProperty(IDBObjectStore.prototype, 'getAll', {
+      configurable: true,
+      value: () => {
+        throw new Error('read refused');
+      },
+    });
+  });
+  await page.getByRole('button', { name: /Rejected operations.*4/ }).click();
+  await expect(page.getByRole('dialog').getByRole('alert')).toHaveText(
+    'Could not read the rejected operations.',
+  );
 });

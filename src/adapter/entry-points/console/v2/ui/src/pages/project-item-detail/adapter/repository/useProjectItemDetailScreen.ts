@@ -207,10 +207,14 @@ export const useProjectItemDetailScreen = (
   useEffect(
     () =>
       screenSnapshotSaveSubscribe((saved) => {
-        if (mountedRef.current && saved.snapshot.screenUrl === screenUrl())
+        if (
+          mountedRef.current &&
+          saved.snapshot.screenUrl === screenUrl() &&
+          saved.itemDetail?.projectItemId === projectItemId
+        )
           setScreen(saved);
       }),
-    [],
+    [projectItemId],
   );
 
   useEffect(() => {
