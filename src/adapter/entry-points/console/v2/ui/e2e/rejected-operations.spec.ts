@@ -187,7 +187,9 @@ test('manages rejected operations through the dialog online and offline', async 
   await expect(dialog).toContainText('#42 Fictional issue');
   await expect(dialog).toContainText('Status');
   await expect(dialog).toContainText('Reason for rejected-resend-online');
-  await expect(dialog).toContainText('2026');
+  await expect(
+    dialog.locator(`time[datetime="${operationFailureTime}"]`),
+  ).toHaveCount(4);
   await expect(
     dialog.getByRole('button', { name: 'Resend', exact: true }),
   ).toHaveCount(4);
@@ -200,7 +202,9 @@ test('manages rejected operations through the dialog online and offline', async 
     .getByRole('button', { name: 'Resend', exact: true })
     .first()
     .click();
-  await expect(dialog).toContainText('Queued');
+  await expect(
+    dialog.getByRole('heading', { name: 'Rejected operations (3)' }),
+  ).toBeVisible();
   await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
   expect(await latestMeasurement(page)).toBeLessThan(50);
 
@@ -216,40 +220,33 @@ test('manages rejected operations through the dialog online and offline', async 
     .getByRole('button', { name: 'Resend', exact: true })
     .first()
     .click();
-  await expect(dialog).toContainText('Queued');
+  await expect(
+    dialog.getByRole('heading', { name: 'Rejected operations (1)' }),
+  ).toBeVisible();
   await expect(page.getByTestId('rejected-operation-count')).toContainText('1');
   expect(await latestMeasurement(page)).toBeLessThan(50);
   await dialog
     .getByRole('button', { name: 'Discard', exact: true })
     .first()
     .click();
-  await expect(page.getByTestId('rejected-operation-count')).not.toContainText(
-    '1',
-  );
-  await expect(
-    page.getByRole('button', { name: /Rejected operations.*0/ }),
-  ).toHaveCount(0);
+  await expect(page.getByTestId('rejected-operation-count')).toHaveCount(0);
   expect(await latestMeasurement(page)).toBeLessThan(50);
 
   const dialogUrl = page.url();
   const dialogTab = await page
     .locator('nav[aria-label="Console tabs"]')
     .innerText();
-  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await dialog
+    .getByRole('button', { name: 'Close rejected operations', exact: true })
+    .click();
   await expect(page).toHaveURL(dialogUrl);
   await expect(page.locator('nav[aria-label="Console tabs"]')).toHaveText(
     dialogTab,
   );
 
   await page.reload();
-  await expect(page.getByTestId('rejected-operation-count')).not.toContainText(
-    '1',
-  );
-  await page.getByTestId('rejected-operation-count').click();
+  await expect(page.getByTestId('rejected-operation-count')).toHaveCount(0);
   await expect(
-    page.getByRole('heading', { name: 'Rejected operations (0)' }),
-  ).toBeVisible();
-  await expect(
-    page.getByRole('dialog').getByText('#42 Fictional issue', { exact: false }),
+    page.getByRole('button', { name: /Rejected operations/ }),
   ).toHaveCount(0);
 });

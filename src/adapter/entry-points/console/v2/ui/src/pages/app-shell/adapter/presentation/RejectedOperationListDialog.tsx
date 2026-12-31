@@ -62,7 +62,10 @@ export const RejectedOperationListDialog = ({
               {entry.reason ?? 'No reason provided'}
             </p>
             <div className="mt-4 flex items-end justify-between gap-3">
-              <time className="text-xs text-[#8b949e]">
+              <time
+                className="text-xs text-[#8b949e]"
+                dateTime={entry.failedAt?.toISOString()}
+              >
                 {relativeFailureTime(entry.failedAt, now)}
               </time>
               <div className="flex gap-2">
