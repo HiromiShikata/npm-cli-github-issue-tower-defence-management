@@ -189,8 +189,8 @@ import {
 } from './consoleStatusChangeApi';
 import { createConsoleStatusChangeWiring } from './consoleStatusChangeWiring';
 import {
-  startConsoleStatusLabelSync,
   startConsoleStatusLabelSyncForProjects,
+  startConsoleStatusLabelSyncBatch,
 } from './consoleStatusLabelSync';
 import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
@@ -3978,10 +3978,11 @@ const startConsoleListItemUpdateSyncForWebServer = (
             new FileSystemConsoleTabsRepository(consoleDataOutputDir, pjcode),
         ),
   );
-  return startConsoleStatusLabelSync({
+  return startConsoleStatusLabelSyncBatch({
     intervalMs: CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS,
     listTargets: async () => useCase.listRepositoryNamesWithOwner(),
-    runForTarget: useCase.syncRepository,
+    runForTargets: (targets, settle) =>
+      useCase.syncRepositories([...targets], settle),
     onError: (target, error) => {
       console.error(
         `Console issue update sync failed${target === '' ? '' : ` for repository ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
