@@ -2099,7 +2099,7 @@ describe('HandleScheduledEventUseCase', () => {
           consoleWarnSpy.mockRestore();
         });
 
-        it('skips the existing open issue when its Story field is already set (case 10, no regression)', async () => {
+        it('rewrites the Story value of a judged issue set to another Story', async () => {
           mockIssueRepository.getAllIssues.mockResolvedValue({
             issues: [],
             project: storyProject,
@@ -2128,7 +2128,7 @@ describe('HandleScheduledEventUseCase', () => {
 
           expect(
             mockIssueRepository.updateStoryByProjectItemId,
-          ).not.toHaveBeenCalled();
+          ).toHaveBeenCalledWith(expect.anything(), 'item-77', 'story-1');
           const storyIssueCalls =
             mockIssueRepository.createNewIssue.mock.calls.filter(
               (call) => Array.isArray(call[5]) && call[5].includes('story'),
@@ -2226,6 +2226,7 @@ describe('HandleScheduledEventUseCase', () => {
             ],
           );
           const existingIssueWithNoProjectItem = mock<Issue>();
+          existingIssueWithNoProjectItem.url = existingIssueUrl;
           existingIssueWithNoProjectItem.itemId = '';
           existingIssueWithNoProjectItem.storyOptionId = null;
           mockIssueRepository.getIssueByUrl.mockResolvedValue(
@@ -2938,7 +2939,12 @@ describe('HandleScheduledEventUseCase', () => {
         it('adds a judged open issue to the project before writing its Story value when it is not on the board', async () => {
           const world: StoryIssueWorld = {
             remoteIssues: [
-              buildStoryIssue({ number: 77, storyOptionId: null, story: null }),
+              buildStoryIssue({
+                number: 77,
+                itemId: null as unknown as string,
+                storyOptionId: null,
+                story: null,
+              }),
             ],
             projectCache: [],
           };
@@ -3010,7 +3016,11 @@ describe('HandleScheduledEventUseCase', () => {
 
           expect(
             mockIssueRepository.updateStoryByProjectItemId,
-          ).not.toHaveBeenCalled();
+          ).not.toHaveBeenCalledWith(
+            expect.anything(),
+            'item-77',
+            expect.anything(),
+          );
           expect(createdIssueTitles).toEqual([storyOneName]);
         });
 
