@@ -156,6 +156,11 @@ describe('pressed operation outcome records', () => {
     const after = outcomes.list();
     expect(after).toEqual(expect.arrayContaining(before));
     expect(after).toHaveLength(before.length + 1);
-    expect(createFilePressedOperationOutcomeStore({ filePath: path, now: () => now }).list()).toEqual(after);
+    expect(
+      createFilePressedOperationOutcomeStore({
+        filePath: path,
+        now: () => now,
+      }).list(),
+    ).toEqual(after);
   });
 });
