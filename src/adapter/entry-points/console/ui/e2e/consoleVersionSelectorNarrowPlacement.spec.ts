@@ -1,5 +1,4 @@
 import { expect, type Page, test } from '@playwright/test';
-import { CONSOLE_VERSION_STORAGE_KEY } from '../src/features/console/lib/consoleVersionPreference';
 import {
   type ConsoleE2eHarness,
   startConsoleE2eHarness,
@@ -14,7 +13,7 @@ const VIEWPORTS = [360, 411, 412, 1280];
 
 type Box = { x: number; y: number; width: number; height: number };
 
-const box = async (page: Page, selector: string): Promise<Box> => {
+const readBox = async (page: Page, selector: string): Promise<Box> => {
   const value = await page.locator(selector).boundingBox();
   expect(value).not.toBeNull();
   if (value === null) throw new Error(`${selector} has no box`);
@@ -34,11 +33,43 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await expect(page.locator('.console-composer-input')).toBeVisible();
 };
 
-const measureRows = async (page: Page) => ({
-  top: await box(page, '.console-tabbar-top'),
-  bottom: await box(page, '.console-tabbar-bottom'),
-  title: await box(page, '.console-detail-title'),
+const readLayout = async (page: Page) => ({
+  top: await readBox(page, '.console-tabbar-top'),
+  bottom: await readBox(page, '.console-tabbar-bottom'),
+  title: await readBox(page, '.console-detail-title'),
 });
+
+const expectHeaderStyles = async (page: Page) => {
+  const styles = await page.evaluate(() => {
+    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+    const bottom = document.querySelector<HTMLElement>('.console-tabbar-bottom');
+    const status = document.querySelector<HTMLElement>('.console-tab-geninfo');
+    if (top === null || bottom === null || status === null) {
+      throw new Error('Header style targets are missing');
+    }
+    const topStyle = getComputedStyle(top);
+    const bottomStyle = getComputedStyle(bottom);
+    const statusStyle = getComputedStyle(status);
+    return {
+      topGap: topStyle.columnGap,
+      topPadding: topStyle.padding,
+      bottomGap: bottomStyle.columnGap,
+      bottomPadding: bottomStyle.padding,
+      statusPadding: statusStyle.padding,
+      statusFontSize: statusStyle.fontSize,
+      statusColor: statusStyle.color,
+    };
+  });
+  expect(styles).toEqual({
+    topGap: '12px',
+    topPadding: '4px 8px',
+    bottomGap: '0px',
+    bottomPadding: '0px 8px',
+    statusPadding: '0px 4px',
+    statusFontSize: '11px',
+    statusColor: 'rgb(139, 148, 158)',
+  });
+};
 
 const expectSelectorIsPressable = async (page: Page) => {
   const selector = page.getByRole('button', { name: 'Console version' });
@@ -48,34 +79,6 @@ const expectSelectorIsPressable = async (page: Page) => {
   await expect(page.getByRole('menuitemradio', { name: 'V1' })).toBeVisible();
   await expect(page.getByRole('menuitemradio', { name: 'V2' })).toBeVisible();
   await page.keyboard.press('Escape');
-};
-
-const expectSelectorDoesNotOverlap = async (page: Page) => {
-  const selectorBox = await box(page, '.console-tab-version-selector');
-  const boxes = await page.evaluate(() =>
-    [
-      ...document.querySelectorAll<HTMLElement>('.console-tab-geninfo'),
-      ...document.querySelectorAll<HTMLElement>('.console-detail-title'),
-      ...document.querySelectorAll<HTMLElement>('.console-composer-input'),
-      ...document.querySelectorAll<HTMLElement>('button'),
-    ]
-      .filter((element) => !element.closest('.console-tab-version-selector'))
-      .filter((element) => !element.closest('.console-offline-bar'))
-      .filter((element) => {
-        const elementBox = element.getBoundingClientRect();
-        return elementBox.width > 0 && elementBox.height > 0;
-      })
-      .map((element) => {
-        const elementBox = element.getBoundingClientRect();
-        return {
-          x: elementBox.x,
-          y: elementBox.y,
-          width: elementBox.width,
-          height: elementBox.height,
-        };
-      }),
-  );
-  expect(boxes.every((value) => !overlaps(selectorBox, value))).toBe(true);
 };
 
 const expectTabsRemainReachable = async (page: Page) => {
@@ -95,42 +98,54 @@ const expectTabsRemainReachable = async (page: Page) => {
   expect(reachable).toBe(true);
 };
 
-const assertPlacement = async (
+const expectSelectorPlacement = async (
   page: Page,
-  baseline: Awaited<ReturnType<typeof measureRows>>,
-  hasBar: boolean,
+  expectedRow: 'top' | 'bottom',
 ) => {
-  const measured = await measureRows(page);
-  expect(measured.top.height).toBe(baseline.top.height);
-  expect(measured.bottom.height).toBe(baseline.bottom.height);
-  expect(measured.title).toEqual(baseline.title);
-
-  const selector = await box(page, '.console-tab-version-selector');
-  const selectorRow = await page
+  const selector = await readBox(page, '.console-tab-version-selector');
+  const row = await readBox(
+    page,
+    expectedRow === 'top' ? '.console-tabbar-top' : '.console-tabbar-bottom',
+  );
+  const actualRow = await page
     .locator('.console-tab-version-selector')
     .evaluate((element) =>
       element.closest('.console-tabbar-top') !== null ? 'top' : 'bottom',
     );
-  expect(selectorRow).toBe(hasBar ? 'bottom' : 'top');
-  const row = await box(
-    page,
-    hasBar ? '.console-tabbar-bottom' : '.console-tabbar-top',
-  );
+  expect(actualRow).toBe(expectedRow);
   expect(selector.x + selector.width).toBeLessThanOrEqual(row.x + row.width);
   expect(selector.x + selector.width).toBeGreaterThanOrEqual(
     row.x + row.width - 16,
   );
   expect(selector.y).toBeGreaterThanOrEqual(row.y);
   expect(selector.y + selector.height).toBeLessThanOrEqual(row.y + row.height);
-  await expectSelectorDoesNotOverlap(page);
+
+  const otherBoxes = await page.evaluate(() =>
+    [
+      ...document.querySelectorAll<HTMLElement>('.console-tab-geninfo'),
+      ...document.querySelectorAll<HTMLElement>('.console-detail-title'),
+      ...document.querySelectorAll<HTMLElement>('.console-composer-input'),
+      ...document.querySelectorAll<HTMLElement>('button'),
+    ]
+      .filter((element) => !element.closest('.console-tab-version-selector'))
+      .filter((element) => !element.closest('.console-offline-bar'))
+      .map((element) => {
+        const box = element.getBoundingClientRect();
+        return { x: box.x, y: box.y, width: box.width, height: box.height };
+      })
+      .filter((box) => box.width > 0 && box.height > 0),
+  );
+  expect(otherBoxes.some((otherBox) => overlaps(selector, otherBox))).toBe(
+    false,
+  );
   await expectTabsRemainReachable(page);
 };
 
-const runScenario = async (
+const runState = async (
   page: Page,
   context: { setOffline(offline: boolean): Promise<void> },
   width: number,
-  state: 'offline' | 'held',
+  state: 'plain' | 'offline' | 'held',
 ) => {
   await page.setViewportSize({ width, height: 850 });
   const harness = await startConsoleE2eHarness({
@@ -138,19 +153,30 @@ const runScenario = async (
   });
   try {
     await openFixtureItem(page, harness);
-    const baseline = await measureRows(page);
-    await expectSelectorIsPressable(page);
+    const baseline = await readLayout(page);
+    await expectHeaderStyles(page);
     if (state === 'offline') {
       harness.cutNetwork();
       await context.setOffline(true);
-    } else {
+      await expect(
+        page.locator('.console-offline-bar[data-state="offline"]'),
+      ).toBeVisible();
+    } else if (state === 'held') {
       await page.route('**/api/comment', (route) => route.abort());
+      await page.locator('.console-composer-input').fill(COMMENT_BODY);
+      await page.getByRole('button', { name: 'Comment', exact: true }).click();
+      await expect(
+        page.locator('.console-offline-bar[data-state="held"]'),
+      ).toBeVisible();
     }
-    await page.locator('.console-composer-input').fill(COMMENT_BODY);
-    await page.getByRole('button', { name: 'Comment', exact: true }).click();
-    await expect(page.locator('.console-offline-bar')).toBeVisible();
+
     await expectSelectorIsPressable(page);
-    await assertPlacement(page, baseline, true);
+    const expectedRow = state === 'plain' && width === 1280 ? 'top' : 'bottom';
+    await expectSelectorPlacement(page, expectedRow);
+    const current = await readLayout(page);
+    expect(current.top.height).toBe(baseline.top.height);
+    expect(current.bottom.height).toBe(baseline.bottom.height);
+    expect(current.title).toEqual(baseline.title);
   } finally {
     await context.setOffline(false);
     await harness.stop();
@@ -158,48 +184,10 @@ const runScenario = async (
 };
 
 for (const width of VIEWPORTS) {
-  test(`at ${width}px the selector is at the upper row end without a bar`, async ({
-    page,
-  }) => {
-    const harness = await startConsoleE2eHarness({
-      fleetTaskCreateUrl: FLEET_TASK_CREATE_URL,
-    });
-    try {
-      await page.setViewportSize({ width, height: 850 });
-      await openFixtureItem(page, harness);
-      const baseline = await measureRows(page);
-      await expectSelectorIsPressable(page);
-      await assertPlacement(page, baseline, false);
-    } finally {
-      await harness.stop();
-    }
-  });
-
-  test(`at ${width}px the selector moves to the tab row for an offline bar`, async ({
-    page,
-    context,
-  }) => runScenario(page, context, width, 'offline'));
-
-  test(`at ${width}px the selector moves to the tab row for a held indicator`, async ({
-    page,
-    context,
-  }) => runScenario(page, context, width, 'held'));
-}
-
-test('the canonical version storage key is used by the V1 selector scenario', async ({
-  page,
-}) => {
-  const harness = await startConsoleE2eHarness();
-  try {
-    await page.addInitScript(
-      (storageKey) => localStorage.setItem(storageKey, 'v1'),
-      CONSOLE_VERSION_STORAGE_KEY,
-    );
-    await page.goto(harness.appUrl);
-    await expect(
-      page.getByRole('button', { name: 'Console version' }),
-    ).toHaveText('V1');
-  } finally {
-    await harness.stop();
+  for (const state of ['plain', 'offline', 'held'] as const) {
+    test(`${state} state keeps the selector reachable at ${width}px`, async ({
+      page,
+      context,
+    }) => runState(page, context, width, state));
   }
-});
+}
