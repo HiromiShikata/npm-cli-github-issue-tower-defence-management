@@ -23,7 +23,8 @@ describe('projectSyncOnAppStart', () => {
     await projectSyncOnAppStart({
       localStore,
       serverGateway: gateway,
-      isOnline: true,
+      clock: { now: () => new Date('2026-12-26T00:00:00Z') },
+      isOnline: () => true,
     })('acme');
 
     expect(gateway.calls.submitOperation).toEqual([
@@ -37,6 +38,43 @@ describe('projectSyncOnAppStart', () => {
         }),
       ],
     ]);
+    await expect(
+      localStore.pendingOperationRepository.find('acme', 'limit-operation'),
+    ).resolves.toBeUndefined();
+  });
+
+  it('keeps the queued limit while offline and sends it on a later sync once online', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.pendingOperationRepository.save('acme', {
+      operationId: 'limit-operation',
+      kind: 'ProjectMaximumPreparingIssues',
+      projectItemId: null,
+      value: { maximumPreparingIssuesCount: 3 },
+      state: 'Queued',
+      attemptCount: 0,
+      rejectionReason: null,
+      createdAt: new Date('2026-12-25T00:00:00Z'),
+    });
+    const gateway = createInMemoryServerGateway({
+      submissions: [{ kind: 'applied' }],
+    });
+    let online = false;
+    const sync = projectSyncOnAppStart({
+      localStore,
+      serverGateway: gateway,
+      clock: { now: () => new Date('2026-12-26T00:00:00Z') },
+      isOnline: () => online,
+    });
+
+    await sync('acme');
+    expect(gateway.calls.submitOperation).toEqual([]);
+    await expect(
+      localStore.pendingOperationRepository.find('acme', 'limit-operation'),
+    ).resolves.toMatchObject({ state: 'Queued' });
+
+    online = true;
+    await sync('acme');
+    expect(gateway.calls.submitOperation).toHaveLength(1);
     await expect(
       localStore.pendingOperationRepository.find('acme', 'limit-operation'),
     ).resolves.toBeUndefined();

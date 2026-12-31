@@ -1,12 +1,15 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY,
   CONSOLE_COMMENT_FOLD_SETTINGS_STORAGE_KEY,
   DEFAULT_CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS,
   DEFAULT_CONSOLE_COMMENT_FOLD_SETTINGS,
   serializeConsoleAwaitingOwnerListVisibilitySettings,
   serializeConsoleCommentFoldSettings,
 } from '../../domain/ConsoleDeviceSettings';
+import {
+  awaitingOwnerListSettingsStorageKey,
+  readShowExecutiveSummaryAndActionButton,
+} from '../../pages/project-tab/items/adapter/repository/awaitingOwnerListSettings';
 import {
   readConsoleDeviceSettings,
   writeConsoleDeviceSettings,
@@ -20,7 +23,7 @@ describe('readConsoleDeviceSettings', () => {
         serializeConsoleCommentFoldSettings({ oldestCount: 4, latestCount: 7 }),
       ],
       [
-        CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY,
+        awaitingOwnerListSettingsStorageKey,
         serializeConsoleAwaitingOwnerListVisibilitySettings({
           showExecutiveSummaryAndActionButton: false,
         }),
@@ -79,12 +82,34 @@ describe('writeConsoleDeviceSettings', () => {
           serializeConsoleCommentFoldSettings(settings.commentFold),
         ],
         [
-          CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY,
+          awaitingOwnerListSettingsStorageKey,
           serializeConsoleAwaitingOwnerListVisibilitySettings(
             settings.awaitingOwnerListVisibility,
           ),
         ],
       ]),
     );
+  });
+});
+
+describe('Awaiting Owner list visibility written by the settings screen', () => {
+  it('is read by the Awaiting Owner list from the same storage key', () => {
+    const values = new Map<string, string>();
+    const storage: Storage = {
+      getItem: (key) => values.get(key) ?? null,
+      setItem: (key, value) => {
+        values.set(key, value);
+      },
+    } as Storage;
+
+    writeConsoleDeviceSettings(storage, {
+      commentFold: { oldestCount: 2, latestCount: 2 },
+      awaitingOwnerListVisibility: {
+        showExecutiveSummaryAndActionButton: false,
+      },
+    });
+
+    expect(values.has(awaitingOwnerListSettingsStorageKey)).toBe(true);
+    expect(readShowExecutiveSummaryAndActionButton(storage)).toBe(false);
   });
 });

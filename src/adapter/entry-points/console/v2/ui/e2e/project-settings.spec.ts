@@ -1,4 +1,5 @@
 import { expect, type Page, type Response, test } from '@playwright/test';
+import { awaitingOwnerListSettingsStorageKey } from '../src/pages/project-tab/items/adapter/repository/awaitingOwnerListSettings';
 
 const prepareStoredVersion = async (page: Page) => {
   await page.goto('/v2/icon.svg');
@@ -9,7 +10,7 @@ const prepareStoredVersion = async (page: Page) => {
       JSON.stringify({ oldestCount: 4, latestCount: 7 }),
     );
     localStorage.setItem(
-      'tdpm-console-v2-awaiting-owner-list-visibility-settings',
+      awaitingOwnerListSettingsStorageKey,
       JSON.stringify({ showExecutiveSummaryAndActionButton: false }),
     );
   });
@@ -256,9 +257,7 @@ test('opens, edits, saves, and closes max settings from a project screen', async
         commentFold: localStorage.getItem(
           'tdpm-console-v2-comment-fold-settings',
         ),
-        visibility: localStorage.getItem(
-          'tdpm-console-v2-awaiting-owner-list-visibility-settings',
-        ),
+        visibility: localStorage.getItem(awaitingOwnerListSettingsStorageKey),
       })),
     )
     .toEqual({

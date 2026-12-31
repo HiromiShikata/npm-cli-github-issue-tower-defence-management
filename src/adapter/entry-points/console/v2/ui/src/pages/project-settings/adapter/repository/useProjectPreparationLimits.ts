@@ -116,7 +116,8 @@ export const useProjectPreparationLimits = () => {
               baseUrl: window.location.origin,
               fetch: window.fetch.bind(window),
             }),
-            isOnline: navigator.onLine,
+            clock: { now: () => new Date() },
+            isOnline: () => navigator.onLine,
           });
           return Promise.all(
             [...new Set(changes.map((change) => change.pjcode))].map((pjcode) =>

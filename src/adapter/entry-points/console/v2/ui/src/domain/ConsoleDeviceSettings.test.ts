@@ -1,6 +1,5 @@
 import { describe, expect, it } from 'vitest';
 import {
-  CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY,
   CONSOLE_COMMENT_FOLD_SETTINGS_STORAGE_KEY,
   DEFAULT_CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS,
   DEFAULT_CONSOLE_COMMENT_FOLD_SETTINGS,
@@ -186,12 +185,9 @@ describe('ConsoleDeviceSettings serialization', () => {
     });
   });
 
-  it('uses storage keys distinct from V1 settings keys', () => {
+  it('uses a comment fold storage key distinct from V1 settings keys', () => {
     expect(CONSOLE_COMMENT_FOLD_SETTINGS_STORAGE_KEY).not.toBe(
       'tdpm-comment-fold-settings',
     );
-    expect(
-      CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY,
-    ).not.toBe('tdpm-awaiting-owner-list-visibility-settings');
   });
 });

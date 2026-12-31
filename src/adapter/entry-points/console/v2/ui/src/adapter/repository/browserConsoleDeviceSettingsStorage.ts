@@ -1,5 +1,4 @@
 import {
-  CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY,
   CONSOLE_COMMENT_FOLD_SETTINGS_STORAGE_KEY,
   type ConsoleAwaitingOwnerListVisibilitySettings,
   type ConsoleCommentFoldSettings,
@@ -8,6 +7,7 @@ import {
   serializeConsoleAwaitingOwnerListVisibilitySettings,
   serializeConsoleCommentFoldSettings,
 } from '../../domain/ConsoleDeviceSettings';
+import { awaitingOwnerListSettingsStorageKey } from '../../pages/project-tab/items/adapter/repository/awaitingOwnerListSettings';
 
 export type ConsoleDeviceSettings = {
   commentFold: ConsoleCommentFoldSettings;
@@ -22,9 +22,7 @@ export const readConsoleDeviceSettings = (
   );
   const awaitingOwnerListVisibility =
     parseConsoleAwaitingOwnerListVisibilitySettings(
-      storage.getItem(
-        CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY,
-      ),
+      storage.getItem(awaitingOwnerListSettingsStorageKey),
     );
 
   if (commentFold.isStoredValueUnreadable) {
@@ -49,7 +47,7 @@ export const writeConsoleDeviceSettings = (
     serializeConsoleCommentFoldSettings(settings.commentFold),
   );
   storage.setItem(
-    CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY,
+    awaitingOwnerListSettingsStorageKey,
     serializeConsoleAwaitingOwnerListVisibilitySettings(
       settings.awaitingOwnerListVisibility,
     ),

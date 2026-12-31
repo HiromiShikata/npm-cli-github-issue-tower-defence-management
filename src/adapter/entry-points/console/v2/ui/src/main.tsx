@@ -113,7 +113,8 @@ if (projectCodeMatch?.[1]) {
           baseUrl: window.location.origin,
           fetch: window.fetch.bind(window),
         }),
-        isOnline: navigator.onLine,
+        clock: { now: () => new Date() },
+        isOnline: () => navigator.onLine,
       });
       const run = () =>
         createWebLocksSyncLockManager(navigator.locks).runExclusively(
