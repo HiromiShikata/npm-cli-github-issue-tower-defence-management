@@ -14,8 +14,10 @@ import {
   ConsoleAttachmentPermanentFailureError,
   ConsoleAttachmentTransientFailureError,
   ConsoleOperationRejectedError,
+  ConsoleOperationTimeoutError,
   isNetworkError,
   setElapsedCommentFailureHandler,
+  subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
 import {
   pauseConsoleItemDetailPrefetch,
@@ -49,6 +51,7 @@ import {
   flushPersistedConsoleActions,
   hasPendingPersistedConsoleActions,
   hasPendingPersistedConsoleActionsAhead,
+  hedgeUnansweredDirectSends,
   holdPersistedConsoleActions,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
@@ -341,24 +344,52 @@ export const useConsoleActionQueue = (
     null,
   );
   const networkRetryFailuresRef = useRef(0);
-  const scheduleNetworkRetry = useCallback((): void => {
-    if (networkRetryTimerRef.current !== null) return;
-    const delayMs = networkRetryDelayMs(networkRetryFailuresRef.current);
-    networkRetryFailuresRef.current += 1;
-    networkRetryTimerRef.current = setTimeout(() => {
-      networkRetryTimerRef.current = null;
-      resumeConsoleItemDetailPrefetch();
-      replayRef.current();
-    }, delayMs);
-  }, []);
-  const reportNetworkFailure = useCallback((): void => {
-    void connectivity.reportNetworkFailure().then((reachable) => {
-      if (reachable) scheduleNetworkRetry();
-    });
-  }, [connectivity.reportNetworkFailure, scheduleNetworkRetry]);
+  const prefetchRetryFailuresRef = useRef(0);
+  const networkRetryKindRef = useRef<'action' | 'prefetch' | null>(null);
+  const scheduleNetworkRetry = useCallback(
+    (kind: 'action' | 'prefetch' = 'action'): void => {
+      if (networkRetryTimerRef.current !== null) {
+        if (kind === 'prefetch' || networkRetryKindRef.current === 'action')
+          return;
+        clearTimeout(networkRetryTimerRef.current);
+      }
+      const failures =
+        kind === 'action' ? networkRetryFailuresRef : prefetchRetryFailuresRef;
+      const delayMs =
+        kind === 'action' && failures.current === 0
+          ? 1000
+          : networkRetryDelayMs(
+              kind === 'action' ? failures.current - 1 : failures.current,
+            );
+      failures.current += 1;
+      networkRetryKindRef.current = kind;
+      networkRetryTimerRef.current = setTimeout(() => {
+        networkRetryTimerRef.current = null;
+        networkRetryKindRef.current = null;
+        resumeConsoleItemDetailPrefetch();
+        replayRef.current();
+      }, delayMs);
+    },
+    [],
+  );
+  const reportNetworkFailure = useCallback(
+    (kind: 'action' | 'prefetch' = 'action'): void => {
+      void connectivity.reportNetworkFailure().then((reachable) => {
+        if (reachable) scheduleNetworkRetry(kind);
+      });
+    },
+    [connectivity.reportNetworkFailure, scheduleNetworkRetry],
+  );
+  useEffect(
+    () =>
+      subscribeConsoleActionAccepted(() => {
+        networkRetryFailuresRef.current = 0;
+      }),
+    [],
+  );
   useEffect(() => {
     setItemDetailPrefetchNetworkFailureHandler(() => {
-      reportNetworkFailure();
+      reportNetworkFailure('prefetch');
     });
     return () => {
       setItemDetailPrefetchNetworkFailureHandler(null);
@@ -712,6 +743,12 @@ export const useConsoleActionQueue = (
           releasePersistedConsoleActions(
             offlinePayloads.map((payload) => String(payload.id)),
           );
+          if (cause instanceof ConsoleOperationTimeoutError) {
+            syncPersistedSubmits();
+            action.onUncommitted?.({ status: 'held_offline' });
+            setWriteState({ status: 'offline', attempt });
+            return;
+          }
           const isPartiallySent =
             cause instanceof ConsoleActionPartiallySentError;
           const sentStepCountAfterAttempt = isPartiallySent
@@ -1064,6 +1101,7 @@ export const useConsoleActionQueue = (
         }
         reconnectedAtRef.current = null;
         networkRetryFailuresRef.current = 0;
+        prefetchRetryFailuresRef.current = 0;
         const waiting = waitingForDrainRef.current.splice(0);
         for (const entry of waiting) {
           runCommitRef.current(
@@ -1189,23 +1227,33 @@ export const useConsoleActionQueue = (
       }
     };
     const onVisibilityChange = (): void => {
-      if (document.visibilityState === 'hidden') deliverPending();
+      if (document.visibilityState === 'hidden') {
+        deliverPending();
+      }
       if (document.visibilityState === 'visible') {
+        hedgeUnansweredDirectSends();
+        if (!connectivityRef.current.isOnline) {
+          void connectivityRef.current.reportNetworkFailure();
+          return;
+        }
         resetAutoRetryAttempts(
           autoRetryStateRef.current,
           rateLimitedSubmitIds(),
         );
+        replayRef.current();
         autoRetryRef.current('visible');
       }
     };
     const onWindowOnline = (): void => {
+      hedgeUnansweredDirectSends();
+      void flushClientDiagnostics();
       if (!connectivityRef.current.isOnline) {
         connectivityRef.current.checkNow();
+        return;
       }
       replayRef.current();
       resetAutoRetryAttempts(autoRetryStateRef.current, rateLimitedSubmitIds());
       autoRetryRef.current('online');
-      void flushClientDiagnostics();
     };
     window.addEventListener('online', onWindowOnline);
     window.addEventListener('pagehide', deliverPending);

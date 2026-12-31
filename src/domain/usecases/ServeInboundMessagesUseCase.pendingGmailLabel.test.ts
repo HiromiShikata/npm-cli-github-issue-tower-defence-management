@@ -125,6 +125,7 @@ const makeDeps = (addLabel: jest.Mock) => {
   const state = baseState();
   const logs: string[] = [];
   const processMessages = {
+    isProcessed: jest.fn().mockResolvedValue(false),
     execute: jest.fn(recordedOutcomes.execute),
   };
   const gmailApi = {

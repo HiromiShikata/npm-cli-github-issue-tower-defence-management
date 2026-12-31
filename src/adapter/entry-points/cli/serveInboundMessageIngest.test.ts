@@ -755,23 +755,30 @@ describe('serveInboundMessageIngest', () => {
 
   it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
     let gmailPulls = 0;
+    let resolveRecordIngestResultCalled: () => void = () => undefined;
+    const recordIngestResultCalled = new Promise<void>((resolve) => {
+      resolveRecordIngestResultCalled = resolve;
+    });
     const f = fakes(async (name) => {
       if (!name.endsWith('/gmail')) return [];
       gmailPulls += 1;
       if (gmailPulls === 1) return [notification('h1')];
+      await recordIngestResultCalled;
+      await nextTurn();
       throw Object.assign(new Error('invalid_grant: token revoked'), {
         code: 400,
       });
     });
-    f.recordIngestResult.mockRejectedValue(
-      Object.assign(new Error('Quota exceeded: rate limit exceeded'), {
+    f.recordIngestResult.mockImplementation(async () => {
+      resolveRecordIngestResultCalled();
+      throw Object.assign(new Error('Quota exceeded: rate limit exceeded'), {
         code: 403,
         response: {
           status: 403,
           data: { error: { errors: [{ reason: 'rateLimitExceeded' }] } },
         },
-      }),
-    );
+      });
+    });
 
     await expect(
       serveInboundMessageIngest(

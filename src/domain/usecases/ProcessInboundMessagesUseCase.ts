@@ -417,7 +417,6 @@ export type ProcessInboundMessagesInput = {
   ownDomains?: readonly string[];
   ownMailboxDomains?: readonly string[];
   counterpartyKeyRules?: InboundCounterpartyKeyRules;
-  pendingRetryMessageKeys?: ReadonlySet<string>;
   onBeforeProcessedMark?: (
     messageKey: string,
     outcomes: readonly InboundMessageOutcome[],
@@ -430,6 +429,7 @@ export type ProcessInboundMessagesInput = {
   onCandidateSearchStarted?: (messageKey: string) => void;
   onCandidateSearchEnded?: (messageKey: string) => void;
   onGithubWritten?: (messageKey: string) => void;
+  onAlreadyProcessed?: (messageKey: string) => void | Promise<void>;
 };
 
 const uniqueRecipientRecordOwnerTaskOf = (
@@ -644,8 +644,6 @@ export class ProcessInboundMessagesUseCase {
     >();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const threadAnswerMessageKeys = new Set<string>();
-    const pendingRetryMessageKeys =
-      input.pendingRetryMessageKeys ?? new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
     let recentInboundTaskSearchError: unknown = null;
     const state = this.dependencies.processedStateRepository;
@@ -813,11 +811,10 @@ export class ProcessInboundMessagesUseCase {
         const messageKey = inboundMessageKeyOf(message);
         if (seenMessageKeys.has(messageKey)) continue;
         seenMessageKeys.add(messageKey);
-        if (
-          !pendingRetryMessageKeys.has(messageKey) &&
-          (await state.isProcessed(messageKey))
-        )
+        if (await state.isProcessed(messageKey)) {
+          await input.onAlreadyProcessed?.(messageKey);
           continue;
+        }
         const workNeedGate = this.dependencies.workNeedGate;
         const isOwnerSideMessage =
           message.isSentByMailbox ||
@@ -1503,6 +1500,10 @@ export class ProcessInboundMessagesUseCase {
         .map(({ outcome }) => this.withGateAnswer(outcome)),
       triageUsages,
     };
+  }
+
+  isProcessed(messageKey: string): Promise<boolean> {
+    return this.dependencies.processedStateRepository.isProcessed(messageKey);
   }
 
   async execute(
@@ -2945,11 +2946,11 @@ export class ProcessInboundMessagesUseCase {
       project: InboundIngestProjectConfig;
       triageModel: string;
       criteriaText: string;
-      pendingRetryMessageKeys?: ReadonlySet<string>;
       onBeforeProcessedMark?: (
         messageKey: string,
         outcomes: readonly InboundMessageOutcome[],
       ) => void | Promise<void>;
+      onAlreadyProcessed?: (messageKey: string) => void | Promise<void>;
     },
     aiItems: InboundTriageBatchItem[],
     outcomes: InboundMessageOutcome[],
@@ -3059,16 +3060,15 @@ export class ProcessInboundMessagesUseCase {
       const unjudgedItems: InboundTriageBatchItem[] = [];
       for (const item of aiItems) {
         if (
-          unjudgedMessageIds.includes(item.message.messageId) &&
-          !threadAnswerMessageKeys.has(inboundMessageKeyOf(item.message)) &&
-          !(
-            input.pendingRetryMessageKeys?.has(
-              inboundMessageKeyOf(item.message),
-            ) ?? false
-          ) &&
-          !(await state.isProcessed(inboundMessageKeyOf(item.message)))
+          !unjudgedMessageIds.includes(item.message.messageId) ||
+          threadAnswerMessageKeys.has(inboundMessageKeyOf(item.message))
         )
-          unjudgedItems.push(item);
+          continue;
+        if (await state.isProcessed(inboundMessageKeyOf(item.message))) {
+          await input.onAlreadyProcessed?.(inboundMessageKeyOf(item.message));
+          continue;
+        }
+        unjudgedItems.push(item);
       }
       if (unjudgedItems.length === 0) {
         for (const item of aiItems) {

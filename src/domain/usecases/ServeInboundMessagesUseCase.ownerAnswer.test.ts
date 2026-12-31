@@ -126,6 +126,7 @@ const realProcessMessages = (args: {
     }),
   };
   return {
+    isProcessed: jest.fn().mockResolvedValue(false),
     execute: async (
       input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
     ) =>
@@ -154,7 +155,10 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
     }),
   };
   const deps = {
-    processMessages: { execute: jest.fn() },
+    processMessages: {
+      isProcessed: jest.fn().mockResolvedValue(false),
+      execute: jest.fn(),
+    },
     project: {
       projectCode: 'example',
       taskRepository: 'example/tasks',

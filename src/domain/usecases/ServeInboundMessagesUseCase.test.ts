@@ -142,6 +142,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
     async (unitCount) => {
       const project = projectIssueCycle();
       const processMessages = {
+        isProcessed: jest.fn().mockResolvedValue(false),
         beginCycle: jest.fn(() => project.snapshot.beginCycle()),
         endCycle: jest.fn(() => project.snapshot.endCycle()),
         execute: jest.fn(async () => {
@@ -171,6 +172,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
   it('keeps a repository write visible to a later unit and pre-reads only its target', async () => {
     const project = projectIssueCycle();
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       beginCycle: jest.fn(() => project.snapshot.beginCycle()),
       endCycle: jest.fn(() => project.snapshot.endCycle()),
       execute: jest.fn(async ({ messages }: { messages: InboundMessage[] }) => {
@@ -209,6 +211,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
   it('starts a fresh project read on the next pass and closes each pass', async () => {
     const project = projectIssueCycle();
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       beginCycle: jest.fn(() => project.snapshot.beginCycle()),
       endCycle: jest.fn(() => project.snapshot.endCycle()),
       execute: jest.fn(async () => {
@@ -233,6 +236,7 @@ describe('ServeInboundMessagesUseCase project read cycle', () => {
   it('closes a project cycle when a unit fails and the next pass starts fresh', async () => {
     const project = projectIssueCycle();
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       beginCycle: jest.fn(() => project.snapshot.beginCycle()),
       endCycle: jest.fn(() => project.snapshot.endCycle()),
       execute: jest
@@ -511,6 +515,7 @@ const dependencies = (overrides: Record<string, unknown> = {}) => {
   const labels: string[] = [];
   const logs: string[] = [];
   const processMessages = {
+    isProcessed: jest.fn().mockResolvedValue(false),
     execute: jest.fn().mockResolvedValue({
       outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
       triageUsages: [],
@@ -1298,6 +1303,7 @@ describe('ServeInboundMessagesUseCase history and concurrency', () => {
     const { deps, recordIngestResult } = dependencies({
       pendingIngestRecordRepository,
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [],
           triageUsages: [],
@@ -1873,6 +1879,7 @@ describe('ServeInboundMessagesUseCase', () => {
     const { deps, state } = dependencies({
       config: consumedCodeConfig(),
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest
           .fn()
           .mockRejectedValueOnce(new Error('triage runner down'))
@@ -1916,6 +1923,7 @@ describe('ServeInboundMessagesUseCase', () => {
     const { deps, state } = dependencies({
       config: consumedCodeConfig(),
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [{ messageKey: 'gmail:m1', outcome: 'rateLimited' }],
           triageUsages: [],
@@ -1950,6 +1958,7 @@ describe('ServeInboundMessagesUseCase', () => {
     const { deps, state } = dependencies({
       config: consumedCodeConfig(),
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [
             {
@@ -1991,6 +2000,7 @@ describe('ServeInboundMessagesUseCase', () => {
     const { deps, state, logs } = dependencies({
       config: consumedCodeConfig(),
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [{ messageKey: 'gmail:m1', outcome: 'rateLimited' }],
           triageUsages: [],
@@ -2047,6 +2057,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('processes a due hold in the same cycle after a rate limit on an earlier unit', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest
         .fn()
         .mockResolvedValueOnce({
@@ -2302,6 +2313,7 @@ describe('ServeInboundMessagesUseCase', () => {
       outputTokens: 1,
     });
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: async (
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
@@ -2346,6 +2358,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('acknowledges a history-listed Gmail message before the service start without triaging it', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
         triageUsages: [],
@@ -2373,6 +2386,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('triages a history-listed Gmail message before the service start when the persisted floor is earlier', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
         triageUsages: [],
@@ -2401,6 +2415,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('does not triage a history-listed Gmail message before the persisted floor', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
         triageUsages: [],
@@ -2950,6 +2965,7 @@ describe('ServeInboundMessagesUseCase', () => {
       outputTokens: 1,
     });
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: async (
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
@@ -3063,6 +3079,7 @@ describe('ServeInboundMessagesUseCase', () => {
   it('does not ack or advance cursor when processing is unjudged or failed', async () => {
     const { deps, acked, state } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [
             {
@@ -3232,6 +3249,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('does not refetch a persisted gone Gmail message when a held history window is listed again', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [{ messageKey: 'gmail:live', outcome: 'rateLimited' }],
         triageUsages: [],
@@ -3325,6 +3343,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('does not process again a message already processed by a sweep when its push arrives later', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [{ messageKey: 'gmail:m1', outcome: 'ignored' }],
         triageUsages: [],
@@ -3528,7 +3547,10 @@ describe('ServeInboundMessagesUseCase', () => {
       triageUsages: [],
     };
     const { deps, acked } = dependencies({
-      processMessages: { execute: jest.fn().mockResolvedValue(rateLimited) },
+      processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
+        execute: jest.fn().mockResolvedValue(rateLimited),
+      },
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
@@ -3561,6 +3583,7 @@ describe('ServeInboundMessagesUseCase', () => {
     const { deps, logs } = dependencies({
       dryRun: true,
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [{ messageKey: 'gmail:m1', outcome: 'rateLimited' }],
           triageUsages: [],
@@ -3587,7 +3610,10 @@ describe('ServeInboundMessagesUseCase', () => {
       triageUsages: [],
     };
     const { deps } = dependencies({
-      processMessages: { execute: jest.fn().mockResolvedValue(rateLimited) },
+      processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
+        execute: jest.fn().mockResolvedValue(rateLimited),
+      },
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
@@ -3619,6 +3645,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('names the serve state write when a task reservation cannot be saved', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn(async (input: { reserveNewTask: () => boolean }) => {
         input.reserveNewTask();
         return { outcomes: [], triageUsages: [] };
@@ -3642,7 +3669,10 @@ describe('ServeInboundMessagesUseCase', () => {
       triageUsages: [],
     };
     const { deps } = dependencies({
-      processMessages: { execute: jest.fn().mockResolvedValue(rateLimited) },
+      processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
+        execute: jest.fn().mockResolvedValue(rateLimited),
+      },
       gmailApi: {
         ...dependencies().deps.gmailApi,
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
@@ -3662,6 +3692,7 @@ describe('ServeInboundMessagesUseCase', () => {
   it('names the inbound message processing when the triage run throws', async () => {
     const { deps } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockRejectedValue(new Error('triage runner down')),
       },
     });
@@ -3698,6 +3729,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('names the Gmail label ensure with the message id when the label cannot be ensured', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [
           {
@@ -3727,6 +3759,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('retries Gmail result labeling after a labeling failure instead of treating the message as processed', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [
           {
@@ -3772,6 +3805,7 @@ describe('ServeInboundMessagesUseCase', () => {
   it('names the failing message and a redacted reason when triage fails', async () => {
     const { deps } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [
             {
@@ -3802,6 +3836,7 @@ describe('ServeInboundMessagesUseCase', () => {
   it('keeps processing while the new-task cap is full and applies the outcomes that create no task', async () => {
     const addLabel = jest.fn(async () => undefined);
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [
           { messageKey: 'gmail:m1', outcome: 'recordedToDigest' },
@@ -3852,6 +3887,7 @@ describe('ServeInboundMessagesUseCase', () => {
       events.push(`label ${messageId}`);
     });
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn(
         async (input: {
           onBatchOutcomes?: (batch: {
@@ -3904,6 +3940,7 @@ describe('ServeInboundMessagesUseCase', () => {
   it('keeps the labels of applied batches when a later batch fails', async () => {
     const addLabel = jest.fn(async () => undefined);
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn(
         async (input: {
           onBatchOutcomes?: (batch: {
@@ -3954,6 +3991,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('does not retry or record a finished message after a later unit throws', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest
         .fn()
         .mockResolvedValueOnce({
@@ -4046,6 +4084,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('does not retry or record a finished message after its batch callback throws', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn(
         async (input: {
           messages: InboundMessage[];
@@ -4138,6 +4177,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('does not re-queue a recorded message when an outcome write fails after the batch is persisted', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn(
         async ({
           messages,
@@ -4253,6 +4293,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('does not re-queue or record again a message whose log write fails after the batch is persisted', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn(
         async ({
           messages,
@@ -4357,6 +4398,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('does not judge again a pending message that the excepted cycle finished when its outcome state write fails', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [
           {
@@ -4427,6 +4469,7 @@ describe('ServeInboundMessagesUseCase', () => {
 
   it('keeps processing later chat deliveries after a new-task rate limit in an earlier one', async () => {
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest
         .fn()
         .mockResolvedValueOnce({
@@ -4480,6 +4523,7 @@ describe('ServeInboundMessagesUseCase', () => {
       outputTokens: 1,
     }));
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: async (
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
@@ -4554,6 +4598,7 @@ describe('ServeInboundMessagesUseCase', () => {
   it('records live task creation time and prunes entries older than ten minutes', async () => {
     const { deps, state } = dependencies({
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest
           .fn()
           .mockImplementation(
@@ -4588,6 +4633,7 @@ describe('ServeInboundMessagesUseCase', () => {
   it('decides task reservation from the state passed to the update callback', async () => {
     let reserved = false;
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn(async (input: { reserveNewTask: () => boolean }) => {
         reserved = input.reserveNewTask();
         return { outcomes: [], triageUsages: [] };
@@ -4635,6 +4681,7 @@ describe('ServeInboundMessagesUseCase', () => {
         title: 'new',
       });
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: async (
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
@@ -4716,6 +4763,7 @@ describe('ServeInboundMessagesUseCase', () => {
         title: 'new',
       });
     const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: async (
         input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
       ) =>
@@ -4827,6 +4875,7 @@ describe('ServeInboundMessagesUseCase', () => {
         getMessage: jest.fn().mockResolvedValue(gmailResource()),
       },
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [
             {
@@ -5134,7 +5183,10 @@ describe('ServeInboundMessagesUseCase', () => {
           },
         );
         const { deps, acked } = dependencies({
-          processMessages: { execute },
+          processMessages: {
+            isProcessed: jest.fn().mockResolvedValue(false),
+            execute,
+          },
           gmailApi: {
             ...dependencies().deps.gmailApi,
             getMessage: jest.fn(async (messageId: string) =>
@@ -5832,6 +5884,7 @@ describe('ServeInboundMessagesUseCase', () => {
       });
       const { deps, acked, state, logs } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: processMessagesExecute,
         },
         gmailApi: {
@@ -5866,6 +5919,7 @@ describe('ServeInboundMessagesUseCase', () => {
     const { deps, logs } = dependencies({
       dryRun: true,
       processMessages: {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: jest.fn().mockResolvedValue({
           outcomes: [{ messageKey: 'gmail:m1', outcome: 'unjudged' }],
           triageUsages: [],
@@ -5886,6 +5940,7 @@ describe('ServeInboundMessagesUseCase', () => {
   });
   describe('search rate limit', () => {
     const rateLimitedOutcome = (resetAtEpochSeconds: number | null) => ({
+      isProcessed: jest.fn().mockResolvedValue(false),
       execute: jest.fn().mockResolvedValue({
         outcomes: [
           {
@@ -5932,6 +5987,7 @@ describe('ServeInboundMessagesUseCase', () => {
     it('keeps retrying plain triage failures without a give-up stall issue', async () => {
       const { deps, acked, logs } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockResolvedValue({
             outcomes: [
               { messageKey: 'gmail:m1', outcome: 'failed', reason: 'boom' },
@@ -6066,6 +6122,7 @@ describe('ServeInboundMessagesUseCase', () => {
     it('never gives up on repeated plain comment failures', async () => {
       const { deps, acked } = dependencies({
         processMessages: {
+          isProcessed: jest.fn().mockResolvedValue(false),
           execute: jest.fn().mockResolvedValue({
             outcomes: [
               {
@@ -6097,5 +6154,435 @@ describe('ServeInboundMessagesUseCase', () => {
         }),
       );
     });
+  });
+});
+
+describe('ServeInboundMessagesUseCase messages skipped as already processed', () => {
+  type ProcessInput = Parameters<ProcessInboundMessagesUseCase['execute']>[0];
+
+  it('does not put a skipped already-processed message into pending retries, and the next cycle does not record it again', async () => {
+    const processedKeys = new Set(['gmail:m1']);
+    let failSecondMessage = true;
+    const processMessages = {
+      isProcessed: jest.fn(async (messageKey: string) =>
+        processedKeys.has(messageKey),
+      ),
+      execute: jest.fn(async (input: ProcessInput) => {
+        const outcomes: InboundMessageOutcome[] = [];
+        for (const message of input.messages) {
+          const messageKey = `gmail:${message.messageId}`;
+          if (processedKeys.has(messageKey)) {
+            await input.onAlreadyProcessed?.(messageKey);
+            continue;
+          }
+          if (message.messageId === 'm2' && failSecondMessage)
+            throw new Error('unit failed');
+          processedKeys.add(messageKey);
+          outcomes.push({
+            messageKey,
+            outcome: 'recordedToDigest',
+            issueUrl: 'https://example.invalid/tasks/1',
+          });
+        }
+        return { outcomes, triageUsages: [] };
+      }),
+    };
+    const { deps, state, recordIngestResult } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1', 'm2'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [],
+            otherMessageIds: [],
+          }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(
+      useCase.handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('unit failed');
+
+    expect(state.state.gmailPendingRetries).not.toContainEqual(
+      expect.objectContaining({ messageId: 'm1' }),
+    );
+    expect(state.state.gmailPendingRetries).toContainEqual(
+      expect.objectContaining({ messageId: 'm2' }),
+    );
+
+    failSecondMessage = false;
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    const recordedMessageIds = recordIngestResult.mock.calls.flatMap(
+      ([record]: [PendingRecord]) =>
+        record.outcomes.map((outcome: InboundMessageOutcome) =>
+          outcome.messageKey.slice('gmail:'.length),
+        ),
+    );
+    expect(recordedMessageIds).toEqual(['m2']);
+    expect(state.state.gmailPendingRetries ?? []).toEqual([]);
+  });
+
+  it('removes an existing pending-retry entry for a message skipped as already processed', async () => {
+    const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
+      execute: jest.fn(async (input: ProcessInput) => {
+        await input.onAlreadyProcessed?.('gmail:m1');
+        if (input.messages.some((message) => message.messageId === 'm2'))
+          throw new Error('unit failed');
+        return { outcomes: [], triageUsages: [] };
+      }),
+    };
+    const { deps, state } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    const existingRetry = {
+      messageId: 'm1',
+      firstFailedAtIso: '2026-12-12T00:00:00Z',
+    };
+    state.state.gmailPendingRetries = [existingRetry];
+
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+        delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+      ]),
+    ).rejects.toThrow('unit failed');
+
+    expect(state.state.gmailPendingRetries).not.toContainEqual(existingRetry);
+    expect(state.state.gmailPendingRetries).toContainEqual(
+      expect.objectContaining({ messageId: 'm2' }),
+    );
+  });
+});
+
+describe('ServeInboundMessagesUseCase durable ingest records', () => {
+  type ProcessInput = Parameters<ProcessInboundMessagesUseCase['execute']>[0];
+
+  const outcome: InboundMessageOutcome = {
+    messageKey: 'gmail:m1',
+    outcome: 'recordedToDigest',
+    issueUrl: 'https://example.invalid/tasks/1',
+  };
+
+  const setup = (processMessages: { execute: jest.Mock }) => {
+    const { deps, state, recordIngestResult } = dependencies({
+      processMessages,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest
+          .fn()
+          .mockResolvedValueOnce({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: ['m1'],
+            otherMessageIds: [],
+          })
+          .mockResolvedValue({
+            kind: 'ok',
+            historyId: 'h1',
+            messageIds: [],
+            otherMessageIds: [],
+          }),
+        getMessage: jest
+          .fn()
+          .mockResolvedValue(
+            gmailResource({ id: 'm1', threadId: 'thread-m1' }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+    return {
+      deps,
+      state,
+      recordIngestResult,
+      delivery: delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    };
+  };
+
+  it('persists outcomes from a marked message after processing rejects before reporting them', async () => {
+    const processedKeys = new Set<string>();
+    const githubWrites: string[] = [];
+    const processMessages = {
+      isProcessed: jest.fn(async (messageKey: string) =>
+        processedKeys.has(messageKey),
+      ),
+      execute: jest.fn(async (input: ProcessInput) => {
+        if (processedKeys.has('gmail:m1')) {
+          await input.onAlreadyProcessed?.('gmail:m1');
+          return { outcomes: [], triageUsages: [] };
+        }
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        githubWrites.push('m1');
+        processedKeys.add('gmail:m1');
+        throw new Error('processing stopped after mark');
+      }),
+    };
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(useCase.handleGmailDeliveries([delivery])).rejects.toThrow(
+      'processing stopped after mark',
+    );
+    await useCase.handleGmailDeliveries([delivery]);
+
+    expect(githubWrites).toEqual(['m1']);
+    expect(recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(recordIngestResult).toHaveBeenCalledWith(
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+  });
+
+  it('persists outcomes from a marked message after a new use case instance starts', async () => {
+    const processedKeys = new Set<string>();
+    const githubWrites: string[] = [];
+    const processMessages = {
+      isProcessed: jest.fn(async (messageKey: string) =>
+        processedKeys.has(messageKey),
+      ),
+      execute: jest.fn(async (input: ProcessInput) => {
+        if (processedKeys.has('gmail:m1')) {
+          await input.onAlreadyProcessed?.('gmail:m1');
+          return { outcomes: [], triageUsages: [] };
+        }
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        githubWrites.push('m1');
+        processedKeys.add('gmail:m1');
+        throw new Error('processing stopped after mark');
+      }),
+    };
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([delivery]),
+    ).rejects.toThrow('processing stopped after mark');
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery,
+    ]);
+
+    expect(githubWrites).toEqual(['m1']);
+    expect(recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(recordIngestResult).toHaveBeenCalledWith(
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+  });
+
+  it('does not persist an owed record when processing rejects before marking the message', async () => {
+    let attempts = 0;
+    const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
+      execute: jest.fn(async (input: ProcessInput) => {
+        attempts += 1;
+        if (attempts > 1) return { outcomes: [], triageUsages: [] };
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        throw new Error('processing stopped before mark');
+      }),
+    };
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+
+    await expect(
+      new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([delivery]),
+    ).rejects.toThrow('processing stopped before mark');
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery,
+    ]);
+
+    expect(recordIngestResult).not.toHaveBeenCalled();
+  });
+
+  it('persists a successful message record only once across two cycles', async () => {
+    const processedKeys = new Set<string>();
+    const processMessages = {
+      isProcessed: jest.fn(async (messageKey: string) =>
+        processedKeys.has(messageKey),
+      ),
+      execute: jest.fn(async (input: ProcessInput) => {
+        if (processedKeys.has('gmail:m1')) {
+          await input.onAlreadyProcessed?.('gmail:m1');
+          return { outcomes: [], triageUsages: [] };
+        }
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        processedKeys.add('gmail:m1');
+        return { outcomes: [outcome], triageUsages: [] };
+      }),
+    };
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await useCase.handleGmailDeliveries([delivery]);
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery,
+    ]);
+
+    const recordedArguments: unknown[] = recordIngestResult.mock.calls.flat();
+    expect(recordIngestResult).toHaveBeenCalledTimes(1);
+    expect(recordIngestResult).toHaveBeenCalledWith(
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+    expect(recordedArguments[0]).not.toHaveProperty('mayAlreadyBeRecorded');
+  });
+
+  it('does not retry a persisted record when removing its marked retry rejects', async () => {
+    const processedKeys = new Set<string>();
+    const processMessages = {
+      isProcessed: jest.fn(async (messageKey: string) =>
+        processedKeys.has(messageKey),
+      ),
+      execute: jest.fn(async (input: ProcessInput) => {
+        if (processedKeys.has('gmail:m1')) {
+          await input.onAlreadyProcessed?.('gmail:m1');
+          return { outcomes: [], triageUsages: [] };
+        }
+        await input.onBeforeProcessedMark?.('gmail:m1', [outcome]);
+        processedKeys.add('gmail:m1');
+        return { outcomes: [outcome], triageUsages: [] };
+      }),
+    };
+    const pendingIngestRecordRepository =
+      dependencies().pendingIngestRecordRepository;
+    let saveAttempts = 0;
+    pendingIngestRecordRepository.save.mockImplementation(
+      async (records: PendingRecord[]): Promise<void> => {
+        saveAttempts += 1;
+        if (saveAttempts === 2) throw new Error('queue save unavailable');
+        pendingIngestRecordRepository.records.splice(
+          0,
+          pendingIngestRecordRepository.records.length,
+          ...records,
+        );
+      },
+    );
+    const { deps, delivery, recordIngestResult } = setup(processMessages);
+    deps.pendingIngestRecordRepository = pendingIngestRecordRepository;
+    const useCase = new ServeInboundMessagesUseCase(deps);
+
+    await expect(useCase.handleGmailDeliveries([delivery])).rejects.toThrow(
+      'queue save unavailable',
+    );
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery,
+    ]);
+
+    const recordedArguments: unknown[] = recordIngestResult.mock.calls.flat();
+    expect(recordIngestResult).toHaveBeenCalledTimes(2);
+    expect(recordedArguments[0]).toEqual(
+      expect.objectContaining({ outcomes: [outcome] }),
+    );
+    expect(recordedArguments[0]).not.toHaveProperty('mayAlreadyBeRecorded');
+    expect(recordedArguments[1]).toEqual(
+      expect.objectContaining({
+        outcomes: [outcome],
+        mayAlreadyBeRecorded: true,
+      }),
+    );
+  });
+
+  it('serializes concurrent pending ingest record saves for messages in one cycle', async () => {
+    const pendingRecords: PendingRecord[] = [];
+    const savedRecords: PendingRecord[][] = [];
+    let saveInProgress = false;
+    const pendingIngestRecordRepository = {
+      records: pendingRecords,
+      load: jest.fn(async (): Promise<PendingRecord[]> => pendingRecords),
+      save: jest.fn(async (records: PendingRecord[]): Promise<void> => {
+        if (saveInProgress) throw new Error('concurrent pending record save');
+        saveInProgress = true;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        savedRecords.push(records);
+        pendingRecords.splice(0, pendingRecords.length, ...records);
+        saveInProgress = false;
+      }),
+    };
+    const processMessages = {
+      isProcessed: jest.fn().mockResolvedValue(false),
+      execute: jest.fn(async (input: ProcessInput) => {
+        await Promise.all(
+          input.messages.map(async (currentMessage) => {
+            const messageKey = `gmail:${currentMessage.messageId}`;
+            await input.onBeforeProcessedMark?.(messageKey, [
+              {
+                messageKey,
+                outcome: 'recordedToDigest',
+                issueUrl: 'https://example.invalid/tasks/1',
+              },
+            ]);
+          }),
+        );
+        return {
+          outcomes: input.messages.map((currentMessage) => ({
+            messageKey: `gmail:${currentMessage.messageId}`,
+            outcome: 'recordedToDigest' as const,
+            issueUrl: 'https://example.invalid/tasks/1',
+          })),
+          triageUsages: [],
+        };
+      }),
+    };
+    const { deps, state, acked } = dependencies({
+      processMessages,
+      pendingIngestRecordRepository,
+      gmailApi: {
+        ...dependencies().deps.gmailApi,
+        listHistoryMessageIds: jest.fn().mockResolvedValue({
+          kind: 'ok',
+          historyId: 'h1',
+          messageIds: ['m1', 'm2'],
+          otherMessageIds: [],
+        }),
+        getMessage: jest
+          .fn()
+          .mockImplementation(async (id: string) =>
+            gmailResource({ id, threadId: `thread-${id}` }),
+          ),
+      },
+    });
+    state.state.gmailHistoryId = 'h0';
+
+    await new ServeInboundMessagesUseCase(deps).handleGmailDeliveries([
+      delivery({ emailAddress: 'user@example.com', historyId: 'h1' }),
+    ]);
+
+    const savedMessageKeys = savedRecords
+      .flatMap((records) => records)
+      .map((record) => record.outcomes[0]?.messageKey);
+    expect(savedMessageKeys).toEqual(
+      expect.arrayContaining(['gmail:m1', 'gmail:m2']),
+    );
+    expect(pendingRecords).toEqual([]);
+    expect(acked).toEqual(['ack-1']);
   });
 });

@@ -99,6 +99,7 @@ import { injectConsoleBundleVersionMeta } from './ui/src/features/console/lib/co
 import type { WebServerOptions } from './webServer';
 import {
   buildTokenCookie,
+  authorizeConsoleRequest,
   CONSOLE_TOKEN_COOKIE,
   CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
   CONSOLE_TOKEN_HEADER,
@@ -294,6 +295,134 @@ describe('webServer pure helpers', () => {
       { name: 'missing token', provided: undefined, expected: false },
     ])('returns $expected for $name', ({ provided, expected }) => {
       expect(isTokenValid('expected', provided ?? null)).toBe(expected);
+    });
+  });
+
+  describe('authorizeConsoleRequest', () => {
+    const now = new Date('2026-12-25T01:02:03.456Z');
+    const currentToken = 'current-console-token';
+    const previousToken = 'previous-console-token';
+    const expiredPreviousAccessToken: PreviousConsoleAccessToken = {
+      token: previousToken,
+      expiresAt: new Date('2026-12-24T01:02:03.456Z'),
+    };
+    const validPreviousAccessToken: PreviousConsoleAccessToken = {
+      token: previousToken,
+      expiresAt: new Date('2026-12-26T01:02:03.456Z'),
+    };
+
+    it.each([
+      {
+        name: 'authorizes a current cookie over an expired query token',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: undefined,
+        cookieToken: currentToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'authorizes a current cookie over an expired header token',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: null,
+        headerToken: previousToken,
+        cookieToken: currentToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'rejects an expired previous token presented alone',
+        secure: true,
+        previousAccessToken: expiredPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: undefined,
+        cookieToken: null,
+        expected: { outcome: 'rejected' },
+      },
+      {
+        name: 'authorizes a current query token over valid previous tokens',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: currentToken,
+        headerToken: previousToken,
+        cookieToken: previousToken,
+        expected: { outcome: 'current' },
+      },
+      {
+        name: 'authorizes a valid previous cookie after a garbage query token',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: 'garbage-token',
+        headerToken: undefined,
+        cookieToken: previousToken,
+        expected: { outcome: 'previous', via: 'cookie' },
+      },
+      {
+        name: 'rejects when all presented tokens are invalid',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: 'garbage-query-token',
+        headerToken: 'garbage-header-token',
+        cookieToken: 'garbage-cookie-token',
+        expected: { outcome: 'rejected' },
+      },
+      {
+        name: 'rejects a valid previous cookie when secure is false',
+        secure: false,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: null,
+        headerToken: undefined,
+        cookieToken: previousToken,
+        expected: { outcome: 'rejected' },
+      },
+      {
+        name: 'previous via query when two valid previous tokens are presented',
+        secure: true,
+        previousAccessToken: validPreviousAccessToken,
+        queryToken: previousToken,
+        headerToken: previousToken,
+        cookieToken: null,
+        expected: { outcome: 'previous', via: 'query' },
+      },
+    ])(
+      '$name',
+      ({
+        secure,
+        previousAccessToken,
+        queryToken,
+        headerToken,
+        cookieToken,
+        expected,
+      }) => {
+        expect(
+          authorizeConsoleRequest({
+            accessToken: currentToken,
+            previousAccessToken,
+            secure,
+            now,
+            queryToken,
+            headerToken,
+            cookieToken,
+          }),
+        ).toEqual(expected);
+      },
+    );
+
+    it('keeps the first-token description for an expired query token and current cookie', () => {
+      const queryToken = 'expired-query-token';
+      expect(
+        describePresentedConsoleToken({
+          queryToken,
+          headerToken: undefined,
+          cookieToken: currentToken,
+        }),
+      ).toEqual({
+        via: 'query',
+        tokenSha256Prefix: createHash('sha256')
+          .update(queryToken, 'utf8')
+          .digest('hex')
+          .slice(0, 8),
+      });
     });
   });
 
@@ -4438,6 +4567,7 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
   const startServer = async (overrides: {
     dashboardDir: string | null;
     dashboardDataDir: string | null;
+    previousAccessToken?: PreviousConsoleAccessToken | null;
   }): Promise<{ server: http.Server; tmpDir: string }> => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
@@ -4445,6 +4575,7 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
+      previousAccessToken: overrides.previousAccessToken ?? null,
       dashboardDir: overrides.dashboardDir,
       dashboardDataDir: overrides.dashboardDataDir,
       dashboardProjectNames: ['acme', 'initech'],
@@ -4452,6 +4583,65 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
     });
     return { server, tmpDir };
   };
+
+  it.each<{
+    name: string;
+    pathname: string;
+    headers: Record<string, string>;
+    expectedStatusCode: number;
+  }>([
+    {
+      name: 'current cookie wins over an expired query token on the dashboard',
+      pathname: '/tdpm.txt?k=expired-previous-token',
+      headers: { cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}` },
+      expectedStatusCode: 200,
+    },
+    {
+      name: 'current cookie wins over expired query and header tokens on the dashboard',
+      pathname: '/tdpm.txt?k=expired-previous-token',
+      headers: {
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+        [CONSOLE_TOKEN_HEADER]: 'expired-previous-token',
+      },
+      expectedStatusCode: 200,
+    },
+    {
+      name: 'current cookie authorizes an unknown API path despite an expired header token',
+      pathname: '/api/nope',
+      headers: {
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+        [CONSOLE_TOKEN_HEADER]: 'expired-previous-token',
+      },
+      expectedStatusCode: 404,
+    },
+    {
+      name: 'an expired previous query token alone is unauthorized on the dashboard',
+      pathname: '/tdpm.txt?k=expired-previous-token',
+      headers: {},
+      expectedStatusCode: 401,
+    },
+  ])('$name', async ({ pathname, headers, expectedStatusCode }) => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: null,
+      previousAccessToken: {
+        token: 'expired-previous-token',
+        expiresAt: new Date('2026-12-24T01:02:03.456Z'),
+      },
+    });
+    try {
+      const response = await requestServer(server, pathname, 'GET', headers);
+      expect(response.statusCode).toBe(expectedStatusCode);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
   it('composes /tdpm.txt from the data files when dashboardDataDir is set and every file is present', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-data-'));

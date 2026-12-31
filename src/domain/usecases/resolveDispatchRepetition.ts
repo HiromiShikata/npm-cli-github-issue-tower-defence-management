@@ -88,21 +88,6 @@ const findRateLimitBoundaryIndex = <
     -1,
   );
 
-const findSessionInterruptedBoundaryIndex = <
-  CommentLike extends { author: string; content: string; createdAt: Date },
->(
-  comments: CommentLike[],
-  isTrustedAuthor: (author: string) => boolean,
-): number =>
-  comments.reduce(
-    (found, comment, index) =>
-      isTrustedAuthor(comment.author) &&
-      comment.content.startsWith(SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE)
-        ? index
-        : found,
-    -1,
-  );
-
 const resolveActiveRateLimitBoundaryIndex = <
   CommentLike extends { author: string; content: string; createdAt: Date },
 >(params: {
@@ -450,16 +435,11 @@ const getCountedReportBodiesInCurrentCycle = <
     params.comments,
     params.latestReopenedAt,
   );
-  const sessionInterruptedBoundaryIndex = findSessionInterruptedBoundaryIndex(
-    params.comments,
-    params.isTrustedAuthor,
-  );
   const cycleStart = Math.max(
     lastHumanCommentIndex,
     lastEscalationCommentIndex,
     lastReactivationTriggerConfirmationIndex,
     reopenedEventBoundaryIndex,
-    sessionInterruptedBoundaryIndex,
   );
   const reportsInCurrentCycle = params.comments
     .slice(cycleStart + 1)
@@ -564,15 +544,6 @@ Failed to receive a report from the dispatched agent for ${params.thresholdForAu
       };
     }
   }
-  if (
-    params.sessionEndedWithoutCompletingTurn === true &&
-    effectiveAgentName === null
-  ) {
-    return {
-      type: 'sessionInterruptedBeforeCompletion',
-      comment: SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
-    };
-  }
   const countedReportBodies = getCountedReportBodiesInCurrentCycle({
     ...params,
     latestReopenedAt: params.latestReopenedAt ?? null,
@@ -600,6 +571,15 @@ Failed to receive a report from the dispatched agent for ${params.thresholdForAu
       comment: `${DISPATCH_REPETITION_PREFIX}${DISPATCH_LOOP_ESCALATED_KEYWORD} ${agentLabel}
 
 ${dispatchLoopBody}`,
+    };
+  }
+  if (
+    params.sessionEndedWithoutCompletingTurn === true &&
+    effectiveAgentName === null
+  ) {
+    return {
+      type: 'sessionInterruptedBeforeCompletion',
+      comment: SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
     };
   }
   if (effectiveAgentName === null) {

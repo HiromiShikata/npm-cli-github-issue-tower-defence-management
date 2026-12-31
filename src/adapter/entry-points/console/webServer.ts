@@ -157,6 +157,7 @@ import {
   handleTimer,
   handleTriage,
   runConsoleOperationOnce,
+  reserveConsoleOperation,
   resumeConsoleElapsedCommentRetries,
   warmConsoleIssueCaches,
 } from './consoleOperationApi';
@@ -373,22 +374,34 @@ export const extractCookieToken = (
 
 export type ConsoleTokenSource = 'query' | 'header' | 'cookie';
 
+const getPresentedConsoleTokens = (input: {
+  queryToken: string | string[] | null;
+  headerToken: string | string[] | undefined;
+  cookieToken: string | null;
+}): Array<{ via: ConsoleTokenSource; token: string }> =>
+  [
+    ...(Array.isArray(input.queryToken)
+      ? input.queryToken.map((token) => ({ via: 'query' as const, token }))
+      : typeof input.queryToken === 'string'
+        ? [{ via: 'query' as const, token: input.queryToken }]
+        : []),
+    ...(Array.isArray(input.headerToken)
+      ? input.headerToken.map((token) => ({ via: 'header' as const, token }))
+      : typeof input.headerToken === 'string'
+        ? [{ via: 'header' as const, token: input.headerToken }]
+        : []),
+    ...(input.cookieToken === null
+      ? []
+      : [{ via: 'cookie' as const, token: input.cookieToken }]),
+  ].filter(({ token }) => token.length > 0);
+
 const getPresentedConsoleToken = (input: {
   queryToken: string | string[] | null;
   headerToken: string | string[] | undefined;
   cookieToken: string | null;
 }):
   { via: 'none'; token: null } | { via: ConsoleTokenSource; token: string } => {
-  if (typeof input.queryToken === 'string' && input.queryToken.length > 0) {
-    return { via: 'query', token: input.queryToken };
-  }
-  if (typeof input.headerToken === 'string' && input.headerToken.length > 0) {
-    return { via: 'header', token: input.headerToken };
-  }
-  if (input.cookieToken !== null && input.cookieToken.length > 0) {
-    return { via: 'cookie', token: input.cookieToken };
-  }
-  return { via: 'none', token: null };
+  return getPresentedConsoleTokens(input)[0] ?? { via: 'none', token: null };
 };
 
 export const extractProvidedToken = (
@@ -431,27 +444,31 @@ export const authorizeConsoleRequest = (input: {
   headerToken: string | string[] | undefined;
   cookieToken: string | null;
 }): ConsoleRequestAuthorization => {
-  const presentedToken = getPresentedConsoleToken(input);
-  const providedToken = presentedToken.token;
-  if (providedToken === null) {
+  const presentedTokens = getPresentedConsoleTokens(input);
+  if (presentedTokens.length === 0) {
     return { outcome: 'rejected' };
   }
-  if (isTokenValid(input.accessToken, providedToken)) {
+  if (
+    presentedTokens.some(({ token }) => isTokenValid(input.accessToken, token))
+  ) {
     return { outcome: 'current' };
   }
   const previousAccessTokens = [
     input.previousAccessToken,
     ...(input.previousAccessTokens ?? []),
   ].filter((token): token is PreviousConsoleAccessToken => token !== null);
-  if (
-    input.secure &&
-    previousAccessTokens.some(
-      (previousAccessToken) =>
-        input.now.getTime() < previousAccessToken.expiresAt.getTime() &&
-        isTokenValid(previousAccessToken.token, providedToken),
-    )
-  ) {
-    return { outcome: 'previous', via: presentedToken.via };
+  if (input.secure) {
+    for (const presentedToken of presentedTokens) {
+      if (
+        previousAccessTokens.some(
+          (previousAccessToken) =>
+            input.now.getTime() < previousAccessToken.expiresAt.getTime() &&
+            isTokenValid(previousAccessToken.token, presentedToken.token),
+        )
+      ) {
+        return { outcome: 'previous', via: presentedToken.via };
+      }
+    }
   }
   return { outcome: 'rejected' };
 };
@@ -2350,24 +2367,29 @@ const handleOperationApi = async (
         );
         if (validationFailure !== null) return validationFailure;
       }
-      const current = await handleActionStatus(context, {
-        actionId: body.actionId,
-      });
-      if (actionStateOf(current.body) === 'in_progress') {
-        return {
-          statusCode: 200,
-          body: { ok: true, state: 'in_progress', actionId: body.actionId },
-        };
-      }
-      if (
-        actionStateOf(current.body) === 'completed' &&
-        isRecord(current.body) &&
-        'result' in current.body
-      ) {
-        return {
-          statusCode: 200,
-          body: current.body.result,
-        };
+      const acceptedId = actionIdOfRequestBody(body);
+      const reserved =
+        acceptedId !== null && reserveConsoleOperation(context, acceptedId);
+      if (!reserved) {
+        const current = await handleActionStatus(context, {
+          actionId: body.actionId,
+        });
+        if (actionStateOf(current.body) === 'in_progress') {
+          return {
+            statusCode: 200,
+            body: { ok: true, state: 'in_progress', actionId: body.actionId },
+          };
+        }
+        if (
+          actionStateOf(current.body) === 'completed' &&
+          isRecord(current.body) &&
+          'result' in current.body
+        ) {
+          return {
+            statusCode: 200,
+            body: current.body.result,
+          };
+        }
       }
       if (drainStates.get(options)?.draining === true)
         return {
@@ -2375,7 +2397,6 @@ const handleOperationApi = async (
           body: { ok: false, error: 'The console server is stopping.' },
         };
       accepted = pressed?.accept(requestPath, body);
-      const acceptedId = actionIdOfRequestBody(body);
       if (acceptedId !== null) {
         pressed?.running.set(acceptedId, {
           id: acceptedId,

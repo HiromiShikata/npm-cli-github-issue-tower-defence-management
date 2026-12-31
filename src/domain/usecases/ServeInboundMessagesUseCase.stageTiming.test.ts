@@ -123,6 +123,7 @@ const harness = (
     recentNewTaskCreatedAtIso: [],
   };
   const processMessages = {
+    isProcessed: jest.fn().mockResolvedValue(false),
     execute: jest.fn(
       async (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>
         new ProcessInboundMessagesUseCase({

@@ -73,6 +73,8 @@ import { NodeFileStatusSyncStateRepository } from '../../repositories/NodeFileSt
 import { serveInboundMessageIngest } from './serveInboundMessageIngest';
 import { WorkerHostCredentialRejectedError } from '../../../domain/usecases/workerHostCredentialRejection';
 import { WorkerSessionEndClassifyUseCase } from '../../../domain/usecases/WorkerSessionEndClassifyUseCase';
+import { failureCycleBoundaryAt } from '../../../domain/usecases/countConsecutiveDispatchFailures';
+import { isAuthorAuthorizedForAutoStatusCheck } from '../../../domain/usecases/isAuthorAuthorizedForAutoStatusCheck';
 import { ISO_8601_UTC_DATE_TIME_CORE_PATTERN_SOURCE } from '../../../domain/services/iso8601UtcDateTimePattern';
 
 import { FetchWebhookRepository } from '../../repositories/FetchWebhookRepository';
@@ -214,6 +216,8 @@ import {
 } from '../handlers/OauthTokenSelectHandler';
 import {
   previousDispatchRecordPathOf,
+  markApiErrorTokenFingerprint,
+  readPreviousDispatchRecord,
   recordDispatchEnd,
 } from '../handlers/previousDispatchOauthToken';
 import {
@@ -326,10 +330,15 @@ type NotifyFinishedSessionEndFlags = {
   moveToFailedPreparation: boolean | null;
   turnNotCompleted: boolean | null;
   sessionTerminatedBySignal: boolean | null;
+  apiErrorEnded: boolean | null;
 };
 
 const notifyFinishedSessionEndFlagsResolve = async (
   options: NotifyFinishedOptions,
+  boundary: {
+    token: string;
+    isTrustedAuthor: (author: string) => boolean;
+  },
 ): Promise<NotifyFinishedSessionEndFlags> => {
   const explicitSessionEndFlags: NotifyFinishedSessionEndFlags = {
     sessionErrorLine: options.sessionErrorLine ?? null,
@@ -338,10 +347,17 @@ const notifyFinishedSessionEndFlagsResolve = async (
     moveToFailedPreparation: options.moveToFailedPreparation ?? null,
     turnNotCompleted: null,
     sessionTerminatedBySignal: null,
+    apiErrorEnded: null,
   };
   if (options.sessionLogFilePath === undefined) {
     return explicitSessionEndFlags;
   }
+  const failureStreakBoundaryAt = failureCycleBoundaryAt({
+    comments: await new GitHubIssueCommentRepository(
+      boundary.token,
+    ).getCommentsFromIssue({ url: options.issueUrl }),
+    isTrustedAuthor: boundary.isTrustedAuthor,
+  });
   const workerSessionEndClassification =
     await new WorkerSessionEndClassifyUseCase(
       new FileSystemWorkerSessionLogRepository(),
@@ -353,6 +369,7 @@ const notifyFinishedSessionEndFlagsResolve = async (
       missingAgentNameReported:
         options.missingAgentName !== undefined &&
         options.missingAgentName !== '',
+      failureStreakBoundaryAt,
     });
   for (const diagnosticLine of workerSessionEndClassification.diagnosticLines) {
     console.log(diagnosticLine);
@@ -376,6 +393,7 @@ const notifyFinishedSessionEndFlagsResolve = async (
       : explicitSessionEndFlags.turnNotCompleted,
     sessionTerminatedBySignal:
       workerSessionEndClassification.terminatedBySignal,
+    apiErrorEnded: workerSessionEndClassification.apiErrorEnded,
   };
 };
 
@@ -1104,8 +1122,6 @@ program
     'The worker session that just ended resumed a previous conversation; with --sessionLogFilePath, a blocking_limit ending before any tool call then sets --promptTooLongOnResume',
   )
   .action(async (options: NotifyFinishedOptions) => {
-    const sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(options);
-
     const token = process.env.GH_TOKEN;
     if (!token) {
       console.error('GH_TOKEN environment variable is required');
@@ -1141,6 +1157,24 @@ program
       configFileValues,
       cliOverrides,
       readmeOverrides,
+    );
+
+    const notifyAllowedIssueAuthors = config.allowedIssueAuthors
+      ? config.allowedIssueAuthors
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+      : null;
+    const sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(
+      options,
+      {
+        token,
+        isTrustedAuthor: (author: string) =>
+          isAuthorAuthorizedForAutoStatusCheck(
+            author,
+            notifyAllowedIssueAuthors,
+          ),
+      },
     );
 
     const notifyFleetConfigFilePath = resolveFleetConfigFilePath(
@@ -1290,6 +1324,22 @@ program
             sessionEndedWithoutCompletingTurn: sessionEndFlags.turnNotCompleted,
             sessionTerminatedBySignal:
               sessionEndFlags.sessionTerminatedBySignal,
+            apiErrorEnded: sessionEndFlags.apiErrorEnded,
+            readDispatchTokenFingerprint: (sessionName: string) =>
+              readPreviousDispatchRecord(
+                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
+                sessionName,
+              ).tokenFingerprint,
+            markDispatchApiErrorToken: (sessionName: string) => {
+              const markDiagnostic = markApiErrorTokenFingerprint(
+                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
+                sessionName,
+                Math.floor(Date.now() / 1000),
+              );
+              if (markDiagnostic !== null) {
+                console.warn(markDiagnostic);
+              }
+            },
             tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
             projectName: config.projectName ?? null,
             dispatchStartedAt,

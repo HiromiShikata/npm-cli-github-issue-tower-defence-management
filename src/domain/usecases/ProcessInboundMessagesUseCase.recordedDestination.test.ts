@@ -232,10 +232,7 @@ describe('ProcessInboundMessagesUseCase recorded destinations', () => {
       issueUrl: 'https://github.com/example-owner/example-tasks/issues/30',
       title: 'Sent record destination',
     };
-    const processedMarkers = new Set([
-      messageKey,
-      `inbound-body-done:${messageKey}`,
-    ]);
+    const processedMarkers = new Set([`inbound-body-done:${messageKey}`]);
     const markProcessed = jest.fn(async () => {
       throw new Error('processed state write failed');
     });
@@ -276,7 +273,6 @@ describe('ProcessInboundMessagesUseCase recorded destinations', () => {
         triageModel: 'triage-model',
         criteriaText: 'criteria',
         messages: [message],
-        pendingRetryMessageKeys: new Set([messageKey]),
         reserveNewTask: () => true,
       }),
     ).rejects.toThrow('processed state write failed');

@@ -25,8 +25,8 @@ const AGENT_NAME = 'agent1';
 const TOKEN_A = 'token-a';
 const TOKEN_B = 'token-b';
 const FINGERPRINT_BY_TOKEN: Record<string, string> = {
-  [TOKEN_A]: 'fingerprint-a',
-  [TOKEN_B]: 'fingerprint-b',
+  [TOKEN_A]: 'aaaaaaaaaaaaaaaa',
+  [TOKEN_B]: 'bbbbbbbbbbbbbbbb',
 };
 const NOW = new Date('2026-12-05T00:00:00.000Z');
 const NOW_EPOCH_SECONDS = Math.floor(NOW.getTime() / 1000);
@@ -126,6 +126,7 @@ const createHarness = ({
   rejectedPreviousToken = false,
   usageOverrides = {},
   registeredTokens = [TOKEN_A, TOKEN_B],
+  issueComments = [],
 }: {
   previousRecord: {
     tokenFingerprint: string | null;
@@ -146,6 +147,12 @@ const createHarness = ({
   rejectedPreviousToken?: boolean;
   usageOverrides?: Record<string, Partial<ClaudeTokenUsage>>;
   registeredTokens?: string[];
+  issueComments?: Array<{
+    id: number;
+    author: string;
+    body: string;
+    createdAt: Date;
+  }>;
 }) => {
   const issue = issues[0] ?? createIssue();
   const projectRepository: Mocked<
@@ -170,7 +177,9 @@ const createHarness = ({
     body: '',
     createdAt: new Date(0),
   });
-  issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
+  issueRepository.getIssueOrPullRequestComments.mockResolvedValue(
+    issueComments,
+  );
   issueRepository.setIssueAgentField.mockResolvedValue('applied');
   issueRepository.removeLabel.mockResolvedValue(undefined);
   issueRepository.getIssueByUrl.mockResolvedValue(issue);
@@ -236,6 +245,7 @@ const createHarness = ({
       previousDispatchOauthTokenRepository,
     ),
     localCommandRunner,
+    issueRepository,
     previousDispatchOauthTokenRepository,
     writeSelectedTokenFingerprint,
     reserveTokenLaunchSlot,
@@ -794,6 +804,98 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
       expect.stringContaining(
         `Did not keep previous dispatch token for ${issueTwoSessionName}`,
       ),
+    );
+  });
+});
+
+describe('StartPreparationUseCase token choice after an API error', () => {
+  let consoleLog: jest.SpyInstance<void, unknown[]>;
+  let consoleError: jest.SpyInstance<void, unknown[]>;
+
+  beforeEach(() => {
+    jest.useFakeTimers().setSystemTime(NOW);
+    consoleLog = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+    consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    consoleLog.mockRestore();
+    consoleError.mockRestore();
+    jest.useRealTimers();
+  });
+
+  const apiErrorEndComment = (fingerprint: string) => ({
+    id: 10,
+    author: 'testuser',
+    body: `Auto Status Check: NO_REPORT_AGAIN 1/3\n\nNo completion comment was posted.\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${fingerprint}`,
+    createdAt: new Date(NOW.getTime() - 60_000),
+  });
+
+  it('does not keep the token whose dispatch ended in an API error and uses the other token', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
+        diagnostic: null,
+      },
+      reservationResults: [true, true],
+      issueComments: [apiErrorEndComment(FINGERPRINT_BY_TOKEN[TOKEN_B])],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot).toHaveBeenCalledTimes(1);
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: TOKEN_A }),
+    );
+  });
+
+  it('keeps the previous token again once a later dispatch end carries no API error', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
+        diagnostic: null,
+      },
+      reservationResults: [true, true],
+      issueComments: [
+        apiErrorEndComment(FINGERPRINT_BY_TOKEN[TOKEN_B]),
+        {
+          id: 11,
+          author: 'testuser',
+          body: 'Auto Status Check: SESSION_INTERRUPTED_BEFORE_COMPLETION (no next-step agent)',
+          createdAt: new Date(NOW.getTime() - 30_000),
+        },
+      ],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+      expect.objectContaining({ token: TOKEN_B }),
+    );
+  });
+
+  it('leaves the task in Awaiting Workspace when the failed token is the only usable one', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
+        diagnostic: null,
+      },
+      registeredTokens: [TOKEN_A],
+      issueComments: [apiErrorEndComment(FINGERPRINT_BY_TOKEN[TOKEN_A])],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot).not.toHaveBeenCalled();
+    expect(harness.issueRepository.updateStatus).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      '2',
     );
   });
 });

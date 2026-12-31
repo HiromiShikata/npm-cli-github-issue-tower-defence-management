@@ -7,6 +7,7 @@ import {
   BoardCacheStoryOption,
   StoryGateBoardCacheRepository,
 } from '../../domain/usecases/adapter-interfaces/StoryGateBoardCacheRepository';
+import { readProjectCacheWithPendingPatches } from './ProjectIssuesCacheRepository';
 
 export const BOARD_CACHE_DIRECTORY_PREFIX = 'allIssues-';
 export const BOARD_CACHE_FILE_NAME = 'latest.json';
@@ -112,11 +113,11 @@ export class LocalStorageStoryGateBoardCacheRepository implements StoryGateBoard
     filePath: string,
   ): Promise<BoardCache | null> => {
     try {
-      const [stat, content] = await Promise.all([
-        fs.promises.stat(filePath),
-        fs.promises.readFile(filePath, 'utf8'),
-      ]);
-      const json: unknown = JSON.parse(content);
+      const stat = await fs.promises.stat(filePath);
+      const json: unknown = readProjectCacheWithPendingPatches(
+        path.dirname(filePath),
+        () => JSON.parse(fs.readFileSync(filePath, 'utf8')),
+      );
       const project = fieldOf(json, 'project');
       const story = fieldOf(project, 'story');
       return {
