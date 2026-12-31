@@ -46,17 +46,27 @@ export const shouldRunDashboardComposeInProcess = (
   moduleFileName: string,
 ): boolean => path.extname(moduleFileName) === '.ts';
 
+export type DashboardComposeWorkerOptions = {
+  forceWorkerThread?: boolean;
+  workerFilePath?: string;
+};
+
 const activeWorkers = new Set<Worker>();
 
 export const runDashboardComposeInWorker = async (
   request: DashboardComposeWorkerRequest,
+  options: DashboardComposeWorkerOptions = {},
 ): Promise<Buffer | null> => {
-  if (shouldRunDashboardComposeInProcess(__filename))
+  if (
+    options.forceWorkerThread !== true &&
+    shouldRunDashboardComposeInProcess(__filename)
+  )
     return computeDashboardContent(request);
   return new Promise((resolve, reject) => {
-    const worker = new Worker(resolveDashboardComposeWorkerPath(__filename), {
-      workerData: { dashboardCompose: true, request },
-    });
+    const worker = new Worker(
+      options.workerFilePath ?? resolveDashboardComposeWorkerPath(__filename),
+      { workerData: { dashboardCompose: true, request } },
+    );
     worker.unref();
     activeWorkers.add(worker);
     let received = false;
