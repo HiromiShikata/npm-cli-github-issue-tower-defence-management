@@ -556,6 +556,7 @@ export class ProcessInboundMessagesUseCase {
       () => this.pendingRetryMarkerWrites.delete(markerWrite),
       () => undefined,
     );
+    await markerWrite.catch(() => undefined);
     const statusWake = this.dependencies.inboundStatusWake;
     if (statusWake === undefined) return;
     const gateAnswer = this.gateAnswerByMessage.get(message);
