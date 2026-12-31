@@ -536,7 +536,9 @@ export class ProcessInboundMessagesUseCase {
         ? {}
         : { triageCategoryBeforeWorkNeed }),
     };
-    return { ...outcome, ...extraFields };
+    return Object.keys(extraFields).length === 0
+      ? outcome
+      : { ...outcome, ...extraFields };
   }
 
   private readonly gateAnswerByMessage = new WeakMap<
