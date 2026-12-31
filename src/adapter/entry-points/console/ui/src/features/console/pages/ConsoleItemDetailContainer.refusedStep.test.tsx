@@ -131,6 +131,99 @@ describe('refused steps in multi-write actions', () => {
   });
   afterAll(() => jest.restoreAllMocks());
 
+  it('Reactivation Trigger later write refused after first write accepted', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    const oldFetch = global.fetch;
+    const writes: string[] = [];
+    let releaseFirstWrite: (() => void) | undefined;
+    global.fetch = jest.fn((url: string, init?: RequestInit) => {
+      if (url === '/api/setdependedissueurl' || url === '/api/triage')
+        writes.push(url);
+      if (url === '/api/actionstatus') {
+        if (writes.includes('/api/triage')) {
+          const body = {
+            state: 'failed',
+            statusCode: 422,
+            error: 'comment rejected',
+            result: { error: 'comment rejected', commentPosted: false },
+          };
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            text: async () => JSON.stringify(body),
+            json: async () => body,
+          } as Response);
+        }
+        return new Promise<Response>((resolve) => {
+          releaseFirstWrite = () => {
+            const body = {
+              state: 'completed',
+              statusCode: 200,
+              result: { ok: true },
+            };
+            resolve({
+              ok: true,
+              status: 200,
+              text: async () => JSON.stringify(body),
+              json: async () => body,
+            } as Response);
+          };
+        });
+      }
+      const body =
+        url === '/api/setdependedissueurl' || url === '/api/triage'
+          ? {
+              ok: true,
+              state: 'in_progress',
+              actionId: JSON.parse(String(init?.body)).actionId,
+            }
+          : { ok: true };
+      return Promise.resolve({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify(body),
+        json: async () => body,
+      } as Response);
+    }) as unknown as typeof fetch;
+    const view = render(<Harness />);
+    try {
+      fireEvent.click(
+        view.getByRole('button', { name: 'Reactivation Trigger' }),
+      );
+      const dialog = view.getByRole('dialog', { name: 'Reactivation Trigger' });
+      fireEvent.change(
+        dialog.querySelector('textarea') as HTMLTextAreaElement,
+        {
+          target: { value: 'https://github.com/example/repo/issues/11' },
+        },
+      );
+      fireEvent.change(
+        dialog.querySelector('input[type="date"]') as HTMLInputElement,
+        { target: { value: '2026-12-15' } },
+      );
+      fireEvent.click(view.getByRole('button', { name: 'Save' }));
+      await waitFor(async () =>
+        expect(await readDurableSubmits()).toHaveLength(2),
+      );
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(6000);
+      });
+      expect(releaseFirstWrite).toBeDefined();
+      await act(async () => {
+        releaseFirstWrite?.();
+        await jest.advanceTimersByTimeAsync(6000);
+      });
+      await waitFor(() => {
+        expect(view.container).toHaveTextContent('2 not sent');
+      });
+      expect(writes).toEqual(['/api/setdependedissueurl', '/api/triage']);
+    } finally {
+      view.unmount();
+      global.fetch = oldFetch;
+      jest.useRealTimers();
+    }
+  });
+
   it.each([
     { name: 'C2 close refusal after comment succeeds', scenario: 'close' },
   ])('$name', async ({ scenario }) => {
