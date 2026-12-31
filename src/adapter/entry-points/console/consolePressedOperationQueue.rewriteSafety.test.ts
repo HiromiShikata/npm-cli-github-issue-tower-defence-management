@@ -1,6 +1,6 @@
 import * as fs from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, basename } from 'node:path';
+import { join } from 'node:path';
 import { createFileRateLimitWriteQueue } from '../../repositories/issue/rateLimitWriteQueue';
 import { readConsoleActionRecords } from './consoleActionResultStore';
 import { createConsolePressedOperationQueue } from './consolePressedOperationQueue';
@@ -68,13 +68,6 @@ describe('outcome rewrite safety for a predecessor press', () => {
         readConsoleActionRecords(directory, now.getTime())[id] ?? null,
       dispatch: async () => ({ statusCode: 200, body: { ok: true } }),
     });
-  const temporaryFiles = (filePath: string) =>
-    fs
-      .readdirSync(directory)
-      .filter(
-        (name) =>
-          name.startsWith(`${basename(filePath)}.`) && name.endsWith('.tmp'),
-      );
   const unexpired = <T extends { completedAt: string }>(records: T[]) =>
     records.filter(
       (item) => now.getTime() - Date.parse(item.completedAt) < 30 * day,
@@ -112,8 +105,15 @@ describe('outcome rewrite safety for a predecessor press', () => {
         deletions: content
           .split('\n')
           .filter(Boolean)
-          .map((line) => JSON.parse(line))
-          .filter((item) => item.deleted === true).length,
+          .filter((line) => {
+            const item: unknown = JSON.parse(line);
+            return (
+              typeof item === 'object' &&
+              item !== null &&
+              'deleted' in item &&
+              item.deleted === true
+            );
+          }).length,
         status: response.statusCode,
       });
       now = new Date('2026-02-01T00:00:00Z');
