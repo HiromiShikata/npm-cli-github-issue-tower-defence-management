@@ -3846,6 +3846,7 @@ const createListeningHttpsServer = async (
   credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
   listenHost: string | undefined,
   registerServer: (server: http2.Http2SecureServer) => void,
+  unregisterServer: (server: http2.Http2SecureServer) => void,
   isStopped: () => boolean,
 ): Promise<http2.Http2SecureServer | null> => {
   if (options.httpsPort === undefined || isStopped()) return null;
@@ -3859,6 +3860,7 @@ const createListeningHttpsServer = async (
     }
     return server;
   } catch (error) {
+    unregisterServer(server);
     server.close();
     throw error;
   }
@@ -3895,6 +3897,8 @@ const certificateAcquisition = async (
   isStopped: () => boolean = () => false,
   registerPendingServer: (server: http2.Http2SecureServer) => void = () =>
     undefined,
+  unregisterPendingServer: (server: http2.Http2SecureServer) => void = () =>
+    undefined,
 ): Promise<http2.Http2SecureServer | null> => {
   const acmeIpAddress = options.acmeIpAddress;
   if (
@@ -3925,8 +3929,6 @@ const certificateAcquisition = async (
     let result: LegoCommandResult;
     const runLegoCommand = options.runLegoCommand ?? runDockerLegoCommand;
     const commandPromise = runLegoCommand(command);
-    if (httpsServer !== null && certificateFilesExist(paths))
-      readUsableCertificateCredentials(paths);
     try {
       result = await commandPromise;
     } finally {
@@ -3941,6 +3943,7 @@ const certificateAcquisition = async (
             readCertificateCredentials(paths),
             listenHost,
             registerPendingServer,
+            unregisterPendingServer,
             isStopped,
           );
         } catch (error) {
@@ -3956,11 +3959,12 @@ const certificateAcquisition = async (
       httpsServer.setSecureContext(credentialsWithHttpsTlsOptions(credentials));
       return httpsServer;
     }
-    return createListeningHttpsServer(
+    return await createListeningHttpsServer(
       options,
       credentials,
       listenHost,
       registerPendingServer,
+      unregisterPendingServer,
       isStopped,
     );
   } catch (error) {
@@ -4247,6 +4251,10 @@ export const startWebServer = async (
       listenHost,
       isStopped,
       registerPendingServer,
+      (pendingServer) =>
+        webServerResources
+          .get(server)
+          ?.pendingHttpsServers.delete(pendingServer),
     )
       .then((updatedServer) => {
         const currentResources = webServerResources.get(server);
@@ -4279,6 +4287,8 @@ export const startWebServer = async (
             currentCredentials,
             listenHost,
             registerPendingServer,
+            (pendingServer) =>
+              resources?.pendingHttpsServers.delete(pendingServer),
             isStopped,
           );
           if (httpsServer !== null)
