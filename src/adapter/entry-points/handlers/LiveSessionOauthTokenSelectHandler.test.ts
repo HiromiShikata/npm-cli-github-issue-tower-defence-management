@@ -1244,5 +1244,76 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
         runWithDisabled({ jsonPath: missingPath, required: true }),
       ).toThrow(`Disabled token list file ${missingPath} does not exist`);
     });
+
+    it('reports an empty default source file with its path and selects the same token as with no disabled source', () => {
+      writeTokenList([{ name: 'alice', token: TOKEN_A }]);
+      const withoutDisabled = runWithDisabled(null);
+      const emptyDefaultPath = writeDisabledList('');
+
+      const output = runWithDisabled({
+        jsonPath: emptyDefaultPath,
+        required: false,
+      });
+
+      expect(output.selectedToken).toBe(withoutDisabled.selectedToken);
+      expect(output.selectedName).toBe(withoutDisabled.selectedName);
+      const linesNamingPath = output.diagnostics.filter((line) =>
+        line.includes(emptyDefaultPath),
+      );
+      expect(linesNamingPath).toContainEqual(expect.stringMatching(/empty/));
+    });
+
+    it('excludes the listed token from a default source file and reports the excluded count', () => {
+      writeTokenList([
+        { name: 'alice', token: TOKEN_A },
+        { name: 'bob', token: TOKEN_B },
+      ]);
+      const defaultPath = writeDisabledList(JSON.stringify([TOKEN_A]));
+
+      const output = runWithDisabled({
+        jsonPath: defaultPath,
+        required: false,
+      });
+
+      expect(output.selectedToken).toBe(TOKEN_B);
+      expect(output.selectedName).toBe('bob');
+      expect(output.diagnostics).toContain(
+        `Excluded 1 token(s) listed as disabled in ${defaultPath}.`,
+      );
+      expect(output.diagnostics.join('\n')).not.toContain(TOKEN_A);
+    });
+
+    it('returns no selection and a no-eligible-token diagnostic when a default source file lists every token', () => {
+      writeTokenList([
+        { name: 'alice', token: TOKEN_A },
+        { name: 'bob', token: TOKEN_B },
+      ]);
+      const defaultPath = writeDisabledList(JSON.stringify([TOKEN_A, TOKEN_B]));
+
+      const output = runWithDisabled({
+        jsonPath: defaultPath,
+        required: false,
+      });
+
+      expect(output.selectedToken).toBeNull();
+      expect(output.selectedName).toBeNull();
+      expect(output.diagnostics).toContain(
+        `Excluded 2 token(s) listed as disabled in ${defaultPath}.`,
+      );
+      expect(output.diagnostics).toContainEqual(
+        expect.stringMatching(/^No eligible token:/),
+      );
+      expect(output.diagnostics.join('\n')).not.toContain(TOKEN_A);
+      expect(output.diagnostics.join('\n')).not.toContain(TOKEN_B);
+    });
+
+    it('throws naming the file when a required disabled file is empty', () => {
+      writeTokenList([{ name: 'alice', token: TOKEN_A }]);
+      const emptyPath = writeDisabledList('');
+
+      expect(() =>
+        runWithDisabled({ jsonPath: emptyPath, required: true }),
+      ).toThrow(emptyPath);
+    });
   });
 });

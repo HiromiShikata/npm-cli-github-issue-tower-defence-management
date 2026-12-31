@@ -288,64 +288,96 @@ describe('loadDisabledTokens', () => {
     fs.rmSync(tempDir, { recursive: true, force: true });
   });
 
+  type DisabledTokenLoadExpectation =
+    | { kind: 'missing' }
+    | { kind: 'empty' }
+    | { kind: 'loaded'; tokens: string[] }
+    | 'throws';
+
+  const SECRET_TOKEN_VALUE = 'SECRET-TOKEN-VALUE-0001';
+
   const cases: {
     name: string;
     content: string | null;
     required: boolean;
-    expected: string[] | null | 'throws';
+    expected: DisabledTokenLoadExpectation;
   }[] = [
     {
-      name: 'returns the listed tokens',
-      content: JSON.stringify(['token-a', 'token-b']),
-      required: true,
-      expected: ['token-a', 'token-b'],
-    },
-    {
-      name: 'returns an empty array for an empty JSON array',
-      content: '[]',
-      required: true,
-      expected: [],
-    },
-    {
-      name: 'returns null when the default source file is missing',
+      name: 'default source: returns missing when the file is absent',
       content: null,
       required: false,
-      expected: null,
+      expected: { kind: 'missing' },
     },
     {
-      name: 'throws when a required source file is missing',
-      content: null,
-      required: true,
-      expected: 'throws',
-    },
-    {
-      name: 'throws when the file is empty',
+      name: 'default source: returns empty when the file is empty',
       content: '',
       required: false,
+      expected: { kind: 'empty' },
+    },
+    {
+      name: 'default source: returns empty when the file holds only whitespace',
+      content: '  \n',
+      required: false,
+      expected: { kind: 'empty' },
+    },
+    {
+      name: 'default source: returns the listed tokens',
+      content: JSON.stringify(['token-a', 'token-b']),
+      required: false,
+      expected: { kind: 'loaded', tokens: ['token-a', 'token-b'] },
+    },
+    {
+      name: 'default source: returns loaded with no tokens for an empty JSON array',
+      content: '[]',
+      required: false,
+      expected: { kind: 'loaded', tokens: [] },
+    },
+    {
+      name: 'default source: throws on broken JSON without leaking the token value',
+      content: `["${SECRET_TOKEN_VALUE}", `,
+      required: false,
       expected: 'throws',
     },
     {
-      name: 'throws when the file holds only whitespace',
+      name: 'default source: throws when the root is an object',
+      content: JSON.stringify({ token: SECRET_TOKEN_VALUE }),
+      required: false,
+      expected: 'throws',
+    },
+    {
+      name: 'explicit source: returns the listed tokens',
+      content: JSON.stringify(['token-a', 'token-b']),
+      required: true,
+      expected: { kind: 'loaded', tokens: ['token-a', 'token-b'] },
+    },
+    {
+      name: 'explicit source: throws when the file is absent',
+      content: null,
+      required: true,
+      expected: 'throws',
+    },
+    {
+      name: 'explicit source: throws when the file is empty',
+      content: '',
+      required: true,
+      expected: 'throws',
+    },
+    {
+      name: 'explicit source: throws when the file holds only whitespace',
       content: '  \n',
       required: true,
       expected: 'throws',
     },
     {
-      name: 'throws when the JSON is malformed',
-      content: '["token-a", ',
-      required: false,
+      name: 'explicit source: throws on broken JSON without leaking the token value',
+      content: `["${SECRET_TOKEN_VALUE}", `,
+      required: true,
       expected: 'throws',
     },
     {
-      name: 'throws when the root is an object',
-      content: '{"token":"token-a"}',
-      required: false,
-      expected: 'throws',
-    },
-    {
-      name: 'throws when an element is not a string',
-      content: JSON.stringify([{ token: 'token-a' }]),
-      required: false,
+      name: 'explicit source: throws when an element is not a string',
+      content: JSON.stringify([{ token: SECRET_TOKEN_VALUE }]),
+      required: true,
       expected: 'throws',
     },
   ];
@@ -358,7 +390,7 @@ describe('loadDisabledTokens', () => {
     if (expected === 'throws') {
       const message = errorMessageOf(() => loadDisabledTokens(source));
       expect(message).toContain(jsonPath);
-      expect(message).not.toContain('token-a');
+      expect(message).not.toContain(SECRET_TOKEN_VALUE);
       return;
     }
     expect(loadDisabledTokens(source)).toEqual(expected);
@@ -404,6 +436,21 @@ describe('resolveDisabledTokenListSource', () => {
       name: 'falls back to the home install root when TDPM_INSTALL_ROOT is empty',
       explicitPath: null,
       installRoot: '',
+      expected: {
+        jsonPath: path.join(
+          os.homedir(),
+          '.local',
+          'share',
+          'tdpm',
+          'disabled-subscription-tokens.json',
+        ),
+        required: false,
+      },
+    },
+    {
+      name: 'falls back to the home install root when TDPM_INSTALL_ROOT is unset',
+      explicitPath: null,
+      installRoot: undefined,
       expected: {
         jsonPath: path.join(
           os.homedir(),
