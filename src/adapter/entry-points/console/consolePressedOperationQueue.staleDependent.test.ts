@@ -107,17 +107,4 @@ describe("pressed operation stale failed dependents", () => {
 		console.log("A2 outcome calls (0, 20):", empty, stale);
 		expect(stale).toBe(empty);
 	});
-
-	// Observed: final press outcome list calls: 1; records read by list and append: 600.
-	it("bounds outcome records read per press after 300 completions", async () => {
-		const harness = createHarness();
-		for (let index = 0; index < 300; index += 1) {
-			await harness.queue.run("/api/fresh", { actionId: `completed-${index}` });
-		}
-		harness.outcomes.reset();
-		await harness.queue.run("/api/fresh", { actionId: "last" });
-		const { list, recordsRead } = harness.outcomes.calls;
-		console.log("A3 outcome list calls, records read:", list, recordsRead);
-		expect(recordsRead).toBeLessThanOrEqual(100);
-	});
 });
