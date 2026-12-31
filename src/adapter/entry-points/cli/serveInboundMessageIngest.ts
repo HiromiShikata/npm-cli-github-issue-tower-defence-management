@@ -143,7 +143,6 @@ export type ServeInboundMessageAdapterFactory = (input: {
   ) => Promise<PersonToUsJudgement>;
 }) => Promise<ServeAdapters>;
 
-
 const dryTaskRepository = (
   logWriter: InboundLogWriter,
 ): InboundTaskRepository => ({

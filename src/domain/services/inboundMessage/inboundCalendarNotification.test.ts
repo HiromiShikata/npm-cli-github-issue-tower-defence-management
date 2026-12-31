@@ -21,7 +21,8 @@ describe('isCalendarNotificationInboundMessage', () => {
       isCalendarNotificationInboundMessage({
         ...baseMessage,
         senderAddress: 'guest@example.com',
-        subject: 'Declined: Sample meeting @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
+        subject:
+          'Declined: Sample meeting @ Wed 30 Dec 2026 3pm - 3:30pm (GMT+9) (Calendar Owner)',
       }),
     ).toBe(true);
   });

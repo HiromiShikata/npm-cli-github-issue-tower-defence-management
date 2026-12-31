@@ -52,12 +52,18 @@ describe('parseInboundServeConfig', () => {
     expect(parseInboundServeConfig(valid).calendarDecline).toBeUndefined();
   });
 
-  it.each(['ownerAddress', 'internalDomains'])('rejects calendar decline configuration missing %s', (key) => {
-    const value = key === 'ownerAddress'
-      ? { internalDomains: ['example.test'] }
-      : { ownerAddress: 'owner@example.test' };
-    expect(() => parseInboundServeConfig({ ...valid, calendarDecline: value })).toThrow(`calendarDecline.${key}`);
-  });
+  it.each(['ownerAddress', 'internalDomains'])(
+    'rejects calendar decline configuration missing %s',
+    (key) => {
+      const value =
+        key === 'ownerAddress'
+          ? { internalDomains: ['example.test'] }
+          : { ownerAddress: 'owner@example.test' };
+      expect(() =>
+        parseInboundServeConfig({ ...valid, calendarDecline: value }),
+      ).toThrow(`calendarDecline.${key}`);
+    },
+  );
 
   it('parses a valid optional consumed-code notice', () => {
     const configured = {

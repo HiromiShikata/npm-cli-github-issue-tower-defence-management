@@ -151,7 +151,9 @@ export class ServeInboundMessagesUseCase {
     this.namedState = namedServeStateRepository(this.d.stateRepository);
     this.namedStall = namedStallIssueRepository(this.d.stallIssueRepository);
   }
-  private async gmailInboundMessageOf(raw: GmailMessageResource): Promise<InboundMessage> {
+  private async gmailInboundMessageOf(
+    raw: GmailMessageResource,
+  ): Promise<InboundMessage> {
     const decline = await resolveGmailCalendarDecline({
       gmailMessage: raw,
       observedAtIso: this.d.clock.nowIso(),
@@ -749,8 +751,7 @@ export class ServeInboundMessagesUseCase {
                   (currentRetry) => currentRetry.messageId !== retry.messageId,
                 ),
               }));
-          } else
-            pendingMessages.push(await this.gmailInboundMessageOf(raw));
+          } else pendingMessages.push(await this.gmailInboundMessageOf(raw));
         }
         if (pendingMessages.length > 0) {
           const deliveryUnitIndex = units
@@ -1776,8 +1777,7 @@ export class ServeInboundMessagesUseCase {
         hold.messageId,
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
-      if (raw !== null)
-        messages.push(await this.gmailInboundMessageOf(raw));
+      if (raw !== null) messages.push(await this.gmailInboundMessageOf(raw));
       else if (!this.d.dryRun)
         this.namedState.update((current) => ({
           consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(

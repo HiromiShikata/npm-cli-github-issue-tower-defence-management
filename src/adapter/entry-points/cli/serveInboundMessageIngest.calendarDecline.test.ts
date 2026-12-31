@@ -11,7 +11,11 @@ type CalendarDecline = {
   calendarId: string | null;
 };
 const { calendarDeclineToInboundMessage } = jest.requireActual<{
-  calendarDeclineToInboundMessage: (decline: CalendarDecline, observedAtIso: string, gmailMessageId: string) => InboundMessage;
+  calendarDeclineToInboundMessage: (
+    decline: CalendarDecline,
+    observedAtIso: string,
+    gmailMessageId: string,
+  ) => InboundMessage;
 }>('../../../domain/services/inboundMessage/inboundCalendarDecline');
 
 describe('calendar decline reply ingest boundary', () => {
