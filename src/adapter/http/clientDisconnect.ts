@@ -18,11 +18,8 @@ export const isClientDisconnect = (
   error: unknown,
   request: ClientDisconnectRequestState,
 ): boolean => {
-  if (request.readableEnded) {
-    return false;
-  }
   if (isLegacyAbortedError(error)) {
-    return true;
+    return !request.readableEnded;
   }
   const code = errorCodeOf(error);
   return (

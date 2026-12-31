@@ -72,10 +72,7 @@ describe('client disconnect while the request body is being read', () => {
     expect(result.error).toMatchObject({
       code: 'ERR_STREAM_PREMATURE_CLOSE',
     });
-    expect({
-      ...result.request,
-      isDisconnect: isClientDisconnect(result.error, result.request),
-    }).toEqual({ readableEnded: false, aborted: true, isDisconnect: true });
+    expect(isClientDisconnect(result.error, result.request)).toBe(true);
   });
 
   it('HTTP/2: the web push subscription body reader rejects when the body is cut mid-stream', async () => {
@@ -116,10 +113,7 @@ describe('client disconnect while the request body is being read', () => {
     expect(result.error).toMatchObject({
       code: 'ERR_STREAM_PREMATURE_CLOSE',
     });
-    expect({
-      ...result.request,
-      isDisconnect: isClientDisconnect(result.error, result.request),
-    }).toEqual({ readableEnded: false, aborted: true, isDisconnect: true });
+    expect(isClientDisconnect(result.error, result.request)).toBe(true);
   });
 
   it('HTTP/1.1: a body cut mid-stream rejects and is classified as a client disconnect', async () => {

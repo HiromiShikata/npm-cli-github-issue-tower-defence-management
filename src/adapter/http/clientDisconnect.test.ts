@@ -36,10 +36,16 @@ const cases: Case[] = [
     expected: false,
   },
   {
-    name: 'ERR_STREAM_PREMATURE_CLOSE after the whole body was read',
+    name: 'ERR_STREAM_PREMATURE_CLOSE after the whole body was read, client still connected',
+    error: withCode('ERR_STREAM_PREMATURE_CLOSE', 'Premature close'),
+    request: { readableEnded: true, aborted: false },
+    expected: false,
+  },
+  {
+    name: 'ERR_STREAM_PREMATURE_CLOSE on an aborted request whose readableEnded Node set on close',
     error: withCode('ERR_STREAM_PREMATURE_CLOSE', 'Premature close'),
     request: { readableEnded: true, aborted: true },
-    expected: false,
+    expected: true,
   },
   {
     name: 'ECONNRESET from an upstream call while the client is still connected',
