@@ -544,6 +544,9 @@ export const useConsoleTabData = (
   const snapshotRegistry = useRef<
     Map<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>
   >(new Map());
+  const snapshotsByProject = useRef<
+    Record<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>
+  >({});
   const publishedRevisions = useRef<Map<string, number>>(new Map());
   const prefetchedRevisions = useRef<Map<string, number>>(new Map());
   const [visible, setVisible] = useState<ConsoleTabDataVisibleState>(() => ({
@@ -613,6 +616,10 @@ export const useConsoleTabData = (
       }
       publishedRevisions.current.set(activeProjectCode, revision);
       snapshotRegistry.current.set(activeProjectCode, next);
+      snapshotsByProject.current = {
+        ...snapshotsByProject.current,
+        [activeProjectCode]: next,
+      };
       setVisible((previous) => {
         const nextVisible = { pjcode: activeProjectCode, snapshots: next };
         return previous.pjcode === nextVisible.pjcode &&
@@ -861,10 +868,15 @@ export const useConsoleTabData = (
       setLastRefreshedAt(Date.now());
       const registryEntry =
         snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
-      snapshotRegistry.current.set(pjcode, {
+      const nextRegistryEntry = {
         ...registryEntry,
         [tabName]: tabSnapshot,
-      });
+      };
+      snapshotRegistry.current.set(pjcode, nextRegistryEntry);
+      snapshotsByProject.current = {
+        ...snapshotsByProject.current,
+        [pjcode]: nextRegistryEntry,
+      };
       setVisible((previous) => {
         const nextState = applyTabSnapshotToVisibleState(
           previous,
@@ -882,12 +894,9 @@ export const useConsoleTabData = (
   );
 
   const isAllTabsSettled = CONSOLE_TABS.every((tab) => settledTabs[tab.name]);
-  const snapshotsByProject = Object.fromEntries(
-    snapshotRegistry.current,
-  ) as Record<string, Record<ConsoleTabName, ConsoleTabSnapshot | null>>;
   return {
     snapshots,
-    snapshotsByProject,
+    snapshotsByProject: snapshotsByProject.current,
     isLoading,
     settledTabs,
     isAllTabsSettled,

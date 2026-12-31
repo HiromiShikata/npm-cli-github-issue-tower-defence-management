@@ -113,6 +113,24 @@ describe('consoleActionDelivery persisted flush', () => {
     });
   });
 
+  test.each([0, 1])(
+    'does not resend a delivered submit removed during queue refresh after %i microtask ticks',
+    async (microtaskTicks) => {
+      persistConsoleAction(makeAction('removed-during-refresh'));
+      await awaitPersistedConsoleAction('removed-during-refresh');
+      global.fetch = jest.fn() as unknown as typeof fetch;
+
+      const flush = flushPersistedConsoleActions();
+      for (let tickCount = 0; tickCount < microtaskTicks; tickCount += 1)
+        await Promise.resolve();
+      removePersistedConsoleAction('removed-during-refresh', 'delivered');
+
+      await flush;
+      await whenPersistedWritesSettled();
+      expect(global.fetch).not.toHaveBeenCalled();
+    },
+  );
+
   it('sends the persisted id as actionId so a resend after a crash is recognised by the server', async () => {
     persistConsoleAction(makeAction('a'));
     const bodies: unknown[] = [];

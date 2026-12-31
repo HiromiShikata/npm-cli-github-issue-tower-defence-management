@@ -30,17 +30,26 @@ describe('ConsoleUndoToast', () => {
     const bar = container.querySelector(
       '.console-undo-toast-bar',
     ) as HTMLElement;
-    expect(bar.style.width).toBe('40%');
+    expect(bar.style.transform).toBe('scaleX(0.4)');
+    expect(bar.style.width).toBe('100%');
   });
 
-  it('clamps the progress bar width within 0 and 100 percent', () => {
-    const { container } = render(
-      <ConsoleUndoToast {...baseProps} progress={1.4} />,
-    );
-    const bar = container.querySelector(
-      '.console-undo-toast-bar',
-    ) as HTMLElement;
-    expect(bar.style.width).toBe('100%');
+  it('clamps the progress bar transform within 0 and 1', () => {
+    const cases = [
+      { progress: 1.4, transform: 'scaleX(1)' },
+      { progress: -0.4, transform: 'scaleX(0)' },
+    ];
+
+    cases.forEach(({ progress, transform }) => {
+      const { container } = render(
+        <ConsoleUndoToast {...baseProps} progress={progress} />,
+      );
+      const bar = container.querySelector(
+        '.console-undo-toast-bar',
+      ) as HTMLElement;
+      expect(bar.style.transform).toBe(transform);
+      expect(bar.style.width).toBe('100%');
+    });
   });
 
   it('invokes onUndo when the Undo control is clicked', () => {

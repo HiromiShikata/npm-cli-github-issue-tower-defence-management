@@ -2534,7 +2534,8 @@ body {
   border-radius: 0 0 10px 10px;
   background: currentColor;
   opacity: 0.5;
-  transition: width 0.1s linear;
+  transform-origin: left center;
+  transition: transform 0.1s linear;
 }
 
 .console-error-toast-title {
@@ -3363,6 +3364,7 @@ body {
 
 .console-story-list-row {
   border-bottom: 1px solid #21262d;
+  contain-intrinsic-size: auto 58px;
 }
 
 .console-story-list-row-main {
@@ -3924,6 +3926,13 @@ body {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  contain-intrinsic-size: auto 58px;
+}
+
+.console-story-list-row.console-story-list-row--layout-ready:not(
+    :has(.console-story-overflow-menu)
+  ) {
+  content-visibility: auto;
 }
 
 .console-story-list-row-main {
