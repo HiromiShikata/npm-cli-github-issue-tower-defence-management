@@ -343,18 +343,7 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test.each([
-    {
-      name: 'the original comment was deleted',
-      error: 'comment not found',
-      expectedWriteCount: 1,
-    },
-    {
-      name: 'the issue was not found',
-      error: 'issue not found',
-      expectedWriteCount: 2,
-    },
-  ])('handles a 404 only when $name', async ({ error, expectedWriteCount }) => {
+  test('completes immediately when the original comment was deleted', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -367,7 +356,7 @@ describe('console attachment outbox', () => {
       );
       const write = executeWrite().mockResolvedValue({
         statusCode: 404,
-        body: { ok: false, error },
+        body: { ok: false, error: 'comment not found' },
       });
 
       await outbox.processDue({
@@ -379,7 +368,54 @@ describe('console attachment outbox', () => {
         executeWrite: write,
       });
 
-      expect(write).toHaveBeenCalledTimes(expectedWriteCount);
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('backs off a non-comment 404 and does not retry it on the next pass', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      const now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({ directory, now: () => now });
+      await outbox.deferWrite(
+        '/api/triage',
+        { issueUrl, action: 'set_status' },
+        [],
+      );
+      const write = executeWrite().mockResolvedValue({
+        statusCode: 404,
+        body: { ok: false, error: 'issue not found' },
+      });
+
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: write,
+      });
+
+      const [writeFile] = await fs.readdir(join(directory, 'writes'));
+      if (writeFile === undefined) throw new Error('deferred write was removed');
+      const storedWrite: unknown = JSON.parse(
+        await fs.readFile(join(directory, 'writes', writeFile), 'utf8'),
+      );
+      if (
+        storedWrite === null ||
+        typeof storedWrite !== 'object' ||
+        !('nextAttemptAt' in storedWrite) ||
+        typeof storedWrite.nextAttemptAt !== 'number'
+      ) {
+        throw new Error('stored write has no next attempt time');
+      }
+      expect(storedWrite.nextAttemptAt).toBeGreaterThanOrEqual(now + 60_000);
+
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: write,
+      });
+      expect(write).toHaveBeenCalledTimes(1);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }

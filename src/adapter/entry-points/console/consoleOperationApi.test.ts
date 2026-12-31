@@ -7687,6 +7687,9 @@ describe('consoleOperationApi', () => {
             issueUrl: action === 'request_changes' ? undefined : issueUrl,
             projectItemId,
             commentBody: `Before\n${placeholder.markdown}\nAfter`,
+            ...(action === 'request_changes'
+              ? { changedFilePath: 'src/example.ts', line: 42, side: 'RIGHT' }
+              : {}),
             elapsedAction: action,
             openedToActionMs: 192_000,
           });
@@ -7698,9 +7701,9 @@ describe('consoleOperationApi', () => {
               issueRepository.requestChangesWithInlineComment,
             ).toHaveBeenCalledWith(
               prUrl,
-              null,
+              'src/example.ts',
               expect.stringContaining(placeholder.markdown),
-              null,
+              { line: 42, side: 'RIGHT' },
             );
           } else {
             expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
@@ -7709,14 +7712,31 @@ describe('consoleOperationApi', () => {
             );
           }
 
-          issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
-            {
-              id: 1,
-              author: 'test-user',
-              body: `Edited before\n${placeholder.markdown}\nEdited after\n${elapsedAction}`,
-              createdAt: new Date(0),
-            },
-          ]);
+          const postedBody = `Edited before\n${placeholder.markdown}\nEdited after\n${elapsedAction}`;
+          if (action === 'request_changes') {
+            const reviewComment = Object.assign(
+              {
+                path: 'src/example.ts',
+                line: 42,
+                side: 'RIGHT' as const,
+                body: postedBody,
+                createdAt: new Date(0),
+              },
+              { id: 2 },
+            );
+            issueRepository.listPullRequestReviewComments.mockResolvedValue([
+              reviewComment,
+            ]);
+          } else {
+            issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+              {
+                id: 1,
+                author: 'test-user',
+                body: postedBody,
+                createdAt: new Date(0),
+              },
+            ]);
+          }
           resolveUpload([
             {
               fileName: 'image.png',
@@ -7728,7 +7748,7 @@ describe('consoleOperationApi', () => {
           const executeWrite = jest.fn(
             async (writePath: string, body: Record<string, unknown>) =>
               writePath === '/api/comment'
-                ? handleIssueCommentBodyUpdate(nextContext, body)
+                ? handleComment(nextContext, body)
                 : { statusCode: 200, body: { ok: true } },
           );
           await attachmentOutbox.processDue({
@@ -7742,8 +7762,20 @@ describe('consoleOperationApi', () => {
           expect(
             issueRepository.requestChangesWithInlineComment,
           ).toHaveBeenCalledTimes(action === 'request_changes' ? 1 : 0);
+          if (action === 'request_changes') {
+            expect(
+              issueRepository.listPullRequestReviewComments,
+            ).toHaveBeenCalled();
+            expect(
+              issueRepository.getIssueOrPullRequestComments,
+            ).not.toHaveBeenCalled();
+          }
           expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
-            { org: 'o', repo: 'r', commentId: 1 },
+            {
+              org: 'o',
+              repo: 'r',
+              commentId: action === 'request_changes' ? 2 : 1,
+            },
             `Edited before\n![image.png](https://github.com/user-attachments/image)\nEdited after\n${elapsedAction}`,
           );
         } finally {
