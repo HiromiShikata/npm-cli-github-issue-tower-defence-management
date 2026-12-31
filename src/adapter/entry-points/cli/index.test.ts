@@ -63,6 +63,7 @@ jest.mock('../../repositories/LocalStorageRepository', () => ({
 }));
 jest.mock('../../repositories/LocalStorageCacheRepository', () => ({
   LocalStorageCacheRepository: jest.fn().mockImplementation(() => ({
+    getSingleFingerprint: jest.fn().mockResolvedValue(null),
     getSingle: jest.fn().mockResolvedValue(undefined),
     setSingle: jest.fn().mockResolvedValue(undefined),
     withLock: jest.fn(async (_key: string, fn: () => Promise<unknown>) => fn()),

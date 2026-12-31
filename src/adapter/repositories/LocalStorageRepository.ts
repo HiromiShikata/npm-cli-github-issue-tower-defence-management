@@ -15,6 +15,27 @@ const readFileUtf8 = (path: string): string => {
 };
 
 export class LocalStorageRepository {
+  statFingerprint = (
+    path: string,
+  ): {
+    inode: number;
+    size: number;
+    mtimeNs: bigint;
+    ctimeNs: bigint;
+  } | null => {
+    try {
+      const stat = fs.statSync(path, { bigint: true });
+      return {
+        inode: Number(stat.ino),
+        size: Number(stat.size),
+        mtimeNs: stat.mtimeNs,
+        ctimeNs: stat.ctimeNs,
+      };
+    } catch (error) {
+      if (isErrorWithCode(error, 'ENOENT')) return null;
+      throw error;
+    }
+  };
   write = (path: string, value: string) => {
     const dirPath = path.split('/').slice(0, -1).join('/');
     this.mkdir(dirPath);

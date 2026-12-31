@@ -19,6 +19,7 @@ describe('LocalStorageCacheRepository', () => {
     jest.setSystemTime(now);
 
     localStorageRepository = {
+      statFingerprint: jest.fn((_path: string) => null),
       listFiles: jest.fn(),
       read: jest.fn(),
       write: jest.fn(),
@@ -284,6 +285,7 @@ describe('LocalStorageCacheRepository', () => {
     const buildPendingRepository = () => {
       const files = new Map<string, string>();
       const localStorageRepository: jest.Mocked<LocalStorageRepository> = {
+        statFingerprint: jest.fn((_path: string) => null),
         listFiles: jest.fn((path: string) =>
           [...files.keys()]
             .filter((filePath) => filePath.startsWith(`${path}/`))
