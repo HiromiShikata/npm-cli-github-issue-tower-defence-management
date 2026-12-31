@@ -64,7 +64,6 @@ const commentBody = {
   actionId: 'a1',
   acceptsInProgress: true,
 };
-// Different issue identifiers ensure ordinary same-item serialization cannot mask a missing header gate.
 const triageBody = {
   pjcode: 'acme',
   action: 'close',
