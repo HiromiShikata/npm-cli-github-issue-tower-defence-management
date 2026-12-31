@@ -472,7 +472,11 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       const context = createContext(repository);
       const operation = createOperation(
         'CreateTaskStatus',
-        { kind: 'CreateTaskStatus', nameWithOwner: 'example/repository', title },
+        {
+          kind: 'CreateTaskStatus',
+          nameWithOwner: 'example/repository',
+          title,
+        },
         null,
       );
 
@@ -481,7 +485,10 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
           'example',
           operation,
         ),
-      ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
+      ).resolves.toEqual({
+        kind: 'rejected',
+        reason: 'operationNotApplicable',
+      });
       expect(repository.listIssuesCreatedSince).not.toHaveBeenCalled();
       expect(repository.createNewIssue).not.toHaveBeenCalled();
     },
@@ -527,17 +534,20 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     const repository = createIssueRepositoryFake();
     const error = new Error('list failed');
     repository.listIssuesCreatedSince.mockRejectedValue(error);
-    const operation = createOperation('CreateTaskStatus', {
-      kind: 'CreateTaskStatus',
-      nameWithOwner: 'example/repository',
-      title: 'Task from comment',
-    }, null);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
 
     await expect(
-      createGitHubConsoleIssueOperationKindApplier(createContext(repository)).apply(
-        'example',
-        operation,
-      ),
+      createGitHubConsoleIssueOperationKindApplier(
+        createContext(repository),
+      ).apply('example', operation),
     ).rejects.toBe(error);
     expect(repository.createNewIssue).not.toHaveBeenCalled();
   });
@@ -547,17 +557,20 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     repository.listIssuesCreatedSince.mockResolvedValue([]);
     const error = new Error('create failed');
     repository.createNewIssue.mockRejectedValue(error);
-    const operation = createOperation('CreateTaskStatus', {
-      kind: 'CreateTaskStatus',
-      nameWithOwner: 'example/repository',
-      title: 'Task from comment',
-    }, null);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
 
     await expect(
-      createGitHubConsoleIssueOperationKindApplier(createContext(repository)).apply(
-        'example',
-        operation,
-      ),
+      createGitHubConsoleIssueOperationKindApplier(
+        createContext(repository),
+      ).apply('example', operation),
     ).rejects.toBe(error);
   });
 

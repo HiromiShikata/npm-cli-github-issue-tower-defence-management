@@ -401,7 +401,9 @@ const applyCreateTaskStatus = async (
       [
         value.commentBody === undefined ? '' : `> ${value.commentBody}`,
         value.itemUrl === undefined ? '' : `Related: ${value.itemUrl}`,
-      ].filter((line) => line !== '').join('\n\n'),
+      ]
+        .filter((line) => line !== '')
+        .join('\n\n'),
       operation,
     ),
     [],
@@ -795,7 +797,9 @@ const readState = async (
       actionId: operation.operationId,
       createdNotBeforeMs: 0,
     });
-    const existing = matches.find((item) => item.body.includes(markerOf(operation)));
+    const existing = matches.find((item) =>
+      item.body.includes(markerOf(operation)),
+    );
     return existing !== undefined
       ? { kind: 'applied', createdIssueUrl: existing.url }
       : { kind: 'notApplied' };

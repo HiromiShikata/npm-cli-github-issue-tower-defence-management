@@ -285,9 +285,15 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
         },
       }),
     );
-    await new Promise<void>((resolve) => server?.listen(0, '127.0.0.1', resolve));
+    await new Promise<void>((resolve) =>
+      server?.listen(0, '127.0.0.1', resolve),
+    );
     const address = server?.address();
-    if (address === null || address === undefined || typeof address === 'string')
+    if (
+      address === null ||
+      address === undefined ||
+      typeof address === 'string'
+    )
       throw new Error('server did not bind');
     return request(
       address.port,
@@ -296,7 +302,9 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
   };
 
   it('returns no default repository and does not log when the stories cache is missing', async () => {
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const errorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     const response = await requestSnapshotWithStoriesFile(undefined);
     expect(response.statusCode).toBe(200);
     expect(response.body).toContain('"defaultNameWithOwner":null');
@@ -304,16 +312,21 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
     errorSpy.mockRestore();
   });
 
-  it.each([
-    ['malformed JSON', '{'],
-  ] as const)('returns no default repository and logs the project code for %s stories cache', async (_name, content) => {
-    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => undefined);
-    const response = await requestSnapshotWithStoriesFile(content);
-    expect(response.statusCode).toBe(200);
-    expect(response.body).toContain('"defaultNameWithOwner":null');
-    expect(errorSpy).toHaveBeenCalledWith(expect.stringContaining('project side-project'));
-    errorSpy.mockRestore();
-  });
+  it.each([['malformed JSON', '{']] as const)(
+    'returns no default repository and logs the project code for %s stories cache',
+    async (_name, content) => {
+      const errorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+      const response = await requestSnapshotWithStoriesFile(content);
+      expect(response.statusCode).toBe(200);
+      expect(response.body).toContain('"defaultNameWithOwner":null');
+      expect(errorSpy).toHaveBeenCalledWith(
+        expect.stringContaining('project side-project'),
+      );
+      errorSpy.mockRestore();
+    },
+  );
 
   it('serves a cached project, its story options, and cached issues in the full snapshot', async () => {
     if (!hasCacheHostFactory(consoleHttpHost))
