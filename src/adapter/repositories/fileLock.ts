@@ -1,4 +1,4 @@
-import { open, stat, unlink } from 'fs/promises';
+import { open, stat, unlink, utimes } from 'fs/promises';
 
 const sleep = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
@@ -12,6 +12,7 @@ export const withExclusiveFileLock = async <T>(
   lockPath: string,
   action: () => Promise<T>,
   timeoutMs = 10000,
+  staleMs = 60000,
 ): Promise<T> => {
   const startedAt = Date.now();
   while (true) {
@@ -23,7 +24,7 @@ export const withExclusiveFileLock = async <T>(
       if (errorCode(error) !== 'EEXIST') throw error;
       try {
         const lockStat = await stat(lockPath);
-        if (Date.now() - lockStat.mtimeMs > 60000) {
+        if (Date.now() - lockStat.mtimeMs > staleMs) {
           await unlink(lockPath);
           continue;
         }
@@ -36,9 +37,14 @@ export const withExclusiveFileLock = async <T>(
       await sleep(50);
     }
   }
+  const refreshInterval = setInterval(() => {
+    const now = new Date();
+    void utimes(lockPath, now, now).catch(() => undefined);
+  }, staleMs / 4);
   try {
     return await action();
   } finally {
+    clearInterval(refreshInterval);
     await unlink(lockPath).catch((error: unknown) => {
       if (errorCode(error) !== 'ENOENT') throw error;
     });

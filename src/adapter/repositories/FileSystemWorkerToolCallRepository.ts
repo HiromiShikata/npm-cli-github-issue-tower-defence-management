@@ -15,7 +15,9 @@ export const WORKER_TOOL_CALL_WINDOW_MS = 60 * 60 * 1000;
 export const WORKER_LOG_MAX_LINE_BYTES = 4 * 1024 * 1024;
 
 const LOCK_TIMEOUT_MS_DEFAULT = 10 * 1000;
-const READ_CHUNK_BYTES = 64 * 1024;
+const READ_CHUNK_BYTES = 1024 * 1024;
+const LOG_OPENED_PREFIX = Buffer.from('aw phase log-opened ');
+const TOOL_RESULT_MARKER = Buffer.from('"tool_result"');
 
 type StoredLogState = {
   offset: number;
@@ -271,44 +273,57 @@ export class FileSystemWorkerToolCallRepository {
         if (result.bytesRead === 0) {
           break;
         }
-        for (let index = 0; index < result.bytesRead; index++) {
-          const byte = buffer[index];
-          position++;
-          if (byte === 10) {
-            if (oversize) {
-              this.params.reportError?.(
-                `Worker log line in ${fileName} is ${lineLength} bytes, exceeding ${WORKER_LOG_MAX_LINE_BYTES}`,
-              );
-            } else {
-              const line = lineBuffer
-                .subarray(0, lineLength)
-                .toString('utf8')
-                .replace(/\r$/, '');
-              const machineMatch = /^aw phase log-opened \S+ (\S+)$/.exec(line);
-              if (machineMatch !== null) {
-                state.machine = machineMatch[1];
-              }
-              const time = parseToolResultTime(line);
-              if (time !== null && time > nowMs) {
-                state.offset = lineStart;
-                return;
-              }
-              if (time !== null) {
-                state.times.push(time);
-              }
-            }
-            consumedOffset = position;
-            lineStart = position;
-            lineLength = 0;
-            oversize = false;
-          } else {
-            lineLength++;
+        let chunkOffset = 0;
+        while (chunkOffset < result.bytesRead) {
+          const newlineOffset = buffer.indexOf(10, chunkOffset);
+          const segmentEnd =
+            newlineOffset === -1 ? result.bytesRead : newlineOffset;
+          const segmentLength = segmentEnd - chunkOffset;
+          position += segmentLength;
+          const lineSegmentStart = lineLength;
+          lineLength += segmentLength;
+          if (!oversize) {
             if (lineLength > WORKER_LOG_MAX_LINE_BYTES) {
               oversize = true;
-            } else if (!oversize) {
-              lineBuffer[lineLength - 1] = byte;
+            } else {
+              buffer.copy(
+                lineBuffer,
+                lineSegmentStart,
+                chunkOffset,
+                segmentEnd,
+              );
             }
           }
+          if (newlineOffset === -1) break;
+          position++;
+          if (oversize) {
+            this.params.reportError?.(
+              `Worker log line in ${fileName} is ${lineLength} bytes, exceeding ${WORKER_LOG_MAX_LINE_BYTES}`,
+            );
+          } else if (
+            lineBuffer.subarray(0, lineLength).indexOf(LOG_OPENED_PREFIX) ===
+              0 ||
+            lineBuffer.subarray(0, lineLength).indexOf(TOOL_RESULT_MARKER) !==
+              -1
+          ) {
+            const line = lineBuffer
+              .subarray(0, lineLength)
+              .toString('utf8')
+              .replace(/\r$/, '');
+            const machineMatch = /^aw phase log-opened \S+ (\S+)$/.exec(line);
+            if (machineMatch !== null) state.machine = machineMatch[1];
+            const time = parseToolResultTime(line);
+            if (time !== null && time > nowMs) {
+              state.offset = lineStart;
+              return;
+            }
+            if (time !== null) state.times.push(time);
+          }
+          consumedOffset = position;
+          lineStart = position;
+          lineLength = 0;
+          oversize = false;
+          chunkOffset = newlineOffset + 1;
         }
       }
       state.offset = consumedOffset;

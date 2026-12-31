@@ -604,7 +604,7 @@ export const writeRemoteMachineStatus = async (params: {
   };
   const machines: MeasuredRemoteMachine[] = [];
   for (const host of hosts) {
-    const attemptStartedAtMs = Date.now();
+    const attemptStartedAtMs = (params.now ?? new Date()).getTime();
     let metrics: RemoteMachineMetrics;
     try {
       const metricsOutput = await runRemoteCommand(
@@ -681,7 +681,7 @@ export const writeRemoteMachineStatus = async (params: {
             ? null
             : {
                 userUsec: metrics.workerCpuUserUsec,
-                capturedAtMs: Date.parse(machineCapturedAt ?? capturedAt),
+                capturedAtMs: Date.parse(machineCapturedAt),
                 logicalCpuCount: metrics.logicalCpuCount,
               },
         workerToolCallCount: workerToolCallCountForHostname(
