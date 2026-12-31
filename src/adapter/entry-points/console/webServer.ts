@@ -5,6 +5,10 @@ import {
   withConsoleOperationMarkers,
 } from './consolePressedOperationQueue';
 import { readBoundedRequestBody } from '../../http/boundedRequestBody';
+import {
+  isClientDisconnect,
+  logClientDisconnect,
+} from '../../http/clientDisconnect';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
@@ -3572,23 +3576,8 @@ const createRequestHandler = (
       secure,
       redirectQueryToken,
     ).catch((error: unknown) => {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        error.code === 'ECONNRESET'
-      ) {
-        console.info(
-          'console request: client disconnected (ECONNRESET)',
-          request.url,
-        );
-        return;
-      }
-      if (error instanceof Error && error.message === 'aborted') {
-        console.info(
-          'console request: client disconnected (aborted)',
-          request.url,
-        );
+      if (isClientDisconnect(error, request)) {
+        logClientDisconnect(error, request.url);
         return;
       }
       console.error('console request failed', error);
