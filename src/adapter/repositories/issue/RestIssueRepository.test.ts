@@ -796,6 +796,66 @@ describe('RestIssueRepository', () => {
         ),
       ).rejects.toBe(patchError);
     });
+
+    it('falls back to the pull request comment endpoint when the issue comment endpoint returns 404', async () => {
+      const notFoundError = new MockHTTPError({
+        status: 404,
+        headers: new Headers(),
+        clone: () => ({ text: async () => '' }),
+      });
+      mockPatch
+        .mockRejectedValueOnce(notFoundError)
+        .mockResolvedValueOnce(undefined);
+
+      await expect(
+        restIssueRepository.updateIssueCommentBody(
+          { org: 'HiromiShikata', repo: 'test-repository', commentId: 999 },
+          'rewritten comment body',
+        ),
+      ).resolves.toEqual({ commentedIssueNumber: null });
+
+      expect(mockPatch).toHaveBeenNthCalledWith(
+        2,
+        'https://api.github.com/repos/HiromiShikata/test-repository/pulls/comments/999',
+        {
+          json: { body: 'rewritten comment body' },
+          headers: { Authorization: 'token dummy-token' },
+        },
+      );
+    });
+
+    it('rethrows the issue comment 404 when the pull request comment fallback fails', async () => {
+      const notFoundError = new MockHTTPError({
+        status: 404,
+        headers: new Headers(),
+        clone: () => ({ text: async () => '' }),
+      });
+      const fallbackError = new Error('fallback failed');
+      mockPatch
+        .mockRejectedValueOnce(notFoundError)
+        .mockRejectedValueOnce(fallbackError);
+
+      await expect(
+        restIssueRepository.updateIssueCommentBody(
+          { org: 'HiromiShikata', repo: 'test-repository', commentId: 999 },
+          'rewritten comment body',
+        ),
+      ).rejects.toBe(notFoundError);
+    });
+
+    it('does not fall back when the issue comment endpoint fails with a non-404 error', async () => {
+      const patchError = new Error('network down');
+      mockPatch.mockRejectedValue(patchError);
+
+      await expect(
+        restIssueRepository.updateIssueCommentBody(
+          { org: 'HiromiShikata', repo: 'test-repository', commentId: 999 },
+          'rewritten comment body',
+        ),
+      ).rejects.toBe(patchError);
+
+      expect(mockPatch).toHaveBeenCalledTimes(1);
+    });
   });
 
   describe('searchIssues', () => {
