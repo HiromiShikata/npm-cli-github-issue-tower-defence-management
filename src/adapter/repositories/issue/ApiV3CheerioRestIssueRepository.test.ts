@@ -4796,12 +4796,11 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(fetchSpy).toHaveBeenCalledWith(
         'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/files?per_page=100&page=1',
-        expect.objectContaining({
-          headers: expect.objectContaining({
-            Accept: 'application/vnd.github+json',
-          }),
-        }),
+        expect.anything(),
       );
+      expect(fetchSpy.mock.calls[0]?.[1]).toMatchObject({
+        headers: { Accept: 'application/vnd.github+json' },
+      });
     });
 
     it('should paginate when a page returns exactly 100 entries and stop when fewer are returned', async () => {
@@ -7797,13 +7796,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         );
 
       const { repository } = createApiV3CheerioRestIssueRepository();
-      const result = await (
-        repository as unknown as {
-          requestChangesWithInlineComment: (
-            ...args: unknown[]
-          ) => Promise<Array<{ kind: string; id: number }>>;
-        }
-      ).requestChangesWithInlineComment(
+      const result = await repository.requestChangesWithInlineComment(
         'https://github.com/HiromiShikata/test-repository/pull/42',
         'src/index.ts',
         'Please address this.',
@@ -7814,11 +7807,13 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         { kind: 'reviewSummary', id: 7 },
         { kind: 'review', id: 9 },
       ]);
-      expect(fetchSpy).toHaveBeenNthCalledWith(
-        2,
-        'https://api.github.com/repos/owner/test-repository/pulls/42/reviews/7/comments',
-        expect.objectContaining({ method: 'GET' }),
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
+      expect(fetchSpy.mock.calls[1]?.[0]).toBe(
+        'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/reviews/7/comments',
       );
+      expect(fetchSpy.mock.calls[1]?.[1]).toMatchObject({
+        headers: { Accept: 'application/vnd.github+json' },
+      });
     });
 
     it('falls back to a positional comment but still sends a non-empty body when no line anchor is provided', async () => {
@@ -8107,13 +8102,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         );
 
       const { repository } = createApiV3CheerioRestIssueRepository();
-      const result = await (
-        repository as unknown as {
-          createPullRequestReviewComment: (
-            ...args: unknown[]
-          ) => Promise<{ kind: string; id: number } | null>;
-        }
-      ).createPullRequestReviewComment(
+      const result = await repository.createPullRequestReviewComment(
         'https://github.com/HiromiShikata/test-repository/pull/42',
         'src/index.ts',
         17,
@@ -8136,24 +8125,13 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         .mockResolvedValueOnce(new Response(null, { status: 200 }));
 
       const { repository } = createApiV3CheerioRestIssueRepository();
-      const contractRepository = repository as unknown as {
-        getPullRequestReviewBody: (
-          prUrl: string,
-          reviewId: number,
-        ) => Promise<string | null>;
-        updatePullRequestReviewBody: (
-          prUrl: string,
-          reviewId: number,
-          body: string,
-        ) => Promise<void>;
-      };
       await expect(
-        contractRepository.getPullRequestReviewBody(
+        repository.getPullRequestReviewBody(
           'https://github.com/HiromiShikata/test-repository/pull/42',
           7,
         ),
       ).resolves.toBe('old review body');
-      await contractRepository.updatePullRequestReviewBody(
+      await repository.updatePullRequestReviewBody(
         'https://github.com/HiromiShikata/test-repository/pull/42',
         7,
         'new review body',
@@ -8182,19 +8160,13 @@ describe('ApiV3CheerioRestIssueRepository', () => {
         );
 
       const { repository } = createApiV3CheerioRestIssueRepository();
-      const result = await (
-        repository as unknown as {
-          getPullRequestReviewBody: (
-            prUrl: string,
-            reviewId: number,
-          ) => Promise<string | null>;
-        }
-      ).getPullRequestReviewBody(
+      const result = await repository.getPullRequestReviewBody(
         'https://github.com/HiromiShikata/test-repository/pull/42',
         7,
       );
 
       expect(result).toBeNull();
+      expect(global.fetch).toHaveBeenCalledTimes(1);
     });
 
     it('should surface the GitHub error message when the comment POST fails', async () => {

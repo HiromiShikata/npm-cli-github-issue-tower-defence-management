@@ -7,7 +7,10 @@ import type { Issue } from '../../../domain/entities/Issue';
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import type { StoryObjectMap } from '../../../domain/entities/StoryObjectMap';
 import type { IssueAttachmentUploadResult } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
-import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type {
+  IssueRepository,
+  PostedTextTarget,
+} from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 
 type ProjectItemReference = {
@@ -464,51 +467,97 @@ describe('consoleOperationApi', () => {
       url: string,
     ) =>
       outbox.storeUpload(
-        { issueOrPullRequestUrl: url, fileName: 'image.png', content: new Uint8Array([1]) },
+        {
+          issueOrPullRequestUrl: url,
+          fileName: 'image.png',
+          content: new Uint8Array([1]),
+        },
         jest.fn(() => new Promise<IssueAttachmentUploadResult[]>(() => {})),
       );
 
     it.each([
       { action: 'close', close: 'completed' },
       { action: 'close_not_planned', close: 'not_planned' },
-    ] as const)('sends triage %s text before attachment delivery', async ({ action, close }) => {
-      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-triage-delivery-'));
-      const outbox = new ConsoleAttachmentOutbox({ directory, inlineUploadWaitMs: 0 });
-      const url = 'https://github.com/o/r/issues/1';
-      try {
-        const upload = await pendingUpload(outbox, url);
-        issueRepository.createCommentByUrl.mockResolvedValue({
-          id: 701,
-          author: 'HiromiShikata',
-          body: `text\n${upload.markdown}`,
-          createdAt: new Date(0),
-        });
-        const response = await handleTriage(
-          { ...context, attachmentOutbox: outbox },
-          { pjcode: 'acme', action, issueUrl: url, projectItemId: 'PVTI_close_contract', commentBody: `text\n${upload.markdown}` },
+    ] as const)(
+      'sends triage %s text before attachment delivery',
+      async ({ action, close }) => {
+        const directory = fs.mkdtempSync(
+          path.join(os.tmpdir(), 'console-triage-delivery-'),
         );
-        expect(response.statusCode).toBe(200);
-        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
-        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(url, close);
-      } finally {
-        fs.rmSync(directory, { recursive: true, force: true });
-      }
-    });
+        const outbox = new ConsoleAttachmentOutbox({
+          directory,
+          inlineUploadWaitMs: 0,
+        });
+        const url = 'https://github.com/o/r/issues/1';
+        try {
+          const upload = await pendingUpload(outbox, url);
+          issueRepository.createCommentByUrl.mockResolvedValue({
+            id: 701,
+            author: 'HiromiShikata',
+            body: `text\n${upload.markdown}`,
+            createdAt: new Date(0),
+          });
+          const response = await handleTriage(
+            { ...context, attachmentOutbox: outbox },
+            {
+              pjcode: 'acme',
+              action,
+              issueUrl: url,
+              projectItemId: 'PVTI_close_contract',
+              commentBody: `text\n${upload.markdown}`,
+            },
+          );
+          expect(response.statusCode).toBe(200);
+          expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+          expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+            url,
+            close,
+          );
+        } finally {
+          fs.rmSync(directory, { recursive: true, force: true });
+        }
+      },
+    );
 
     it('posts a pending review comment without creating a second comment', async () => {
-      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-review-comment-delivery-'));
-      const outbox = new ConsoleAttachmentOutbox({ directory, inlineUploadWaitMs: 0 });
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-review-comment-delivery-'),
+      );
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
       const url = 'https://github.com/o/r/pull/1';
       try {
         const upload = await pendingUpload(outbox, url);
-        (issueRepository.createPullRequestReviewComment as jest.Mock).mockResolvedValue({ kind: 'review', id: 601 });
+        issueRepository.createPullRequestReviewComment.mockResolvedValue({
+          kind: 'review',
+          id: 601,
+        });
         const response = await handleReviewComment(
           { ...context, attachmentOutbox: outbox },
-          { pjcode: 'acme', url, path: 'src/index.ts', line: 3, side: 'RIGHT', body: upload.markdown },
+          {
+            pjcode: 'acme',
+            url,
+            path: 'src/index.ts',
+            line: 3,
+            side: 'RIGHT',
+            body: upload.markdown,
+          },
         );
         expect(response.statusCode).toBe(200);
-        expect(issueRepository.createPullRequestReviewComment).toHaveBeenCalledTimes(1);
-        expect(issueRepository.createPullRequestReviewComment).toHaveBeenCalledWith(url, 'src/index.ts', 3, 'RIGHT', upload.markdown);
+        expect(
+          issueRepository.createPullRequestReviewComment,
+        ).toHaveBeenCalledTimes(1);
+        expect(
+          issueRepository.createPullRequestReviewComment,
+        ).toHaveBeenCalledWith(
+          url,
+          'src/index.ts',
+          3,
+          'RIGHT',
+          upload.markdown,
+        );
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
       }
@@ -518,32 +567,67 @@ describe('consoleOperationApi', () => {
       { path: 'src/index.ts', line: 3, side: 'RIGHT' },
       { path: 'src/index.ts', line: undefined, side: undefined },
       { path: undefined, line: undefined, side: undefined },
-    ])('keeps request_changes target shape for %o', async ({ path: changedFilePath, line, side }) => {
-      const url = 'https://github.com/o/r/pull/1';
-      const targets = changedFilePath && line && side
-        ? [{ kind: 'reviewSummary' as const, id: 501 }, { kind: 'review' as const, id: 502 }]
-        : changedFilePath
-          ? [{ kind: 'reviewSummary' as const, id: 501 }, { kind: 'review' as const, id: 502 }]
-          : [{ kind: 'issue' as const, id: 503 }];
-      (issueRepository.requestChangesWithInlineComment as jest.Mock).mockResolvedValue(targets);
-      const result = await (issueRepository.requestChangesWithInlineComment as jest.Mock)(
-        url,
-        changedFilePath ?? null,
-        'text',
-        line && side ? { line, side: side as 'LEFT' | 'RIGHT' } : null,
-      );
-      expect(result).toEqual(targets);
-      expect(issueRepository.requestChangesWithInlineComment).toHaveBeenCalledTimes(1);
-    });
+    ])(
+      'keeps request_changes target shape for %o',
+      async ({ path: changedFilePath, line, side }) => {
+        const url = 'https://github.com/o/r/pull/1';
+        const targets: PostedTextTarget[] =
+          changedFilePath && line && side
+            ? [
+                { kind: 'reviewSummary', id: 501 },
+                { kind: 'review', id: 502 },
+              ]
+            : changedFilePath
+              ? [
+                  { kind: 'reviewSummary', id: 501 },
+                  { kind: 'review', id: 502 },
+                ]
+              : [{ kind: 'issue', id: 503 }];
+        issueRepository.requestChangesWithInlineComment.mockResolvedValue(
+          targets,
+        );
+        const result = await issueRepository.requestChangesWithInlineComment(
+          url,
+          changedFilePath ?? null,
+          'text',
+          line && (side === 'LEFT' || side === 'RIGHT') ? { line, side } : null,
+        );
+        expect(result).toEqual(targets);
+        expect(
+          issueRepository.requestChangesWithInlineComment,
+        ).toHaveBeenCalledTimes(1);
+      },
+    );
 
     it('keeps an already uploaded image out of the deferred rewrite queue', async () => {
-      const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-uploaded-delivery-'));
-      const upload = jest.fn().mockResolvedValue([{ fileName: 'image.png', status: 'uploaded' as const, markdown: '![image](https://github.com/user-attachments/image)' }]);
-      const outbox = new ConsoleAttachmentOutbox({ directory, inlineUploadWaitMs: 1000 });
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-uploaded-delivery-'),
+      );
+      const upload = jest.fn().mockResolvedValue([
+        {
+          fileName: 'image.png',
+          status: 'uploaded' as const,
+          markdown: '![image](https://github.com/user-attachments/image)',
+        },
+      ]);
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 1000,
+      });
       try {
-        const uploaded = await outbox.storeUpload({ issueOrPullRequestUrl: 'https://github.com/o/r/issues/1', fileName: 'image.png', content: new Uint8Array([1]) }, upload);
+        const uploaded = await outbox.storeUpload(
+          {
+            issueOrPullRequestUrl: 'https://github.com/o/r/issues/1',
+            fileName: 'image.png',
+            content: new Uint8Array([1]),
+          },
+          upload,
+        );
         expect(uploaded.uploaded).toBe(true);
-        await outbox.processDue({ uploadAttachment: upload, executeWrite: jest.fn() });
+        await outbox.processDue({
+          uploadAttachment: upload,
+          executeWrite: jest.fn(),
+        });
         expect(upload).toHaveBeenCalledTimes(1);
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
@@ -18265,16 +18349,16 @@ describe('consoleOperationApi', () => {
       resolveUpload: (result: IssueAttachmentUploadResult[]) => void;
     }> => {
       let resolveUpload!: (result: IssueAttachmentUploadResult[]) => void;
-      const upload = jest.fn(
-        (_request: unknown) =>
-          new Promise<IssueAttachmentUploadResult[]>((resolve) => {
-            resolveUpload = resolve;
-          }),
-      ) as jest.MockedFunction<
+      const upload: jest.MockedFunction<
         NonNullable<
           ConsoleOperationContext['issueAttachmentRepository']
         >['uploadAttachment']
-      >;
+      > = jest.fn(
+        (_request) =>
+          new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+            resolveUpload = resolve;
+          }),
+      );
       const stored = await outbox.storeUpload(
         {
           issueOrPullRequestUrl: url,
@@ -18320,7 +18404,7 @@ describe('consoleOperationApi', () => {
       const initialBody = `before\n${upload.markdown}\nafter`;
       issueRepository.createCommentByUrl.mockResolvedValue({
         id: 301,
-        author: 'test-user',
+        author: 'HiromiShikata',
         body: initialBody,
         createdAt: new Date(0),
       });
@@ -18366,7 +18450,7 @@ describe('consoleOperationApi', () => {
         const body = `close ${action}\n${upload.markdown}`;
         issueRepository.createCommentByUrl.mockResolvedValue({
           id: 302,
-          author: 'test-user',
+          author: 'HiromiShikata',
           body,
           createdAt: new Date(0),
         });
@@ -18423,7 +18507,7 @@ describe('consoleOperationApi', () => {
       const url = 'https://github.com/o/r/pull/1';
       const upload = await createPendingAttachment(first, url);
       const body = `review\n${upload.markdown}`;
-      (issueRepository.requestChangesWithInlineComment as jest.Mock).mockResolvedValue([
+      issueRepository.requestChangesWithInlineComment.mockResolvedValue([
         { kind: 'reviewSummary', id: 401 },
         { kind: 'issue', id: 402 },
       ]);

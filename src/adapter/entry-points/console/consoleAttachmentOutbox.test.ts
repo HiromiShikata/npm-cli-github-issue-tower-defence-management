@@ -518,10 +518,21 @@ describe('console attachment outbox', () => {
       });
 
       expect(upload).toHaveBeenCalledTimes(callsBeforeRetry);
-      expect(errorSpy).toHaveBeenCalledWith(
-        '[ConsoleAttachmentOutbox] attachment upload failed',
-        expect.any(Error),
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      expect(errorSpy.mock.calls[0]?.[0]).toBe(
+        '[console-attachment-outbox] attachment upload failed:',
       );
+      expect(errorSpy.mock.calls[0]?.[1]).toMatchObject({
+        fileName: 'image.png',
+      });
+      expect(errorSpy.mock.calls[0]?.[2]).toEqual({
+        fileName: 'image.png',
+        status: 'failed',
+        error: 'rate limited',
+        permanent: false,
+        rateLimited: true,
+        retryNotBeforeEpochMs: 1_700_000_090_000,
+      });
     } finally {
       errorSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
