@@ -1345,17 +1345,37 @@ const attachmentPlaceholderResponse = async (
     body[textField] = resolved.text;
     return null;
   }
-  await context.attachmentOutbox.deferWrite(pathName, body, resolved.ids);
-  const responseBody: Record<string, unknown> = { ok: true, deferred: true };
-  if (pathName === '/api/comment') {
-    responseBody.comment = {
-      id: 0,
-      author: '',
-      body: text,
-      createdAt: new Date(Date.now()).toISOString(),
-    };
+  if (pathName !== '/api/comment' && isNonEmptyString(body.pjcode)) {
+    const project = await context.resolveProject(body.pjcode);
+    if (project === null) {
+      await context.attachmentOutbox.deferWrite(pathName, body, resolved.ids);
+      return { statusCode: 200, body: { ok: true } };
+    }
   }
-  return { statusCode: 200, body: responseBody };
+  body[textField] = resolved.text;
+  return null;
+};
+
+const deferPostedCommentAttachmentUpdate = async (
+  context: ConsoleOperationContext,
+  issueUrl: string,
+  comment: { id: number } | undefined,
+  body: string,
+): Promise<void> => {
+  if (
+    context.attachmentOutbox === undefined ||
+    comment === undefined ||
+    !Number.isInteger(comment.id)
+  )
+    return;
+  const resolved = await context.attachmentOutbox.resolveText(body);
+  if (resolved.ids.length === 0) return;
+  await context.attachmentOutbox.deferCommentBodyUpdate({
+    issueUrl,
+    commentId: comment.id,
+    body,
+    attachmentIds: resolved.ids,
+  });
 };
 
 const handleReviewImpl = async (
@@ -2044,12 +2064,18 @@ const handleTriageImpl = async (
         return { statusCode: 200, body: { ok: true, statusSet: false } };
       }
       try {
-        await context
+        const postedComment = await context
           .resolveIssueRepository(issueUrl)
           .createCommentByUrl(
             issueUrl,
             appendElapsedTimeIfRecordable(issueUrl, commentBody, elapsedAction),
           );
+        await deferPostedCommentAttachmentUpdate(
+          context,
+          issueUrl,
+          postedComment,
+          commentBody,
+        );
         commentPosted = true;
       } catch (error) {
         console.error(
@@ -2659,6 +2685,9 @@ const handleCommentImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
+  if (isPositiveInteger(body.commentId) && isNonEmptyString(body.issueUrl)) {
+    return handleIssueCommentBodyUpdate(context, body);
+  }
   const url = body.url;
   const commentBody = body.body;
   if (!isNonEmptyString(url)) {
@@ -2708,6 +2737,17 @@ const handleCommentImpl = async (
       );
     if (isQueuedRateLimitWriteResult(posted)) {
       return { statusCode: 200, body: { ok: true, queued: true } };
+    }
+    if (context.attachmentOutbox !== undefined) {
+      const resolved = await context.attachmentOutbox.resolveText(commentBody);
+      if (resolved.ids.length > 0) {
+        await context.attachmentOutbox.deferCommentBodyUpdate({
+          issueUrl: url,
+          commentId: posted.id,
+          body: commentBody,
+          attachmentIds: resolved.ids,
+        });
+      }
     }
     const resultBody = {
       ok: true,
@@ -5970,11 +6010,32 @@ export const handleIssueCommentBodyUpdate = async (
   }
   let resolution =
     context.attachmentOutbox === undefined
-      ? { pending: false, text: newBody }
+      ? { ids: [], pending: false, text: newBody }
       : await context.attachmentOutbox.resolveText(newBody);
-  if (resolution.pending && context.attachmentOutbox !== undefined) {
+  let commentBody = newBody;
+  const isDeferredAttachmentUpdate =
+    body.commentBodyUpdateFromOutbox === true;
+  if (resolution.ids.length > 0 && isDeferredAttachmentUpdate) {
+    const attachmentOutbox = context.attachmentOutbox;
+    if (attachmentOutbox === undefined) return ok();
+    const comments = await issueRepository.getIssueOrPullRequestComments(
+      issueUrl,
+    );
+    const currentComment = comments.find(
+      (comment) => comment.id === commentId,
+    );
+    if (currentComment === undefined) {
+      return { statusCode: 404, body: { error: 'comment not found' } };
+    }
+    commentBody = currentComment.body;
+    resolution = await attachmentOutbox.resolveText(commentBody);
+  }
+  if (
+    resolution.pending &&
+    context.attachmentOutbox !== undefined
+  ) {
     const boundedResolution =
-      await context.attachmentOutbox.resolveTextAfterUploads(newBody, 1_000);
+      await context.attachmentOutbox.resolveTextAfterUploads(commentBody, 1_000);
     if (!boundedResolution.pending) resolution = boundedResolution;
   }
   await issueRepository.updateIssueCommentBody(
@@ -5982,13 +6043,28 @@ export const handleIssueCommentBodyUpdate = async (
     resolution.text,
   );
   if (resolution.pending && context.attachmentOutbox !== undefined) {
-    void context.attachmentOutbox
+    const attachmentOutbox = context.attachmentOutbox;
+    void attachmentOutbox
       .resolveTextAfterUploads(newBody)
-      .then((lateResolution) => {
-        if (!lateResolution.pending && lateResolution.text !== newBody) {
+      .then(async (lateResolution) => {
+        if (lateResolution.pending) return undefined;
+        const comments = await issueRepository.getIssueOrPullRequestComments(
+          issueUrl,
+        );
+        const currentComment = comments.find(
+          (comment) => comment.id === commentId,
+        );
+        if (currentComment === undefined) return undefined;
+        const currentResolution = await attachmentOutbox.resolveText(
+          currentComment.body,
+        );
+        if (
+          !currentResolution.pending &&
+          currentResolution.text !== currentComment.body
+        ) {
           return issueRepository.updateIssueCommentBody(
             { org: issue.org, repo: issue.repo, commentId },
-            lateResolution.text,
+            currentResolution.text,
           );
         }
         return undefined;

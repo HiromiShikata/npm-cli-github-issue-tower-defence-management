@@ -21,7 +21,11 @@ type AttachmentRecord = {
 };
 type DeferredWrite = {
   id: string;
-  path: '/api/comment' | '/api/triage' | '/api/review';
+  path:
+    | '/api/comment'
+    | '/api/triage'
+    | '/api/review'
+    | '/api/issuecommentbody';
   body: Record<string, unknown>;
   attachmentIds: string[];
   attempt: number;
@@ -41,8 +45,10 @@ const errorCodeOf = (error: unknown): string | undefined =>
   isRecord(error) && typeof error.code === 'string' ? error.code : undefined;
 const backoffMs = (attempt: number): number =>
   Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 3_600_000);
-const PROCESS_DUE_UPLOAD_WAIT_MS = 1_000;
+const PROCESS_DUE_UPLOAD_WAIT_MS = 2_000;
 const placeholderPattern = /server-attachment:([0-9a-f-]+)/g;
+const pendingLinePattern =
+  /\(attachment upload pending: [^\n]+?; image will be attached later; server-attachment:([0-9a-f-]+)\)/g;
 const isAttachmentRecord = (value: unknown): value is AttachmentRecord =>
   isRecord(value) &&
   typeof value.id === 'string' &&
@@ -58,7 +64,8 @@ const isDeferredWrite = (value: unknown): value is DeferredWrite =>
   typeof value.id === 'string' &&
   (value.path === '/api/comment' ||
     value.path === '/api/triage' ||
-    value.path === '/api/review') &&
+    value.path === '/api/review' ||
+    value.path === '/api/issuecommentbody') &&
   isRecord(value.body) &&
   Array.isArray(value.attachmentIds) &&
   value.attachmentIds.every((id) => typeof id === 'string') &&
@@ -71,6 +78,8 @@ const isSuccess = (response: ConsoleOperationResponse): boolean =>
   response.statusCode < 300 &&
   isRecord(response.body) &&
   response.body.ok !== false;
+const isNotFound = (response: ConsoleOperationResponse): boolean =>
+  response.statusCode === 404;
 
 export class ConsoleAttachmentOutbox {
   private readonly directory: string;
@@ -297,11 +306,12 @@ export class ConsoleAttachmentOutbox {
               this.now() + backoffMs(attachment.attempt),
             );
           }
-          console.error(
-            '[console-attachment-outbox] attachment upload failed:',
-            { id, fileName: attachment.fileName },
-            failed,
-          );
+          if (failed?.status !== 'failed' || failed.rateLimited !== true)
+            console.error(
+              '[console-attachment-outbox] attachment upload failed:',
+              { id, fileName: attachment.fileName },
+              failed,
+            );
         }
       } catch (error) {
         attachment.attempt += 1;
@@ -341,6 +351,9 @@ export class ConsoleAttachmentOutbox {
   ): unknown {
     if (typeof value === 'string')
       return value
+        .replace(pendingLinePattern, (match, id: string) => {
+          return byId.get(id)?.markdown ?? match;
+        })
         .replace(
           /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+)\)/g,
           (match, id: string) => {
@@ -409,6 +422,11 @@ export class ConsoleAttachmentOutbox {
           if (attachment && !attachment.permanent && !remaining.includes(id))
             await this.removeAttachment(attachment);
         }
+      } else if (isNotFound(response)) {
+        await this.atomicWrite(this.completedWritePath(write.id), {
+          id: write.id,
+        });
+        await fs.rm(this.writePath(write.id), { force: true });
       } else {
         write.attempt += 1;
         write.nextAttemptAt = this.now() + backoffMs(write.attempt);
@@ -526,7 +544,7 @@ export class ConsoleAttachmentOutbox {
           ]);
     if (timer !== undefined) clearTimeout(timer);
     if (this.inlineUploadWaitMs === 0) {
-      const markdown = `${/\.(png|jpe?g|gif|webp|svg)$/i.test(input.fileName) ? '!' : ''}[${input.fileName}](${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id})`;
+      const markdown = `(attachment upload pending: ${input.fileName}; image will be attached later; ${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id})`;
       return { markdown, uploaded: false, permanent: false, results: [] };
     }
     const current =
@@ -553,7 +571,7 @@ export class ConsoleAttachmentOutbox {
         results: outcome.results ?? [],
       };
     }
-    const markdown = `${/\.(png|jpe?g|gif|webp|svg)$/i.test(input.fileName) ? '!' : ''}[${input.fileName}](${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id})`;
+    const markdown = `(attachment upload pending: ${input.fileName}; image will be attached later; ${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id})`;
     return {
       markdown,
       uploaded: false,
@@ -584,6 +602,23 @@ export class ConsoleAttachmentOutbox {
           error,
         ),
       );
+  }
+  public async deferCommentBodyUpdate(input: {
+    issueUrl: string;
+    commentId: number;
+    body: string;
+    attachmentIds: string[];
+  }): Promise<void> {
+    await this.deferWrite(
+      '/api/comment',
+      {
+        issueUrl: input.issueUrl,
+        commentId: input.commentId,
+        body: input.body,
+        commentBodyUpdateFromOutbox: true,
+      },
+      input.attachmentIds,
+    );
   }
   public async markdownFor(id: string): Promise<string | null> {
     return (
