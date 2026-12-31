@@ -222,9 +222,7 @@ const rename = (container: HTMLElement, from: string, to: string): void => {
 };
 
 const postCount = (fetchMock: jest.Mock): number =>
-  fetchMock.mock.calls.filter(
-    ([, init]) => (init as RequestInit | undefined)?.method === 'POST',
-  ).length;
+  operationRequestBodies(fetchMock).length;
 
 const postRequestBodies = (fetchMock: jest.Mock): Record<string, unknown>[] =>
   fetchMock.mock.calls
@@ -236,6 +234,32 @@ const postRequestBodies = (fetchMock: jest.Mock): Record<string, unknown>[] =>
           unknown
         >,
     );
+
+const operationRequestBodies = (
+  fetchMock: jest.Mock,
+): Record<string, unknown>[] => {
+  const actionIds = new Set<string>();
+  return postRequestBodies(fetchMock).filter((body) => {
+    if (typeof body.storyOptionId !== 'string') return false;
+    const actionId = body.actionId;
+    if (typeof actionId !== 'string' || actionIds.has(actionId)) return false;
+    actionIds.add(actionId);
+    return true;
+  });
+};
+
+const postResponseForActionId = (
+  postResponses: DeferredResponse[],
+  actionId: unknown,
+): DeferredResponse => {
+  const response = postResponses.find((entry) => entry.actionId === actionId);
+  if (response === undefined) {
+    throw new Error(
+      `POST response not found for actionId: ${String(actionId)}`,
+    );
+  }
+  return response;
+};
 
 const settlePersistence = async (): Promise<void> => {
   for (let round = 0; round < 10; round += 1) {
@@ -288,7 +312,7 @@ const waitForPostCount = async (
   expectedCount: number,
 ): Promise<void> => {
   for (let second = 0; second < 120; second += 1) {
-    if (postCount(fetchMock) >= expectedCount) return;
+    if (operationRequestBodies(fetchMock).length >= expectedCount) return;
     await act(async () => {
       jest.advanceTimersByTime(1000);
       await Promise.resolve();
@@ -402,7 +426,7 @@ describe('ConsolePage pending story write responses', () => {
       'Story Gamma',
     ]);
     await waitForPostCount(fetchMock, 2);
-    expect(postRequestBodies(fetchMock)[1]).toEqual(
+    expect(operationRequestBodies(fetchMock)[1]).toEqual(
       expect.objectContaining({
         storyOptionId: 'story-gamma',
         direction: 'up',
@@ -425,11 +449,13 @@ describe('ConsolePage pending story write responses', () => {
       'Story Gamma',
     ]);
     await waitForPostCount(fetchMock, 2);
-    await resolveSuccess(postResponses[1], [
-      'Story Beta',
-      'Story Renamed',
-      'Story Gamma',
-    ]);
+    await resolveSuccess(
+      postResponseForActionId(
+        postResponses,
+        operationRequestBodies(fetchMock)[1].actionId,
+      ),
+      ['Story Beta', 'Story Renamed', 'Story Gamma'],
+    );
     await waitForPostCount(fetchMock, 3);
     const bodies = postRequestBodies(fetchMock);
     expect(
@@ -446,11 +472,13 @@ describe('ConsolePage pending story write responses', () => {
     moveUp(view.container, 'Story Gamma');
     await resolveFailure(postResponses[0]);
     await waitForPostCount(fetchMock, 2);
-    await resolveSuccess(postResponses[1], [
-      'Story Alpha',
-      'Story Gamma',
-      'Story Beta',
-    ]);
+    await resolveSuccess(
+      postResponseForActionId(
+        postResponses,
+        operationRequestBodies(fetchMock)[1].actionId,
+      ),
+      ['Story Alpha', 'Story Gamma', 'Story Beta'],
+    );
     await waitFor(() =>
       expect(view.getByText(/^Operation failed:/)).toBeInTheDocument(),
     );
@@ -472,8 +500,18 @@ describe('ConsolePage pending story write responses', () => {
       expect(view.getByRole('button', { name: 'Retry' })).toBeInTheDocument(),
     );
     fireEvent.click(view.getByRole('button', { name: 'Retry' }));
-    await waitForPostCount(fetchMock, 2);
-    expect(postRequestBodies(fetchMock)[1]).toEqual(
+    await waitFor(() =>
+      expect(
+        postRequestBodies(fetchMock).filter(
+          (body) => body.actionId === firstActionId,
+        ),
+      ).toHaveLength(2),
+    );
+    expect(
+      postRequestBodies(fetchMock).find(
+        (body, index) => index > 0 && body.actionId === firstActionId,
+      ),
+    ).toEqual(
       expect.objectContaining({
         storyOptionId: 'story-alpha',
         direction: 'down',
@@ -522,20 +560,24 @@ describe('ConsolePage pending story write responses', () => {
       'Story Gamma',
     ]);
     await waitForPostCount(fetchMock, 2);
-    await resolveSuccess(postResponses[1], [
-      'Story Beta',
-      'Story Gamma',
-      'Story Alpha',
-    ]);
+    await resolveSuccess(
+      postResponseForActionId(
+        postResponses,
+        operationRequestBodies(fetchMock)[1].actionId,
+      ),
+      ['Story Beta', 'Story Gamma', 'Story Alpha'],
+    );
     await waitForPostCount(fetchMock, 3);
-    await resolveSuccess(postResponses[2], [
-      'Story Gamma',
-      'Story Beta',
-      'Story Alpha',
-    ]);
+    await resolveSuccess(
+      postResponseForActionId(
+        postResponses,
+        operationRequestBodies(fetchMock)[2].actionId,
+      ),
+      ['Story Gamma', 'Story Beta', 'Story Alpha'],
+    );
 
     expect(
-      postRequestBodies(fetchMock).map(({ storyOptionId, direction }) => ({
+      operationRequestBodies(fetchMock).map(({ storyOptionId, direction }) => ({
         storyOptionId,
         direction,
       })),
@@ -575,14 +617,15 @@ describe('ConsolePage pending story write responses', () => {
     await waitForPostCount(fetchMock, 2);
     await waitFor(() =>
       expect(
-        postRequestBodies(fetchMock).filter(
+        operationRequestBodies(fetchMock).filter(
           (body) => body.storyOptionId === 'story-alpha',
         ),
       ).toHaveLength(2),
     );
-    const secondActionId = postResponses[1].actionId;
+    const secondActionId = operationRequestBodies(fetchMock)[1]
+      .actionId as string;
     expect(secondActionId).not.toBe(firstActionId);
-    expect(postRequestBodies(fetchMock).slice(0, 2)).toEqual([
+    expect(operationRequestBodies(fetchMock).slice(0, 2)).toEqual([
       expect.objectContaining({
         storyOptionId: 'story-alpha',
         direction: 'down',

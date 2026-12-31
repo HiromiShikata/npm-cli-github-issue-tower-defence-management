@@ -4414,19 +4414,6 @@ type StoryMove = {
   targetStoryOptionId?: string;
 };
 
-type StoryReorderEntry = {
-  move: StoryMove;
-  resolve: (response: ConsoleOperationResponse) => void;
-  reject: (error: unknown) => void;
-};
-
-type StoryReorderGroup = {
-  pjcode: string;
-  entries: StoryReorderEntry[];
-};
-
-let openStoryReorderGroup: StoryReorderGroup | null = null;
-
 const queueStoryWrite = <T>(task: () => Promise<T>): Promise<T> => {
   pendingStoryWrites += 1;
   const runTask = async (): Promise<T> => {
@@ -4441,10 +4428,8 @@ const queueStoryWrite = <T>(task: () => Promise<T>): Promise<T> => {
   return run;
 };
 
-const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> => {
-  openStoryReorderGroup = null;
-  return queueStoryWrite(task);
-};
+const runStoryWriteExclusively = <T>(task: () => Promise<T>): Promise<T> =>
+  queueStoryWrite(task);
 
 const isIssueCacheReadyForStoryWrite = (
   issueRepository: IssueRepository,
@@ -5132,123 +5117,6 @@ const enqueueStoryChange = (
   }
   startStoryChangeDrain();
   return result;
-};
-
-const runStoryReorderGroup = async (
-  context: ConsoleOperationContext,
-  group: StoryReorderGroup,
-): Promise<void> => {
-  if (openStoryReorderGroup === group) openStoryReorderGroup = null;
-  const resolveAll = (response: ConsoleOperationResponse): void => {
-    for (const entry of group.entries) entry.resolve(response);
-  };
-  try {
-    if (context.resolveProjectRepository === null) {
-      resolveAll(badGateway('project repository is not configured'));
-      return;
-    }
-    const binding = await context.resolveProject(group.pjcode);
-    if (binding === null) {
-      resolveAll(
-        badRequest(`no project configured for pjcode "${group.pjcode}"`),
-      );
-      return;
-    }
-    if (binding.project.story === null) {
-      resolveAll(badRequest('project does not have a story field'));
-      return;
-    }
-    const projectRepository = context.resolveProjectRepository(
-      binding.project.url,
-    );
-    const freshProject = requireFreshProjectWithStory(
-      await projectRepository.getProject(binding.project.id),
-    );
-    if (isOperationResponse(freshProject)) {
-      resolveAll(freshProject);
-      return;
-    }
-    let stories = freshProject.story.stories;
-    let finishedResponse: ConsoleOperationResponse | null = null;
-    const results = new Map<
-      StoryReorderEntry,
-      { ok: boolean; error?: string }
-    >();
-    let changed = false;
-    for (const entry of group.entries) {
-      const result = applyStoryMove(stories, entry.move);
-      if (result.error === undefined) {
-        changed ||= result.stories.some(
-          (story, index) => story.id !== stories[index]?.id,
-        );
-        stories = result.stories;
-      }
-      results.set(
-        entry,
-        result.error === undefined
-          ? { ok: true }
-          : { ok: false, error: result.error },
-      );
-    }
-    if (changed) {
-      stories = await projectRepository.updateStoryList(freshProject, stories);
-      finishedResponse = await finishStoryWrite(
-        context,
-        group.pjcode,
-        binding.project,
-        stories,
-      );
-      if (
-        finishedResponse.statusCode >= 400 ||
-        (isRecord(finishedResponse.body) && finishedResponse.body.ok === false)
-      ) {
-        throw new Error(
-          isRecord(finishedResponse.body) &&
-            typeof finishedResponse.body.error === 'string'
-            ? finishedResponse.body.error
-            : 'story list rebuild failed',
-        );
-      }
-    }
-    for (const entry of group.entries) {
-      const result = results.get(entry);
-      if (result?.ok === false) {
-        entry.resolve(badRequest(result.error ?? 'story move failed'));
-      } else {
-        entry.resolve(
-          finishedResponse ?? { statusCode: 200, body: { ok: true, stories } },
-        );
-      }
-    }
-  } catch (error) {
-    for (const entry of group.entries) entry.reject(error);
-  }
-};
-
-const enqueueStoryReorder = (
-  context: ConsoleOperationContext,
-  pjcode: string,
-  move: StoryMove,
-): Promise<ConsoleOperationResponse> => {
-  let resolveEntry!: (response: ConsoleOperationResponse) => void;
-  let rejectEntry!: (error: unknown) => void;
-  const response = new Promise<ConsoleOperationResponse>((resolve, reject) => {
-    resolveEntry = resolve;
-    rejectEntry = reject;
-  });
-  const entry: StoryReorderEntry = {
-    move,
-    resolve: resolveEntry,
-    reject: rejectEntry,
-  };
-  if (openStoryReorderGroup?.pjcode === pjcode) {
-    openStoryReorderGroup.entries.push(entry);
-  } else {
-    const group = { pjcode, entries: [entry] };
-    openStoryReorderGroup = group;
-    void queueStoryWrite(() => runStoryReorderGroup(context, group));
-  }
-  return response;
 };
 
 export const handleReorderStory = (
@@ -6058,7 +5926,6 @@ export const handleStoryUpdateDescription = (
 
 void [
   handleStoryColorUnlocked,
-  enqueueStoryReorder,
   handleSortStoriesByColorUnlocked,
   handleStoryAddUnlocked,
   handleDeleteStoryUnlocked,

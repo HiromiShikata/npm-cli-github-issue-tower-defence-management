@@ -110,6 +110,7 @@ import {
   extractProvidedToken,
   createConsoleRejectionLogLimiter,
   describePresentedConsoleToken,
+  drainWebServer,
   formatRejectedConsoleAccessTokenLog,
   formatPreviousConsoleAccessTokenLog,
   handleWebRequest,
@@ -3844,6 +3845,84 @@ describe('webServer new routes integration', () => {
       ]);
     } finally {
       await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('returns 503 without writing when reorderstory arrives during server drain', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
+    let writeCount = 0;
+    const updateStoryList = async (): Promise<never[]> => {
+      writeCount += 1;
+      return Promise.resolve([]);
+    };
+    const projectWithStory: Project = {
+      ...mock<Project>(),
+      id: 'PVT_1',
+      url: 'https://github.com/orgs/acme-labs/projects/1',
+      status: {
+        name: 'Status',
+        fieldId: 'statusField',
+        statuses: [],
+      },
+      story: {
+        name: 'Story',
+        fieldId: 'storyField',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'opt_first',
+            name: 'First story',
+            color: 'BLUE',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow' },
+      },
+    };
+    const options: Parameters<typeof startWebServer>[0] = {
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir: null,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      issueRepository: mock<IssueRepository>(),
+      resolveProject: async (pjcode) =>
+        pjcode === 'acme' ? { pjcode, project: projectWithStory } : null,
+      isPjcodeConfigured: (pjcode) => pjcode === 'acme',
+      resolveProjectRepository: () => ({
+        updateStoryList,
+        getProject: jest.fn().mockResolvedValue(projectWithStory),
+      }),
+      port: 0,
+    };
+    const server = await startWebServer(options);
+    try {
+      await drainWebServer(server, { timeoutMs: 1000 });
+      const payload = JSON.stringify({
+        pjcode: 'acme',
+        storyOptionId: 'opt_first',
+        direction: 'down',
+      });
+      const request = new http.IncomingMessage(new net.Socket());
+      request.method = 'POST';
+      request.url = `/api/reorderstory?k=${testToken}`;
+      request.headers = {
+        'content-type': 'application/json',
+        'content-length': String(Buffer.byteLength(payload)),
+      };
+      Object.defineProperty(request, 'socket', {
+        value: { remoteAddress: '203.0.113.10' },
+      });
+      request.push(payload);
+      request.push(null);
+      const response = mock<http.ServerResponse>();
+      await handleWebRequest(options, request, response, false);
+      expect(response.writeHead.mock.calls[0]?.[0]).toBe(503);
+      expect(writeCount).toBe(0);
+    } finally {
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
   });
