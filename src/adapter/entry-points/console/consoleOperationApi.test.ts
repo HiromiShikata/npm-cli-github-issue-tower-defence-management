@@ -1742,6 +1742,14 @@ describe('consoleOperationApi', () => {
           expect(issueRepository.updateStatus).toHaveBeenCalled();
         }
         if (action === 'request_changes') {
+          issueRepository.requestChangesWithInlineComment.mockResolvedValue(
+            isPr
+              ? [
+                  { kind: 'reviewSummary', id: 1 },
+                  { kind: 'review', id: 2 },
+                ]
+              : [{ kind: 'issue', id: 1 }],
+          );
           expect(
             issueRepository.requestChangesWithInlineComment,
           ).toHaveBeenCalledWith(
@@ -2192,6 +2200,10 @@ describe('consoleOperationApi', () => {
     });
 
     it('requests changes with the inline comment anchored to a line and side', async () => {
+      issueRepository.requestChangesWithInlineComment.mockResolvedValue([
+        { kind: 'reviewSummary', id: 1 },
+        { kind: 'review', id: 2 },
+      ]);
       const response = await handleReview(context, {
         pjcode: 'acme',
         action: 'request_changes',
@@ -2218,6 +2230,10 @@ describe('consoleOperationApi', () => {
     });
 
     it('requests changes without a line anchor when line and side are missing', async () => {
+      issueRepository.requestChangesWithInlineComment.mockResolvedValue([
+        { kind: 'reviewSummary', id: 1 },
+        { kind: 'review', id: 2 },
+      ]);
       const response = await handleReview(context, {
         pjcode: 'acme',
         action: 'request_changes',
@@ -7796,6 +7812,9 @@ describe('consoleOperationApi', () => {
         const [placeholder] = uploadPlaceholderResultsOf(upload.body);
         if (placeholder.status !== 'uploaded')
           throw new Error('upload result has no placeholder status');
+        issueRepository.requestChangesWithInlineComment.mockResolvedValue([
+          { kind: 'issue', id: 601 },
+        ]);
         const response = await handleReview(nextContext, {
           pjcode: 'acme',
           action: 'request_changes',
@@ -7908,6 +7927,17 @@ describe('consoleOperationApi', () => {
           const [placeholder] = uploadPlaceholderResultsOf(upload.body);
           if (placeholder.status !== 'uploaded')
             throw new Error('upload result has no placeholder status');
+          issueRepository.createCommentByUrl.mockResolvedValue({
+            id: 1,
+            author: 'authenticated-user',
+            body: '',
+            createdAt: new Date(0),
+          });
+          if (action === 'request_changes')
+            issueRepository.requestChangesWithInlineComment.mockResolvedValue([
+              { kind: 'reviewSummary', id: 1 },
+              { kind: 'review', id: 2 },
+            ]);
           const response = await handleReview(nextContext, {
             pjcode: 'acme',
             action,
@@ -7961,6 +7991,16 @@ describe('consoleOperationApi', () => {
               {
                 id: 1,
                 author: 'test-user',
+                body: postedBody,
+                createdAt: new Date(0),
+              },
+            ]);
+            issueRepository.listPullRequestReviewComments.mockResolvedValue([
+              {
+                id: 1,
+                path: 'src/example.ts',
+                line: 42,
+                side: 'RIGHT',
                 body: postedBody,
                 createdAt: new Date(0),
               },
@@ -18402,12 +18442,28 @@ describe('consoleOperationApi', () => {
       const url = 'https://github.com/o/r/issues/1';
       const upload = await createPendingAttachment(outbox, url);
       const initialBody = `before\n${upload.markdown}\nafter`;
+      issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        org: 'o',
+        repo: 'r',
+        number: 1,
+        url,
+        labels: [],
+      });
       issueRepository.createCommentByUrl.mockResolvedValue({
         id: 301,
         author: 'HiromiShikata',
         body: initialBody,
         createdAt: new Date(0),
       });
+      issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+        {
+          id: 301,
+          author: 'HiromiShikata',
+          body: initialBody,
+          createdAt: new Date(0),
+        },
+      ]);
       try {
         const response = await handleComment(
           { ...context, attachmentOutbox: outbox },
@@ -18448,12 +18504,28 @@ describe('consoleOperationApi', () => {
         const url = 'https://github.com/o/r/issues/1';
         const upload = await createPendingAttachment(outbox, url);
         const body = `close ${action}\n${upload.markdown}`;
+        issueRepository.getIssueByUrl.mockResolvedValue({
+          ...issue,
+          org: 'o',
+          repo: 'r',
+          number: 1,
+          url,
+          labels: [],
+        });
         issueRepository.createCommentByUrl.mockResolvedValue({
           id: 302,
           author: 'HiromiShikata',
           body,
           createdAt: new Date(0),
         });
+        issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+          {
+            id: 302,
+            author: 'HiromiShikata',
+            body,
+            createdAt: new Date(0),
+          },
+        ]);
         try {
           const response = await handleTriage(
             { ...context, attachmentOutbox: outbox },
@@ -18509,7 +18581,43 @@ describe('consoleOperationApi', () => {
       const body = `review\n${upload.markdown}`;
       issueRepository.requestChangesWithInlineComment.mockResolvedValue([
         { kind: 'reviewSummary', id: 401 },
-        { kind: 'issue', id: 402 },
+        { kind: 'review', id: 402 },
+      ]);
+      issueRepository.getPullRequestReviewBody.mockResolvedValue(body);
+      issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        org: 'o',
+        repo: 'r',
+        number: 1,
+        url,
+        labels: [],
+      });
+      issueRepository.listPullRequestReviewComments.mockResolvedValue([
+        {
+          id: 402,
+          path: 'src/index.ts',
+          line: 9,
+          side: 'RIGHT',
+          body,
+          createdAt: new Date(0),
+        },
+      ]);
+      issueRepository.findRelatedOpenPRs.mockResolvedValue([
+        {
+          url,
+          branchName: null,
+          createdAt: new Date(0),
+          isDraft: false,
+          isConflicted: false,
+          mergeable: 'MERGEABLE',
+          isPassedAllCiJob: true,
+          isCiStateSuccess: true,
+          isBranchOutOfDate: false,
+          isResolvedAllReviewComments: true,
+          missingRequiredCheckNames: [],
+          reviewDecision: null,
+          ciStatusAvailability: 'AVAILABLE',
+        },
       ]);
       try {
         const response = await handleReview(
@@ -18541,6 +18649,99 @@ describe('consoleOperationApi', () => {
         expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
           expect.objectContaining({ commentId: 402 }),
           'review\n![image](https://github.com/user-attachments/review)',
+        );
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it('replaces a pending review image with its permanent failure text', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-pending-review-failure-'),
+      );
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const url = 'https://github.com/o/r/pull/1';
+      const upload = await createPendingAttachment(outbox, url);
+      const body = `before\n${upload.markdown}\nafter`;
+      issueRepository.requestChangesWithInlineComment.mockResolvedValue([
+        { kind: 'reviewSummary', id: 501 },
+        { kind: 'review', id: 502 },
+      ]);
+      issueRepository.getPullRequestReviewBody.mockResolvedValue(body);
+      issueRepository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        org: 'o',
+        repo: 'r',
+        number: 1,
+        url,
+        labels: [],
+      });
+      issueRepository.listPullRequestReviewComments.mockResolvedValue([
+        {
+          id: 502,
+          path: 'src/index.ts',
+          line: 9,
+          side: 'RIGHT',
+          body,
+          createdAt: new Date(0),
+        },
+      ]);
+      issueRepository.findRelatedOpenPRs.mockResolvedValue([
+        {
+          url,
+          branchName: null,
+          createdAt: new Date(0),
+          isDraft: false,
+          isConflicted: false,
+          mergeable: 'MERGEABLE',
+          isPassedAllCiJob: true,
+          isCiStateSuccess: true,
+          isBranchOutOfDate: false,
+          isResolvedAllReviewComments: true,
+          missingRequiredCheckNames: [],
+          reviewDecision: null,
+          ciStatusAvailability: 'AVAILABLE',
+        },
+      ]);
+      try {
+        const response = await handleReview(
+          { ...context, attachmentOutbox: outbox },
+          {
+            pjcode: 'acme',
+            action: 'request_changes',
+            prUrl: url,
+            projectItemId: 'PVTI_b',
+            commentBody: body,
+            changedFilePath: 'src/index.ts',
+            line: 9,
+            side: 'RIGHT',
+          },
+        );
+        expect(response.statusCode).toBe(200);
+
+        upload.resolveUpload([
+          {
+            fileName: 'image.png',
+            status: 'failed',
+            error: 'invalid image',
+            permanent: true,
+          },
+        ]);
+        await processPendingWrites(outbox, upload.upload);
+
+        expect(
+          issueRepository.updatePullRequestReviewBody,
+        ).toHaveBeenCalledWith(
+          url,
+          501,
+          'before\n(attachment upload failed: image.png)\nafter',
+        );
+        expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+          { org: 'o', repo: 'r', commentId: 502 },
+          'before\n(attachment upload failed: image.png)\nafter',
         );
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });

@@ -264,7 +264,7 @@ describe('console attachment outbox', () => {
       expect(uploadAttachment).toHaveBeenCalledTimes(2);
 
       const backoffs = [
-        30_000, 60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000,
+        60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000, 3_600_000,
         3_600_000, 3_600_000,
       ];
       for (const delay of backoffs) {
@@ -1343,7 +1343,8 @@ describe('console attachment outbox', () => {
           permanent: true,
         },
       ]);
-      const context = makeContext(outbox, upload);
+      const issueRepository = mock<IssueRepository>();
+      const context = makeContext(outbox, upload, issueRepository);
       const uploadResponse = await handleAttachmentUpload(context, {
         pjcode: 'acme',
         url: issueUrl,
@@ -1353,15 +1354,22 @@ describe('console attachment outbox', () => {
       await waitForAttachmentRecordRenames(1);
       const placeholderMatch = placeholder.match(/server-attachment:([^)]+)/);
       if (placeholderMatch === null) throw new Error('missing placeholder id');
+      await waitForAttachmentRecordRenames(2);
       await handleComment(context, {
         pjcode: 'acme',
         url: issueUrl,
         body: `See ${placeholder}`,
       });
-      await waitForAttachmentRecordRenames(2);
       expect(await outbox.markdownFor(placeholderMatch[1])).toBe(
         '(attachment upload failed: a.txt)',
       );
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        issueUrl,
+        'See (attachment upload failed: a.txt)',
+      );
+      expect(
+        issueRepository.createCommentByUrl.mock.calls[0]?.[1],
+      ).not.toContain('server-attachment:');
 
       const write = executeWrite();
       await outbox.processDue({
@@ -1369,13 +1377,7 @@ describe('console attachment outbox', () => {
         executeWrite: write,
       });
 
-      expect(write).toHaveBeenCalledWith(
-        '/api/comment',
-        expect.objectContaining({
-          body: 'See (attachment upload failed: a.txt)',
-        }),
-      );
-      expect(write.mock.calls[0][1].body).not.toContain('server-attachment:');
+      expect(write).not.toHaveBeenCalled();
       const storedFiles = await fs.readdir(join(directory, 'data'));
       expect(storedFiles).toHaveLength(1);
     } finally {
