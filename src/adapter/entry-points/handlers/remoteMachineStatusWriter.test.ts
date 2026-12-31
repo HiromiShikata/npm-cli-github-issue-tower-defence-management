@@ -42,20 +42,21 @@ const isStatusEntry = (value: unknown): value is RemoteMachineStatusEntry => {
   if (!isRecord(value)) return false;
   const load = value.load;
   return (
-    typeof value.name === 'string' &&
-    typeof value.reachable === 'boolean' &&
-    (value.memPct === null || typeof value.memPct === 'number') &&
-    (value.cpuPct === null || typeof value.cpuPct === 'number') &&
-    (value.diskPct === null || typeof value.diskPct === 'number') &&
-    (value.diskWaitProcessCount === null ||
-      typeof value.diskWaitProcessCount === 'number') &&
-    (value.swapUsedPercent === null ||
-      typeof value.swapUsedPercent === 'number') &&
-    (load === null ||
-      (Array.isArray(load) &&
-        load.length === 3 &&
-        load.every((item) => typeof item === 'number'))) &&
-    value.capturedAt === null || typeof value.capturedAt === 'string'
+    (typeof value.name === 'string' &&
+      typeof value.reachable === 'boolean' &&
+      (value.memPct === null || typeof value.memPct === 'number') &&
+      (value.cpuPct === null || typeof value.cpuPct === 'number') &&
+      (value.diskPct === null || typeof value.diskPct === 'number') &&
+      (value.diskWaitProcessCount === null ||
+        typeof value.diskWaitProcessCount === 'number') &&
+      (value.swapUsedPercent === null ||
+        typeof value.swapUsedPercent === 'number') &&
+      (load === null ||
+        (Array.isArray(load) &&
+          load.length === 3 &&
+          load.every((item) => typeof item === 'number'))) &&
+      value.capturedAt === null) ||
+    typeof value.capturedAt === 'string'
   );
 };
 
@@ -99,15 +100,13 @@ const metricsOutput = [
   'some avg10=41.73 avg60=32.95 avg300=33.76 total=17568765422',
   '#TDPM-SEP',
   '202603.example.com',
-].join('\n');
-
-const workerMetricsOutput = [
-  metricsOutput,
   '#TDPM-SEP',
   'user_usec 1000',
   '#TDPM-SEP',
   '8',
 ].join('\n');
+
+const workerMetricsOutput = metricsOutput;
 
 const metricsOutputWithServerFields = metricsOutput;
 
@@ -296,6 +295,7 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: runner,
       now: new Date('2026-11-25T00:00:00.000Z'),
     });
@@ -342,6 +342,13 @@ describe('writeRemoteMachineStatus', () => {
             },
           },
           unmeasuredClaudeIssueUrls: [],
+          workerCpuPct: null,
+          workerCpuSample: {
+            userUsec: 1000,
+            capturedAtMs: Date.parse('2026-11-25T00:00:00.000Z'),
+            logicalCpuCount: 8,
+          },
+          workerToolCallCount: 0,
           capturedAt: '2026-11-25T00:00:00.000Z',
         },
       ],
@@ -371,7 +378,10 @@ describe('writeRemoteMachineStatus', () => {
     });
 
     const written = parseStatusFile(
-      fs.readFileSync(path.join(dashboardDataDir, 'remote-machine-status.json'), 'utf8'),
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
     );
     expect(written.machines[0]).toMatchObject({
       name: 'worker-a',
@@ -396,7 +406,10 @@ describe('writeRemoteMachineStatus', () => {
     });
 
     const written = parseStatusFile(
-      fs.readFileSync(path.join(dashboardDataDir, 'remote-machine-status.json'), 'utf8'),
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
     );
     expect(written.machines[0]).toMatchObject({
       name: 'worker-a',
@@ -439,7 +452,10 @@ describe('writeRemoteMachineStatus', () => {
     await slowCall;
 
     const written = parseStatusFile(
-      fs.readFileSync(path.join(dashboardDataDir, 'remote-machine-status.json'), 'utf8'),
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
     );
     expect(written.machines[0]).toMatchObject({
       reachable: true,
@@ -465,6 +481,7 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: runner,
       now: new Date('2026-11-25T00:00:00.000Z'),
     });
@@ -492,6 +509,7 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: jest
         .fn()
         .mockResolvedValue(
@@ -527,6 +545,7 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: runner,
       reportError,
       now: new Date('2026-11-25T00:00:00.000Z'),
@@ -546,6 +565,7 @@ describe('writeRemoteMachineStatus', () => {
       diskWaitProcessCount: 7,
       swapUsedPercent: 25,
       subagentCounts: null,
+      unmeasuredClaudeIssueUrls: [],
     });
     expect(reportError).toHaveBeenCalledWith(
       'remote machine worker-a subagent counts could not be measured: timed out',
@@ -573,6 +593,7 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: runner,
       reportError,
       now: new Date('2026-11-25T00:00:00.000Z'),
@@ -609,6 +630,7 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: runner,
       reportError,
       now: new Date('2026-11-25T00:00:00.000Z'),
@@ -671,6 +693,7 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: runner,
       reportError,
     });
@@ -799,11 +822,13 @@ describe('writeRemoteMachineStatus', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: runner,
     });
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: runner,
     });
 

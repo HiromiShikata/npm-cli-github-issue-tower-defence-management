@@ -3,10 +3,10 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'fs';
-import * as fsPromises from 'fs/promises';
 import { tmpdir } from 'os';
 import { join } from 'path';
 
@@ -337,26 +337,17 @@ describe('FileSystemWorkerToolCallRepository', () => {
 
   it('skips a log moved away after directory listing', async () => {
     await runWithTemporaryDirectory(async (directory) => {
-      const logPath = join(directory, 'worker.log');
       writeFileSync(
-        logPath,
+        join(directory, 'normal.log'),
         'aw phase log-opened run host\n' +
           logLine('2026-12-30T11:30:00.000Z') +
           '\n',
       );
-      const originalStat = fsPromises.stat;
-      jest
-        .spyOn(fsPromises, 'stat')
-        .mockImplementation(async (filePath) => {
-        if (String(filePath) === logPath) {
-          await fsPromises.rename(logPath, join(directory, 'moved.log'));
-        }
-        return originalStat(filePath);
-        });
+      symlinkSync(join(directory, 'missing.log'), join(directory, 'moved.log'));
 
-      await expect(repository(directory).countByHostname(nowMs)).resolves.toEqual(
-        new Map(),
-      );
+      await expect(
+        repository(directory).countByHostname(nowMs),
+      ).resolves.toEqual(new Map([['host', 1]]));
     });
   });
 
@@ -368,9 +359,9 @@ describe('FileSystemWorkerToolCallRepository', () => {
           logLine('2026-12-30T11:30:00.000Z') +
           '\n',
       );
-      await expect(repository(directory).countByHostname(nowMs)).resolves.toEqual(
-        new Map([['host', 1]]),
-      );
+      await expect(
+        repository(directory).countByHostname(nowMs),
+      ).resolves.toEqual(new Map([['host', 1]]));
       writeFileSync(join(directory, 'state.json.lock'), 'locked');
 
       await expect(

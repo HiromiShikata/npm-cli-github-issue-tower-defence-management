@@ -25,7 +25,7 @@ describe('measureWorkerCpu', () => {
   };
   const currentSample: WorkerCpuSample = {
     userUsec: 5000,
-    capturedAtMs: 3000,
+    capturedAtMs: 6000,
     logicalCpuCount: 4,
   };
 
@@ -52,7 +52,10 @@ describe('measureWorkerCpu', () => {
       name: 'rejects a backwards timestamp and uses the current sample',
       previous: { percent: 3, sample: previousSample },
       current: { ...currentSample, capturedAtMs: 999 },
-      expected: { percent: null, sample: { ...currentSample, capturedAtMs: 999 } },
+      expected: {
+        percent: null,
+        sample: { ...currentSample, capturedAtMs: 999 },
+      },
     },
     {
       name: 'rejects a reset counter and uses the current sample',
@@ -64,7 +67,7 @@ describe('measureWorkerCpu', () => {
       name: 'calculates percent from elapsed time and logical CPUs',
       previous: { percent: null, sample: previousSample },
       current: currentSample,
-      expected: { percent: 0.05, sample: currentSample },
+      expected: { percent: 0.02, sample: currentSample },
     },
   ];
 
