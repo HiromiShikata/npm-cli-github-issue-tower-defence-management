@@ -1,5 +1,5 @@
 import * as http from 'node:http';
-import { Socket } from 'node:net';
+import { Socket, createConnection } from 'node:net';
 import {
   ConsoleWebPushRequestBodyTooLargeError,
   handleConsoleWebPushSubscriptionRequest,
@@ -251,5 +251,66 @@ describe('handleConsoleWebPushSubscriptionRequest with a streamed body', () => {
     });
     expect(store.list).not.toHaveBeenCalled();
     expect(source.bytesProduced()).toBeLessThan(131_072);
+  });
+});
+
+describe('handleConsoleWebPushSubscriptionRequest with a body cut by the client', () => {
+  it('logs a client disconnect and writes no 400 response', async () => {
+    const infoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => undefined);
+    const sendJson = jest.fn();
+    const { store } = requestInput({});
+    const handled = new Promise<void>((resolve, reject) => {
+      const server = http.createServer((request, response) => {
+        handleConsoleWebPushSubscriptionRequest({
+          request,
+          response,
+          readBody: readConsoleWebPushSubscriptionBody,
+          sendJson,
+          store,
+          dataDirectory: '/data',
+          projectCodes: ['project'],
+          readLists: jest.fn(() => ({ kind: 'ok', body: { revision: 1 } })),
+        }).then(() => {
+          response.destroy();
+          server.close();
+          resolve();
+        }, reject);
+      });
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        if (address === null || typeof address === 'string') {
+          reject(new Error('unexpected server address'));
+          return;
+        }
+        const socket = createConnection(address.port, '127.0.0.1', () => {
+          socket.write(
+            [
+              'POST /subscription HTTP/1.1',
+              'Host: 127.0.0.1',
+              'Content-Type: application/json',
+              'Content-Length: 1000',
+              '',
+              '{"endpoint":',
+            ].join('\r\n'),
+          );
+          setTimeout(() => socket.destroy(), 150);
+        });
+        socket.on('error', () => undefined);
+      });
+    });
+
+    try {
+      await handled;
+
+      expect(sendJson).not.toHaveBeenCalled();
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.stringContaining('client disconnected'),
+        '/subscription',
+      );
+    } finally {
+      infoSpy.mockRestore();
+    }
   });
 });
