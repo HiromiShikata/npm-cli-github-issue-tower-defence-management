@@ -429,6 +429,29 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     },
   ];
 
+  it('rejects create task status without any GitHub write', async () => {
+    const repository = createIssueRepositoryFake();
+    const context = createContext(repository);
+    context.isRepositoryConfigured.mockReturnValue(undefined);
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        createOperation(
+          'CreateTaskStatus',
+          {
+            kind: 'CreateTaskStatus',
+            nameWithOwner: 'example/repository',
+            title: 'Task',
+          },
+          null,
+        ),
+      ),
+    ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
+    expect(repository.createNewIssue).not.toHaveBeenCalled();
+    expect(repository.updateStatus).not.toHaveBeenCalled();
+  });
+
   it('creates one task issue and returns its URL when issue writes are enabled', async () => {
     const repository = createIssueRepositoryFake();
     repository.listIssuesCreatedSince.mockResolvedValue([]);
@@ -494,7 +517,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     },
   );
 
-  it('includes the source comment as a blockquote and the item URL in the created task body', async () => {
+  it('creates the V1 task body with the item URL, title, and blockquoted comment', async () => {
     const repository = createIssueRepositoryFake();
     repository.listIssuesCreatedSince.mockResolvedValue([]);
     const context = createContext(repository);
@@ -505,8 +528,9 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       kind: 'CreateTaskStatus',
       nameWithOwner: 'example/repository',
       title: 'Task from comment',
-      commentBody: 'Please investigate this failure',
-      itemUrl,
+      commentBody: 'First line\nSecond line',
+      itemUrl: 'https://github.com/example/repository/issues/7',
+      itemTitle: 'Item title',
     };
     const operation = createOperation(
       'CreateTaskStatus',
@@ -523,11 +547,16 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       'example',
       'repository',
       'Task from comment',
-      expect.stringContaining('> Please investigate this failure'),
+      expect.stringContaining(
+        'https://github.com/example/repository/issues/7\n\nItem title\n\n\n\n\n\n> First line\n> Second line',
+      ),
       expect.any(Array),
       expect.any(Array),
     );
-    expect(repository.createNewIssue.mock.calls[0]?.[3]).toContain(itemUrl);
+    expect(repository.createNewIssue.mock.calls[0]?.[3]).toContain(
+      'https://github.com/example/repository/issues/7\n\nItem title\n\n\n\n\n\n> First line\n> Second line\n' +
+        marker,
+    );
   });
 
   it('propagates a listIssuesCreatedSince failure without creating an issue', async () => {

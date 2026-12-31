@@ -222,6 +222,26 @@ describe('ProjectItemCommentCreateTask', () => {
     root.unmount();
   });
 
+  it('disables task creation when the screen has no default repository', async () => {
+    const onSubmit = vi.fn(async () => true);
+    const { container, root } = await renderView(onSubmit);
+
+    const createTaskButton = container.querySelector<HTMLButtonElement>(
+      '[data-action="CreateTaskStatus"]',
+    );
+    expect(createTaskButton).not.toBeNull();
+    expect(createTaskButton).toHaveProperty('disabled', true);
+    await act(async () => {
+      createTaskButton?.click();
+    });
+
+    expect(container.querySelector('[aria-label="Task title"]')).toBeNull();
+    expect(onSubmit).not.toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'CreateTaskStatus' }),
+    );
+    root.unmount();
+  });
+
   it.each(['', '   '])(
     'does not submit a CreateTaskStatus when the task title is blank (%j)',
     async (blankTitle) => {
