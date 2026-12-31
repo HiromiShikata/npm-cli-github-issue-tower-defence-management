@@ -772,6 +772,7 @@ export const useConsoleActionQueue = (
             offlinePayloads.map((payload) => String(payload.id)),
           );
           if (cause instanceof ConsoleOperationTimeoutError) {
+            releasePersistedConsoleActions(action.persistedSubmitIds ?? []);
             syncPersistedSubmits();
             action.onUncommitted?.({ status: 'held_offline' });
             setWriteState({ status: 'offline', attempt });
