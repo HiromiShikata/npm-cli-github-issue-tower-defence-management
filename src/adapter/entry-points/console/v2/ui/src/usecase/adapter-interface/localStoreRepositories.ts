@@ -1,4 +1,5 @@
 import type { LocalCommentRepository } from './localCommentRepository';
+import type { LocalCreatedTaskNoticeRepository } from './localCreatedTaskNoticeRepository';
 import type { LocalPendingOperationRepository } from './localPendingOperationRepository';
 import type { LocalProjectItemDetailRepository } from './localProjectItemDetailRepository';
 import type { LocalProjectItemRepository } from './localProjectItemRepository';
@@ -17,4 +18,5 @@ export type LocalStoreRepositories = {
   syncCursorRepository: LocalSyncCursorRepository;
   syncPatchRepository: LocalSyncPatchRepository;
   screenSnapshotRepository: LocalScreenSnapshotRepository;
+  createdTaskNoticeRepository: LocalCreatedTaskNoticeRepository;
 };

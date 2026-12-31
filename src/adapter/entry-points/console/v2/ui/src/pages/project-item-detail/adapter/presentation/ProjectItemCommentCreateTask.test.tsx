@@ -73,7 +73,7 @@ const makeScreenWithDefaultRepository =
 
 const renderView = async (
   onSubmit: (action: unknown) => Promise<boolean>,
-  notice: string | null = null,
+  createdTaskUrls: string[] = [],
 ) => {
   const container = document.createElement('div');
   document.body.append(container);
@@ -85,7 +85,7 @@ const renderView = async (
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={onSubmit}
-        notice={notice}
+        createdTaskUrls={createdTaskUrls}
       />,
     );
   });
@@ -106,7 +106,7 @@ const renderViewWithScreen = async (
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={onSubmit}
-        notice={null}
+        createdTaskUrls={[]}
       />,
     );
   });
@@ -287,7 +287,7 @@ describe('ProjectItemCommentCreateTask', () => {
     },
   );
 
-  it('passes the created task URL from the send queue to the item detail notice', async () => {
+  it('saves the created task URL from the send queue as a notice for the item', async () => {
     const operation = {
       operationId: 'operation-1',
       projectItemId: 'item',
@@ -302,12 +302,20 @@ describe('ProjectItemCommentCreateTask', () => {
       },
     };
     const operations = [operation];
+    const saved: unknown[] = [];
     const localStore = {
       pendingOperationRepository: {
         listByProject: vi.fn(async () => operations),
         find: vi.fn(),
         save: vi.fn(),
         delete: vi.fn(),
+      },
+      createdTaskNoticeRepository: {
+        save: vi.fn(async (_pjcode: string, notice: unknown) => {
+          saved.push(notice);
+        }),
+        listByProjectItem: vi.fn(),
+        deleteByProjectItem: vi.fn(),
       },
     } as never;
     const serverGateway = {
@@ -316,27 +324,17 @@ describe('ProjectItemCommentCreateTask', () => {
         createdIssueUrl,
       })),
     } as never;
-    const result = await pendingOperationSendQueue({
+    await pendingOperationSendQueue({
       localStore,
       serverGateway,
       clock: { now: () => new Date() },
     })('project');
-    const notice =
-      (result as unknown as { createdIssueUrl?: string }).createdIssueUrl ??
-      null;
-    const { container, root } = await renderView(
-      vi.fn(async () => true),
-      notice,
-    );
-    expect(container.querySelector('[role="status"]')?.textContent).toContain(
-      createdIssueUrl,
-    );
-    root.unmount();
+    expect(saved).toEqual([{ projectItemId: 'item', createdIssueUrl }]);
   });
 
   it('shows the created issue URL after the server reports it for the operation', async () => {
     const onSubmit = vi.fn(async () => true);
-    const { container, root } = await renderView(onSubmit, createdIssueUrl);
+    const { container, root } = await renderView(onSubmit, [createdIssueUrl]);
 
     expect(container.querySelector('[role="status"]')?.textContent).toContain(
       createdIssueUrl,

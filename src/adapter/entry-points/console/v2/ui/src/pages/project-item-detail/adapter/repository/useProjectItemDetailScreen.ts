@@ -99,7 +99,24 @@ const buildDraft = (
   }
 };
 
-const createActionDraft = (
+const takeCreatedTaskUrls = async (
+  repositories: LocalStoreRepositories,
+  pjcode: string,
+  projectItemId: string,
+): Promise<string[]> => {
+  const notices =
+    await repositories.createdTaskNoticeRepository.listByProjectItem(
+      pjcode,
+      projectItemId,
+    );
+  await repositories.createdTaskNoticeRepository.deleteByProjectItem(
+    pjcode,
+    projectItemId,
+  );
+  return notices.map((notice) => notice.createdIssueUrl);
+};
+
+export const createActionDraft = (
   action: ProjectItemAction,
   item: ProjectItem,
   projectItemId: string,
@@ -117,6 +134,9 @@ const createActionDraft = (
           ? {}
           : { commentBody: action.commentBody }),
         ...(action.itemUrl === undefined ? {} : { itemUrl: action.itemUrl }),
+        ...(action.itemTitle === undefined
+          ? {}
+          : { itemTitle: action.itemTitle }),
       },
     };
   if (action.type === 'Comment')
@@ -196,7 +216,7 @@ export type ProjectItemDetailScreenState = {
   error: string | null;
   notFound: boolean;
   notReached: boolean;
-  notice: string | null;
+  createdTaskUrls: string[];
   submit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
 };
 
@@ -216,7 +236,7 @@ export const useProjectItemDetailScreen = (
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [notReached, setNotReached] = useState(false);
-  const [notice, setNotice] = useState<string | null>(null);
+  const [createdTaskUrls, setCreatedTaskUrls] = useState<string[]>([]);
   const [repositories, setRepositories] =
     useState<LocalStoreRepositories | null>(null);
   const mountedRef = useRef(true);
@@ -252,6 +272,9 @@ export const useProjectItemDetailScreen = (
           throw new Error(`Project ${pjcode} is not cached`);
         if (!active) return;
         setScreen(reloaded.screen);
+        setCreatedTaskUrls(
+          await takeCreatedTaskUrls(store.repositories, pjcode, projectItemId),
+        );
         const result = await projectItemDetailSync(
           createHttpServerProjectItemDetailGateway(fetch, readToken()),
           store.repositories,
@@ -419,15 +442,19 @@ export const useProjectItemDetailScreen = (
               }),
               clock: { now: () => new Date() },
             })(pjcode));
-        const sent = await sendQueue(repositories);
-        if (sent.createdIssueUrl !== undefined) setNotice(sent.createdIssueUrl);
+        await sendQueue(repositories);
       }
       const commentOperationIds = new Set(
         drafts
           .filter((draft) => draft.kind === 'Comment')
           .map((draft) => draft.operationId),
       );
+      const createdUrls =
+        action.type === 'CreateTaskStatus'
+          ? await takeCreatedTaskUrls(repositories, pjcode, projectItemId)
+          : null;
       if (!mountedRef.current) return true;
+      if (createdUrls !== null) setCreatedTaskUrls(createdUrls);
       setScreen(
         commentOperationIds.size === 0 || latest.itemDetail === undefined
           ? latest
@@ -456,7 +483,7 @@ export const useProjectItemDetailScreen = (
     error,
     notFound,
     notReached,
-    notice,
+    createdTaskUrls,
     submit,
   };
 };

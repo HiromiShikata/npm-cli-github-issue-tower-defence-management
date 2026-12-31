@@ -19,7 +19,6 @@ export type PendingOperationSendQueueResult = {
   appliedOperationIds: string[];
   rejectedOperationIds: string[];
   unreachedOperationId: string | null;
-  createdIssueUrl?: string;
 };
 const requireTransitioned = (
   result: ReturnType<typeof transitionPendingOperation>,
@@ -65,7 +64,6 @@ export const pendingOperationSendQueue = (
     const submissionErrors: unknown[] = [];
     const failedProjectItemIds = new Set<string | null>();
     let unreachedOperationId: string | null = null;
-    let createdIssueUrl: string | undefined;
     for (const operation of operationsToSend) {
       if (
         operation.state !== 'Queued' &&
@@ -120,13 +118,19 @@ export const pendingOperationSendQueue = (
         if (applied.outcome !== 'Removed') {
           throw new Error('Pending operation transition invariant violated');
         }
+        if (result.createdIssueUrl !== undefined) {
+          if (operation.projectItemId === null)
+            throw new Error('Created task operation has no project item');
+          await localStore.createdTaskNoticeRepository.save(pjcode, {
+            projectItemId: operation.projectItemId,
+            createdIssueUrl: result.createdIssueUrl,
+          });
+        }
         await localStore.pendingOperationRepository.delete(
           pjcode,
           applied.operationId,
         );
         appliedOperationIds.push(applied.operationId);
-        if (result.createdIssueUrl !== undefined)
-          createdIssueUrl = result.createdIssueUrl;
       } else if (result.kind === 'rejected') {
         const rejected = requireTransitioned(
           transitionPendingOperation(sending, {
@@ -153,7 +157,6 @@ export const pendingOperationSendQueue = (
       appliedOperationIds,
       rejectedOperationIds,
       unreachedOperationId,
-      ...(createdIssueUrl === undefined ? {} : { createdIssueUrl }),
     };
   };
 };

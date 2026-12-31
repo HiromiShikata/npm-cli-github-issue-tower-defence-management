@@ -185,6 +185,31 @@ export const dexieOpenLocalStore = async (
         await database.pendingOperations.delete([pjcode, operationId]);
       },
     },
+    createdTaskNoticeRepository: {
+      save: async (pjcode, notice) => {
+        await database.createdTaskNotices.put({
+          pjcode,
+          projectItemId: notice.projectItemId,
+          createdIssueUrl: notice.createdIssueUrl,
+        });
+      },
+      listByProjectItem: async (pjcode, projectItemId) =>
+        (
+          await database.createdTaskNotices
+            .where('[pjcode+projectItemId]')
+            .equals([pjcode, projectItemId])
+            .toArray()
+        ).map((row) => ({
+          projectItemId: row.projectItemId,
+          createdIssueUrl: row.createdIssueUrl,
+        })),
+      deleteByProjectItem: async (pjcode, projectItemId) => {
+        await database.createdTaskNotices
+          .where('[pjcode+projectItemId]')
+          .equals([pjcode, projectItemId])
+          .delete();
+      },
+    },
     syncCursorRepository: {
       load: async (pjcode) => {
         const row = await database.syncCursors.get(pjcode);

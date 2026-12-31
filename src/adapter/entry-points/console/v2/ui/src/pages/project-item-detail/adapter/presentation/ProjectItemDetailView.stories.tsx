@@ -51,7 +51,7 @@ export const Default: StoryObj<typeof meta> = {
     projectItemId: item.projectItemId,
     foldSettings: { oldestCount: 2, latestCount: 2 },
     onSubmit: async () => true,
-    notice: null,
+    createdTaskUrls: [],
   },
 };
 export const ImageSources: StoryObj<typeof meta> = {
@@ -75,7 +75,7 @@ Description with a javascript image:
     projectItemId: item.projectItemId,
     foldSettings: { oldestCount: 2, latestCount: 2 },
     onSubmit: async () => true,
-    notice: null,
+    createdTaskUrls: [],
   },
 };
 
@@ -115,6 +115,6 @@ export const DiffBlocks: StoryObj<typeof meta> = {
     projectItemId: item.projectItemId,
     foldSettings: { oldestCount: 2, latestCount: 2 },
     onSubmit: async () => true,
-    notice: null,
+    createdTaskUrls: [],
   },
 };

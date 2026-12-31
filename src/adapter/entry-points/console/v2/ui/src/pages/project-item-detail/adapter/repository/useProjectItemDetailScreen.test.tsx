@@ -26,6 +26,13 @@ vi.mock(
   }),
 );
 
+const noticeRepositories = {
+  createdTaskNoticeRepository: {
+    listByProjectItem: async () => [],
+    deleteByProjectItem: async () => undefined,
+  },
+};
+
 const makeScreen = (body: string | null): ScreenData => ({
   snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
   project: {
@@ -73,6 +80,15 @@ const Harness = ({
   return children(screen);
 };
 
+const CreatedTaskUrlsHarness = ({
+  children,
+}: {
+  children: (urls: string[]) => ReactNode;
+}) => {
+  const state = useProjectItemDetailScreen('project', 'item');
+  return children(state.createdTaskUrls);
+};
+
 const NotFoundAwareHarness = ({
   children,
 }: {
@@ -93,7 +109,10 @@ describe('useProjectItemDetailScreen', () => {
   it('keeps the displayed snapshot while background sync stores the missing detail', async () => {
     const displayed = makeScreen(null);
     const synced = makeScreen('Changed server body');
-    openStore.mockResolvedValue({ close: vi.fn(), repositories: {} });
+    openStore.mockResolvedValue({
+      close: vi.fn(),
+      repositories: noticeRepositories,
+    });
     reload
       .mockReturnValueOnce(async () => ({
         kind: 'reloaded',
@@ -122,8 +141,49 @@ describe('useProjectItemDetailScreen', () => {
     root.unmount();
   });
 
+  it('shows the created task URLs stored by background sync once when the screen loads', async () => {
+    const createdIssueUrl = 'https://github.com/example/repository/issues/9';
+    const listByProjectItem = vi.fn(async () => [
+      { projectItemId: 'item', createdIssueUrl },
+    ]);
+    const deleteByProjectItem = vi.fn(async () => undefined);
+    openStore.mockResolvedValue({
+      close: vi.fn(),
+      repositories: {
+        createdTaskNoticeRepository: {
+          listByProjectItem,
+          deleteByProjectItem,
+        },
+      },
+    });
+    reload.mockReturnValue(async () => ({
+      kind: 'reloaded',
+      screen: makeScreen('body'),
+    }));
+    sync.mockReturnValue(async () => 'found');
+
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <CreatedTaskUrlsHarness>
+          {(urls) => <output>{urls.join(',') || 'none'}</output>}
+        </CreatedTaskUrlsHarness>,
+      );
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toBe(createdIssueUrl));
+    expect(listByProjectItem).toHaveBeenCalledWith('project', 'item');
+    expect(deleteByProjectItem).toHaveBeenCalledWith('project', 'item');
+    root.unmount();
+  });
+
   it('keeps the stored detail on screen when background sync reports not found', async () => {
-    openStore.mockResolvedValue({ close: vi.fn(), repositories: {} });
+    openStore.mockResolvedValue({
+      close: vi.fn(),
+      repositories: noticeRepositories,
+    });
     reload.mockReset();
     reload.mockReturnValue(async () => ({
       kind: 'reloaded',
@@ -155,7 +215,10 @@ describe('useProjectItemDetailScreen', () => {
   });
 
   it('sets not found when background sync reports an uncached item is missing', async () => {
-    openStore.mockResolvedValue({ close: vi.fn(), repositories: {} });
+    openStore.mockResolvedValue({
+      close: vi.fn(),
+      repositories: noticeRepositories,
+    });
     reload.mockReset();
     reload.mockReturnValue(async () => ({
       kind: 'reloaded',

@@ -134,6 +134,46 @@ describe('dexieLocalStore', () => {
     ).resolves.toMatchObject({ kind: 'reloaded' });
   });
 
+  it('saves, lists per project item, and deletes created task notices', async () => {
+    const notices = store.repositories.createdTaskNoticeRepository;
+    await notices.save('project-a', {
+      projectItemId: 'item-1',
+      createdIssueUrl: 'https://github.com/example/repository/issues/1',
+    });
+    await notices.save('project-a', {
+      projectItemId: 'item-1',
+      createdIssueUrl: 'https://github.com/example/repository/issues/2',
+    });
+    await notices.save('project-a', {
+      projectItemId: 'item-2',
+      createdIssueUrl: 'https://github.com/example/repository/issues/3',
+    });
+    await expect(
+      notices.listByProjectItem('project-a', 'item-1'),
+    ).resolves.toEqual([
+      {
+        projectItemId: 'item-1',
+        createdIssueUrl: 'https://github.com/example/repository/issues/1',
+      },
+      {
+        projectItemId: 'item-1',
+        createdIssueUrl: 'https://github.com/example/repository/issues/2',
+      },
+    ]);
+    await notices.deleteByProjectItem('project-a', 'item-1');
+    await expect(
+      notices.listByProjectItem('project-a', 'item-1'),
+    ).resolves.toEqual([]);
+    await expect(
+      notices.listByProjectItem('project-a', 'item-2'),
+    ).resolves.toEqual([
+      {
+        projectItemId: 'item-2',
+        createdIssueUrl: 'https://github.com/example/repository/issues/3',
+      },
+    ]);
+  });
+
   it('loads and saves projects', async () => {
     expect(
       await store.repositories.projectRepository.load('project-a'),

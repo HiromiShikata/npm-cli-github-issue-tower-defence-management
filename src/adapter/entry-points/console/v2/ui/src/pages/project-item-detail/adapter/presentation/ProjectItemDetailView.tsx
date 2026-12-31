@@ -22,7 +22,7 @@ export type ProjectItemDetailViewProps = {
   projectItemId: string;
   foldSettings: { oldestCount: number; latestCount: number };
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
-  notice: string | null;
+  createdTaskUrls: string[];
 };
 type AnnouncementAction =
   | ProjectItemDetailAction
@@ -482,7 +482,7 @@ export const ProjectItemDetailView = ({
   projectItemId,
   foldSettings,
   onSubmit,
-  notice,
+  createdTaskUrls,
 }: ProjectItemDetailViewProps) => {
   const [showFields, setShowFields] = useState(false);
   const [showDangerousActions, setShowDangerousActions] = useState(false);
@@ -809,11 +809,10 @@ export const ProjectItemDetailView = ({
         ))}
       </div>
       <div className="console-detail-dock">
-        {notice?.startsWith('http') ? (
-          <ProjectItemCreatedTaskNotice url={notice} />
-        ) : (notice ?? localNotice) ? (
-          <span role="status">{notice ?? localNotice}</span>
-        ) : null}
+        {createdTaskUrls.map((url) => (
+          <ProjectItemCreatedTaskNotice key={url} url={url} />
+        ))}
+        {localNotice ? <span role="status">{localNotice}</span> : null}
         {taskComment !== null ? (
           <div role="dialog">
             <label>

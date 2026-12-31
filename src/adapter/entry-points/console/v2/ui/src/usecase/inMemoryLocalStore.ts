@@ -4,6 +4,7 @@ import type { ProjectItem } from '../domain/ProjectItem';
 import type { ProjectItemDetail } from '../domain/ProjectItemDetail';
 import type { Story } from '../domain/Story';
 import type { SyncCursor } from '../domain/SyncCursor';
+import type { CreatedTaskNotice } from './adapter-interface/localCreatedTaskNoticeRepository';
 import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import type { ScreenData } from './screenData';
@@ -18,6 +19,7 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
     Map<string, PendingOperationValueOperation>
   >();
   const cursors = new Map<string, SyncCursor>();
+  const createdTaskNotices = new Map<string, CreatedTaskNotice[]>();
   const screens = new Map<string, ScreenData>();
   const projectOperations = (pjcode: string) => {
     let value = operations.get(pjcode);
@@ -145,6 +147,26 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
         items.set(pjcode, nextItems);
         stories.set(pjcode, nextStories);
         cursors.set(pjcode, patch.cursor);
+      },
+    },
+    createdTaskNoticeRepository: {
+      save: async (pjcode, notice) => {
+        createdTaskNotices.set(pjcode, [
+          ...(createdTaskNotices.get(pjcode) ?? []),
+          notice,
+        ]);
+      },
+      listByProjectItem: async (pjcode, projectItemId) =>
+        (createdTaskNotices.get(pjcode) ?? []).filter(
+          (notice) => notice.projectItemId === projectItemId,
+        ),
+      deleteByProjectItem: async (pjcode, projectItemId) => {
+        createdTaskNotices.set(
+          pjcode,
+          (createdTaskNotices.get(pjcode) ?? []).filter(
+            (notice) => notice.projectItemId !== projectItemId,
+          ),
+        );
       },
     },
     screenSnapshotRepository: {

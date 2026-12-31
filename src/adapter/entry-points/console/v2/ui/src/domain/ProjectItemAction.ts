@@ -38,6 +38,7 @@ export type ProjectItemAction =
       title: string;
       commentBody?: string;
       itemUrl?: string;
+      itemTitle?: string;
     }
   | { type: 'CloseNotPlanned' }
   | { type: 'DeleteAllComments' }
@@ -219,6 +220,9 @@ export const buildProjectItemActionChanges = (
             ...(action.itemUrl === undefined
               ? {}
               : { itemUrl: action.itemUrl }),
+            ...(action.itemTitle === undefined
+              ? {}
+              : { itemTitle: action.itemTitle }),
           },
         },
       ];

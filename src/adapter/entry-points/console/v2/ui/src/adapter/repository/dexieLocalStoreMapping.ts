@@ -74,6 +74,12 @@ export type ScreenSnapshotRow = {
   itemDetail?: ScreenItemDetailRow;
   [key: string]: unknown;
 };
+export type CreatedTaskNoticeRow = {
+  pjcode: string;
+  projectItemId: string;
+  createdIssueUrl: string;
+};
+
 export type ProjectPreparationLimitListRow = {
   id: string;
   projects: ProjectPreparationLimit[];

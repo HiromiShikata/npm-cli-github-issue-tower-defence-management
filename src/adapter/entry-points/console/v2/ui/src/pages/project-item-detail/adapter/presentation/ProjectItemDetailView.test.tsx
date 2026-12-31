@@ -179,7 +179,7 @@ describe('ProjectItemDetailView', () => {
           projectItemId="item"
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
-          notice={null}
+          createdTaskUrls={[]}
         />,
       );
       const renderedBody = document.createElement('div');
@@ -241,7 +241,7 @@ describe('ProjectItemDetailView', () => {
             projectItemId="item"
             foldSettings={{ oldestCount: 2, latestCount: 2 }}
             onSubmit={onSubmit}
-            notice={null}
+            createdTaskUrls={[]}
           />,
         );
       });
@@ -297,7 +297,7 @@ describe('ProjectItemDetailView', () => {
           projectItemId="item"
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
-          notice={null}
+          createdTaskUrls={[]}
         />,
       );
 
@@ -325,7 +325,7 @@ describe('ProjectItemDetailView', () => {
           projectItemId="item"
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
-          notice={null}
+          createdTaskUrls={[]}
         />,
       );
 
@@ -363,7 +363,7 @@ describe('ProjectItemDetailView', () => {
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
-        notice={null}
+        createdTaskUrls={[]}
       />,
     );
 
@@ -402,7 +402,7 @@ describe('ProjectItemDetailView', () => {
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
-        notice={null}
+        createdTaskUrls={[]}
       />,
     );
 
@@ -458,7 +458,7 @@ describe('ProjectItemDetailView', () => {
                 projectItemId="item"
                 foldSettings={{ oldestCount: 2, latestCount: 2 }}
                 onSubmit={async () => true}
-                notice={null}
+                createdTaskUrls={[]}
               />,
             );
             minimumMilliseconds = Math.min(
@@ -561,7 +561,7 @@ describe('ProjectItemDetailView', () => {
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
-        notice={null}
+        createdTaskUrls={[]}
       />,
     );
 
@@ -625,7 +625,7 @@ describe('ProjectItemDetailView', () => {
           projectItemId="item"
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
-          notice={null}
+          createdTaskUrls={[]}
         />,
       );
       const renderedBody = document.createElement('div');
@@ -666,7 +666,7 @@ describe('ProjectItemDetailView', () => {
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
-        notice={null}
+        createdTaskUrls={[]}
       />,
     );
     const container = document.createElement('div');
