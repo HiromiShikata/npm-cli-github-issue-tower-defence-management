@@ -167,49 +167,52 @@ describe('readRemoteMachineStatus', () => {
   it.each([
     { minutes: 3, marker: ' 3', value: '  1', toolCalls: '  2K' },
     { minutes: 11, marker: '🔴', value: '  ?', toolCalls: '  ?' },
-  ])('renders remote worker staleness at $minutes minutes', ({ minutes, marker, value, toolCalls }) => {
-    const capturedAtMs = Date.parse('2026-12-28T08:00:00.000Z');
-    const rendered = formatMachineStatusLines(
-      {
-        memPct: 1,
-        cpuPct: 1,
-        diskPct: 1,
-        diskWaitProcessCount: null,
-        swapUsedPercent: null,
-        disks: [],
-        load: [1, 1, 1],
-        cycleMinutes: null,
-        hostname: null,
-        configuredName: 'main',
-        capturedAtMs,
-        runqueue: null,
-        ioPressureSome60: null,
-        workerCpuPct: 1,
-        workerToolCallCount: 2001,
-      },
-      [
+  ])(
+    'renders remote worker staleness at $minutes minutes',
+    ({ minutes, marker, value, toolCalls }) => {
+      const capturedAtMs = Date.parse('2026-12-28T08:00:00.000Z');
+      const rendered = formatMachineStatusLines(
         {
-          name: 'worker-a',
-          reachable: false,
           memPct: 1,
           cpuPct: 1,
           diskPct: 1,
           diskWaitProcessCount: null,
           swapUsedPercent: null,
+          disks: [],
           load: [1, 1, 1],
-          hostname: '202601.example',
+          cycleMinutes: null,
+          hostname: null,
+          configuredName: 'main',
           capturedAtMs,
           runqueue: null,
           ioPressureSome60: null,
           workerCpuPct: 1,
           workerToolCallCount: 2001,
         },
-      ],
-      capturedAtMs + minutes * 60000,
-    );
+        [
+          {
+            name: 'worker-a',
+            reachable: false,
+            memPct: 1,
+            cpuPct: 1,
+            diskPct: 1,
+            diskWaitProcessCount: null,
+            swapUsedPercent: null,
+            load: [1, 1, 1],
+            hostname: '202601.example',
+            capturedAtMs,
+            runqueue: null,
+            ioPressureSome60: null,
+            workerCpuPct: 1,
+            workerToolCallCount: 2001,
+          },
+        ],
+        capturedAtMs + minutes * 60000,
+      );
 
-    expect(rendered[2]).toContain(marker);
-    expect(rendered[2]).toContain(minutes === 3 ? value : '  ?');
-    expect(rendered[2]).toContain(minutes === 3 ? toolCalls : '  ?');
-  });
+      expect(rendered[2]).toContain(marker);
+      expect(rendered[2]).toContain(minutes === 3 ? value : '  ?');
+      expect(rendered[2]).toContain(minutes === 3 ? toolCalls : '  ?');
+    },
+  );
 });
