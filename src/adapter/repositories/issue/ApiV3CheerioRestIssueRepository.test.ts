@@ -827,9 +827,24 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       } = createApiV3CheerioRestIssueRepository();
       dateRepository.now.mockResolvedValue(new Date('2026-07-07T00:00:00Z'));
       localStorageCacheRepository.getSingle.mockResolvedValue(null);
-      projectRepository.getProject.mockResolvedValue(
-        buildTestProject('test-project-id'),
-      );
+      const projectWithStoryOption: Project = {
+        ...buildTestProject('test-project-id'),
+        story: {
+          name: 'Story',
+          fieldId: 'story-field-id',
+          databaseId: 1,
+          stories: [
+            {
+              id: 'story-alpha-id',
+              name: 'umino / story alpha',
+              color: 'BLUE',
+              description: '',
+            },
+          ],
+          workflowManagementStory: { id: 'wms', name: 'workflow management' },
+        },
+      };
+      projectRepository.getProject.mockResolvedValue(projectWithStoryOption);
       graphqlProjectItemRepository.fetchProjectItems.mockResolvedValue({
         issues: [
           {
@@ -2034,11 +2049,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       await repository.getAllIssues('cached-project');
 
       const cacheWrite = localStorageCacheRepository.setSingle.mock.calls[0][1];
-      expect(cacheWrite).toMatchObject({
-        storyIssueUrlByOptionName: {
-          'umino / story beta': 'https://github.com/o/r/issues/50',
-        },
-      });
+      expect(cacheWrite).toMatchObject({ storyIssueUrlByOptionName: {} });
     });
 
     it('includes story-labeled issues with null story field in storyIssueUrlByOptionName when title matches a story option name during incremental fetch', async () => {
@@ -15832,9 +15843,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       const cacheWrite = localStorageCacheRepository.setSingle.mock.calls[0][1];
       expect(cacheWrite).toMatchObject({
-        storyIssueUrlByOptionName: {
-          'regular / workflow improvement': storyIssueUrl,
-        },
+        storyIssueUrlByOptionName: {},
         storyOptions: [
           { name: 'regular / workflow improvement', description: '' },
           { name: 'regular / other story', description: '' },
@@ -18148,6 +18157,27 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       storyIssueUrlByOptionName: {},
       storyOptions: [],
     };
+    const projectWithStoryOptions: Project = {
+      ...buildTestProject('proj-cache-test'),
+      story: {
+        name: 'Story',
+        fieldId: 'story-field-id',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'new-story-id',
+            name: 'feature / NewStory',
+            color: 'BLUE',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow management' },
+      },
+    };
+    const baseCacheWithStoryOptions = {
+      ...baseCache,
+      project: projectWithStoryOptions,
+    };
 
     it('appends the issue to the cache issues array when cache exists and issue is not present', async () => {
       const { repository, localStorageCacheRepository } =
@@ -18170,7 +18200,9 @@ describe('ApiV3CheerioRestIssueRepository', () => {
     it('updates storyIssueUrlByOptionName to include the new story issue', async () => {
       const { repository, localStorageCacheRepository } =
         createApiV3CheerioRestIssueRepository();
-      localStorageCacheRepository.getSingle.mockResolvedValue(baseCache);
+      localStorageCacheRepository.getSingle.mockResolvedValue(
+        baseCacheWithStoryOptions,
+      );
       localStorageCacheRepository.setSingle.mockResolvedValue(undefined);
 
       await repository.appendIssueToProjectCache('proj-cache-test', newIssue);
@@ -18665,12 +18697,40 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       storyIssueUrlByOptionName: {},
       storyOptions: [],
     };
+    const projectWithStoryOptions: Project = {
+      ...buildTestProject('proj-create-test'),
+      story: {
+        name: 'Story',
+        fieldId: 'story-field-id',
+        databaseId: 1,
+        stories: [
+          {
+            id: 'old-story-id',
+            name: 'feature / OldStory',
+            color: 'BLUE',
+            description: '',
+          },
+          {
+            id: 'new-story-id',
+            name: 'feature / NewStory',
+            color: 'GREEN',
+            description: '',
+          },
+        ],
+        workflowManagementStory: { id: 'wms', name: 'workflow management' },
+      },
+    };
+    const baseCacheWithStoryOptions = {
+      ...baseCache,
+      project: projectWithStoryOptions,
+    };
     const cacheWithNewUrlPresent = {
       ...baseCache,
       issues: [buildCachedIssueRecord(newIssueUrl, 'feature / NewStory')],
     };
     const cacheWithExistingStory = {
       ...baseCache,
+      project: projectWithStoryOptions,
       issues: [existingIssue, existingStoryIssue],
       storyIssueUrlByOptionName: {
         'feature / OldStory': 'https://github.com/o/r/issues/2',
@@ -18693,7 +18753,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       },
       {
         name: 'cache exists, URL absent — appends issue and updates storyIssueUrlByOptionName, preserves lastFetchedAt',
-        cacheValue: baseCache,
+        cacheValue: baseCacheWithStoryOptions,
         projectId: 'proj-create-test',
         storyOptionName: 'feature / NewStory',
         expectedSetSingleCalled: true,
