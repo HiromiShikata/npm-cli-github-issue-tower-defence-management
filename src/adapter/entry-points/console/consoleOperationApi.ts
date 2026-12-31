@@ -4992,20 +4992,24 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
           const issueRepository = group.context.resolveIssueRepository(
             `https://github.com/${owner}/${owner}/issues/0`,
           );
-          const issueMap =
-            deleteStoryObjectMap ??
-            (await issueRepository.getStoryObjectMap(binding.project)) ??
-            new Map();
-          const cleanup = handleDeletedStoryItemsInBackground(
-            group.context,
-            pjcode,
-            result.deleted,
-            binding.project,
-            fresh.story.fieldId,
-            issueRepository,
-            issueMap,
-          );
-          await cleanup.catch((error) =>
+          const deletedStory = result.deleted;
+          const project = binding.project;
+          const storyFieldId = fresh.story.fieldId;
+          void (async () => {
+            const issueMap =
+              deleteStoryObjectMap ??
+              (await issueRepository.getStoryObjectMap(project)) ??
+              new Map();
+            await handleDeletedStoryItemsInBackground(
+              group.context,
+              pjcode,
+              deletedStory,
+              project,
+              storyFieldId,
+              issueRepository,
+              issueMap,
+            );
+          })().catch((error) =>
             console.error('Background story cleanup failed:', error),
           );
         }

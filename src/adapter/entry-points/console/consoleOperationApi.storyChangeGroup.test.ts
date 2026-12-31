@@ -834,6 +834,67 @@ describe('story option change groups', () => {
     expect(issueRepository.clearProjectField).toHaveBeenCalledTimes(1);
   });
 
+  it('does not hold a later story write behind the cleanup of a deleted story', async () => {
+    const storyIssue = mock<Issue>();
+    storyIssue.url = 'https://github.com/example-org/example-repo/issues/1';
+    storyIssue.itemId = 'story-item';
+    const taskIssue = mock<Issue>();
+    taskIssue.url = 'https://github.com/example-org/example-repo/issues/2';
+    taskIssue.itemId = 'task-item';
+    taskIssue.isClosed = false;
+    taskIssue.isPr = false;
+    taskIssue.storyOptionId = 'option-d';
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [taskIssue],
+      project: project(currentStories),
+      cacheUsed: true,
+    });
+    issueRepository.getStoryObjectMap.mockResolvedValue(
+      new Map([
+        [
+          'option-d',
+          {
+            story: options()[3],
+            storyIssue,
+            issues: [taskIssue],
+          },
+        ],
+      ]),
+    );
+    issueRepository.closeIssueByUrl.mockImplementation(
+      () => new Promise<never>(() => undefined),
+    );
+    let writes = 0;
+    repository.updateStoryList.mockImplementation(async (_project, stories) => {
+      writes += 1;
+      currentStories = cloneStories(stories);
+      return currentStories;
+    });
+
+    await post(
+      port(),
+      {
+        pjcode: 'demo',
+        storyOptionId: 'option-d',
+        actionId: 'delete-before-cleanup',
+        acceptsInProgress: true,
+      },
+      '/api/deletestory',
+    );
+    await waitForResult(port(), 'delete-before-cleanup');
+    await waitFor(
+      () => issueRepository.closeIssueByUrl.mock.calls.length === 1,
+    );
+
+    await post(port(), move('delete-before-cleanup-move', 'option-a', 'down'));
+    await waitForResult(port(), 'delete-before-cleanup-move');
+    expect(writes).toBe(2);
+    expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+      storyIssue.url,
+      'completed',
+    );
+  });
+
   it('folds renames and a move that arrive during a running write into one further write', async () => {
     currentStories = [
       ...currentStories,
