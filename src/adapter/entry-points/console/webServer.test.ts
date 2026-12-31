@@ -5,6 +5,7 @@ import * as fs from 'fs';
 import * as http from 'http';
 import * as https from 'https';
 import * as net from 'net';
+import * as tls from 'node:tls';
 import * as os from 'os';
 import * as path from 'path';
 import { promisify } from 'util';
@@ -8163,7 +8164,7 @@ describe('webServer HTTPS certificate handling', () => {
       .mockResolvedValue({ exitCode: 0, output: '' });
     const intervalSpy = jest.spyOn(global, 'setInterval');
     const setSecureContextSpy = jest.spyOn(
-      https.Server.prototype,
+      tls.Server.prototype,
       'setSecureContext',
     );
     const server = await startWebServer({

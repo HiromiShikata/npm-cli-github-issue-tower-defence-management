@@ -287,7 +287,9 @@ export const openConsoleListStream = (
   params.response.writeHead(200, {
     'Content-Type': 'text/event-stream; charset=utf-8',
     'Cache-Control': 'no-store',
-    Connection: 'keep-alive',
+    ...(params.response.req?.httpVersionMajor !== 2
+      ? { Connection: 'keep-alive' }
+      : {}),
   });
   params.response.flushHeaders();
   const stream: OpenStream = {

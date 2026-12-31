@@ -1,7 +1,9 @@
+import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { request as createHttpRequest, createServer } from 'node:http';
+import { createServer as createTcpServer } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { Readable } from 'node:stream';
@@ -2041,6 +2043,10 @@ const observeGithubRepositoryCalls = <Repository extends object>(
 
 export type ConsoleE2eHarness = {
   loadStats: () => ConsoleE2eLoadStats;
+  certificatePem: string | null;
+  imageReadsInFlight: () => number;
+  actionArrivalAt: () => number | null;
+  releaseImageReads: () => void;
   baseUrl: string;
   appUrl: string;
   appRootUrl: string;
@@ -2092,6 +2098,7 @@ export type ConsoleE2eHarness = {
 };
 
 export const startConsoleE2eHarness = async (options?: {
+  https?: boolean;
   itemBody?: string;
   commentBody?: string;
   mediaResponse?: { body: Buffer; contentType: string };
@@ -2489,211 +2496,291 @@ export const startConsoleE2eHarness = async (options?: {
   };
 
   const load = createConsoleE2eLoadCounter();
-  const server = await startWebServer({
-    accessToken: CONSOLE_E2E_TOKEN,
-    ...(options?.consoleWebPush === undefined
-      ? {}
-      : { consoleWebPush: options.consoleWebPush }),
-    isRepositoryConfigured: () => true,
-    createdIssueListingDelaysMs: [],
-    uiDistDir,
-    consoleDataOutputDir,
-    attachmentOutbox,
-    dashboardProjectConfigDirectory: consoleProjectConfigDirectory,
-    writesConsoleListsFromStatusSync: false,
-    issueAttachmentRepository: {
-      uploadAttachment,
-    },
-    imageFetcher: serveImages
-      ? async (_url: string, _headers: Record<string, string>) => {
-          const endImageFetch = load.beginImageFetch();
-          try {
-            await new Promise<void>((resolve) =>
-              setTimeout(resolve, imageResponseDelayMs.value),
-            );
-            return {
-              status: 200,
-              contentType: 'image/png',
-              body: Buffer.concat([
-                ONE_PIXEL_PNG,
-                Buffer.alloc(
-                  (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
-                    ONE_PIXEL_PNG.length,
-                ),
-              ]),
-            };
-          } finally {
-            endImageFetch();
-          }
-        }
-      : undefined,
-    attachmentMediaFetcher: serveImages
-      ? async (_url: string, _headers: Record<string, string>) => {
-          const endImageFetch = load.beginImageFetch();
-          try {
-            if (options?.mediaResponse !== undefined) {
-              await new Promise<void>((resolve) =>
-                setTimeout(resolve, mediaResponseDelayMs),
-              );
+  let imageReadsInFlight = 0;
+  let actionArrivalAt: number | null = null;
+  let releaseImageReads = (): void => {};
+  const imageReadsGate = new Promise<void>((resolve) => {
+    releaseImageReads = resolve;
+  });
+  let networkCut = false;
+  const droppedRequests: { method: string; url: string }[] = [];
+  let certificatePem: string | null = null;
+  let httpsPort: number | undefined;
+  const originalConsoleInfo = console.info;
+  if (options?.https === true) {
+    const certificateDirectory = path.join(tmpRoot, 'acme', 'certificates');
+    fs.mkdirSync(certificateDirectory, { recursive: true });
+    const key = path.join(certificateDirectory, '127.0.0.1.key');
+    const certificate = path.join(certificateDirectory, '127.0.0.1.crt');
+    execFileSync('openssl', [
+      'ecparam',
+      '-genkey',
+      '-name',
+      'prime256v1',
+      '-out',
+      key,
+    ]);
+    execFileSync('openssl', [
+      'req',
+      '-new',
+      '-x509',
+      '-key',
+      key,
+      '-out',
+      certificate,
+      '-days',
+      '1',
+      '-subj',
+      '/CN=127.0.0.1',
+      '-addext',
+      'subjectAltName=DNS:localhost,IP:127.0.0.1',
+    ]);
+    certificatePem = fs.readFileSync(certificate, 'utf8');
+    const probe = createTcpServer();
+    await new Promise<void>((resolve, reject) => {
+      probe.once('error', reject);
+      probe.listen(0, '127.0.0.1', resolve);
+    });
+    const probeAddress = probe.address();
+    if (probeAddress === null || typeof probeAddress === 'string')
+      throw new Error('Port reservation failed');
+    httpsPort = probeAddress.port;
+    await new Promise<void>((resolve, reject) =>
+      probe.close((error) => (error ? reject(error) : resolve())),
+    );
+    console.info = (...args: Parameters<typeof console.info>): void => {
+      originalConsoleInfo(...args);
+      const message = args[0];
+      if (
+        actionArrivalAt === null &&
+        typeof message === 'string' &&
+        /consoleRequest: method=POST path=\/api\/triage(?: |\?)/.test(message)
+      ) {
+        actionArrivalAt = Date.parse(message.split(' ')[0]);
+      }
+    };
+  }
+  let server: Awaited<ReturnType<typeof startWebServer>>;
+  try {
+    server = await startWebServer({
+      ...(httpsPort === undefined
+        ? {}
+        : {
+            httpsPort,
+            acmeIpAddress: '127.0.0.1',
+            acmeDataDirectory: path.join(tmpRoot, 'acme'),
+            runLegoCommand: async () => ({ exitCode: 0, output: '' }),
+          }),
+      accessToken: CONSOLE_E2E_TOKEN,
+      ...(options?.consoleWebPush === undefined
+        ? {}
+        : { consoleWebPush: options.consoleWebPush }),
+      isRepositoryConfigured: () => true,
+      createdIssueListingDelaysMs: [],
+      uiDistDir,
+      consoleDataOutputDir,
+      attachmentOutbox,
+      dashboardProjectConfigDirectory: consoleProjectConfigDirectory,
+      writesConsoleListsFromStatusSync: false,
+      issueAttachmentRepository: {
+        uploadAttachment,
+      },
+      imageFetcher: serveImages
+        ? async (_url: string, _headers: Record<string, string>) => {
+            const endImageFetch = load.beginImageFetch();
+            try {
+              imageReadsInFlight += 1;
+              if (options?.https === true) await imageReadsGate;
+              else
+                await new Promise<void>((resolve) =>
+                  setTimeout(resolve, imageResponseDelayMs.value),
+                );
               return {
                 status: 200,
-                contentType: options.mediaResponse.contentType,
-                headers: {
-                  'content-length': String(options.mediaResponse.body.length),
-                },
-                body: Readable.from(options.mediaResponse.body),
-              };
-            }
-            await new Promise<void>((resolve) =>
-              setTimeout(resolve, imageResponseDelayMs.value),
-            );
-            return {
-              status: 200,
-              contentType: 'image/png',
-              headers: {
-                'content-length': String(
-                  openedItemPriorityLoad?.imageBytes ?? 200 * 1024,
-                ),
-              },
-              body: Readable.from(
-                Buffer.concat([
+                contentType: 'image/png',
+                body: Buffer.concat([
                   ONE_PIXEL_PNG,
                   Buffer.alloc(
                     (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
                       ONE_PIXEL_PNG.length,
                   ),
                 ]),
-              ),
-            };
-          } finally {
-            endImageFetch();
-          }
-        }
-      : undefined,
-    resolveGithubToken: serveImages ? () => 'e2e-token' : undefined,
-    issueRepository: observeGithubRepositoryCalls(load.observeGithubCall, {
-      ...createStubIssueRepository(
-        reviewCommentCalls,
-        requestChangesCalls,
-        createIssueCalls,
-        storyColorCalls,
-        commentCalls,
-        deleteAllCommentsCalls,
-        closeIssueCalls,
-        setStoryCalls,
-        setAgentCalls,
-        renameIssueCalls,
-        updateIssueBodyCalls,
-        updateIssueCommentBodyCalls,
-        openedItemBodyDelayMs,
-        options?.itemBody,
-        options?.commentBody,
-        openedItemPriorityLoad,
-        options?.offlineNeverOpenedTaskDetail,
-        options?.relatedPullRequestBodyImage === true,
-        commentSync,
-        githubWriteControl,
-        options?.reorderStoryDelayMs ?? 0,
-        options?.extraGithubIssues,
-      ),
-      ...(options?.mergePullRequest !== undefined
-        ? { mergePullRequest: options.mergePullRequest }
-        : {}),
-      ...(options?.getIssueOrPullRequestComments !== undefined
-        ? {
-            getIssueOrPullRequestComments:
-              options.getIssueOrPullRequestComments,
-          }
-        : {}),
-      ...(options?.createNewIssueError !== undefined
-        ? {
-            createNewIssue: async (): Promise<never> => {
-              throw options.createNewIssueError;
-            },
-          }
-        : {}),
-    }),
-    resolveProjectRepository: (_projectUrl) => ({
-      getProject: async (_projectId) => project,
-      updateStoryList: (_updatedProject, stories) => {
-        const write = storyListWriteQueue.then(async () => {
-          const currentStories = project.story?.stories ?? [];
-          const currentCount = currentStories.length;
-          if (stories.length > currentCount) {
-            const newStory = stories.find((s) => s.id === null);
-            if (newStory !== undefined) {
-              addStoryCalls.push({ storyName: newStory.name });
+              };
+            } finally {
+              imageReadsInFlight -= 1;
+              endImageFetch();
             }
-          } else if (stories.length < currentCount) {
-            const deleted = currentStories.find(
-              (s) => !stories.some((ns) => ns.id === s.id),
-            );
-            if (deleted !== undefined && deleted.id !== null) {
-              deleteStoryCalls.push({ storyOptionId: deleted.id });
-            }
-          } else {
-            const isRename =
-              stories.every((s, i) => s.id === currentStories[i]?.id) &&
-              stories.some((s, i) => s.name !== currentStories[i]?.name);
-            if (isRename) {
-              const changed = stories.find(
-                (s, i) => s.name !== currentStories[i]?.name,
+          }
+        : undefined,
+      attachmentMediaFetcher: serveImages
+        ? async (_url: string, _headers: Record<string, string>) => {
+            const endImageFetch = load.beginImageFetch();
+            try {
+              if (options?.mediaResponse !== undefined) {
+                await new Promise<void>((resolve) =>
+                  setTimeout(resolve, mediaResponseDelayMs),
+                );
+                return {
+                  status: 200,
+                  contentType: options.mediaResponse.contentType,
+                  headers: {
+                    'content-length': String(options.mediaResponse.body.length),
+                  },
+                  body: Readable.from(options.mediaResponse.body),
+                };
+              }
+              await new Promise<void>((resolve) =>
+                setTimeout(resolve, imageResponseDelayMs.value),
               );
-              if (changed !== undefined && changed.id !== null) {
-                renameStoryCalls.push({
-                  storyOptionId: changed.id,
-                  newName: changed.name,
-                });
+              return {
+                status: 200,
+                contentType: 'image/png',
+                headers: {
+                  'content-length': String(
+                    openedItemPriorityLoad?.imageBytes ?? 200 * 1024,
+                  ),
+                },
+                body: Readable.from(
+                  Buffer.concat([
+                    ONE_PIXEL_PNG,
+                    Buffer.alloc(
+                      (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
+                        ONE_PIXEL_PNG.length,
+                    ),
+                  ]),
+                ),
+              };
+            } finally {
+              endImageFetch();
+            }
+          }
+        : undefined,
+      resolveGithubToken: serveImages ? () => 'e2e-token' : undefined,
+      issueRepository: observeGithubRepositoryCalls(load.observeGithubCall, {
+        ...createStubIssueRepository(
+          reviewCommentCalls,
+          requestChangesCalls,
+          createIssueCalls,
+          storyColorCalls,
+          commentCalls,
+          deleteAllCommentsCalls,
+          closeIssueCalls,
+          setStoryCalls,
+          setAgentCalls,
+          renameIssueCalls,
+          updateIssueBodyCalls,
+          updateIssueCommentBodyCalls,
+          openedItemBodyDelayMs,
+          options?.itemBody,
+          options?.commentBody,
+          openedItemPriorityLoad,
+          options?.offlineNeverOpenedTaskDetail,
+          options?.relatedPullRequestBodyImage === true,
+          commentSync,
+          githubWriteControl,
+          options?.reorderStoryDelayMs ?? 0,
+          options?.extraGithubIssues,
+        ),
+        ...(options?.mergePullRequest !== undefined
+          ? { mergePullRequest: options.mergePullRequest }
+          : {}),
+        ...(options?.getIssueOrPullRequestComments !== undefined
+          ? {
+              getIssueOrPullRequestComments:
+                options.getIssueOrPullRequestComments,
+            }
+          : {}),
+        ...(options?.createNewIssueError !== undefined
+          ? {
+              createNewIssue: async (): Promise<never> => {
+                throw options.createNewIssueError;
+              },
+            }
+          : {}),
+      }),
+      resolveProjectRepository: (_projectUrl) => ({
+        getProject: async (_projectId) => project,
+        updateStoryList: (_updatedProject, stories) => {
+          const write = storyListWriteQueue.then(async () => {
+            const currentStories = project.story?.stories ?? [];
+            const currentCount = currentStories.length;
+            if (stories.length > currentCount) {
+              const newStory = stories.find((s) => s.id === null);
+              if (newStory !== undefined) {
+                addStoryCalls.push({ storyName: newStory.name });
+              }
+            } else if (stories.length < currentCount) {
+              const deleted = currentStories.find(
+                (s) => !stories.some((ns) => ns.id === s.id),
+              );
+              if (deleted !== undefined && deleted.id !== null) {
+                deleteStoryCalls.push({ storyOptionId: deleted.id });
               }
             } else {
-              reorderStoryWritesStarted += 1;
-              notifyReorderStateWaiters();
-              if (!reorderStoryWritesReleased) {
-                await new Promise<void>((resolve) => {
-                  heldReorderStoryWrites.add(resolve);
-                });
-              } else {
-                await new Promise<void>((resolve) =>
-                  setTimeout(resolve, options?.reorderStoryDelayMs ?? 0),
+              const isRename =
+                stories.every((s, i) => s.id === currentStories[i]?.id) &&
+                stories.some((s, i) => s.name !== currentStories[i]?.name);
+              if (isRename) {
+                const changed = stories.find(
+                  (s, i) => s.name !== currentStories[i]?.name,
                 );
+                if (changed !== undefined && changed.id !== null) {
+                  renameStoryCalls.push({
+                    storyOptionId: changed.id,
+                    newName: changed.name,
+                  });
+                }
+              } else {
+                reorderStoryWritesStarted += 1;
+                notifyReorderStateWaiters();
+                if (!reorderStoryWritesReleased) {
+                  await new Promise<void>((resolve) => {
+                    heldReorderStoryWrites.add(resolve);
+                  });
+                } else {
+                  await new Promise<void>((resolve) =>
+                    setTimeout(resolve, options?.reorderStoryDelayMs ?? 0),
+                  );
+                }
+                reorderStoryWritesCompleted += 1;
+                notifyReorderStateWaiters();
+                reorderStoryCalls.push({
+                  storyOptionIds: stories
+                    .map((s) => s.id)
+                    .filter((id): id is string => id !== null),
+                });
+                notifyReorderStateWaiters();
               }
-              reorderStoryWritesCompleted += 1;
-              notifyReorderStateWaiters();
-              reorderStoryCalls.push({
-                storyOptionIds: stories
-                  .map((s) => s.id)
-                  .filter((id): id is string => id !== null),
-              });
-              notifyReorderStateWaiters();
             }
-          }
-          const result = stories as FieldOption[];
-          if (project.story !== null) {
-            project.story.stories = result;
-          }
-          return result;
-        });
-        storyListWriteQueue = write.then(
-          () => undefined,
-          () => undefined,
-        );
-        return write;
-      },
-    }),
-    resolveProject,
-    isPjcodeConfigured,
-    issueTitleStateCache: new IssueTitleStateCache(),
-    pullRequestStatusCache: new PullRequestStatusCache(),
-    inTmuxDataDir: null,
-    dashboardDir: null,
-    dashboardDataDir,
-    dashboardProjectNames: [CONSOLE_E2E_PJCODE, CONSOLE_E2E_SECOND_PJCODE],
-    fleetTaskCreateUrl: options?.fleetTaskCreateUrl ?? null,
-    port: 0,
-  });
+            const result = stories as FieldOption[];
+            if (project.story !== null) {
+              project.story.stories = result;
+            }
+            return result;
+          });
+          storyListWriteQueue = write.then(
+            () => undefined,
+            () => undefined,
+          );
+          return write;
+        },
+      }),
+      resolveProject,
+      isPjcodeConfigured,
+      issueTitleStateCache: new IssueTitleStateCache(),
+      pullRequestStatusCache: new PullRequestStatusCache(),
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir,
+      dashboardProjectNames: [CONSOLE_E2E_PJCODE, CONSOLE_E2E_SECOND_PJCODE],
+      fleetTaskCreateUrl: options?.fleetTaskCreateUrl ?? null,
+      port: 0,
+    });
+  } catch (error) {
+    if (options?.https === true) console.info = originalConsoleInfo;
+    throw error;
+  }
   server.on('request', load.observeRequest);
-  let networkCut = false;
-  const droppedRequests: { method: string; url: string }[] = [];
   const requestListeners = server.listeners('request');
   server.removeAllListeners('request');
   server.on('request', (request, response) => {
@@ -2731,7 +2818,8 @@ export const startConsoleE2eHarness = async (options?: {
   const baseUrl = `http://127.0.0.1:${address.port}`;
   let proxyServer: ReturnType<typeof createServer> | null = null;
   let mediaTcpProxyBytesPerSecond = options?.mediaTcpProxy?.bytesPerSecond;
-  let appBaseUrl = baseUrl;
+  let appBaseUrl =
+    httpsPort === undefined ? baseUrl : `https://127.0.0.1:${httpsPort}`;
   let proxyInFlightRequests = 0;
   let proxyInFlightMediaRequests = 0;
   let proxyConnectionsAtLastCommentPost = 0;
@@ -2843,6 +2931,10 @@ export const startConsoleE2eHarness = async (options?: {
 
   return {
     baseUrl,
+    certificatePem,
+    imageReadsInFlight: () => imageReadsInFlight,
+    actionArrivalAt: () => actionArrivalAt,
+    releaseImageReads,
     appUrl,
     appRootUrl,
     consoleDataOutputDir,
@@ -2975,6 +3067,7 @@ export const startConsoleE2eHarness = async (options?: {
       )?.releaseHeldCommentPosts?.();
     },
     stop: async (): Promise<void> => {
+      if (options?.https === true) console.info = originalConsoleInfo;
       if (proxyServer !== null) {
         proxyServer.closeAllConnections();
         await new Promise<void>((resolve) =>
