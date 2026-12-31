@@ -1822,7 +1822,9 @@ test('shows disabled body and comment checkboxes with their server state, and se
   await expect(
     page.getByRole('button', { name: 'Edit title', exact: true }),
   ).toHaveCount(0);
-  const bodyCheckboxes = page.locator('.console-markdown').getByRole('checkbox');
+  const bodyCheckboxes = page
+    .locator('.console-markdown')
+    .getByRole('checkbox');
   const commentCheckboxes = page
     .locator('article.console-comment')
     .getByRole('checkbox');

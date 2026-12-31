@@ -1012,9 +1012,7 @@ describe('ProjectItemDetailView editing affordances', () => {
         expect(onSubmit).not.toHaveBeenCalled();
       }
       expect(
-        commentView.container.querySelectorAll(
-          '[aria-label="Edit title"]',
-        ),
+        commentView.container.querySelectorAll('[aria-label="Edit title"]'),
       ).toHaveLength(titleEditorCount);
       act(() => commentView.root.unmount());
       commentView.container.remove();
