@@ -1364,15 +1364,14 @@ const deferPostedCommentAttachmentUpdate = async (
 ): Promise<void> => {
   if (
     context.attachmentOutbox === undefined ||
-    comment === undefined ||
-    !Number.isInteger(comment.id)
+    (comment !== undefined && !Number.isInteger(comment.id))
   )
     return;
   const resolved = await context.attachmentOutbox.resolveText(body);
   if (resolved.ids.length === 0) return;
   await context.attachmentOutbox.deferCommentBodyUpdate({
     issueUrl,
-    commentId: comment.id,
+    ...(comment === undefined ? {} : { commentId: comment.id }),
     body,
     attachmentIds: resolved.ids,
   });
@@ -1461,12 +1460,18 @@ const handleReviewImpl = async (
     }
     let commentPosted = context.priorAttempt?.body.commentPosted === true;
     if (isNonEmptyString(body.commentBody) && !commentPosted) {
-      await context
+      const postedComment = await context
         .resolveIssueRepository(prUrl)
         .createCommentByUrl(
           prUrl,
           appendElapsedTimeIfRecordable(prUrl, body.commentBody, elapsedAction),
         );
+      await deferPostedCommentAttachmentUpdate(
+        context,
+        prUrl,
+        postedComment,
+        body.commentBody,
+      );
       commentPosted = true;
     }
     try {
@@ -1570,7 +1575,7 @@ const handleReviewImpl = async (
       return failure.response;
     }
     if (isNonEmptyString(body.commentBody)) {
-      await context
+      const postedComment = await context
         .resolveIssueRepository(prUrl)
         .createCommentByUrl(
           prUrl,
@@ -1582,6 +1587,12 @@ const handleReviewImpl = async (
                 elapsedAction,
               ),
         );
+      await deferPostedCommentAttachmentUpdate(
+        context,
+        prUrl,
+        postedComment,
+        body.commentBody,
+      );
     }
     if (isNonEmptyString(body.issueCommentBody)) {
       await context
@@ -1809,6 +1820,12 @@ const handleReviewImpl = async (
         appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
         inlineCommentLocation,
       );
+    await deferPostedCommentAttachmentUpdate(
+      context,
+      prUrl,
+      undefined,
+      commentBody,
+    );
     const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
       () =>
@@ -5982,13 +5999,24 @@ export const handleIssueCommentBodyUpdate = async (
   const issueUrl = body.issueUrl;
   const commentId = body.commentId;
   const newBody = body.body;
+  const isDeferredAttachmentUpdate = body.commentBodyUpdateFromOutbox === true;
+  const deferredAttachmentIds = Array.isArray(body.attachmentIds)
+    ? body.attachmentIds.filter((id): id is string => typeof id === 'string')
+    : [];
   if (!isNonEmptyString(issueUrl)) {
     return badRequest('issueUrl is required');
   }
-  if (!isPositiveInteger(commentId)) {
+  if (!isDeferredAttachmentUpdate && !isPositiveInteger(commentId)) {
     return badRequest('commentId is required');
   }
-  if (typeof newBody !== 'string') {
+  if (
+    isDeferredAttachmentUpdate &&
+    !isPositiveInteger(commentId) &&
+    deferredAttachmentIds.length === 0
+  ) {
+    return badRequest('comment identity is required');
+  }
+  if (!isDeferredAttachmentUpdate && typeof newBody !== 'string') {
     return badRequest('body is required');
   }
   const repositoryReference = extractRepositoryReference(issueUrl);
@@ -6010,49 +6038,66 @@ export const handleIssueCommentBodyUpdate = async (
   }
   let resolution =
     context.attachmentOutbox === undefined
-      ? { ids: [], pending: false, text: newBody }
-      : await context.attachmentOutbox.resolveText(newBody);
-  let commentBody = newBody;
-  const isDeferredAttachmentUpdate =
-    body.commentBodyUpdateFromOutbox === true;
-  if (resolution.ids.length > 0 && isDeferredAttachmentUpdate) {
+      ? {
+          ids: [],
+          pending: false,
+          text: typeof newBody === 'string' ? newBody : '',
+        }
+      : typeof newBody === 'string'
+        ? await context.attachmentOutbox.resolveText(newBody)
+        : { ids: deferredAttachmentIds, pending: true, text: '' };
+  let commentBody = typeof newBody === 'string' ? newBody : '';
+  let currentCommentId = isPositiveInteger(commentId) ? commentId : null;
+  if (isDeferredAttachmentUpdate) {
     const attachmentOutbox = context.attachmentOutbox;
     if (attachmentOutbox === undefined) return ok();
-    const comments = await issueRepository.getIssueOrPullRequestComments(
-      issueUrl,
-    );
-    const currentComment = comments.find(
-      (comment) => comment.id === commentId,
+    const comments =
+      await issueRepository.getIssueOrPullRequestComments(issueUrl);
+    const currentComment = comments.find((comment) =>
+      Number.isInteger(commentId)
+        ? comment.id === commentId
+        : deferredAttachmentIds.length > 0 &&
+          deferredAttachmentIds.every((id) =>
+            comment.body.includes(`server-attachment:${id}`),
+          ),
     );
     if (currentComment === undefined) {
       return { statusCode: 404, body: { error: 'comment not found' } };
     }
+    currentCommentId = currentComment.id;
     commentBody = currentComment.body;
     resolution = await attachmentOutbox.resolveText(commentBody);
   }
-  if (
-    resolution.pending &&
-    context.attachmentOutbox !== undefined
-  ) {
+  if (resolution.pending && context.attachmentOutbox !== undefined) {
     const boundedResolution =
-      await context.attachmentOutbox.resolveTextAfterUploads(commentBody, 1_000);
+      await context.attachmentOutbox.resolveTextAfterUploads(
+        commentBody,
+        1_000,
+      );
     if (!boundedResolution.pending) resolution = boundedResolution;
   }
+  if (currentCommentId === null) {
+    return badRequest('comment identity is required');
+  }
   await issueRepository.updateIssueCommentBody(
-    { org: issue.org, repo: issue.repo, commentId },
+    { org: issue.org, repo: issue.repo, commentId: currentCommentId },
     resolution.text,
   );
-  if (resolution.pending && context.attachmentOutbox !== undefined) {
+  if (
+    resolution.pending &&
+    context.attachmentOutbox !== undefined &&
+    typeof newBody === 'string' &&
+    currentCommentId !== null
+  ) {
     const attachmentOutbox = context.attachmentOutbox;
     void attachmentOutbox
       .resolveTextAfterUploads(newBody)
       .then(async (lateResolution) => {
         if (lateResolution.pending) return undefined;
-        const comments = await issueRepository.getIssueOrPullRequestComments(
-          issueUrl,
-        );
+        const comments =
+          await issueRepository.getIssueOrPullRequestComments(issueUrl);
         const currentComment = comments.find(
-          (comment) => comment.id === commentId,
+          (comment) => comment.id === currentCommentId,
         );
         if (currentComment === undefined) return undefined;
         const currentResolution = await attachmentOutbox.resolveText(
@@ -6063,7 +6108,7 @@ export const handleIssueCommentBodyUpdate = async (
           currentResolution.text !== currentComment.body
         ) {
           return issueRepository.updateIssueCommentBody(
-            { org: issue.org, repo: issue.repo, commentId },
+            { org: issue.org, repo: issue.repo, commentId: currentCommentId },
             currentResolution.text,
           );
         }

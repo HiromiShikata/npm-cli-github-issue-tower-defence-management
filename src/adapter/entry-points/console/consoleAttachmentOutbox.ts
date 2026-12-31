@@ -21,11 +21,7 @@ type AttachmentRecord = {
 };
 type DeferredWrite = {
   id: string;
-  path:
-    | '/api/comment'
-    | '/api/triage'
-    | '/api/review'
-    | '/api/issuecommentbody';
+  path: '/api/comment' | '/api/triage' | '/api/review';
   body: Record<string, unknown>;
   attachmentIds: string[];
   attempt: number;
@@ -45,7 +41,7 @@ const errorCodeOf = (error: unknown): string | undefined =>
   isRecord(error) && typeof error.code === 'string' ? error.code : undefined;
 const backoffMs = (attempt: number): number =>
   Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 3_600_000);
-const PROCESS_DUE_UPLOAD_WAIT_MS = 2_000;
+const PROCESS_DUE_UPLOAD_WAIT_MS = 1_000;
 const placeholderPattern = /server-attachment:([0-9a-f-]+)/g;
 const pendingLinePattern =
   /\(attachment upload pending: [^\n]+?; image will be attached later; server-attachment:([0-9a-f-]+)\)/g;
@@ -64,8 +60,7 @@ const isDeferredWrite = (value: unknown): value is DeferredWrite =>
   typeof value.id === 'string' &&
   (value.path === '/api/comment' ||
     value.path === '/api/triage' ||
-    value.path === '/api/review' ||
-    value.path === '/api/issuecommentbody') &&
+    value.path === '/api/review') &&
   isRecord(value.body) &&
   Array.isArray(value.attachmentIds) &&
   value.attachmentIds.every((id) => typeof id === 'string') &&
@@ -80,6 +75,11 @@ const isSuccess = (response: ConsoleOperationResponse): boolean =>
   response.body.ok !== false;
 const isNotFound = (response: ConsoleOperationResponse): boolean =>
   response.statusCode === 404;
+const isCommentNotFound = (response: ConsoleOperationResponse): boolean =>
+  isNotFound(response) &&
+  isRecord(response.body) &&
+  response.body.error === 'comment not found';
+const deferredCommentBodies = new Map<string, string>();
 
 export class ConsoleAttachmentOutbox {
   private readonly directory: string;
@@ -403,7 +403,22 @@ export class ConsoleAttachmentOutbox {
         }
         return;
       }
-      const replacedBody = this.replacePlaceholders(write.body, byId);
+      const replacedBody =
+        write.path === '/api/comment' &&
+        write.body.commentBodyUpdateFromOutbox === true
+          ? {
+              ...write.body,
+              ...(deferredCommentBodies.has(write.id)
+                ? {
+                    body: this.replacePlaceholders(
+                      deferredCommentBodies.get(write.id),
+                      byId,
+                    ),
+                  }
+                : {}),
+              attachmentIds: write.attachmentIds,
+            }
+          : this.replacePlaceholders(write.body, byId);
       if (!isRecord(replacedBody)) return;
       const response = await dependencies.executeWrite(
         write.path,
@@ -414,6 +429,7 @@ export class ConsoleAttachmentOutbox {
           id: write.id,
         });
         await fs.rm(this.writePath(write.id), { force: true });
+        deferredCommentBodies.delete(write.id);
         const remaining = (await this.writes()).flatMap(
           (candidate) => candidate.attachmentIds,
         );
@@ -422,14 +438,17 @@ export class ConsoleAttachmentOutbox {
           if (attachment && !attachment.permanent && !remaining.includes(id))
             await this.removeAttachment(attachment);
         }
-      } else if (isNotFound(response)) {
+      } else if (write.path === '/api/comment' && isCommentNotFound(response)) {
         await this.atomicWrite(this.completedWritePath(write.id), {
           id: write.id,
         });
         await fs.rm(this.writePath(write.id), { force: true });
+        deferredCommentBodies.delete(write.id);
       } else {
         write.attempt += 1;
-        write.nextAttemptAt = this.now() + backoffMs(write.attempt);
+        write.nextAttemptAt = isNotFound(response)
+          ? this.now()
+          : this.now() + backoffMs(write.attempt);
         if (isRecord(response.body) && response.body.commentPosted === true)
           delete write.body.commentBody;
         await this.atomicWrite(this.writePath(write.id), write);
@@ -583,7 +602,8 @@ export class ConsoleAttachmentOutbox {
     pathName: DeferredWrite['path'],
     body: Record<string, unknown>,
     attachmentIds: string[],
-  ): Promise<void> {
+    transientCommentBody?: string,
+  ): Promise<string> {
     const id = randomUUID();
     const storedBody = { ...body };
     delete storedBody.actionId;
@@ -595,6 +615,8 @@ export class ConsoleAttachmentOutbox {
       attempt: 0,
       nextAttemptAt: this.now(),
     });
+    if (transientCommentBody !== undefined)
+      deferredCommentBodies.set(id, transientCommentBody);
     if (this.retryDependencies !== null)
       void this.processDue(this.retryDependencies).catch((error) =>
         console.error(
@@ -602,10 +624,11 @@ export class ConsoleAttachmentOutbox {
           error,
         ),
       );
+    return id;
   }
   public async deferCommentBodyUpdate(input: {
     issueUrl: string;
-    commentId: number;
+    commentId?: number;
     body: string;
     attachmentIds: string[];
   }): Promise<void> {
@@ -613,11 +636,13 @@ export class ConsoleAttachmentOutbox {
       '/api/comment',
       {
         issueUrl: input.issueUrl,
-        commentId: input.commentId,
-        body: input.body,
+        ...(input.commentId === undefined
+          ? {}
+          : { commentId: input.commentId }),
         commentBodyUpdateFromOutbox: true,
       },
       input.attachmentIds,
+      input.body,
     );
   }
   public async markdownFor(id: string): Promise<string | null> {

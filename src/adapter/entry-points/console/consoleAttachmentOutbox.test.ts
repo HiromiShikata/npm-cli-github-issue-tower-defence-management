@@ -58,19 +58,19 @@ const makeContext = (
     createdAt: new Date(0),
   });
   return {
-  resolveIssueRepository: () => issueRepository,
-  resolveProject: async () => null,
-  isPjcodeConfigured: () => true,
-  isRepositoryConfigured: () => true,
-  consoleDataOutputDir: null,
-  issueAttachmentRepository: { uploadAttachment },
-  attachmentOutbox,
-  resolveProjectRepository: null,
-  invalidateProject: null,
-  updateProjectCacheEntry: null,
-  patchItemIntoQueuedTab: null,
-  resolveWorkflowProjectBinding: null,
-  workflowRepositoryNameWithOwner: null,
+    resolveIssueRepository: () => issueRepository,
+    resolveProject: async () => null,
+    isPjcodeConfigured: () => true,
+    isRepositoryConfigured: () => true,
+    consoleDataOutputDir: null,
+    issueAttachmentRepository: { uploadAttachment },
+    attachmentOutbox,
+    resolveProjectRepository: null,
+    invalidateProject: null,
+    updateProjectCacheEntry: null,
+    patchItemIntoQueuedTab: null,
+    resolveWorkflowProjectBinding: null,
+    workflowRepositoryNameWithOwner: null,
   };
 };
 
@@ -326,7 +326,10 @@ describe('console attachment outbox', () => {
 
       now += 60_000;
       const write = executeWrite();
-      await outbox.processDue({ uploadAttachment: upload, executeWrite: write });
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: write,
+      });
 
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
       expect(write).toHaveBeenCalledWith(
@@ -351,9 +354,7 @@ describe('console attachment outbox', () => {
       error: 'issue not found',
       expectedWriteCount: 2,
     },
-  ])(
-    'handles a 404 only when $name',
-    async ({ error, expectedWriteCount }) => {
+  ])('handles a 404 only when $name', async ({ error, expectedWriteCount }) => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -382,8 +383,7 @@ describe('console attachment outbox', () => {
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
-    },
-  );
+  });
 
   test('keeps a legacy persisted write and delivers it after the outbox restarts', async () => {
     const directory = await mkdtemp(
@@ -430,7 +430,10 @@ describe('console attachment outbox', () => {
         now: () => now,
       });
       const write = executeWrite();
-      await restarted.processDue({ uploadAttachment: upload, executeWrite: write });
+      await restarted.processDue({
+        uploadAttachment: upload,
+        executeWrite: write,
+      });
 
       expect(write).toHaveBeenCalledTimes(1);
       expect(write.mock.calls[0]?.[1].body).toContain(
@@ -472,7 +475,10 @@ describe('console attachment outbox', () => {
       await new Promise((resolve) => setTimeout(resolve, 0));
       const callsBeforeRetry = upload.mock.calls.length;
       now += 89_999;
-      await outbox.processDue({ uploadAttachment: upload, executeWrite: executeWrite() });
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: executeWrite(),
+      });
 
       expect(upload).toHaveBeenCalledTimes(callsBeforeRetry);
       expect(errorSpy).not.toHaveBeenCalledWith(
