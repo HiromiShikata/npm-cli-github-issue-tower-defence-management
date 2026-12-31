@@ -68,6 +68,54 @@ describe('pressed operation predecessor ordering', () => {
     expect(writes).toEqual(['comment', 'close']);
   });
 
+  it('dispatches the third write promptly after the second write completes', async () => {
+    jest.useFakeTimers();
+    try {
+      const firstGate = deferred();
+      const secondGate = deferred();
+      const writes: string[] = [];
+      const queue = createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(join(directory, 'pressed.json')),
+        now: () => now,
+        log: () => {},
+        dispatch: async (path) => {
+          writes.push(path);
+          if (path === '/api/comment')
+            return {
+              statusCode: 200,
+              body: { state: 'in_progress', actionId: 'comment' },
+              backgroundTask: firstGate.promise,
+            };
+          if (path === '/api/triage')
+            return {
+              statusCode: 200,
+              body: { state: 'in_progress', actionId: 'close' },
+              backgroundTask: secondGate.promise,
+            };
+          return { statusCode: 200, body: { ok: true } };
+        },
+      });
+      const accepted = await queue.run('/api/comment', first);
+      const successor = await queue.run('/api/triage', second);
+      await queue.run('/api/third', {
+        actionId: 'third',
+        acceptsInProgress: true,
+        predecessorActionId: 'close',
+      });
+      expect(writes).toEqual(['/api/comment']);
+      firstGate.resolve();
+      await accepted.backgroundTask;
+      await jest.advanceTimersByTimeAsync(100);
+      expect(writes).toEqual(['/api/comment', '/api/triage']);
+      secondGate.resolve();
+      await successor.backgroundTask;
+      await jest.advanceTimersByTimeAsync(100);
+      expect(writes).toEqual(['/api/comment', '/api/triage', '/api/third']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it('keeps the successor behind a rate-limited predecessor until replay succeeds', async () => {
     const writes: string[] = [];
     let limited = true;
