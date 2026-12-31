@@ -79,17 +79,14 @@ const addFailedDependents = async (
 };
 
 describe("pressed operation stale failed dependents", () => {
-	// Observed: dependent dispatch calls after predecessor failure: 0.
 	it("never dispatches a failed dependent across five resend ticks", async () => {
 		const harness = createHarness();
 		await addFailedDependents(harness, 1);
 		for (let tick = 0; tick < 5; tick += 1) await harness.queue.resend();
 		const calls = harness.dispatchCalls.get("/api/dependent/0") ?? 0;
-		console.log("A1 dependent dispatch calls:", calls);
 		expect(calls).toBe(0);
 	});
 
-	// Observed: outcome calls with 0 and 20 failed dependents: 2 and 42.
 	it("does not add outcome-store calls to a fresh press when failed dependents exist", async () => {
 		const measure = async (count: number) => {
 			const harness = createHarness();
@@ -104,7 +101,6 @@ describe("pressed operation stale failed dependents", () => {
 		};
 		const empty = await measure(0);
 		const stale = await measure(20);
-		console.log("A2 outcome calls (0, 20):", empty, stale);
 		expect(stale).toBe(empty);
 	});
 });

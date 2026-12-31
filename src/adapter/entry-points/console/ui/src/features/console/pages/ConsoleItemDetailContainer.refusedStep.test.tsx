@@ -275,7 +275,6 @@ describe('refused steps in multi-write actions', () => {
     },
   );
 
-  // C5 passes on this branch and fails on origin/main, which waits for completion before sending close.
   it('sends the later write after the earlier write is accepted, before it completes', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
     const oldFetch = global.fetch;
