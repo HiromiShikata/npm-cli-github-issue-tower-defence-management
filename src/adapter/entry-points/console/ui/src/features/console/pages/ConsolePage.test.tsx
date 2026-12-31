@@ -4004,129 +4004,167 @@ describe('ConsolePage', () => {
     }
   });
 
-  it('shows the order the server holds after a reorder that follows a sort, not a copy from before the sort', async () => {
+  it.each([
+    {
+      name: 'shows the order the server holds after a reorder that follows a sort, not a copy from before the sort',
+      delayRemoveAction: false,
+    },
+    {
+      name: 'shows the order the server holds after a reorder that follows a sort, not a copy from before the sort while removing the saved action is slow',
+      delayRemoveAction: true,
+    },
+  ])('$name', async ({ delayRemoveAction }) => {
     jest.useFakeTimers();
-    // The server, not the page, decides the order after each write. The
-    // reorder here leaves the order as the server returns it, which differs
-    // from what a local swap of the previous list would show.
-    let serverOrder = ['st-blue', 'st-red'];
-    const storyByOptionId: Record<string, { name: string; color: string }> = {
-      'st-blue': { name: 'Blue story', color: 'BLUE' },
-      'st-red': { name: 'Red story', color: 'RED' },
-    };
-    const fetchMock = jest.fn(
-      async (url: string, init?: RequestInit): Promise<Response> => {
-        const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
-        if (listMatch !== null) {
-          const tab = listMatch[1];
-          if (tab !== 'stories') {
+    const realRemoveAction = durableSubmitQueueStore.removeAction.bind(
+      durableSubmitQueueStore,
+    );
+    const removeAction = delayRemoveAction
+      ? jest
+          .spyOn(durableSubmitQueueStore, 'removeAction')
+          .mockImplementation(async (id, audit) => {
+            for (let turn = 0; turn < 10; turn += 1) {
+              await new Promise<void>((resolve) => {
+                realSetImmediate(resolve);
+              });
+            }
+            return realRemoveAction(id, audit);
+          })
+      : null;
+    try {
+      // The server, not the page, decides the order after each write. The
+      // reorder here leaves the order as the server returns it, which differs
+      // from what a local swap of the previous list would show.
+      let serverOrder = ['st-blue', 'st-red'];
+      const storyByOptionId: Record<string, { name: string; color: string }> = {
+        'st-blue': { name: 'Blue story', color: 'BLUE' },
+        'st-red': { name: 'Red story', color: 'RED' },
+      };
+      const fetchMock = jest.fn(
+        async (url: string, init?: RequestInit): Promise<Response> => {
+          const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
+          if (listMatch !== null) {
+            const tab = listMatch[1];
+            if (tab !== 'stories') {
+              return {
+                ok: true,
+                status: 200,
+                json: async () => listPayload(tab),
+              } as Response;
+            }
             return {
               ok: true,
               status: 200,
-              json: async () => listPayload(tab),
+              json: async () => ({
+                ...listPayload('stories'),
+                storyOptions: serverOrder.map((id) => ({
+                  id,
+                  name: storyByOptionId[id].name,
+                  color: storyByOptionId[id].color,
+                })),
+                storyColors: Object.fromEntries(
+                  serverOrder.map((id) => [
+                    storyByOptionId[id].name,
+                    { color: storyByOptionId[id].color },
+                  ]),
+                ),
+                stories: serverOrder.map((id) => ({
+                  storyName: storyByOptionId[id].name,
+                  storyOptionId: id,
+                  color: storyByOptionId[id].color,
+                  openItemCount: 0,
+                  storyViewUrl: null,
+                })),
+              }),
+            } as Response;
+          }
+          if (url === '/api/projects') {
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({ pjcodes: ['acme'] }),
+            } as Response;
+          }
+          if (url === '/api/sortstoriesbycolor' && init?.method === 'POST') {
+            serverOrder = ['st-red', 'st-blue'];
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({}),
+            } as Response;
+          }
+          if (url === '/api/reorderstory' && init?.method === 'POST') {
+            serverOrder = ['st-red', 'st-blue'];
+            return {
+              ok: true,
+              status: 200,
+              json: async () => ({}),
             } as Response;
           }
           return {
             ok: true,
             status: 200,
-            json: async () => ({
-              ...listPayload('stories'),
-              storyOptions: serverOrder.map((id) => ({
-                id,
-                name: storyByOptionId[id].name,
-                color: storyByOptionId[id].color,
-              })),
-              storyColors: Object.fromEntries(
-                serverOrder.map((id) => [
-                  storyByOptionId[id].name,
-                  { color: storyByOptionId[id].color },
-                ]),
-              ),
-              stories: serverOrder.map((id) => ({
-                storyName: storyByOptionId[id].name,
-                storyOptionId: id,
-                color: storyByOptionId[id].color,
-                openItemCount: 0,
-                storyViewUrl: null,
-              })),
-            }),
+            json: async () => ({ body: '# body' }),
           } as Response;
-        }
-        if (url === '/api/projects') {
-          return {
-            ok: true,
-            status: 200,
-            json: async () => ({ pjcodes: ['acme'] }),
-          } as Response;
-        }
-        if (url === '/api/sortstoriesbycolor' && init?.method === 'POST') {
-          serverOrder = ['st-red', 'st-blue'];
-          return { ok: true, status: 200, json: async () => ({}) } as Response;
-        }
-        if (url === '/api/reorderstory' && init?.method === 'POST') {
-          serverOrder = ['st-red', 'st-blue'];
-          return { ok: true, status: 200, json: async () => ({}) } as Response;
-        }
-        return {
-          ok: true,
-          status: 200,
-          json: async () => ({ body: '# body' }),
-        } as Response;
-      },
-    );
-    global.fetch = fetchMock as unknown as typeof fetch;
-    window.history.replaceState({}, '', '/projects/acme/stories?k=token');
-
-    const view = render(<ConsolePage />);
-    await waitFor(() => {
-      expect(
-        view.getByRole('button', { name: 'Sort by color' }),
-      ).toBeInTheDocument();
-    });
-    fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
-    await waitFor(() => {
-      const storyNames = Array.from(
-        document.querySelectorAll(
-          '.console-story-list-row .console-story-name-toggle',
-        ),
-      ).map((element) => element.textContent?.trim());
-      expect(storyNames).toEqual(['Red story', 'Blue story']);
-    });
-
-    await waitFor(() => {
-      const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
-      expect(moveUpButtons[moveUpButtons.length - 1]).toBeEnabled();
-    });
-    const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
-    fireEvent.click(moveUpButtons[moveUpButtons.length - 1]);
-
-    await whenPersistedWritesSettled();
-    await act(async () => {
-      await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
-    });
-    await whenPersistedWritesSettled();
-    await waitFor(() => {
-      const reorderCalls = fetchMock.mock.calls.filter(
-        ([url, init]) => url === '/api/reorderstory' && init?.method === 'POST',
+        },
       );
-      expect(reorderCalls).toHaveLength(1);
-      expect(JSON.parse(String(reorderCalls[0][1]?.body))).toEqual({
-        pjcode: 'acme',
-        storyOptionId: 'st-blue',
-        direction: 'up',
-        targetStoryOptionId: 'st-red',
-        acceptsInProgress: true,
-        actionId: expect.any(String),
+      global.fetch = fetchMock as unknown as typeof fetch;
+      window.history.replaceState({}, '', '/projects/acme/stories?k=token');
+
+      const view = render(<ConsolePage />);
+      await waitFor(() => {
+        expect(
+          view.getByRole('button', { name: 'Sort by color' }),
+        ).toBeInTheDocument();
       });
-    });
-    await waitFor(() => {
-      const storyNames = Array.from(
-        document.querySelectorAll(
-          '.console-story-list-row .console-story-name-toggle',
-        ),
-      ).map((element) => element.textContent?.trim());
-      expect(storyNames).toEqual(['Red story', 'Blue story']);
-    });
+      fireEvent.click(view.getByRole('button', { name: 'Sort by color' }));
+      await waitFor(() => {
+        const storyNames = Array.from(
+          document.querySelectorAll(
+            '.console-story-list-row .console-story-name-toggle',
+          ),
+        ).map((element) => element.textContent?.trim());
+        expect(storyNames).toEqual(['Red story', 'Blue story']);
+      });
+
+      await waitFor(() => {
+        const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
+        expect(moveUpButtons[moveUpButtons.length - 1]).toBeEnabled();
+      });
+      const moveUpButtons = view.getAllByRole('button', { name: 'Move up' });
+      fireEvent.click(moveUpButtons[moveUpButtons.length - 1]);
+
+      await whenPersistedWritesSettled();
+      await act(async () => {
+        await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
+      });
+      await whenPersistedWritesSettled();
+      await waitFor(() => {
+        const reorderCalls = fetchMock.mock.calls.filter(
+          ([url, init]) =>
+            url === '/api/reorderstory' && init?.method === 'POST',
+        );
+        expect(reorderCalls).toHaveLength(1);
+        expect(JSON.parse(String(reorderCalls[0][1]?.body))).toEqual({
+          pjcode: 'acme',
+          storyOptionId: 'st-blue',
+          direction: 'up',
+          targetStoryOptionId: 'st-red',
+          acceptsInProgress: true,
+          actionId: expect.any(String),
+        });
+      });
+      await waitFor(() => {
+        const storyNames = Array.from(
+          document.querySelectorAll(
+            '.console-story-list-row .console-story-name-toggle',
+          ),
+        ).map((element) => element.textContent?.trim());
+        expect(storyNames).toEqual(['Red story', 'Blue story']);
+      });
+    } finally {
+      removeAction?.mockRestore();
+      jest.useRealTimers();
+    }
   });
 
   it('renders reorder buttons in the Stories tab', async () => {
