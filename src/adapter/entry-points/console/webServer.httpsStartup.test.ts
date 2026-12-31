@@ -617,30 +617,82 @@ describe('webServer HTTPS startup certificate renewal', () => {
     const tmpDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-https-overlap-'),
     );
-    const certificate = createCertificate(tmpDir, 'initial');
+    const initialCertificate = createCertificate(tmpDir, 'initial');
+    const renewedCertificate = createCertificate(tmpDir, 'renewed');
     const acmeDataDirectory = path.join(tmpDir, 'acme');
-    writeCertificateFiles(acmeDataDirectory, certificate);
-    const lego = createDeferredLego(acmeDataDirectory, certificate);
+    writeCertificateFiles(acmeDataDirectory, initialCertificate);
+    let resolveStartupRenewal: (() => void) | undefined;
+    const startupRenewal = new Promise<void>((resolve) => {
+      resolveStartupRenewal = resolve;
+    });
+    let resolveSecondAcquisition: (() => void) | undefined;
+    const secondAcquisitionFinished = new Promise<void>((resolve) => {
+      resolveSecondAcquisition = resolve;
+    });
+    let acquisitionCallCount = 0;
+    const runLegoCommand = jest.fn(
+      async (args: string[]): Promise<LegoResult> => {
+        if (args.includes('chown')) return { exitCode: 0, output: '' };
+        acquisitionCallCount += 1;
+        if (acquisitionCallCount === 1) {
+          await startupRenewal;
+        }
+        writeCertificateFiles(acmeDataDirectory, renewedCertificate);
+        if (acquisitionCallCount === 2) resolveSecondAcquisition?.();
+        return { exitCode: 0, output: '' };
+      },
+    );
     const port = await reservePort();
     const httpsPort = await reservePort();
+    const originalListen: net.Server['listen'] = Reflect.get(
+      net.Server.prototype,
+      'listen',
+    );
+    const httpsListenCalls: tls.Server[] = [];
+    const listenSpy = jest
+      .spyOn(net.Server.prototype, 'listen')
+      .mockImplementation(function (
+        this: net.Server,
+        ...args: Parameters<net.Server['listen']>
+      ) {
+        if (this instanceof tls.Server) httpsListenCalls.push(this);
+        return originalListen.apply(this, args);
+      });
     const serverPromise = startWebServer(
-      startOptions(acmeDataDirectory, port, httpsPort, lego.runLegoCommand),
+      startOptions(acmeDataDirectory, port, httpsPort, runLegoCommand),
     );
     let server: http.Server | undefined;
     try {
       await requestHttp(port);
+      const initialSocket = await connectHttps(httpsPort, initialCertificate);
+      expect(initialSocket.getPeerCertificate().fingerprint256).toBe(
+        certificateFingerprint(initialCertificate),
+      );
+      initialSocket.destroy();
       jest.advanceTimersByTime(CERTIFICATE_RENEWAL_INTERVAL_MS);
       await jest.runOnlyPendingTimersAsync();
-      expect(lego.runLegoCommand).toHaveBeenCalledTimes(1);
-      const socket = await connectHttps(httpsPort, certificate);
+      expect(acquisitionCallCount).toBe(2);
+      await secondAcquisitionFinished;
+      const socket = await connectHttps(httpsPort, renewedCertificate);
       expect(socket.getPeerCertificate().fingerprint256).toBe(
-        certificateFingerprint(certificate),
+        certificateFingerprint(renewedCertificate),
       );
       socket.destroy();
+      expect(httpsListenCalls).toHaveLength(1);
     } finally {
-      lego.finish();
+      resolveStartupRenewal?.();
+      await Promise.all(
+        runLegoCommand.mock.results.map(({ value }) =>
+          Promise.resolve(value).then(() => undefined),
+        ),
+      );
       server ??= await serverPromise.catch(() => undefined);
-      if (server !== undefined) await stopWebServer(server);
+      if (server !== undefined) {
+        await stopWebServer(server);
+        await expectHttpToFail(port);
+        await expectHttpsToFail(httpsPort, renewedCertificate);
+      }
+      listenSpy.mockRestore();
       jest.useRealTimers();
       fs.rmSync(tmpDir, { recursive: true, force: true });
     }
