@@ -32,7 +32,10 @@ describe('web server list item update watermarks', () => {
     }
   });
 
-  const setup = async (issues: ReturnType<typeof mock<IssueRepository>>) => {
+  const setup = async (
+    issues: ReturnType<typeof mock<IssueRepository>>,
+    seed?: (directory: string) => void,
+  ) => {
     const directory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-watermarks-'),
     );
@@ -58,6 +61,7 @@ describe('web server list item update watermarks', () => {
       for (const repo of repositories)
         store.writeIssueUpdateWatermark(repo, old);
     }
+    seed?.(directory);
     const rename = jest.spyOn(fs, 'renameSync');
     const server = await startWebServer({
       accessToken: 'token',
@@ -194,6 +198,27 @@ describe('web server list item update watermarks', () => {
     expect(watermark('two', 'acme/c')).toEqual(advanced);
     expect(watermark('one', 'acme/b')).toEqual(old);
     expect(writes()).toHaveLength(2);
+  });
+
+  it('reads a repository from the boards that list it, so a stale entry in another board does not hold its window back', async () => {
+    const issues = mock<IssueRepository>();
+    issues.listRecentlyUpdatedIssues.mockImplementation(async (repo) =>
+      updates(repo),
+    );
+    const stale = new Date('2026-12-20T00:00:00.000Z');
+    const { watermark } = await setup(issues, (directory) => {
+      new FileSystemConsoleTabsRepository(
+        directory,
+        'two',
+      ).writeIssueUpdateWatermark('acme/a', stale);
+    });
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(10_000);
+    const readsOfA = issues.listRecentlyUpdatedIssues.mock.calls.filter(
+      ([repo]) => repo === 'acme/a',
+    );
+    expect(readsOfA[1][1]).toEqual(advanced);
+    expect(watermark('one', 'acme/a')).toEqual(advanced);
   });
 
   it('starts no tick after stop and does not advance a repository whose read failed during the stop', async () => {
