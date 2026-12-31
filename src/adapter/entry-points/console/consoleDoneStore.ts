@@ -43,6 +43,18 @@ const writeDoneRecordAtomic = (
   fs.renameSync(tmpPath, filePath);
 };
 
+const hasEmptyDoneRecord = (filePath: string): boolean => {
+  try {
+    return (
+      parseDoneRecord(fs.readFileSync(filePath, 'utf-8')).projectItemIds
+        .length === 0
+    );
+  } catch (error) {
+    console.error(`Failed to read console done record: ${filePath}`, error);
+    return false;
+  }
+};
+
 export const readDoneProjectItemIds = (
   consoleDataOutputDir: string,
   pjcode: string,
@@ -124,6 +136,7 @@ export const resetDoneProjectItemIds = (
   tab: string,
 ): void => {
   const filePath = doneFilePathForTab(consoleDataOutputDir, pjcode, tab);
+  if (hasEmptyDoneRecord(filePath)) return;
   writeDoneRecordAtomic(filePath, { projectItemIds: [] });
 };
 
