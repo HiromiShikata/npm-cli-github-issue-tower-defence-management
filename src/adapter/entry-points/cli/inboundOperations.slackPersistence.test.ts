@@ -347,7 +347,11 @@ describe('runIngestSlackInboundMessages persistence', () => {
       ),
     ).rejects.toThrow('wake-pending persistence failed');
 
-    expect(fs.existsSync(paths.stateFilePath)).toBe(false);
+    expect(await readJson(paths.stateFilePath)).toEqual({
+      processedMessageKeys: [
+        'inbound-body-commented:slack:C1EXAMPLE/1797175800.000000:https://github.com/example-org/example-tasks/issues/7',
+      ],
+    });
     rename.mockRestore();
 
     const secondRun = await runIngestSlackInboundMessages(
@@ -365,11 +369,17 @@ describe('runIngestSlackInboundMessages persistence', () => {
     );
 
     expect(secondRun.outcomes).toHaveLength(1);
+    expect(await readJson(paths.stateFilePath)).toEqual({
+      processedMessageKeys: [
+        'inbound-body-commented:slack:C1EXAMPLE/1797175800.000000:https://github.com/example-org/example-tasks/issues/7',
+        'slack:C1EXAMPLE/1797175800.000000',
+      ],
+    });
     expect(
       runCommand.mock.calls.filter(([, args]) =>
         args.some((argument) => argument.endsWith('/comments')),
       ),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
   });
 
   test('does not duplicate triage or wake records when processed-key flush fails', async () => {
@@ -422,7 +432,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
       },
     );
 
-    expect(secondRun.outcomes).toHaveLength(1);
+    expect(secondRun.outcomes).toEqual([]);
     const triageRecords = recordsWithIssueUrls(
       await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
     ).records;
@@ -454,7 +464,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
       runCommand.mock.calls.filter(([, args]) =>
         args.some((argument) => argument.endsWith('/comments')),
       ),
-    ).toHaveLength(2);
+    ).toHaveLength(1);
   });
 
   test('recovers processed keys after persistence succeeds but cursor writing fails', async () => {
@@ -587,6 +597,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
     expect(stateFileExists).toBe(true);
     expect(await readJson(paths.stateFilePath)).toEqual({
       processedMessageKeys: [
+        'inbound-body-commented:slack:C1EXAMPLE/1797175800.000000:https://github.com/example-org/example-tasks/issues/7',
         inboundMessageKeyOf({
           messageId: 'C1EXAMPLE/1797175800.000000',
           channel: 'slack',

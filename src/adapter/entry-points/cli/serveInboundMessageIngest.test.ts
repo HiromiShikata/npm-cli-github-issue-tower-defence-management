@@ -749,7 +749,8 @@ describe('serveInboundMessageIngest', () => {
       ),
     ).rejects.toThrow(/consecutive authentication failures/);
 
-    expect(second.commentOnTask).toHaveBeenCalledTimes(1);
+    expect(second.commentOnTask).not.toHaveBeenCalled();
+    expect(processedKeys).toContain('gmail:m2');
   }, 120000);
 
   it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
