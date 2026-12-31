@@ -63,7 +63,9 @@ const input = (
 
 describe('resolveGmailCalendarDecline', () => {
   it('returns null without calendar decline config and does not fetch an attachment', async () => {
-    const fetchAttachment = jest.fn<(messageId: string, attachmentId: string) => Promise<Buffer>>();
+    const fetchAttachment = jest.fn(
+      async (_messageId: string, _attachmentId: string): Promise<Buffer> => Buffer.from(ics()),
+    );
 
     const result = await resolveGmailCalendarDecline(input(gmailMessage({ calendarBody: { attachmentId: 'attachment-1' } }), fetchAttachment, undefined));
 
@@ -72,7 +74,9 @@ describe('resolveGmailCalendarDecline', () => {
   });
 
   it('converts a configured target decline with inline calendar data', async () => {
-    const fetchAttachment = jest.fn<(messageId: string, attachmentId: string) => Promise<Buffer>>();
+    const fetchAttachment = jest.fn(
+      async (_messageId: string, _attachmentId: string): Promise<Buffer> => Buffer.from(ics()),
+    );
 
     const result = await resolveGmailCalendarDecline(input(gmailMessage(), fetchAttachment));
 
@@ -87,8 +91,8 @@ describe('resolveGmailCalendarDecline', () => {
   });
 
   it('fetches the calendar attachment for a configured target decline', async () => {
-    const fetchAttachment = jest.fn<(messageId: string, attachmentId: string) => Promise<Buffer>>(
-      async () => Buffer.from(ics()),
+    const fetchAttachment = jest.fn(
+      async (_messageId: string, _attachmentId: string): Promise<Buffer> => Buffer.from(ics()),
     );
 
     const result = await resolveGmailCalendarDecline(input(gmailMessage({ calendarBody: { attachmentId: 'attachment-1' } }), fetchAttachment));
@@ -103,7 +107,9 @@ describe('resolveGmailCalendarDecline', () => {
   });
 
   it('does not fetch a calendar attachment for a non-decline mail', async () => {
-    const fetchAttachment = jest.fn<(messageId: string, attachmentId: string) => Promise<Buffer>>();
+    const fetchAttachment = jest.fn(
+      async (_messageId: string, _attachmentId: string): Promise<Buffer> => Buffer.from(ics()),
+    );
 
     const result = await resolveGmailCalendarDecline(input(gmailMessage({ notification: 'rsvpAccepted', calendarBody: { attachmentId: 'attachment-1' } }), fetchAttachment));
 
@@ -112,7 +118,9 @@ describe('resolveGmailCalendarDecline', () => {
   });
 
   it('returns null for a decline addressed to the owner', async () => {
-    const fetchAttachment = jest.fn<(messageId: string, attachmentId: string) => Promise<Buffer>>();
+    const fetchAttachment = jest.fn(
+      async (_messageId: string, _attachmentId: string): Promise<Buffer> => Buffer.from(ics()),
+    );
 
     const result = await resolveGmailCalendarDecline(input(gmailMessage({ attendeeEmail: 'owner@example.com' }), fetchAttachment));
 
@@ -121,7 +129,9 @@ describe('resolveGmailCalendarDecline', () => {
   });
 
   it('returns null when Authentication-Results lacks dkim pass', async () => {
-    const fetchAttachment = jest.fn<(messageId: string, attachmentId: string) => Promise<Buffer>>();
+    const fetchAttachment = jest.fn(
+      async (_messageId: string, _attachmentId: string): Promise<Buffer> => Buffer.from(ics()),
+    );
 
     const result = await resolveGmailCalendarDecline(input(gmailMessage({ auth: 'mx.example.com; dkim=fail header.i=@google.com' }), fetchAttachment));
 
