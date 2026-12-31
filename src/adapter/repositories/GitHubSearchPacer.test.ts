@@ -74,6 +74,43 @@ describe('GitHubSearchPacer', () => {
   it('uses the 2100 millisecond default interval', () => {
     expect(GITHUB_SEARCH_REQUEST_INTERVAL_MILLISECONDS).toBe(2100);
   });
+
+  it('holds the next request for the requested duration from the current time', async () => {
+    let currentTime = 1000;
+    const sleeps: number[] = [];
+    const pacer = new GitHubSearchPacer({
+      now: () => currentTime,
+      sleep: async (milliseconds) => {
+        sleeps.push(milliseconds);
+        currentTime += milliseconds;
+      },
+    });
+
+    pacer.holdFor(5000);
+    await pacer.beforeRequest();
+
+    expect(sleeps).toEqual([5000]);
+    expect(currentTime).toBe(6000);
+  });
+
+  it('keeps the hold and request interval constraints together', async () => {
+    let currentTime = 0;
+    const sleeps: number[] = [];
+    const pacer = new GitHubSearchPacer({
+      now: () => currentTime,
+      sleep: async (milliseconds) => {
+        sleeps.push(milliseconds);
+        currentTime += milliseconds;
+      },
+    });
+
+    await pacer.beforeRequest();
+    pacer.holdFor(5000);
+    await pacer.beforeRequest();
+
+    expect(sleeps).toEqual([5000]);
+    expect(currentTime).toBe(5000);
+  });
 });
 
 describe('GhCliInboundTaskRepository GitHub search pacing', () => {
