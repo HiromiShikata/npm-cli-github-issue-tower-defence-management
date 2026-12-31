@@ -859,6 +859,7 @@ const serverDetailAfterEdit = (overrides: Record<string, unknown>) => ({
   relatedPullRequests: [],
   updatedAt: '2026-12-25T01:00:00.000Z',
   comments: [],
+  issueOperationsEnabled: true,
   ...overrides,
 });
 
@@ -1703,7 +1704,7 @@ test('shows a diff block in the description across the card width at 400 px', as
     .toBeLessThanOrEqual(400);
 });
 
-test('shows the title editor and enabled checkboxes with operations off, and returns a rejected title change to the server value', async ({
+test('returns a rejected title change to the server value while operations are enabled', async ({
   page,
 }) => {
   const sent = await routeOperations(page, (kind) => ({
@@ -1737,16 +1738,20 @@ test('shows the title editor and enabled checkboxes with operations off, and ret
 const writeFlagBody = '- [ ] Fictional task\n- [ ] Second fictional task';
 const writeFlagComment = '* [ ] Fictional comment task';
 
-const serverDetailForWriteFlag = (issueOperationsEnabled: boolean) =>
+const serverDetailForWriteFlag = (
+  issueOperationsEnabled: boolean,
+  body = writeFlagBody,
+  commentBody = writeFlagComment,
+) =>
   serverDetailAfterEdit({
-    body: writeFlagBody,
+    body,
     issueOperationsEnabled,
     comments: [
       {
         commentId: 'fictional-comment-3',
         projectItemId,
         author: 'fictional-author',
-        body: writeFlagComment,
+        body: commentBody,
         createdAt: '2026-12-24T03:00:00.000Z',
       },
     ],
@@ -1787,14 +1792,20 @@ test('shows the title editor and the body and comment checkboxes, and submits a 
   );
 });
 
-test('hides the title editor and the body and comment checkboxes, and sends nothing, when the write flag is off', async ({
+test('shows disabled body and comment checkboxes with their server state, and sends nothing, when the write flag is off', async ({
   page,
 }) => {
   await page.route(`**${detailPath}*`, async (route) => {
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify(serverDetailForWriteFlag(false)),
+      body: JSON.stringify(
+        serverDetailForWriteFlag(
+          false,
+          '- [ ] Fictional task\n- [x] Completed fictional task',
+          '* [x] Completed fictional comment task',
+        ),
+      ),
     });
   });
   await seedLocalDatabase(page, writeFlagBody, writeFlagComment, false);
@@ -1806,6 +1817,19 @@ test('hides the title editor and the body and comment checkboxes, and sends noth
   await expect(
     page.getByRole('button', { name: 'Edit title', exact: true }),
   ).toHaveCount(0);
-  await expect(page.getByRole('checkbox')).toHaveCount(0);
+  const bodyCheckboxes = page.locator('.console-markdown').getByRole('checkbox');
+  const commentCheckboxes = page
+    .locator('article.console-comment')
+    .getByRole('checkbox');
+  await expect(bodyCheckboxes).toHaveCount(2);
+  await expect(commentCheckboxes).toHaveCount(1);
+  await expect(bodyCheckboxes.nth(0)).toBeDisabled();
+  await expect(bodyCheckboxes.nth(1)).toBeDisabled();
+  await expect(commentCheckboxes).toBeDisabled();
+  await expect(bodyCheckboxes.nth(0)).not.toBeChecked();
+  await expect(bodyCheckboxes.nth(1)).toBeChecked();
+  await expect(commentCheckboxes).toBeChecked();
+  await bodyCheckboxes.nth(0).click({ force: true });
+  await commentCheckboxes.click({ force: true });
   await expect.poll(() => readPendingOperations(page)).toHaveLength(0);
 });

@@ -919,19 +919,19 @@ describe('ProjectItemDetailView editing affordances', () => {
     {
       name: 'the write flag is on',
       issueOperationsEnabled: true,
-      bodyCheckboxCount: 1,
+      bodyCheckboxCount: 2,
       commentCheckboxCount: 1,
       titleEditorCount: 1,
     },
     {
       name: 'the write flag is off',
       issueOperationsEnabled: false,
-      bodyCheckboxCount: 0,
-      commentCheckboxCount: 0,
+      bodyCheckboxCount: 2,
+      commentCheckboxCount: 1,
       titleEditorCount: 0,
     },
   ])(
-    'renders body, comment and title edit controls only when $name',
+    'renders title edit control only when $name and keeps checkboxes visible',
     async ({
       issueOperationsEnabled,
       bodyCheckboxCount,
@@ -943,13 +943,28 @@ describe('ProjectItemDetailView editing affordances', () => {
       >(async () => true);
 
       const bodyView = renderView(
-        makeScreen({ body: '- [ ] task' }),
+        makeScreen({ body: '- [ ] task\n- [x] completed task' }),
         onSubmit,
         issueOperationsEnabled,
       );
-      expect(
-        bodyView.container.querySelectorAll('input[type="checkbox"]'),
-      ).toHaveLength(bodyCheckboxCount);
+      const bodyCheckboxes = Array.from(
+        bodyView.container.querySelectorAll<HTMLInputElement>(
+          'input[type="checkbox"]',
+        ),
+      );
+      expect(bodyCheckboxes).toHaveLength(bodyCheckboxCount);
+      if (!issueOperationsEnabled) {
+        expect(bodyCheckboxes.map((checkbox) => checkbox.disabled)).toEqual([
+          true,
+          true,
+        ]);
+        expect(bodyCheckboxes.map((checkbox) => checkbox.checked)).toEqual([
+          false,
+          true,
+        ]);
+        await act(async () => bodyCheckboxes[0]?.click());
+        expect(onSubmit).not.toHaveBeenCalled();
+      }
       act(() => bodyView.root.unmount());
       bodyView.container.remove();
 
@@ -963,7 +978,7 @@ describe('ProjectItemDetailView editing affordances', () => {
                 ...commentBase.itemDetail,
                 comments: commentBase.itemDetail.comments.map((comment) => ({
                   ...comment,
-                  body: '- [ ] comment task',
+                  body: '- [x] comment task',
                 })),
               },
       };
@@ -972,11 +987,22 @@ describe('ProjectItemDetailView editing affordances', () => {
         onSubmit,
         issueOperationsEnabled,
       );
-      expect(
-        commentView.container.querySelectorAll(
+      const commentCheckboxes = Array.from(
+        commentView.container.querySelectorAll<HTMLInputElement>(
           'article.console-comment input[type="checkbox"]',
         ),
-      ).toHaveLength(commentCheckboxCount);
+      );
+      expect(commentCheckboxes).toHaveLength(commentCheckboxCount);
+      if (!issueOperationsEnabled) {
+        expect(commentCheckboxes.map((checkbox) => checkbox.disabled)).toEqual([
+          true,
+        ]);
+        expect(commentCheckboxes.map((checkbox) => checkbox.checked)).toEqual([
+          true,
+        ]);
+        await act(async () => commentCheckboxes[0]?.click());
+        expect(onSubmit).not.toHaveBeenCalled();
+      }
       expect(
         commentView.container.querySelectorAll(
           '[aria-label="Edit title"]',

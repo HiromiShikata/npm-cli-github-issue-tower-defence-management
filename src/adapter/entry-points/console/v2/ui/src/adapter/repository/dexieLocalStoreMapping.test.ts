@@ -66,6 +66,7 @@ const item: ProjectItem = {
 const detail: ProjectItemDetail = {
   projectItemId: 'item-a',
   body: 'Body',
+  issueOperationsEnabled: true,
   updatedAt: date,
 };
 const comment: Comment = {

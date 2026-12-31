@@ -819,6 +819,41 @@ describe('createConsoleV2HttpHandler item detail route', () => {
     );
   });
 
+  it.each([
+    { name: 'enabled', issueOperationsEnabled: true, expected: true },
+    { name: 'disabled', issueOperationsEnabled: false, expected: false },
+    { name: 'missing dependency value', expected: false },
+  ])(
+    'includes issue operation availability when the flag is $name',
+    async ({ issueOperationsEnabled, expected }) => {
+      const readProjectItemDetail = jest.fn().mockResolvedValue({
+        kind: 'found' as const,
+        detail,
+      });
+      const { handler } = handlerOf({
+        readProjectItemDetail,
+        ...(issueOperationsEnabled === undefined
+          ? {}
+          : { issueOperationsEnabled }),
+      });
+
+      const response = await handler(
+        requestOf(
+          'http://example.test/v2/api/projects/example-project/items/item-7/detail',
+          { 'x-pv-token': 'secret-token' },
+        ),
+      );
+
+      expect(response).toEqual(
+        jsonResponse(200, {
+          ...detail,
+          issueOperationsEnabled: expected,
+          updatedAt: '2026-12-24T01:02:03.000Z',
+        }),
+      );
+    },
+  );
+
   it('maps unknown results, rate limits, and unexpected errors', async () => {
     const readProjectItemDetail = jest.fn();
     const { handler, logError } = handlerOf({ readProjectItemDetail });

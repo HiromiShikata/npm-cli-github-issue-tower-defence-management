@@ -88,6 +88,28 @@ const request = (
     clientRequest.end(body);
   });
 
+const getRequest = (
+  port: number,
+  requestPath: string,
+): Promise<{ statusCode: number; body: string }> =>
+  new Promise((resolve, reject) => {
+    const clientRequest = http.request(
+      { host: '127.0.0.1', port, path: requestPath, method: 'GET' },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () =>
+          resolve({
+            statusCode: response.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+      },
+    );
+    clientRequest.on('error', reject);
+    clientRequest.end();
+  });
+
 const createWebServerWithIssueOperations = (
   options: Parameters<typeof createWebServer>[0],
   enabled: boolean,
@@ -315,6 +337,17 @@ describe('createWebServer V2 issue edit operations', () => {
     issueRepository.updateIssueTitle.mockResolvedValue(undefined);
     issueRepository.updateIssueBody.mockResolvedValue(undefined);
     issueRepository.updateIssueCommentBody.mockResolvedValue(undefined);
+    issueRepository.getIssueOrPullRequestState.mockResolvedValue({
+      state: 'OPEN',
+      merged: false,
+      isPullRequest: false,
+      title: issue.title,
+      stateReason: 'REOPENED',
+    });
+    issueRepository.getIssueOrPullRequestBody.mockResolvedValue(issue.body);
+    issueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
+    issueRepository.getIssueOrPullRequestCrossReferences.mockResolvedValue([]);
+    issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
     const server = createWebServerWithIssueOperations(
       {
         accessToken: 'test-token',
@@ -332,6 +365,7 @@ describe('createWebServer V2 issue edit operations', () => {
           pjcode: 'example',
           project,
         }),
+        resolveIssueRepository: jest.fn().mockReturnValue(issueRepository),
         resolveUnqueuedIssueRepository: jest
           .fn()
           .mockReturnValue(issueRepository),
@@ -361,6 +395,25 @@ describe('createWebServer V2 issue edit operations', () => {
       },
     };
   };
+
+  it.each([true, false])(
+    'passes issue operations enabled=%s to the V2 detail response',
+    async (enabled) => {
+      const started = await startIssueEditServer(enabled);
+      try {
+        const response = await getRequest(
+          started.port,
+          '/v2/api/projects/example/items/item-1/detail?k=test-token',
+        );
+
+        expect(response.statusCode).toBe(200);
+        expect(JSON.parse(response.body).issueOperationsEnabled).toBe(enabled);
+      } finally {
+        await started.close();
+      }
+    },
+  );
+
   const editBodies = [
     {
       kind: 'IssueRename',
