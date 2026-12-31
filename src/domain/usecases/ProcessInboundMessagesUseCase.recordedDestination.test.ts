@@ -282,4 +282,78 @@ describe('ProcessInboundMessagesUseCase recorded destinations', () => {
     );
     expect(markProcessed).toHaveBeenCalledWith([messageKey]);
   });
+
+  it('waits for the destination marker before commenting on the next destination', async () => {
+    const messageKey = `gmail:${phoneMessage.messageId}`;
+    const markerKey = `inbound-body-commented:${messageKey}:${phoneTasks[0].issueUrl}`;
+    let resolveMarker: () => void = () => {
+      throw new Error('marker resolver was not initialized');
+    };
+    const markerWrite = new Promise<void>((resolve) => {
+      resolveMarker = resolve;
+    });
+    const markProcessed = jest.fn(async (keys: string[]) => {
+      if (keys.includes(markerKey)) await markerWrite;
+    });
+    const commentOnTask = jest.fn(async () => undefined);
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => phoneTasks),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask,
+      createTask: jest.fn(async () => phoneTasks[0]),
+    };
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: jest.fn(async () => false),
+      markProcessed,
+    };
+    const triageRepository: InboundTriageRepository = {
+      runTriage: jest.fn(async () => ({
+        rawText: JSON.stringify({
+          judgements: [
+            {
+              messageId: phoneMessage.messageId,
+              category: 'record',
+              candidateIssueUrl: null,
+            },
+          ],
+        }),
+        inputTokens: 1,
+        outputTokens: 1,
+      })),
+    };
+    const useCase = new ProcessInboundMessagesUseCase({
+      taskRepository,
+      triageRepository,
+      processedStateRepository,
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+    });
+
+    const execution = useCase.execute({
+      project,
+      triageModel: 'triage-model',
+      criteriaText: 'criteria',
+      messages: [phoneMessage],
+      reserveNewTask: () => true,
+    });
+    await new Promise<void>((resolve) => setImmediate(resolve));
+
+    expect(commentOnTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      phoneTasks[0].issueUrl,
+      expect.any(String),
+    );
+    expect(commentOnTask).not.toHaveBeenCalledWith(
+      phoneTasks[1].issueUrl,
+      expect.any(String),
+    );
+
+    resolveMarker();
+    await execution;
+
+    expect(commentOnTask).toHaveBeenCalledWith(
+      phoneTasks[1].issueUrl,
+      expect.any(String),
+    );
+  });
 });
