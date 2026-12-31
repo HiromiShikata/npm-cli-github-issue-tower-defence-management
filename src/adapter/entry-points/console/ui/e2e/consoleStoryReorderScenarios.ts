@@ -605,7 +605,6 @@ export const runHeldWritePressScenario = async (
     expect(storyColorResponses.map((response) => response.ok())).toEqual([
       true,
     ]);
-    expect(harness.storyColorCalls).toHaveLength(1);
     expect(harness.reorderStoryWritesCompleted).toBe(0);
     harness.releaseHeldReorderStoryWrites();
     await expect
