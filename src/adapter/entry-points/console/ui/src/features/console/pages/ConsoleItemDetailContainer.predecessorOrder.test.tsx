@@ -282,6 +282,134 @@ describe('predecessor ordering', () => {
     }
   });
 
+  it.each([
+    { press: 'Comment & Close', count: 2 },
+    { press: 'Comment', count: 1 },
+  ])(
+    'resends after a cut for $press and holds any successor until acceptance',
+    async ({ press, count }) => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+      const oldFetch = global.fetch;
+      const writes: Array<{
+        path: string;
+        body: Record<string, unknown>;
+        predecessor: string | undefined;
+        at: number;
+      }> = [];
+      let acceptComment: (() => void) | undefined;
+      const response = (body: unknown) =>
+        ({
+          ok: true,
+          status: 200,
+          text: async () => JSON.stringify(body),
+          json: async () => body,
+        }) as Response;
+      global.fetch = jest.fn((url: string, init?: RequestInit) => {
+        if (url === '/api/actionstatus')
+          return Promise.resolve(response({ state: 'in_progress' }));
+        if (url === '/api/comment' || url === '/api/triage') {
+          const body = JSON.parse(String(init?.body)) as Record<
+            string,
+            unknown
+          >;
+          writes.push({
+            path: url,
+            body,
+            predecessor: (init?.headers as Record<string, string>)?.[
+              'x-console-predecessor-action-id'
+            ],
+            at: Date.now(),
+          });
+          if (url === '/api/comment' && writes.length === 1)
+            return Promise.reject(new TypeError('Failed to fetch'));
+          if (url === '/api/comment') {
+            return new Promise<Response>((resolve) => {
+              acceptComment = () =>
+                resolve(
+                  response({
+                    ok: true,
+                    state: 'in_progress',
+                    actionId: body.actionId,
+                  }),
+                );
+            });
+          }
+        }
+        return Promise.resolve(response({ ok: true }));
+      }) as unknown as typeof fetch;
+      const view = render(
+        <DurableSubmitQueueHarness
+          tab="todo-by-human"
+          item={issueItem}
+          storyOptions={[]}
+          agentOptions={[]}
+        />,
+      );
+      try {
+        fireEvent.change(view.getByPlaceholderText('Leave a comment…'), {
+          target: { value: 'hello' },
+        });
+        fireEvent.click(view.getByText(press));
+        await act(async () => {
+          await whenPersistedWritesSettled();
+        });
+        for (
+          let elapsed = 0;
+          elapsed < 6000 && writes.length === 0;
+          elapsed += 100
+        ) {
+          await act(async () => {
+            await jest.advanceTimersByTimeAsync(100);
+          });
+        }
+        if (count === 2) {
+          expect(writes.map((write) => write.path)).toEqual(['/api/comment']);
+          const remainingBeforeRetry = 999 - (Date.now() - writes[0].at);
+          expect(remainingBeforeRetry).toBeGreaterThanOrEqual(0);
+          await act(async () => {
+            await jest.advanceTimersByTimeAsync(remainingBeforeRetry);
+          });
+          expect(writes.map((write) => write.path)).toEqual(['/api/comment']);
+          await act(async () => {
+            await jest.advanceTimersByTimeAsync(1);
+          });
+        }
+        expect(writes.map((write) => write.path)).toEqual([
+          '/api/comment',
+          '/api/comment',
+        ]);
+        expect(writes[1].at - writes[0].at).toBe(count === 2 ? 1000 : 0);
+        expect(writes[1].body.actionId).toBe(writes[0].body.actionId);
+        expect(writes[1].predecessor).toBeUndefined();
+        expect(acceptComment).toBeDefined();
+        await act(async () => {
+          acceptComment?.();
+        });
+        await act(async () => {
+          await jest.advanceTimersByTimeAsync(200);
+        });
+        if (count === 2) {
+          expect(writes.map((write) => write.path)).toEqual([
+            '/api/comment',
+            '/api/comment',
+            '/api/triage',
+          ]);
+          expect(writes[2].predecessor).toBe(writes[0].body.actionId);
+          expect(writes[2].body).not.toHaveProperty('predecessorActionId');
+        } else {
+          expect(writes.map((write) => write.path)).toEqual([
+            '/api/comment',
+            '/api/comment',
+          ]);
+        }
+      } finally {
+        view.unmount();
+        global.fetch = oldFetch;
+        jest.useRealTimers();
+      }
+    },
+  );
+
   it('does not send close before comment acceptance arrives', async () => {
     jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
     const oldFetch = global.fetch;
