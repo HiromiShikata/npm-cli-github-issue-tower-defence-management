@@ -49,10 +49,16 @@ const markdownFromUploadResponse = (
 const makeContext = (
   attachmentOutbox: ConsoleAttachmentOutbox,
   uploadAttachment: IssueAttachmentRepository['uploadAttachment'],
-): ConsoleOperationContext => ({
-  resolveIssueRepository: () => {
-    throw new Error('issue repository is not used by this test');
-  },
+  issueRepository: jest.Mocked<IssueRepository> = mock<IssueRepository>(),
+): ConsoleOperationContext => {
+  issueRepository.createCommentByUrl.mockResolvedValue({
+    id: 1,
+    author: 'test-user',
+    body: '',
+    createdAt: new Date(0),
+  });
+  return {
+  resolveIssueRepository: () => issueRepository,
   resolveProject: async () => null,
   isPjcodeConfigured: () => true,
   isRepositoryConfigured: () => true,
@@ -65,7 +71,8 @@ const makeContext = (
   patchItemIntoQueuedTab: null,
   resolveWorkflowProjectBinding: null,
   workflowRepositoryNameWithOwner: null,
-});
+  };
+};
 
 type UploadAttachment = IssueAttachmentRepository['uploadAttachment'];
 const uploadMock = (): jest.MockedFunction<UploadAttachment> =>
@@ -126,7 +133,7 @@ describe('console attachment outbox', () => {
         body: { ok: true },
       });
 
-  test('accepts an attachment before upload finishes and later writes a deferred comment', async () => {
+  test('posts the comment immediately while its attachment remains pending', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -150,7 +157,8 @@ describe('console attachment outbox', () => {
         ]) satisfies jest.MockedFunction<
         IssueAttachmentRepository['uploadAttachment']
       >;
-      const context = makeContext(outbox, uploadAttachment);
+      const issueRepository = mock<IssueRepository>();
+      const context = makeContext(outbox, uploadAttachment, issueRepository);
 
       const uploadResponse = await handleAttachmentUpload(context, {
         pjcode: 'acme',
@@ -177,7 +185,12 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         body: `See ${markdown}`,
       });
-      expect(commentResponse.body).toMatchObject({ ok: true, deferred: true });
+      expect(commentResponse.body).toMatchObject({ ok: true });
+      expect(commentResponse.body).not.toHaveProperty('deferred');
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.createCommentByUrl.mock.calls[0]?.[1]).toContain(
+        markdown,
+      );
       expect(uploadAttachment).toHaveBeenCalledTimes(1);
 
       now += 60_000;
@@ -266,6 +279,195 @@ describe('console attachment outbox', () => {
       expect(uploadAttachment).toHaveBeenCalled();
     } finally {
       renameSpy.mockRestore();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('replaces only the pending image line after upload and does not repost the comment', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      let now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+        inlineUploadWaitMs: 0,
+      });
+      const upload = uploadMock()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce([
+          {
+            fileName: 'image.png',
+            status: 'uploaded',
+            markdown: '![image.png](https://github.com/user-attachments/image)',
+          },
+        ]) satisfies jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
+      const issueRepository = mock<IssueRepository>();
+      const context = makeContext(outbox, upload, issueRepository);
+      const uploadResponse = await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
+      });
+      const placeholder = markdownFromUploadResponse(uploadResponse);
+      await handleComment(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        body: `Before edit\n${placeholder}\nAfter edit`,
+      });
+
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      expect(issueRepository.createCommentByUrl.mock.calls[0]?.[1]).toContain(
+        placeholder,
+      );
+
+      now += 60_000;
+      const write = executeWrite();
+      await outbox.processDue({ uploadAttachment: upload, executeWrite: write });
+
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      expect(write).toHaveBeenCalledWith(
+        '/api/comment',
+        expect.objectContaining({
+          body: 'Before edit\n![image.png](https://github.com/user-attachments/image)\nAfter edit',
+        }),
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('stops after the original comment was deleted instead of creating another comment', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({ directory });
+      await outbox.deferWrite(
+        '/api/comment',
+        { body: 'comment whose image is ready' },
+        [],
+      );
+      const write = executeWrite().mockResolvedValue({
+        statusCode: 404,
+        body: { ok: false, error: 'comment not found' },
+      });
+
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: write,
+      });
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: write,
+      });
+
+      expect(write).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('keeps a legacy persisted write and delivers it after the outbox restarts', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      const now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+        inlineUploadWaitMs: 0,
+      });
+      const upload = uploadMock().mockResolvedValue([
+        {
+          fileName: 'image.png',
+          status: 'uploaded',
+          markdown: '![image.png](https://github.com/user-attachments/image)',
+        },
+      ]);
+      const context = makeContext(outbox, upload);
+      const uploadResponse = await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
+      });
+      const markdown = markdownFromUploadResponse(uploadResponse);
+      const [attachmentFile] = await fs.readdir(join(directory, 'attachments'));
+      const attachmentId = attachmentFile.replace(/\.json$/, '');
+      await fs.mkdir(join(directory, 'writes'), { recursive: true });
+      await fs.writeFile(
+        join(directory, 'writes', 'legacy-write.json'),
+        JSON.stringify({
+          id: 'legacy-write',
+          path: '/api/comment',
+          body: { body: `Legacy ${markdown}` },
+          attachmentIds: [attachmentId],
+          attempt: 0,
+          nextAttemptAt: now,
+        }),
+      );
+
+      const restarted = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+      });
+      const write = executeWrite();
+      await restarted.processDue({ uploadAttachment: upload, executeWrite: write });
+
+      expect(write).toHaveBeenCalledTimes(1);
+      expect(write.mock.calls[0]?.[1].body).toContain(
+        '![image.png](https://github.com/user-attachments/image)',
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('does not retry a rate-limited upload before its retry time or show it as a red error', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    const errorSpy = jest.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      let now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+        inlineUploadWaitMs: 0,
+      });
+      const upload = uploadMock().mockResolvedValueOnce([
+        {
+          fileName: 'image.png',
+          status: 'failed',
+          error: 'rate limited',
+          permanent: false,
+          rateLimited: true,
+          retryNotBeforeEpochMs: now + 90_000,
+        },
+      ]);
+      const context = makeContext(outbox, upload);
+      await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
+      });
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const callsBeforeRetry = upload.mock.calls.length;
+      now += 89_999;
+      await outbox.processDue({ uploadAttachment: upload, executeWrite: executeWrite() });
+
+      expect(upload).toHaveBeenCalledTimes(callsBeforeRetry);
+      expect(errorSpy).not.toHaveBeenCalledWith(
+        expect.stringContaining('attachment upload failed'),
+        expect.anything(),
+        expect.anything(),
+      );
+    } finally {
+      errorSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -598,7 +800,8 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         body: `Second ${secondPlaceholder}`,
       });
-      expect(commentResponse.body).toMatchObject({ ok: true, deferred: true });
+      expect(commentResponse.body).toMatchObject({ ok: true });
+      expect(commentResponse.body).not.toHaveProperty('deferred');
 
       let resolveWrite!: () => void;
       const writeCalled = new Promise<void>((resolve) => {
@@ -863,7 +1066,7 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('a restarted outbox resumes a stored upload and deferred write', async () => {
+  test('a restarted outbox resumes a stored upload and replaces the pending image line', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -928,7 +1131,7 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('defers triage without an actionId and retries commentless after commentPosted', async () => {
+  test('posts triage immediately without an actionId and retries commentless after commentPosted', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -968,7 +1171,8 @@ describe('console attachment outbox', () => {
         actionId: 'must-not-persist',
         commentBody: `See ${placeholder}`,
       });
-      expect(triage.body).toMatchObject({ ok: true, deferred: true });
+      expect(triage.body).toMatchObject({ ok: true });
+      expect(triage.body).not.toHaveProperty('deferred');
       expect(triage.body).not.toHaveProperty('actionId');
       const write = jest
         .fn<ReturnType<ExecuteWrite>, Parameters<ExecuteWrite>>()
@@ -1051,7 +1255,7 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('posts a deferred comment with a permanent upload failure marker and keeps the file', async () => {
+  test('posts a comment with a permanent upload failure marker and keeps the file', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );

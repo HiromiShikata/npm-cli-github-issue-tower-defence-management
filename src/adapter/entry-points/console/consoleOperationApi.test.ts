@@ -7451,6 +7451,139 @@ describe('consoleOperationApi', () => {
         ],
       });
     });
+
+    it('sends triage text and the status change immediately with an image placeholder', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-triage-placeholder-'),
+      );
+      let resolveUpload!: (results: IssueAttachmentUploadResult[]) => void;
+      const uploadAttachment = jest.fn(
+        () =>
+          new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+            resolveUpload = resolve;
+          }),
+      );
+      const attachmentOutbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      try {
+        const nextContext: ConsoleOperationContext = {
+          ...context,
+          attachmentOutbox,
+          issueAttachmentRepository: { uploadAttachment },
+        };
+        const upload = await handleAttachmentUpload(nextContext, {
+          pjcode: 'acme',
+          url: 'https://github.com/o/r/issues/1',
+          files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
+        });
+        const results = (upload.body as { results?: unknown }).results;
+        if (!Array.isArray(results) || results.length !== 1)
+          throw new Error('upload placeholder was not returned');
+        const placeholder = results[0] as {
+          status: string;
+          markdown: string;
+        };
+        if (placeholder.status !== 'uploaded')
+          throw new Error('upload result has no placeholder status');
+        const response = await handleTriage(nextContext, {
+          pjcode: 'acme',
+          action: 'set_status',
+          actionId: 'triage-immediate-placeholder',
+          issueUrl: 'https://github.com/o/r/issues/1',
+          projectItemId: 'PVTI_d',
+          statusName: 'Todo',
+          commentBody: `Before\n${placeholder.markdown}\nAfter`,
+        });
+
+        expect(response.body).toMatchObject({ ok: true });
+        expect(response.body).not.toHaveProperty('deferred');
+        expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+          'https://github.com/o/r/issues/1',
+          expect.stringContaining(placeholder.markdown),
+        );
+        expect(issueRepository.updateStatus).toHaveBeenCalledWith(
+          project,
+          expect.objectContaining({ itemId: 'PVTI_d' }),
+          'status_todo',
+        );
+      } finally {
+        resolveUpload([]);
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it('sends review text and its status change immediately with an image placeholder', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-review-placeholder-'),
+      );
+      let resolveUpload!: (results: IssueAttachmentUploadResult[]) => void;
+      const uploadAttachment = jest.fn(
+        () =>
+          new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+            resolveUpload = resolve;
+          }),
+      );
+      const attachmentOutbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const prUrl = 'https://github.com/o/r/pull/1';
+      try {
+        const nextContext: ConsoleOperationContext = {
+          ...context,
+          attachmentOutbox,
+          issueAttachmentRepository: { uploadAttachment },
+        };
+        issueRepository.getAllIssues.mockResolvedValueOnce({
+          issues: [projectItemFor('PVTI_review_placeholder', prUrl, true)],
+          project,
+          cacheUsed: false,
+        });
+        const upload = await handleAttachmentUpload(nextContext, {
+          pjcode: 'acme',
+          url: prUrl,
+          files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
+        });
+        const results = (upload.body as { results?: unknown }).results;
+        if (!Array.isArray(results) || results.length !== 1)
+          throw new Error('upload placeholder was not returned');
+        const placeholder = results[0] as {
+          status: string;
+          markdown: string;
+        };
+        if (placeholder.status !== 'uploaded')
+          throw new Error('upload result has no placeholder status');
+        const response = await handleReview(nextContext, {
+          pjcode: 'acme',
+          action: 'request_changes',
+          actionId: 'review-immediate-placeholder',
+          prUrl,
+          projectItemId: 'PVTI_review_placeholder',
+          commentBody: `Before\n${placeholder.markdown}\nAfter`,
+        });
+
+        expect(response.body).toMatchObject({ ok: true });
+        expect(response.body).not.toHaveProperty('deferred');
+        expect(
+          issueRepository.requestChangesWithInlineComment,
+        ).toHaveBeenCalledWith(
+          prUrl,
+          null,
+          expect.stringContaining(placeholder.markdown),
+          null,
+        );
+        expect(issueRepository.updateStatus).toHaveBeenCalledWith(
+          project,
+          expect.objectContaining({ itemId: 'PVTI_review_placeholder' }),
+          'status_aw',
+        );
+      } finally {
+        resolveUpload([]);
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
   });
 
   describe('handleCreateIssue', () => {
