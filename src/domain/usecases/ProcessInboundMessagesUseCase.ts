@@ -1252,15 +1252,16 @@ export class ProcessInboundMessagesUseCase {
                 message.conversationId,
                 body.issueUrl,
               );
-            await input.onBeforeProcessedMark?.(
-              messageKey,
-              outcomesOfMessage(outcomes, messageKey),
-            );
-            await state.markProcessed([messageKey]);
-            notifyMessageSucceeded(messageKey);
           } catch (error) {
             this.pushFailureOutcome(outcomes, messageKey, error);
+            continue;
           }
+          await input.onBeforeProcessedMark?.(
+            messageKey,
+            outcomesOfMessage(outcomes, messageKey),
+          );
+          await state.markProcessed([messageKey]);
+          notifyMessageSucceeded(messageKey);
           continue;
         }
         try {
