@@ -143,9 +143,15 @@ describe('ProjectIssuesCacheRepository full-board reads', () => {
         session.readRawWithStoredItemIds(),
       );
       expect(raw).not.toBeNull();
-      const issues = (raw as { issues: object[] }).issues;
+      if (raw === null || !('issues' in raw) || !Array.isArray(raw.issues)) {
+        throw new Error('cached raw has no issues array');
+      }
+      const issues: unknown[] = raw.issues;
       expect(issues).toHaveLength(cached.issues.length);
       for (const issue of issues) {
+        if (typeof issue !== 'object' || issue === null) {
+          throw new Error('cached issue is not an object');
+        }
         const restored = restoreIssueDateFields(issue);
         expect(restored.updatedAt).toBeInstanceOf(Date);
         expect(restored.updatedAt).toEqual(writtenDates.updatedAt);
