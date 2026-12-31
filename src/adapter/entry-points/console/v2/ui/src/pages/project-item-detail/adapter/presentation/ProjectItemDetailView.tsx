@@ -34,6 +34,7 @@ export type ProjectItemDetailViewProps = {
   foldSettings: { oldestCount: number; latestCount: number };
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
   notice: string | null;
+  issueOperationsEnabled: boolean;
 };
 type AnnouncementAction =
   | ProjectItemDetailAction
@@ -239,7 +240,11 @@ const readIndentedDiffFence = (
   return { block: diffCodeBlock(code, `diff-${start}`), next: index + 1 };
 };
 
-const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
+const markdown = (
+  body: string,
+  checkboxes?: MarkdownCheckboxes,
+  checkboxesEnabled = true,
+): ReactNode => {
   const lines = body.replace(/\r/g, '').split('\n');
   const blocks: ReactNode[] = [];
   let index = 0;
@@ -377,6 +382,7 @@ const markdown = (body: string, checkboxes?: MarkdownCheckboxes): ReactNode => {
                 <>
                   <input
                     checked={checkbox.checked}
+                    disabled={!checkboxesEnabled}
                     data-checkbox-index={checkboxIndex}
                     onChange={() => onToggle(checkboxIndex)}
                     type="checkbox"
@@ -451,11 +457,13 @@ const CommentPanel = ({
   pendingComments,
   foldSettings,
   onToggleCommentCheckbox,
+  issueOperationsEnabled,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
   onToggleCommentCheckbox: (commentId: string, checkboxIndex: number) => void;
+  issueOperationsEnabled: boolean;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -499,6 +507,7 @@ const CommentPanel = ({
                     onToggle: (checkboxIndex) =>
                       onToggleCommentCheckbox(comment.commentId, checkboxIndex),
                   },
+              issueOperationsEnabled,
             )}
           </p>
         </article>
@@ -537,6 +546,7 @@ export const ProjectItemDetailView = ({
   foldSettings,
   onSubmit,
   notice,
+  issueOperationsEnabled,
 }: ProjectItemDetailViewProps) => {
   const [showFields, setShowFields] = useState(false);
   const [showDangerousActions, setShowDangerousActions] = useState(false);
@@ -671,13 +681,17 @@ export const ProjectItemDetailView = ({
             {item.kind === 'PullRequest' ? '⑂' : '●'}{' '}
           </span>
           <span className="console-detail-title-text">
-            <ProjectItemTitleEditor
-              key={detail.title ?? item.title}
-              title={detail.title ?? item.title}
-              onRename={(newTitle) => {
-                void announce({ type: 'RenameIssue', newTitle });
-              }}
-            />
+            {issueOperationsEnabled ? (
+              <ProjectItemTitleEditor
+                key={detail.title ?? item.title}
+                title={detail.title ?? item.title}
+                onRename={(newTitle) => {
+                  void announce({ type: 'RenameIssue', newTitle });
+                }}
+              />
+            ) : (
+              (detail.title ?? item.title)
+            )}
           </span>{' '}
           <span className="console-detail-number">
             {item.kind === 'PullRequest'
@@ -808,10 +822,14 @@ export const ProjectItemDetailView = ({
           </button>
           {descriptionExpanded ? (
             <div className="console-markdown">
-              {markdown(localBody ?? detail.body, {
-                nextIndex: 0,
-                onToggle: toggleBodyCheckbox,
-              })}
+              {markdown(
+                localBody ?? detail.body,
+                {
+                  nextIndex: 0,
+                  onToggle: toggleBodyCheckbox,
+                },
+                issueOperationsEnabled,
+              )}
             </div>
           ) : null}
         </section>
@@ -867,6 +885,7 @@ export const ProjectItemDetailView = ({
           pendingComments={pendingComments}
           foldSettings={foldSettings}
           onToggleCommentCheckbox={toggleCommentCheckbox}
+          issueOperationsEnabled={issueOperationsEnabled}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>

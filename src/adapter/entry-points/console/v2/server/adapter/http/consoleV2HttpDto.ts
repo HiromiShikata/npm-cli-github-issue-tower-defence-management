@@ -169,8 +169,11 @@ export const consoleV2SnapshotBodyOf = (snapshot: {
 
 export const consoleV2ProjectItemDetailDtoOf = (
   detail: ConsoleProjectItemDetail,
+  options: { issueOperationsEnabled?: boolean } = {},
 ) => ({
   ...detail,
+  issueOperationsEnabled:
+    options.issueOperationsEnabled ?? detail.issueOperationsEnabled ?? false,
   pullRequest:
     detail.pullRequest === null
       ? null

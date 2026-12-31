@@ -3476,6 +3476,7 @@ const createRequestHandler = (
     handleV1,
     v2: {
       accessToken: options.accessToken,
+      issueOperationsEnabled: options.enableConsoleV2IssueOperations === true,
       changeLogBaseDirectory:
         options.consoleDataOutputDir === null
           ? null

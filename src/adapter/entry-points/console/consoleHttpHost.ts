@@ -49,6 +49,7 @@ type ConsoleV2HostInput = {
   ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   v2: {
     accessToken: string;
+    issueOperationsEnabled?: boolean;
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
@@ -237,6 +238,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       resolveContentRepository,
     }),
     operationApply: createOperationApply(),
+    issueOperationsEnabled: input.v2.issueOperationsEnabled,
     ...(input.v2.listProjectCodes === undefined ||
     input.v2.resolveProject === undefined
       ? {}
@@ -313,6 +315,7 @@ export const createConsoleHttpRequestListener = (input: {
   handleV1?: ConsoleHttpRequestListener;
   v2: {
     accessToken: string;
+    issueOperationsEnabled?: boolean;
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
@@ -353,6 +356,7 @@ export const createConsoleHttpRequestListener = (input: {
       accessToken: input.v2.accessToken,
       v2Handler: createHandler({
         accessToken: input.v2.accessToken,
+        issueOperationsEnabled: input.v2.issueOperationsEnabled,
         readChangesAfter: async () => ({ kind: 'unknownProject' as const }),
         readFullSnapshot: async () => ({ kind: 'unknownProject' as const }),
         streamPollIntervalMilliseconds: 1000,

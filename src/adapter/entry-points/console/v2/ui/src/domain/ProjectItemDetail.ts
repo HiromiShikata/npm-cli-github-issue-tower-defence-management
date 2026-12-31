@@ -20,4 +20,5 @@ export type ProjectItemDetail = {
   crossReferences?: CrossReference[];
   pullRequest?: PullRequestContent | null;
   relatedPullRequests?: RelatedPullRequest[];
+  issueOperationsEnabled?: boolean;
 };

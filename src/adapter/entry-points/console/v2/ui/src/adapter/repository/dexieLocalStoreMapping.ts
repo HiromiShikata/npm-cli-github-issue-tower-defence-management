@@ -313,6 +313,10 @@ export const fromProjectItemDetailRow = (
   return {
     projectItemId: string(value.projectItemId),
     body: string(value.body),
+    issueOperationsEnabled:
+      value.issueOperationsEnabled === undefined
+        ? undefined
+        : boolean(value.issueOperationsEnabled),
     updatedAt: isoToDate(value.updatedAt),
     url: value.url === undefined ? undefined : string(value.url),
     title: value.title === undefined ? undefined : string(value.title),

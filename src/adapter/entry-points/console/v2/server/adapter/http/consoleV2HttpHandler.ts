@@ -32,6 +32,7 @@ import {
 
 export type ConsoleV2HttpHandlerDependencies = {
   accessToken: string;
+  issueOperationsEnabled?: boolean;
   readChangesAfter: (
     projectCode: string,
     cursorRevision: number,
@@ -185,6 +186,16 @@ export const createConsoleV2HttpHandler =
           request.headers['idempotency-key'] ?? null,
         );
         if (operation === null) return consoleV2Error('invalidOperation', 400);
+        if (
+          dependencies.issueOperationsEnabled !== true &&
+          (operation.kind === 'IssueRename' ||
+            operation.kind === 'IssueBodyUpdate' ||
+            operation.kind === 'IssueCommentBodyUpdate')
+        )
+          return consoleV2Json(501, {
+            kind: 'unsupportedKind',
+            operationKind: operation.kind,
+          });
         try {
           const apply = dependencies.operationApply;
           const result = await runWithoutRateLimitWait(() =>
@@ -222,7 +233,10 @@ export const createConsoleV2HttpHandler =
             return consoleV2Error('unknownItem', 404);
           return consoleV2Json(
             200,
-            consoleV2ProjectItemDetailDtoOf(result.detail),
+            consoleV2ProjectItemDetailDtoOf(result.detail, {
+              issueOperationsEnabled:
+                dependencies.issueOperationsEnabled === true,
+            }),
           );
         } catch (error) {
           if (error instanceof GitHubRateLimitError)

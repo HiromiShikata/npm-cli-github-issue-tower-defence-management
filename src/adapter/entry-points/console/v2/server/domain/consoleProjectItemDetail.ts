@@ -90,5 +90,6 @@ export type ConsoleProjectItemDetail = {
   crossReferences: ConsoleCrossReference[];
   pullRequest: ConsolePullRequestContent | null;
   relatedPullRequests: ConsoleRelatedPullRequest[];
+  issueOperationsEnabled?: boolean;
   updatedAt: Date;
 };
