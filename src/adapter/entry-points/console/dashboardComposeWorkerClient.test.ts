@@ -6,6 +6,7 @@ import {
   resolveDashboardComposeWorkerPath,
   runDashboardComposeInWorker,
   shouldRunDashboardComposeInProcess,
+  terminateDashboardComposeWorkers,
 } from './dashboardComposeWorkerClient';
 import { resolveDashboardContent } from './webServer';
 
@@ -98,6 +99,34 @@ describe('dashboard compose worker path and mode', () => {
 });
 
 describe('runDashboardComposeInWorker', () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-worker-'));
+  const bootstrap = path.join(dataDir, 'bootstrap.js');
+  const request = {
+    dashboardDataDir: dataDir,
+    dashboardProjectNames: ['sample-project'],
+    consoleDataOutputDir: null,
+    dashboardDir: dataDir,
+    requestPath: '/tdpm.txt',
+  };
+
+  beforeAll(() => {
+    fs.writeFileSync(
+      bootstrap,
+      `const fs = require('fs');
+const ts = require(${JSON.stringify(require.resolve('typescript'))});
+require.extensions['.ts'] = (module, filename) => {
+  const output = ts.transpileModule(fs.readFileSync(filename, 'utf8'), { compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020, esModuleInterop: true }, fileName: filename }).outputText;
+  module._compile(output, filename);
+};
+require(${JSON.stringify(path.join(__dirname, 'dashboardComposeWorker.ts'))});
+`,
+    );
+  });
+
+  afterAll(() => {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  });
+
   it.each(['composed', 'static', 'missing'])(
     'matches synchronous dashboard content for %s data',
     async (scenario) => {
@@ -147,10 +176,104 @@ describe('runDashboardComposeInWorker', () => {
         );
         if (scenario === 'missing') expect(synchronous).toBeNull();
         else expect(Buffer.isBuffer(synchronous)).toBe(true);
-        expect(await runDashboardComposeInWorker(request)).toEqual(synchronous);
+        expect(
+          await runDashboardComposeInWorker(request, {
+            forceWorkerThread: true,
+            workerFilePath: bootstrap,
+          }),
+        ).toEqual(synchronous);
       } finally {
         fs.rmSync(dataDir, { recursive: true, force: true });
       }
     },
   );
+
+  it('rejects with the error posted by the worker for an invalid request', async () => {
+    await expect(
+      runDashboardComposeInWorker(
+        { ...request, dashboardProjectNames: null as unknown as string[] },
+        { forceWorkerThread: true, workerFilePath: bootstrap },
+      ),
+    ).rejects.toEqual(new Error('Missing dashboard compose request'));
+  });
+
+  it('rejects when the worker exits without a result', async () => {
+    const workerFilePath = path.join(dataDir, 'exit.js');
+    fs.writeFileSync(workerFilePath, 'process.exit(3);');
+    await expect(
+      runDashboardComposeInWorker(request, {
+        forceWorkerThread: true,
+        workerFilePath,
+      }),
+    ).rejects.toEqual(
+      new Error('Dashboard compose worker exited without a result (code 3)'),
+    );
+  });
+
+  it('rejects a pending request when workers are terminated', async () => {
+    const workerFilePath = path.join(dataDir, 'idle.js');
+    fs.writeFileSync(workerFilePath, 'setInterval(() => {}, 1000);');
+    const pending = runDashboardComposeInWorker(request, {
+      forceWorkerThread: true,
+      workerFilePath,
+    });
+    const rejection = expect(pending).rejects.toThrow(
+      /^Dashboard compose worker exited without a result \(code \d+\)$/,
+    );
+    await expect(terminateDashboardComposeWorkers()).resolves.toBeUndefined();
+    await rejection;
+  });
+
+  it('keeps the main thread responsive while composing a large project cache', async () => {
+    const cacheDir = path.join(dataDir, 'cache');
+    fs.mkdirSync(path.join(dataDir, 'projects'), { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, 'projects', 'sample-project.json'),
+      JSON.stringify({
+        capturedAt: '2026-06-26T12:00:00.000Z',
+        assigneeLogin: 'sample-user',
+        allIssuesCacheDir: cacheDir,
+        todo: 0,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 0,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(cacheDir, 'latest.json'),
+      JSON.stringify({
+        lastFetchedAt: '2026-06-26T12:05:00.000Z',
+        project: { story: { stories: [] } },
+        issues: [{ title: 'x'.repeat(44 * 1024 * 1024) }],
+      }),
+    );
+    let lastTick = performance.now();
+    let largestGap = 0;
+    let ticks = 0;
+    const monitor = setInterval(() => {
+      const now = performance.now();
+      largestGap = Math.max(largestGap, now - lastTick);
+      lastTick = now;
+      ticks += 1;
+    }, 10);
+    try {
+      const result = await runDashboardComposeInWorker(request, {
+        forceWorkerThread: true,
+        workerFilePath: bootstrap,
+      });
+      largestGap = Math.max(largestGap, performance.now() - lastTick);
+      expect(ticks).toBeGreaterThan(0);
+      expect(largestGap).toBeLessThan(200);
+      expect(Buffer.isBuffer(result)).toBe(true);
+      expect(result?.length).toBeGreaterThan(0);
+    } finally {
+      clearInterval(monitor);
+    }
+  }, 120000);
 });
