@@ -1065,8 +1065,14 @@ export class NotifyFinishedIssuePreparationUseCase {
       awaitingWorkspaceStatusOption.id,
     );
     await this.patchConsoleTab(issue);
+    if (apiErrorTokenLine !== '') {
+      await this.createCommentWithDedup(
+        issue,
+        `Auto Status Check: DEFERRED_TRANSIENT_FAILURE${apiErrorTokenLine}`,
+      );
+    }
     console.log(
-      `Preparation deferred due to transient failure; item reactivates from ${tomorrow.toISOString().split('T')[0]}\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}${apiErrorTokenLine}`,
+      `Preparation deferred due to transient failure; item reactivates from ${tomorrow.toISOString().split('T')[0]}\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`,
     );
   };
 

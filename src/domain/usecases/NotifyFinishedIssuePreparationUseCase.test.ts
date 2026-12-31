@@ -1034,6 +1034,127 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     },
   );
 
+  const escapeForRegExp = (text: string): string =>
+    text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  it.each([
+    {
+      name: 'the NO_REPORT repetition counter carries the failed token',
+      params: { thresholdForAutoReject: 3, apiErrorEnded: true },
+      comments: [
+        createMockComment({
+          content:
+            'Auto Status Check: NO_REPORT_AGAIN 1/3\n\nNo completion comment was posted. Dispatch 1 of 3 before escalation.',
+          createdAt: new Date(Date.now() - 90 * 60 * 1000),
+        }),
+        createMockComment({
+          content: 'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
+          createdAt: new Date(Date.now() - 30 * 60 * 1000),
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `NO_REPORT_AGAIN 2/3[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+    {
+      name: 'the rate-limit session end carries the failed token',
+      params: { rateLimitRejected: true, apiErrorEnded: true },
+      comments: [],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `${escapeForRegExp(RATE_LIMIT_SESSION_END_MESSAGE)}[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+    {
+      name: 'the transient failure deferral carries the failed token',
+      params: { deferPreparation: true, apiErrorEnded: true },
+      comments: [],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `Auto Status Check: DEFERRED_TRANSIENT_FAILURE[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+    {
+      name: 'the status check after a conflicted pull request carries the failed token',
+      params: { thresholdForAutoReject: 3, apiErrorEnded: true },
+      comments: [
+        createMockComment({
+          author: 'test-user',
+          content: `From: :robot: developer (model)\n\n\`\`\`json\n{}\n\`\`\`\n\nReport.`,
+          createdAt: new Date(Date.now() - 60 * 60 * 1000),
+        }),
+      ],
+      openPullRequests: [
+        {
+          url: 'https://github.com/user/repo/pull/1',
+          isConflicted: true,
+          isPassedAllCiJob: true,
+          isCiStateSuccess: true,
+          isResolvedAllReviewComments: true,
+          isBranchOutOfDate: false,
+          missingRequiredCheckNames: [],
+        },
+      ],
+      expectedCommentPattern: new RegExp(
+        `Auto Status Check: [A-Z_]+[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+    {
+      name: 'the no-report transition to Failed Preparation carries the failed token',
+      params: { thresholdForAutoReject: 2, apiErrorEnded: true },
+      comments: [
+        createMockComment({
+          content:
+            'Auto Status Check: NO_REPORT_AGAIN 1/2\n\nNo completion comment was posted. Dispatch 1 of 2 before escalation.',
+          createdAt: new Date(Date.now() - 90 * 60 * 1000),
+        }),
+        createMockComment({
+          content: 'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
+          createdAt: new Date(Date.now() - 30 * 60 * 1000),
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `Moved to Failed Preparation[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+  ])(
+    'writes the API error token fingerprint when $name',
+    async ({ params, comments, openPullRequests, expectedCommentPattern }) => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Preparation',
+      });
+
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+        comments,
+      );
+      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue(
+        openPullRequests,
+      );
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        thresholdForAutoReject: 3,
+        readDispatchTokenFingerprint: () => 'e'.repeat(16),
+        ...params,
+      });
+
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://github.com/user/repo/issues/1',
+        }),
+        expect.stringMatching(expectedCommentPattern),
+      );
+    },
+  );
+
   it('writes no token fingerprint line when the dispatch did not end with an API error', async () => {
     const issue = createMockIssue({
       url: 'https://github.com/user/repo/issues/1',
