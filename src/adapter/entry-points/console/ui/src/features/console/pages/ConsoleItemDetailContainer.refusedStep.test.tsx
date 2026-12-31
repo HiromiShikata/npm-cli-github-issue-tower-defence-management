@@ -192,6 +192,83 @@ describe('refused steps in multi-write actions', () => {
     }
   });
 
+  it('C1 comment refusal before close', async () => {
+    jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+    const oldFetch = global.fetch;
+    const writes: string[] = [];
+    global.fetch = jest.fn((url: string) => {
+      if (url === '/api/comment' || url === '/api/triage') writes.push(url);
+      const body = url === '/api/comment'
+        ? { error: 'comment rejected', commentPosted: false }
+        : { error: 'Predecessor operation failed' };
+      return Promise.resolve({ ok: false, status: url === '/api/comment' ? 422 : 409, text: async () => JSON.stringify(body), json: async () => body } as Response);
+    }) as unknown as typeof fetch;
+    const view = render(<Harness />);
+    try {
+      fireEvent.change(view.getByPlaceholderText('Leave a comment…'), { target: { value: 'Keep this draft' } });
+      fireEvent.click(view.getByText('Comment & Close'));
+      await waitFor(async () => expect(await readDurableSubmits()).toHaveLength(2));
+      await act(async () => { await jest.advanceTimersByTimeAsync(6000); });
+      expect(writes).toEqual(['/api/comment']);
+      expect(view.getByPlaceholderText('Leave a comment…')).toHaveValue('');
+      expect(view.container).toHaveTextContent('2 not sent');
+      expect((await readDurableSubmits()).map(({ apiPath, failedReason, composerDraftBody }) => ({ apiPath, failedReason, composerDraftBody }))).toEqual([
+        { apiPath: '/api/comment', failedReason: 'comment rejected.', composerDraftBody: 'Keep this draft' },
+        { apiPath: '/api/triage', failedReason: 'comment rejected.', composerDraftBody: undefined },
+      ]);
+    } finally {
+      view.unmount(); global.fetch = oldFetch; jest.useRealTimers();
+    }
+  });
+
+  // Unreachable on origin/main: it waits for the comment before sending close.
+  (process.env.C4_UNREACHABLE_ON_MAIN === '1' ? it.skip : it)(
+    'C4 comment refusal after close was sent',
+    async () => {
+      jest.useFakeTimers({ doNotFake: ['setImmediate', 'nextTick'] });
+      const oldFetch = global.fetch;
+      const writes: Array<{ path: string; predecessor?: string }> = [];
+      let commentId = '';
+      let releaseComment: (() => void) | undefined;
+      const response = (body: unknown, status = 200) => ({ ok: status >= 200 && status < 300, status, text: async () => JSON.stringify(body), json: async () => body }) as Response;
+      global.fetch = jest.fn((url: string, init?: RequestInit) => {
+        if (url === '/api/comment') {
+          commentId = String(JSON.parse(String(init?.body)).actionId);
+          writes.push({ path: url });
+          return Promise.resolve(response({ ok: true, state: 'in_progress', actionId: commentId }));
+        }
+        if (url === '/api/actionstatus') {
+          return new Promise<Response>((resolve) => {
+            releaseComment = () => resolve(response({ state: 'failed', statusCode: 422, error: 'comment rejected', result: { error: 'comment rejected', commentPosted: false } }));
+          });
+        }
+        if (url === '/api/triage') {
+          writes.push({ path: url, predecessor: (init?.headers as Record<string, string>)?.['x-console-predecessor-action-id'] });
+          return Promise.resolve(response({ error: 'Predecessor operation failed' }, 409));
+        }
+        return Promise.resolve(response({ ok: true }));
+      }) as unknown as typeof fetch;
+      const view = render(<Harness />);
+      try {
+        fireEvent.change(view.getByPlaceholderText('Leave a comment…'), { target: { value: 'Keep this draft' } });
+        fireEvent.click(view.getByText('Comment & Close'));
+        await waitFor(async () => expect(await readDurableSubmits()).toHaveLength(2));
+        await act(async () => { await jest.advanceTimersByTimeAsync(5200); });
+        expect(writes).toEqual([{ path: '/api/comment' }, { path: '/api/triage', predecessor: commentId }]);
+        expect(releaseComment).toBeDefined();
+        await act(async () => { releaseComment?.(); await jest.advanceTimersByTimeAsync(1000); });
+        expect(view.getByPlaceholderText('Leave a comment…')).toHaveValue('');
+        expect(view.container).toHaveTextContent('2 not sent');
+        expect((await readDurableSubmits()).map(({ apiPath, failedReason, composerDraftBody }) => ({ apiPath, failedReason, composerDraftBody }))).toEqual([
+          { apiPath: '/api/comment', failedReason: 'comment rejected.', composerDraftBody: 'Keep this draft' },
+          { apiPath: '/api/triage', failedReason: 'comment rejected.', composerDraftBody: undefined },
+        ]);
+      } finally {
+        view.unmount(); global.fetch = oldFetch; jest.useRealTimers();
+      }
+    },
+  );
+
   it.each([
     { name: 'Confirmed & Close', first: '/api/comment' },
     { name: 'Reactivation Trigger', first: '/api/setdependedissueurl' },
