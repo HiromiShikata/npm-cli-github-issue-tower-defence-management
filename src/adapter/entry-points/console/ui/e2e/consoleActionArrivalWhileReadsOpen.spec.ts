@@ -6,9 +6,6 @@ import {
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 
-// The service worker keeps at most CONSOLE_MEDIA_FETCH_LIMIT (5) image reads on the wire.
-// The sixth read is the list stream, which the service worker does not limit and which
-// stays open until it is aborted, so the six reads fill six HTTP/1.1 connections.
 const HELD_IMAGE_READ_COUNT = 5;
 
 type HeldRead = { done: boolean };
