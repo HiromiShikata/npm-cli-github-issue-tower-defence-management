@@ -9,6 +9,7 @@ import type { InboundTriageRepository } from './adapter-interfaces/InboundTriage
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { inboundOwnerReplyMarkerOf } from '../services/inboundMessage/inboundOwnerReplyTask';
 import { inboundTaskCommentBodyOf } from '../services/inboundMessage/inboundTaskComment';
+import { buildInboundDistinctiveNamesPrompt } from '../services/inboundMessage/inboundDistinctiveNames';
 
 const project = {
   projectCode: 'example',
@@ -476,6 +477,105 @@ describe('ProcessInboundMessagesUseCase recorded destinations', () => {
       triageModel: 'triage-model',
       criteriaText: 'criteria',
       messages: [phoneMessage],
+      reserveNewTask: () => true,
+    };
+
+    await expect(buildUseCase().execute(input)).rejects.toThrow(
+      'destination marker write failed',
+    );
+    await buildUseCase().execute(input);
+
+    expect(commentOnTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      destination.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it('does not repeat a chat comment after restarting with a rejected marker write', async () => {
+    const destination = phoneTasks[0];
+    const message: InboundMessage = {
+      messageId: 'chat-restart-record-1',
+      channel: 'chat',
+      conversationId: 'chat-restart-thread-1',
+      senderAddress: 'spaces/AAA/messages/BBB',
+      senderDisplayName: null,
+      sentAtIso: '2026-12-28T02:00:00Z',
+      subject: 'Chat restart record',
+      body: 'Chat restart record body',
+      labelIds: [],
+      isSentByMailbox: false,
+    };
+    const postedComments: { issueUrl: string; body: string }[] = [];
+    let markerWriteFailed = false;
+    const commentOnTask = jest.fn(async (issueUrl: string, body: string) => {
+      postedComments.push({ issueUrl, body });
+    });
+    const markProcessed = jest.fn(async () => {
+      if (postedComments.length > 0 && !markerWriteFailed) {
+        markerWriteFailed = true;
+        throw new Error('destination marker write failed');
+      }
+    });
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => [destination]),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      inboundMessageRecordedOn: jest.fn(async (issueUrl, recordedMessage) =>
+        postedComments.some(
+          (comment) =>
+            comment.issueUrl === issueUrl &&
+            comment.body === inboundTaskCommentBodyOf(recordedMessage),
+        ),
+      ),
+      commentOnTask,
+      createTask: jest.fn(async () => destination),
+    };
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: jest.fn(async () => false),
+      markProcessed,
+    };
+    const buildUseCase = () =>
+      new ProcessInboundMessagesUseCase({
+        taskRepository,
+        triageRepository: {
+          runTriage: jest.fn(async ({ prompt }) => {
+            if (prompt === buildInboundDistinctiveNamesPrompt(message))
+              return {
+                rawText: JSON.stringify({ names: ['Chat'] }),
+                inputTokens: 1,
+                outputTokens: 1,
+              };
+            if (prompt.includes('Decide whether the inbound message continues'))
+              return {
+                rawText: JSON.stringify({ continuedTaskUrl: null }),
+                inputTokens: 1,
+                outputTokens: 1,
+              };
+            return {
+              rawText: JSON.stringify({
+                judgements: [
+                  {
+                    messageId: message.messageId,
+                    category: 'action',
+                    candidateIssueUrl: destination.issueUrl,
+                  },
+                ],
+              }),
+              inputTokens: 1,
+              outputTokens: 1,
+            };
+          }),
+        },
+        processedStateRepository,
+        threadIdOfRfcMessageId: jest.fn(async () => null),
+        skippedMessageLog: { append: jest.fn(async () => undefined) },
+      });
+    const input = {
+      project,
+      triageModel: 'triage-model',
+      criteriaText: 'criteria',
+      messages: [message],
       reserveNewTask: () => true,
     };
 

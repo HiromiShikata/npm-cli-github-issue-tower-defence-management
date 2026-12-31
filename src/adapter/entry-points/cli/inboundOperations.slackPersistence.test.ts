@@ -197,9 +197,25 @@ const createCommandRunner = (
       }
       if (
         program === 'gh' &&
-        args.some((argument) => argument.endsWith('/comments'))
+        args[0] === 'api' &&
+        args[1] === 'repos/example-org/example-tasks/issues/7'
       ) {
-        return { stdout: '{}', stderr: '', exitCode: 0 };
+        return {
+          stdout: JSON.stringify({ body: '' }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (
+        program === 'gh' &&
+        args[0] === 'api' &&
+        args.some(
+          (argument) =>
+            argument === 'repos/example-org/example-tasks/issues/7/comments',
+        )
+      ) {
+        runCommand.mock.calls.pop();
+        return { stdout: '[]', stderr: '', exitCode: 0 };
       }
       if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
