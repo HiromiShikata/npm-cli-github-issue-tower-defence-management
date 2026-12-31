@@ -233,6 +233,8 @@ describe('refused steps in multi-write actions', () => {
     const applied: string[] = [];
     let commentId = '';
     let releaseComment: (() => void) | undefined;
+    const pendingStatusResponses: Array<(response: Response) => void> = [];
+    let releasedStatusResponse: Response | undefined;
     const response = (body: unknown, status = 200) =>
       ({
         ok: status >= 200 && status < 300,
@@ -249,11 +251,12 @@ describe('refused steps in multi-write actions', () => {
         );
       }
       if (url === '/api/actionstatus') {
+        if (releasedStatusResponse) return Promise.resolve(releasedStatusResponse);
         return new Promise<Response>((resolve) => {
+          pendingStatusResponses.push(resolve);
           releaseComment = () => {
             if (scenario === 'close') applied.push('comment');
-            resolve(
-              response(
+            releasedStatusResponse = response(
                 scenario === 'close'
                   ? {
                       state: 'completed',
@@ -277,8 +280,10 @@ describe('refused steps in multi-write actions', () => {
                         commentPosted: false,
                       },
                     },
-              ),
-            );
+              );
+            for (const pending of pendingStatusResponses.splice(0)) {
+              pending(releasedStatusResponse);
+            }
           };
         });
       }

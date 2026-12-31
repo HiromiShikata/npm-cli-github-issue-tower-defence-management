@@ -585,6 +585,8 @@ describe('predecessor ordering', () => {
     );
     let commentId = '';
     let releaseFailure: (() => void) | undefined;
+    const pendingStatusResponses: Array<(response: Response) => void> = [];
+    let releasedStatusResponse: Response | undefined;
     const githubWrites: string[] = [];
     const response = (body: unknown) =>
       ({
@@ -602,16 +604,20 @@ describe('predecessor ordering', () => {
         );
       }
       if (url === '/api/actionstatus') {
+        if (releasedStatusResponse) return Promise.resolve(releasedStatusResponse);
         return new Promise<Response>((resolve) => {
-          releaseFailure = () =>
-            resolve(
-              response({
-                ok: true,
-                state: 'failed',
-                statusCode: 500,
-                error: 'Comment rejected',
-              }),
-            );
+          pendingStatusResponses.push(resolve);
+          releaseFailure = () => {
+            releasedStatusResponse = response({
+              ok: true,
+              state: 'failed',
+              statusCode: 500,
+              error: 'Comment rejected',
+            });
+            for (const pending of pendingStatusResponses.splice(0)) {
+              pending(releasedStatusResponse);
+            }
+          };
         });
       }
       if (url === '/api/triage') {
