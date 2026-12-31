@@ -104,6 +104,11 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
     repositoryNameWithOwner: string,
   ): Promise<Date | null> => {
     const watermarks = repositories
+      .filter((repository) =>
+        repository
+          .listRepositoryNamesWithOwner()
+          .includes(repositoryNameWithOwner),
+      )
       .map((repository) =>
         typeof repository.readIssueUpdateWatermark === 'function'
           ? repository.readIssueUpdateWatermark(repositoryNameWithOwner)

@@ -172,14 +172,16 @@ export const startConsoleStatusLabelSyncBatch = (input: {
   const targetsInFlight = new Set<string>();
 
   const runBatch = async (batch: readonly string[]): Promise<void> => {
+    const unsettled = new Set(batch);
     try {
       await input.runForTargets(batch, (target) => {
+        unsettled.delete(target);
         targetsInFlight.delete(target);
       });
     } catch (error) {
       input.onError('', error);
     } finally {
-      for (const target of batch) targetsInFlight.delete(target);
+      for (const target of unsettled) targetsInFlight.delete(target);
     }
   };
 
