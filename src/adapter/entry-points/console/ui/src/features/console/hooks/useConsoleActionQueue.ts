@@ -252,6 +252,9 @@ export const consoleActionStepsRun = async (
       }
     } catch (cause) {
       unsubscribe();
+      for (const earlierCompletion of completions.slice(0, -1)) {
+        await earlierCompletion;
+      }
       throw cause;
     }
     unsubscribe();
