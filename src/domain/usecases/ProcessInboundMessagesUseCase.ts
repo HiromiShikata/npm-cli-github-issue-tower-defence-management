@@ -3779,8 +3779,8 @@ export class ProcessInboundMessagesUseCase {
   }
 
   private async markRetryMarkers(keys: string[]): Promise<void> {
-    await this.dependencies.processedStateRepository.markProcessed(keys);
     for (const key of keys) this.retryMarkerKeys.add(key);
+    await this.dependencies.processedStateRepository.markProcessed(keys);
   }
 
   private async settleWithoutJudgement(
