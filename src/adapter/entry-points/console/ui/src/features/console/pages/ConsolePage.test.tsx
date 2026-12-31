@@ -4018,16 +4018,43 @@ describe('ConsolePage', () => {
     const realRemoveAction = durableSubmitQueueStore.removeAction.bind(
       durableSubmitQueueStore,
     );
+    const realListActions = durableSubmitQueueStore.listActions.bind(
+      durableSubmitQueueStore,
+    );
+    let removeActionIds: string[] = [];
+    let releaseFirstRemoval: (() => void) | undefined;
+    let releaseSecondRemoval: (() => void) | undefined;
+    let secondRemovalObserved: (() => void) | undefined;
+    const secondRemovalObservedPromise = new Promise<void>((resolve) => {
+      secondRemovalObserved = resolve;
+    });
     const removeAction = delayRemoveAction
       ? jest
           .spyOn(durableSubmitQueueStore, 'removeAction')
           .mockImplementation(async (id, audit) => {
-            for (let turn = 0; turn < 10; turn += 1) {
-              await new Promise<void>((resolve) => {
-                realSetImmediate(resolve);
-              });
-            }
+            removeActionIds.push(id);
+            const removalNumber = removeActionIds.length;
+            if (removalNumber === 2) secondRemovalObserved?.();
+            await new Promise<void>((resolve) => {
+              if (removalNumber === 1) releaseFirstRemoval = resolve;
+              else releaseSecondRemoval = resolve;
+            });
             return realRemoveAction(id, audit);
+          })
+      : null;
+    const listActions = delayRemoveAction
+      ? jest
+          .spyOn(durableSubmitQueueStore, 'listActions')
+          .mockImplementation(async () => {
+            const removalIds = removeActionIds;
+            if (removalIds.length === 1) await secondRemovalObservedPromise;
+            const stored = await realListActions();
+            if (
+              removalIds.length > 1 &&
+              stored.some(({ id }) => id === removalIds[1])
+            )
+              releaseSecondRemoval?.();
+            return stored;
           })
       : null;
     try {
@@ -4137,6 +4164,12 @@ describe('ConsolePage', () => {
       await act(async () => {
         await jest.advanceTimersByTimeAsync(ACTION_TOAST_DELAY_MS + 100);
       });
+      if (delayRemoveAction) {
+        await waitFor(() => {
+          expect(removeActionIds.length).toBeGreaterThanOrEqual(1);
+        });
+        releaseFirstRemoval?.();
+      }
       await whenPersistedWritesSettled();
       await waitFor(() => {
         const reorderCalls = fetchMock.mock.calls.filter(
@@ -4162,6 +4195,10 @@ describe('ConsolePage', () => {
         expect(storyNames).toEqual(['Red story', 'Blue story']);
       });
     } finally {
+      releaseFirstRemoval?.();
+      releaseSecondRemoval?.();
+      secondRemovalObserved?.();
+      listActions?.mockRestore();
       removeAction?.mockRestore();
       jest.useRealTimers();
     }
