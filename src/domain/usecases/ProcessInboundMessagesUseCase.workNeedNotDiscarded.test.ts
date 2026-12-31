@@ -278,7 +278,8 @@ describe('ProcessInboundMessagesUseCase work-needed messages are not discarded',
       withGate: true,
       isSentByMailbox: true,
     });
-    expect(outcomeOf(result).outcome).toBe('ignored');
+    // An owner-side message is skipped before the gate and triage run; this pins that unchanged outcome.
+    expect(outcomeOf(result).outcome).toBe('skipped');
     expect(fakes.gate).not.toHaveBeenCalled();
     expect(fakes.createTask).not.toHaveBeenCalled();
   });
