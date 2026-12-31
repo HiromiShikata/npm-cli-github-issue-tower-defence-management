@@ -340,15 +340,6 @@ describe('webServer pure helpers', () => {
         expected: { outcome: 'rejected' },
       },
       {
-        name: 'authorizes a current cookie on a non-dashboard request over an expired query token',
-        secure: true,
-        previousAccessToken: expiredPreviousAccessToken,
-        queryToken: previousToken,
-        headerToken: undefined,
-        cookieToken: currentToken,
-        expected: { outcome: 'current' },
-      },
-      {
         name: 'authorizes a current query token over valid previous tokens',
         secure: true,
         previousAccessToken: validPreviousAccessToken,
@@ -385,7 +376,7 @@ describe('webServer pure helpers', () => {
         expected: { outcome: 'rejected' },
       },
       {
-        name: 'authorizes two valid previous tokens without crashing',
+        name: 'previous via query when two valid previous tokens are presented',
         secure: true,
         previousAccessToken: validPreviousAccessToken,
         queryToken: previousToken,
@@ -4576,6 +4567,7 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
   const startServer = async (overrides: {
     dashboardDir: string | null;
     dashboardDataDir: string | null;
+    previousAccessToken?: PreviousConsoleAccessToken | null;
   }): Promise<{ server: http.Server; tmpDir: string }> => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
@@ -4583,6 +4575,7 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
+      previousAccessToken: overrides.previousAccessToken ?? null,
       dashboardDir: overrides.dashboardDir,
       dashboardDataDir: overrides.dashboardDataDir,
       dashboardProjectNames: ['acme', 'initech'],
@@ -4590,6 +4583,65 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
     });
     return { server, tmpDir };
   };
+
+  it.each<{
+    name: string;
+    pathname: string;
+    headers: Record<string, string>;
+    expectedStatusCode: number;
+  }>([
+    {
+      name: 'current cookie wins over an expired query token on the dashboard',
+      pathname: '/tdpm.txt?k=expired-previous-token',
+      headers: { cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}` },
+      expectedStatusCode: 200,
+    },
+    {
+      name: 'current cookie wins over expired query and header tokens on the dashboard',
+      pathname: '/tdpm.txt?k=expired-previous-token',
+      headers: {
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+        [CONSOLE_TOKEN_HEADER]: 'expired-previous-token',
+      },
+      expectedStatusCode: 200,
+    },
+    {
+      name: 'current cookie authorizes an unknown API path despite an expired header token',
+      pathname: '/api/nope',
+      headers: {
+        cookie: `${CONSOLE_TOKEN_COOKIE}=${testToken}`,
+        [CONSOLE_TOKEN_HEADER]: 'expired-previous-token',
+      },
+      expectedStatusCode: 404,
+    },
+    {
+      name: 'an expired previous query token alone is unauthorized on the dashboard',
+      pathname: '/tdpm.txt?k=expired-previous-token',
+      headers: {},
+      expectedStatusCode: 401,
+    },
+  ])('$name', async ({ pathname, headers, expectedStatusCode }) => {
+    const staticDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-static-'),
+    );
+    writeStaticDashboard(staticDir);
+    const { server, tmpDir } = await startServer({
+      dashboardDir: staticDir,
+      dashboardDataDir: null,
+      previousAccessToken: {
+        token: 'expired-previous-token',
+        expiresAt: new Date('2026-12-24T01:02:03.456Z'),
+      },
+    });
+    try {
+      const response = await requestServer(server, pathname, 'GET', headers);
+      expect(response.statusCode).toBe(expectedStatusCode);
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+      fs.rmSync(staticDir, { recursive: true, force: true });
+    }
+  });
 
   it('composes /tdpm.txt from the data files when dashboardDataDir is set and every file is present', async () => {
     const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-data-'));
