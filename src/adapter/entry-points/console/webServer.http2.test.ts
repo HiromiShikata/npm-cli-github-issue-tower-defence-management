@@ -7,6 +7,7 @@ import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import * as crypto from 'node:crypto';
+import { Readable } from 'node:stream';
 import * as tls from 'node:tls';
 import { chromium } from 'playwright';
 import { CERTIFICATE_RENEWAL_INTERVAL_MS } from './dockerLegoCertificate';
@@ -327,6 +328,12 @@ describe('console HTTPS protocol negotiation', () => {
           body: Buffer.alloc(100, 7),
         };
       },
+      attachmentMediaFetcher: async () => ({
+        status: 206,
+        contentType: 'video/webm',
+        headers: { 'content-length': '4', 'content-range': 'bytes 0-3/8' },
+        body: Readable.from([Buffer.from('test')]),
+      }),
       liveSessionRepository: {
         createFromSdpOffer: async () => {
           signalWrite();
@@ -910,4 +917,20 @@ describe('console HTTPS protocol negotiation', () => {
       await browser.close();
     }
   }, 60_000);
+
+  it.each(['http/1.1', 'h2'] as const)(
+    'serves a ranged attachment media response over %s',
+    async (protocol) => {
+      const mediaPath = `/api/media?url=${encodeURIComponent('https://github.com/user-attachments/assets/video-1')}&itemUrl=${encodeURIComponent('https://github.com/example-owner/example-repo/issues/1')}`;
+      const headers = { 'x-pv-token': token, range: 'bytes=0-3' };
+      const response =
+        protocol === 'h2'
+          ? await requestHttp2(httpsPort, mediaPath, headers)
+          : await request(httpsPort, true, headers, mediaPath);
+      expect(response.status).toBe(206);
+      expect(response.body).toBe('test');
+      expect(response.headers['content-range']).toBe('bytes 0-3/8');
+      expect(response.headers['accept-ranges']).toBe('bytes');
+    },
+  );
 });
