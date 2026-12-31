@@ -585,6 +585,7 @@ export const createConsolePressedOperationQueue = (params: {
                 predecessorStateOf(operationOf(entry)) === 'completed',
             ),
       };
+      let comparisonCapHandled = false;
       await resendQueuedRateLimitWrites({
         ...params,
         queue,
@@ -596,7 +597,12 @@ export const createConsolePressedOperationQueue = (params: {
           params.queue.update(failedEntry);
           recordOutcome(failedEntry, 'failed');
           if (params.comparison?.recordFailedCheck === undefined) return false;
-          return params.comparison.recordFailedCheck(failedOperation, error);
+          const handled = await params.comparison.recordFailedCheck(
+            failedOperation,
+            error,
+          );
+          if (handled) comparisonCapHandled = true;
+          return handled;
         },
         continueAfterFailedCheck: (error, resendAttempts) =>
           resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS ||
@@ -607,9 +613,22 @@ export const createConsolePressedOperationQueue = (params: {
         shouldSend: async (entry) => {
           const comparison = params.comparison;
           const operation = operationOf(entry);
-          return comparison === undefined || operation.seen === undefined
-            ? true
-            : runWithoutRateLimitWait(() => comparison.shouldSend(operation));
+          if (comparisonCapHandled) return true;
+          if (comparison === undefined || operation.seen === undefined)
+            return true;
+          try {
+            return await runWithoutRateLimitWait(() =>
+              comparison.shouldSend(operation),
+            );
+          } catch (error) {
+            if (error instanceof ConsoleReplayContinueAfterFailedCheckError) {
+              operation.failed = true;
+              entry.args[0] = operation;
+              params.queue.update(entry);
+              recordOutcome(entry, 'failed');
+            }
+            throw error;
+          }
         },
         resolveTarget: (_requestPath, entry) => ({
           dispatch: async () => {
