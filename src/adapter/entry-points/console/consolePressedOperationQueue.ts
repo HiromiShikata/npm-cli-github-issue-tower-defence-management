@@ -462,6 +462,7 @@ export const createConsolePressedOperationQueue = (params: {
           active.delete(body.actionId);
         resolveActive();
       };
+      if (accepted !== undefined) inFlight.add(entry.id);
       try {
         const response = await dispatchWithJournal(
           operation,
@@ -470,17 +471,20 @@ export const createConsolePressedOperationQueue = (params: {
           params.now,
         );
         if (response.backgroundTask === undefined) {
-          recordOutcome(
-            entry,
-            response.statusCode >= 300 ||
-              (isRecord(response.body) &&
-                (response.body.ok === false ||
-                  response.body.elapsedCommentFailed === true))
-              ? 'failed'
-              : 'completed',
-          );
-          params.queue.remove(entry.id);
-          inFlight.delete(entry.id);
+          try {
+            recordOutcome(
+              entry,
+              response.statusCode >= 300 ||
+                (isRecord(response.body) &&
+                  (response.body.ok === false ||
+                    response.body.elapsedCommentFailed === true))
+                ? 'failed'
+                : 'completed',
+            );
+            params.queue.remove(entry.id);
+          } finally {
+            inFlight.delete(entry.id);
+          }
           finishActive();
           return response;
         }
