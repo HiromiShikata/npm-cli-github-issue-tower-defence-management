@@ -1198,7 +1198,7 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('posts triage immediately without an actionId and retries commentless after commentPosted', async () => {
+  test('posts triage immediately without an actionId when the project is unresolved', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
@@ -1230,7 +1230,7 @@ describe('console attachment outbox', () => {
       });
       const placeholder = markdownFromUploadResponse(uploadResponse);
       await waitForAttachmentRecordRenames(2);
-      const triage = await handleTriage(context, {
+      const withAttachment = await handleTriage(context, {
         pjcode: 'acme',
         action: 'set_status',
         issueUrl,
@@ -1238,36 +1238,31 @@ describe('console attachment outbox', () => {
         actionId: 'must-not-persist',
         commentBody: `See ${placeholder}`,
       });
-      expect(triage.body).toMatchObject({ ok: true });
-      expect(triage.body).not.toHaveProperty('deferred');
-      expect(triage.body).not.toHaveProperty('actionId');
-      const write = jest
-        .fn<ReturnType<ExecuteWrite>, Parameters<ExecuteWrite>>()
-        .mockResolvedValueOnce({
-          statusCode: 502,
-          body: { ok: false, commentPosted: true },
-        })
-        .mockResolvedValueOnce({
-          statusCode: 200,
-          body: { ok: true },
-        });
-      now += 60_000;
-      await outbox.processDue({
-        uploadAttachment: upload,
-        executeWrite: write,
-      });
-      expect(write.mock.calls[0][0]).toBe('/api/triage');
-      expect(write.mock.calls[0][1]).toEqual(
-        expect.objectContaining({
-          commentBody: 'See [a.txt](https://github.com/user-attachments/a)',
-        }),
+      expect(withAttachment.statusCode).toBe(200);
+      expect(withAttachment.body).not.toHaveProperty('deferred');
+      expect(withAttachment.body).not.toHaveProperty('actionId');
+      expect(withAttachment.body).toEqual(
+        expect.objectContaining({ ok: true }),
       );
-      now += 30_000;
-      await outbox.processDue({
-        uploadAttachment: upload,
-        executeWrite: write,
+      expect(
+        (await fs.readdir(join(directory, 'writes')).catch(() => [])).length,
+      ).toBe(0);
+      expect(
+        (await fs.readdir(join(directory, 'data'))).length,
+      ).toBeGreaterThan(0);
+      expect(
+        (await fs.readdir(join(directory, 'attachments'))).length,
+      ).toBeGreaterThan(0);
+
+      const withoutAttachment = await handleTriage(context, {
+        pjcode: 'acme',
+        action: 'set_status',
+        issueUrl,
+        projectItemId: 'PVTI_1',
+        actionId: 'must-not-persist-either',
       });
-      expect(write.mock.calls[1][1]).not.toHaveProperty('commentBody');
+      expect(withoutAttachment.statusCode).toBe(withAttachment.statusCode);
+      expect(withoutAttachment.body).toEqual(withAttachment.body);
     } finally {
       renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
@@ -1317,6 +1312,158 @@ describe('console attachment outbox', () => {
         executeWrite: executeWrite(),
       });
       expect(upload).toHaveBeenCalledTimes(1);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('keeps a completed attachment for drafts until seven days after upload', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-retention-'),
+    );
+    try {
+      let now = 1_700_000_000_000;
+      const upload = uploadMock().mockResolvedValue([
+        {
+          fileName: 'a.txt',
+          status: 'uploaded',
+          markdown: '[a.txt](https://github.com/user-attachments/a)',
+        },
+      ]);
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+        inlineUploadWaitMs: 0,
+      });
+      const issueRepository = mock<IssueRepository>();
+      issueRepository.createCommentByUrl.mockResolvedValue({
+        id: 1,
+        author: 'alice',
+        body: 'draft [a.txt](https://github.com/user-attachments/a)',
+        createdAt: new Date(0),
+      });
+      const context = makeContext(outbox, upload, issueRepository);
+      const stored = await outbox.storeUpload(
+        {
+          issueOrPullRequestUrl: issueUrl,
+          fileName: 'a.txt',
+          content: new Uint8Array([1]),
+        },
+        upload,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const [recordFile] = await fs.readdir(join(directory, 'attachments'));
+      if (recordFile === undefined)
+        throw new Error('attachment record missing');
+      const attachmentId = recordFile.replace(/\.json$/, '');
+      await outbox.deferWrite(
+        '/api/comment',
+        { url: issueUrl, pjcode: 'acme', body: `draft ${stored.markdown}` },
+        [attachmentId],
+      );
+      const executeWrite = jest
+        .fn<ReturnType<ExecuteWrite>, Parameters<ExecuteWrite>>()
+        .mockResolvedValue({ statusCode: 200, body: { ok: true } });
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite,
+      });
+      expect(executeWrite).toHaveBeenCalledWith(
+        '/api/comment',
+        expect.objectContaining({
+          body: 'draft [a.txt](https://github.com/user-attachments/a)',
+        }),
+      );
+      expect(await fs.readdir(join(directory, 'attachments'))).toContain(
+        recordFile,
+      );
+
+      await handleComment(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        body: `draft ${stored.markdown}`,
+      });
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        issueUrl,
+        'draft [a.txt](https://github.com/user-attachments/a)',
+      );
+
+      now += 7 * 24 * 60 * 60 * 1000 + 1;
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: executeWrite,
+      });
+      expect(await fs.readdir(join(directory, 'attachments'))).not.toContain(
+        recordFile,
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('keeps a permanent failure record until seven days after applying its failure text', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-failure-retention-'),
+    );
+    try {
+      let now = 1_700_000_000_000;
+      const upload = uploadMock().mockResolvedValue([
+        {
+          fileName: 'a.txt',
+          status: 'failed',
+          error: 'invalid file',
+          permanent: true,
+        },
+      ]);
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+        inlineUploadWaitMs: 0,
+      });
+      const issueRepository = mock<IssueRepository>();
+      issueRepository.createCommentByUrl.mockResolvedValue({
+        id: 1,
+        author: 'alice',
+        body: 'draft (attachment upload failed: a.txt)',
+        createdAt: new Date(0),
+      });
+      const context = makeContext(outbox, upload, issueRepository);
+      const stored = await outbox.storeUpload(
+        {
+          issueOrPullRequestUrl: issueUrl,
+          fileName: 'a.txt',
+          content: new Uint8Array([1]),
+        },
+        upload,
+      );
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const [recordFile] = await fs.readdir(join(directory, 'attachments'));
+      if (recordFile === undefined)
+        throw new Error('attachment record missing');
+      await handleComment(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        body: `draft ${stored.markdown}`,
+      });
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
+        issueUrl,
+        'draft (attachment upload failed: a.txt)',
+      );
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: executeWrite(),
+      });
+      expect(await fs.readdir(join(directory, 'attachments'))).toContain(
+        recordFile,
+      );
+      now += 7 * 24 * 60 * 60 * 1000 + 1;
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: executeWrite(),
+      });
+      expect(await fs.readdir(join(directory, 'attachments'))).not.toContain(
+        recordFile,
+      );
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
