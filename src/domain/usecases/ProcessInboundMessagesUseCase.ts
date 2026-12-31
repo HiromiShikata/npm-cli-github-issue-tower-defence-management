@@ -559,7 +559,6 @@ export class ProcessInboundMessagesUseCase {
     const markerKey = `inbound-body-commented:${inboundMessageKeyOf(message)}:${issueUrl}`;
     if (!(await this.isRetryMarkerProcessed(markerKey))) {
       const alreadyRecorded =
-        message.channel === 'gmail' &&
         this.dependencies.taskRepository.inboundMessageRecordedOn !==
           undefined &&
         (await this.dependencies.taskRepository.inboundMessageRecordedOn(
