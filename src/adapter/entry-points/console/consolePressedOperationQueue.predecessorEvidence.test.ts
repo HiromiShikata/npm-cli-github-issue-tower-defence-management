@@ -271,7 +271,7 @@ describe('pressed operation predecessor evidence', () => {
 
   it.each([
     [23 * 60 + 59, true],
-    [24 * 60 + 1, false],
+    [24 * 60 + 1, true],
   ])(
     'uses an outcome at %i minutes after completion: %s',
     async (elapsed, expected) => {

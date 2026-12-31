@@ -39,10 +39,13 @@ describe('pressed operation outcome records', () => {
 
   afterEach(() => rmSync(directory, { recursive: true, force: true }));
 
-  it('expires outcomes after 24 hours while retaining younger outcomes', async () => {
+  it('expires outcomes after 30 days while retaining younger outcomes', async () => {
     const cases = [
-      { elapsed: 23 * 60 * 60 * 1000 + 59 * 60 * 1000, present: true },
-      { elapsed: 24 * 60 * 60 * 1000 + 1, present: false },
+      {
+        elapsed: 29 * 24 * 60 * 60 * 1000 + 23 * 60 * 60 * 1000 + 59 * 60 * 1000,
+        present: true,
+      },
+      { elapsed: 30 * 24 * 60 * 60 * 1000 + 1, present: false },
     ];
     const start = now.getTime();
     const queue = createQueue();
