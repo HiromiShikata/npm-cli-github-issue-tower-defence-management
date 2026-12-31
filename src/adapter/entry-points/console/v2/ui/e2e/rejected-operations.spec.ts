@@ -251,3 +251,22 @@ test('manages rejected operations through the dialog online and offline', async 
     page.getByRole('button', { name: /Rejected operations/ }),
   ).toHaveCount(0);
 });
+
+test('resends from the dialog on an item detail page', async ({ page }) => {
+  await seedLocalDatabase(page);
+  await page.goto(`/v2/projects/${projectCode}/items/fictional-issue`);
+  await page.getByRole('button', { name: /Rejected operations.*4/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('heading', { name: 'Rejected operations (4)' }),
+  ).toBeVisible();
+  await dialog
+    .getByRole('button', { name: 'Resend', exact: true })
+    .first()
+    .click();
+  await expect(
+    dialog.getByRole('heading', { name: 'Rejected operations (3)' }),
+  ).toBeVisible();
+  await expect(dialog.getByRole('alert')).toHaveCount(0);
+  await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
+});

@@ -3,17 +3,26 @@ import type { LocalStoreRepositories } from '../../usecase/adapter-interface/loc
 import { pendingOperationDelete } from '../../usecase/pendingOperationDelete';
 import { pendingOperationUpdate } from '../../usecase/pendingOperationUpdate';
 import {
+  rejectedOperationChangeResultOf,
+  rejectedOperationListReadResultOf,
+} from '../../usecase/rejectedOperationChangeResult';
+import {
   type RejectedOperationListEntry,
   rejectedOperationListRead,
 } from '../../usecase/rejectedOperationListRead';
 import { dexieOpenLocalStore } from './dexieLocalStore';
 
+const CHANGE_FAILED_MESSAGE = 'Could not change the operation.';
+const READ_FAILED_MESSAGE = 'Could not read the rejected operations.';
+
 export const useRejectedOperationList = (
   pjcode: string,
   screenUrl: string,
+  itemDetailProjectItemId: string | undefined,
   open: boolean,
 ) => {
   const [entries, setEntries] = useState<RejectedOperationListEntry[]>([]);
+  const [failure, setFailure] = useState<string | null>(null);
   const [repositories, setRepositories] =
     useState<LocalStoreRepositories | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
@@ -32,7 +41,11 @@ export const useRejectedOperationList = (
         store = openedStore;
         setRepositories(openedStore.repositories);
       })
-      .catch((error: unknown) => console.error(error));
+      .catch((error: unknown) => {
+        if (!active) return;
+        console.error(error);
+        setFailure(READ_FAILED_MESSAGE);
+      });
     return () => {
       active = false;
       setRepositories(null);
@@ -44,38 +57,60 @@ export const useRejectedOperationList = (
     void reloadToken;
     if (repositories === null) return;
     let active = true;
-    void rejectedOperationListRead({ localStore: repositories })(pjcode).then(
-      (loaded) => {
-        if (active) setEntries(loaded);
-      },
-      (error: unknown) => console.error(error),
-    );
+    void rejectedOperationListReadResultOf(() =>
+      rejectedOperationListRead({ localStore: repositories })(pjcode),
+    ).then((result) => {
+      if (!active) return;
+      if (result.kind === 'loaded') {
+        setEntries(result.entries);
+        return;
+      }
+      console.error(result.reason);
+      setFailure(READ_FAILED_MESSAGE);
+    });
     return () => {
       active = false;
     };
   }, [repositories, pjcode, reloadToken]);
 
-  const resend = useCallback(
-    async (operationId: string) => {
+  const change = useCallback(
+    async (
+      run: (localStore: LocalStoreRepositories) => Promise<{ kind: string }>,
+    ) => {
       if (repositories === null) return;
-      await pendingOperationUpdate({
-        localStore: repositories,
-        clock: { now: () => new Date() },
-      })({ pjcode, operationId, screenUrl });
+      const result = await rejectedOperationChangeResultOf(() =>
+        run(repositories),
+      );
+      if (result.kind === 'failed') {
+        console.error(result.reason);
+        setFailure(CHANGE_FAILED_MESSAGE);
+      } else {
+        setFailure(null);
+      }
       reload();
     },
-    [pjcode, reload, repositories, screenUrl],
+    [reload, repositories],
+  );
+
+  const resend = useCallback(
+    (operationId: string) =>
+      change((localStore) =>
+        pendingOperationUpdate({
+          localStore,
+          clock: { now: () => new Date() },
+        })({ pjcode, operationId, screenUrl, itemDetailProjectItemId }),
+      ),
+    [change, itemDetailProjectItemId, pjcode, screenUrl],
   );
   const discard = useCallback(
-    async (operationId: string) => {
-      if (repositories === null) return;
-      await pendingOperationDelete({
-        localStore: repositories,
-        clock: { now: () => new Date() },
-      })({ pjcode, operationId, screenUrl });
-      reload();
-    },
-    [pjcode, reload, repositories, screenUrl],
+    (operationId: string) =>
+      change((localStore) =>
+        pendingOperationDelete({
+          localStore,
+          clock: { now: () => new Date() },
+        })({ pjcode, operationId, screenUrl, itemDetailProjectItemId }),
+      ),
+    [change, itemDetailProjectItemId, pjcode, screenUrl],
   );
-  return { entries, resend, discard };
+  return { entries, failure, resend, discard };
 };

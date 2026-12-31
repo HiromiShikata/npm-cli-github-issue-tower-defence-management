@@ -11,6 +11,7 @@ export const Default: Story = {
   args: {
     open: true,
     now: new Date('2026-12-24T01:02:00Z'),
+    failure: null,
     entries: [
       {
         operationId: 'operation-1204',
@@ -30,5 +31,12 @@ export const Default: Story = {
     onOpenChange: () => undefined,
     onResend: () => undefined,
     onDiscard: () => undefined,
+  },
+};
+
+export const ChangeFailed: Story = {
+  args: {
+    ...Default.args,
+    failure: 'Could not change the operation.',
   },
 };

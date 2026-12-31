@@ -17,6 +17,7 @@ export const AppShell = () => {
   const params = useParams({ strict: false }) as {
     pjcode?: string;
     tabSegment?: string;
+    projectItemId?: string;
   };
   const pjcode = params.pjcode ?? '';
   const screenUrl = useLocation({ select: (location) => location.pathname });
@@ -31,6 +32,7 @@ export const AppShell = () => {
   const rejectedOperationList = useRejectedOperationList(
     pjcode,
     screenUrl,
+    params.projectItemId,
     rejectedOperationsOpen,
   );
 
@@ -72,6 +74,7 @@ export const AppShell = () => {
       <RejectedOperationListDialog
         open={rejectedOperationsOpen}
         entries={rejectedOperationList.entries}
+        failure={rejectedOperationList.failure}
         now={new Date()}
         onOpenChange={setRejectedOperationsOpen}
         onResend={(operationId) =>

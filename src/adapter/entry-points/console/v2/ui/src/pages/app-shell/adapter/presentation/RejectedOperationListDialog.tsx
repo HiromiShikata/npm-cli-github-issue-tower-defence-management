@@ -12,6 +12,7 @@ import type { RejectedOperationListEntry } from '../../../../usecase/rejectedOpe
 export type RejectedOperationListDialogProps = {
   open: boolean;
   entries: RejectedOperationListEntry[];
+  failure: string | null;
   now: Date;
   onOpenChange: (open: boolean) => void;
   onResend: (operationId: string) => void;
@@ -35,6 +36,7 @@ const relativeFailureTime = (failedAt: Date | null, now: Date) => {
 export const RejectedOperationListDialog = ({
   open,
   entries,
+  failure,
   now,
   onOpenChange,
   onResend,
@@ -50,6 +52,11 @@ export const RejectedOperationListDialog = ({
           </DialogCloseButton>
         </DialogClose>
       </DialogHeader>
+      {failure === null ? null : (
+        <p role="alert" className="mt-4 text-sm text-[#f85149]">
+          {failure}
+        </p>
+      )}
       <div className="mt-5 space-y-3">
         {entries.map((entry) => (
           <article
