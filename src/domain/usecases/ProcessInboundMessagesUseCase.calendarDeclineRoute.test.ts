@@ -101,6 +101,7 @@ type RunOptions = {
   recordingSearchError?: Error;
   createTask?: InboundTaskRepository['createTask'];
   reserveNewTask?: () => boolean;
+  withoutWorkNeedGate?: boolean;
 };
 
 const runBatch = async (
@@ -114,6 +115,7 @@ const runBatch = async (
     recordingSearchError,
     createTask = jest.fn(async () => createdTask),
     reserveNewTask = () => true,
+    withoutWorkNeedGate = false,
   }: RunOptions = {},
 ) => {
   const triage = jest.fn<
@@ -167,13 +169,18 @@ const runBatch = async (
       markProcessed,
     } satisfies InboundProcessedStateRepository,
     threadIdOfRfcMessageId: jest.fn(async () => null),
-    workNeedGate: {
-      repository: { judge: gate },
-      config: { model: 'gate-model', skillsDirectoryPath: '/unused-skills' },
-      readDutiesText: () => 'sample: sample',
-      decisionLog: { append: async () => undefined },
-      skippedMessageLog: { append: async () => undefined },
-    },
+    workNeedGate: withoutWorkNeedGate
+      ? undefined
+      : {
+          repository: { judge: gate },
+          config: {
+            model: 'gate-model',
+            skillsDirectoryPath: '/unused-skills',
+          },
+          readDutiesText: () => 'sample: sample',
+          decisionLog: { append: async () => undefined },
+          skippedMessageLog: { append: async () => undefined },
+        },
     skippedMessageLog: { append: async () => undefined },
   });
   const result = await useCase.execute({
@@ -274,6 +281,7 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
     const alone = await runBatch([{ message: normal, judgement }], {
       candidates: [digestTask],
       digest: digestTask,
+      withoutWorkNeedGate: true,
     });
     const besideDecline = await runBatch(
       [
@@ -283,7 +291,11 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
         },
         { message: normal, judgement },
       ],
-      { candidates: [digestTask], digest: digestTask },
+      {
+        candidates: [digestTask],
+        digest: digestTask,
+        withoutWorkNeedGate: true,
+      },
     );
 
     expect(besideDecline.triage).toHaveBeenCalledWith(
@@ -296,6 +308,30 @@ describe('ProcessInboundMessagesUseCase calendar decline routing', () => {
       alone.commentOnTask.mock.calls,
     );
     expect(besideDecline.createTask).toHaveBeenCalledTimes(1);
+  });
+
+  it('opens a new task for a work-needed normal record beside a decline', async () => {
+    const normal = normalMessage();
+    const fakes = await runBatch(
+      [
+        {
+          message: declineMessage(),
+          judgement: { messageId: 'unused', category: 'record' },
+        },
+        {
+          message: normal,
+          judgement: {
+            messageId: normal.messageId,
+            category: 'record',
+            candidateIssueUrl: null,
+          },
+        },
+      ],
+      { candidates: [digestTask], digest: digestTask },
+    );
+
+    expect(fakes.createTask).toHaveBeenCalledTimes(2);
+    expect(fakes.commentOnTask).not.toHaveBeenCalled();
   });
 
   it('delivers a decline when triage throws', async () => {

@@ -292,4 +292,46 @@ describe('inbound records', () => {
       }).map((record) => [record.category, record.issueUrl]),
     ).toEqual([['action', issueUrl]]);
   });
+
+  it('records the original triage category when work-need changed it', () => {
+    const messageValue = message('m10');
+    const issueUrl = 'https://github.com/o/r/issues/10';
+    const record = inboundTriageRecordsOf({
+      outcomes: [
+        {
+          messageKey: inboundMessageKeyOf(messageValue),
+          outcome: 'taskCreated',
+          issueUrl,
+          triageCategoryBeforeWorkNeed: 'ignore',
+        },
+      ],
+      messages: [messageValue],
+      recordedAtIso: '2026-12-31T00:00:00Z',
+    })[0];
+
+    expect(record).toEqual({
+      recordedAtIso: '2026-12-31T00:00:00Z',
+      category: 'action',
+      issueUrl,
+      issueCreatedByTriage: true,
+      message: messageValue,
+      triageCategoryBeforeWorkNeed: 'ignore',
+    });
+
+    const recordWithoutOriginalCategory = inboundTriageRecordsOf({
+      outcomes: [
+        {
+          messageKey: inboundMessageKeyOf(messageValue),
+          outcome: 'taskCreated',
+          issueUrl,
+        },
+      ],
+      messages: [messageValue],
+      recordedAtIso: '2026-12-31T00:00:00Z',
+    })[0];
+
+    expect(Object.keys(recordWithoutOriginalCategory)).not.toContain(
+      'triageCategoryBeforeWorkNeed',
+    );
+  });
 });
