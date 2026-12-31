@@ -60,7 +60,11 @@ export const useItemTabScreen = ({
           }),
         })({ pjcode, screenUrl, tabName, agentFilter: null }).then((result) => {
           if (!active) return;
-          if (result.kind === 'read') setScreen(result.screen);
+          if (result.kind === 'read') {
+            setScreen(result.screen);
+          } else {
+            setError(`Project ${result.pjcode} is not cached`);
+          }
         });
       })
       .catch((caught: unknown) => {
