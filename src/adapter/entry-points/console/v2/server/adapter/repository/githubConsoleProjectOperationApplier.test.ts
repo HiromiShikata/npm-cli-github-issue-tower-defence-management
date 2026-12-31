@@ -6,7 +6,10 @@ import type { ProjectRepository } from '../../../../../../../domain/usecases/ada
 import type { Issue } from '../../../../../../../domain/entities/Issue';
 import { consoleOperationDispatcher } from '../../usecase/consoleOperationDispatcher';
 import type { ConsoleOperationKindApplier } from '../../usecase/adapter-interface/consoleOperationApplier';
-import { runConsoleV2StoryWriteExclusively } from './consoleV2StoryWriteQueue';
+import {
+  createConsoleV2StoryWriteTurn,
+  runConsoleV2StoryWriteExclusively,
+} from './consoleV2StoryWriteQueue';
 import {
   createGithubConsoleProjectOperationApplier,
   type ConsoleProjectOperationApplierDependencies,
@@ -1363,6 +1366,88 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
         runConsoleV2StoryWriteExclusively(async () => 'next write'),
       ).resolves.toBe('next write');
       expect(hangingRepository.updateStoryList).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not start a story write when V1 remains in flight through the wait limit', async () => {
+    jest.useFakeTimers();
+    try {
+      const dependencies = makeDependencies();
+      const turn = createConsoleV2StoryWriteTurn({
+        v1AnswerLimitMilliseconds: 60_000,
+        v2WaitLimitMilliseconds: 15_000,
+        logError: jest.fn(),
+      });
+      dependencies.runStoryWriteExclusively = turn.runV2StoryWrite;
+      turn.runV1StoryRequest(() => undefined);
+      const applier = createGithubConsoleProjectOperationApplier(dependencies);
+
+      const outcome = applier.apply(
+        'acme',
+        operation('StoryDescription', {
+          kind: 'StoryDescription',
+          storyOptionId: 'story-a',
+          description: 'blocked by V1',
+        }),
+      );
+
+      await jest.advanceTimersByTimeAsync(15_000);
+      await expect(outcome).resolves.toEqual({
+        kind: 'retryable',
+        reason: 'githubRequestFailed',
+      });
+      expect(
+        dependencies.resolveProjectRepository('project-url').updateStoryList,
+      ).not.toHaveBeenCalled();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('does not start the next story write until a timed-out mutation has been re-read', async () => {
+    jest.useFakeTimers();
+    try {
+      const dependencies = makeDependencies();
+      const repository = dependencies.resolveProjectRepository('project-url');
+      repository.updateStoryList.mockImplementationOnce(
+        () => new Promise<never>(() => undefined),
+      );
+      repository.updateStoryList.mockImplementationOnce(async () => {
+        expect(repository.getProject).toHaveBeenCalledTimes(3);
+        return stories;
+      });
+      repository.getProject.mockImplementation(async () => ({
+        ...projectWithStories(stories),
+      }));
+      const applier = createGithubConsoleProjectOperationApplier(dependencies);
+      const first = applier.apply(
+        'acme',
+        operation('StoryDescription', {
+          kind: 'StoryDescription',
+          storyOptionId: 'story-a',
+          description: 'first',
+        }),
+      );
+      const second = applier.apply(
+        'acme',
+        operation('StoryDescription', {
+          kind: 'StoryDescription',
+          storyOptionId: 'story-a',
+          description: 'second',
+        }),
+      );
+
+      await jest.advanceTimersByTimeAsync(15_000);
+      expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
+
+      await expect(first).resolves.toEqual({
+        kind: 'retryable',
+        reason: 'githubRequestFailed',
+      });
+      await expect(second).resolves.toEqual({ kind: 'applied' });
+      expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
     }
