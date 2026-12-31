@@ -59,16 +59,18 @@ const expectHeaderStyles = async (page: Page) => {
       bottomPadding: bottomStyle.padding,
       statusPadding: statusStyle.padding,
       statusFontSize: statusStyle.fontSize,
+      rootFontSize: getComputedStyle(document.documentElement).fontSize,
       statusColor: statusStyle.color,
     };
   });
-  expect(styles).toEqual({
+  const { rootFontSize, ...headerStyles } = styles;
+  expect(headerStyles).toEqual({
     topGap: '12px',
     topPadding: '4px 8px',
     bottomGap: '0px',
     bottomPadding: '0px 8px',
     statusPadding: '0px 4px',
-    statusFontSize: '11px',
+    statusFontSize: `${Number.parseFloat(rootFontSize) * 0.6875}px`,
     statusColor: 'rgb(139, 148, 158)',
   });
 };
