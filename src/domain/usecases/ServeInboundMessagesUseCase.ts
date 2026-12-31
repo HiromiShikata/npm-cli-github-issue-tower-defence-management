@@ -70,6 +70,7 @@ import {
 import { isRecord } from './isRecord';
 import { resolveGmailCalendarDecline } from '../services/inboundMessage/inboundCalendarDeclineGmail';
 const ONE_HOUR_IN_MILLISECONDS = 60 * 60 * 1000;
+class GmailCalendarDeclineAttachmentFetchError extends Error {}
 type InboundStageTimingState = {
   pullStartedAtIso: string | null;
   pullEndedAtIso: string | null;
@@ -153,17 +154,52 @@ export class ServeInboundMessagesUseCase {
   }
   private async gmailInboundMessageOf(
     raw: GmailMessageResource,
-  ): Promise<InboundMessage> {
-    const decline = await resolveGmailCalendarDecline({
-      gmailMessage: raw,
-      observedAtIso: this.d.clock.nowIso(),
-      config: this.d.config.calendarDecline,
-      fetchAttachment: async (messageId, attachmentId) => {
-        if (this.d.gmailApi.getAttachment === undefined)
-          throw new Error('Gmail attachment fetch unavailable');
-        return this.d.gmailApi.getAttachment(messageId, attachmentId);
-      },
-    });
+    messageId: string,
+  ): Promise<InboundMessage | null> {
+    const subject = raw.payload?.headers?.find(
+      (header) => header.name.toLowerCase() === 'subject',
+    )?.value;
+    if (subject === undefined || !/^Declined:/i.test(subject))
+      return gmailMessageToInboundMessageWithThreadHeaders(raw);
+    let decline: InboundMessage | null;
+    try {
+      decline = await resolveGmailCalendarDecline({
+        gmailMessage: raw,
+        observedAtIso: this.d.clock.nowIso(),
+        config: this.d.config.calendarDecline,
+        fetchAttachment: async (attachmentMessageId, attachmentId) => {
+          try {
+            if (this.d.gmailApi.getAttachment === undefined)
+              throw new Error('Gmail attachment fetch unavailable');
+            return await this.d.gmailApi.getAttachment(
+              attachmentMessageId,
+              attachmentId,
+            );
+          } catch (error: unknown) {
+            const reason =
+              error instanceof Error ? error.message : String(error);
+            throw new GmailCalendarDeclineAttachmentFetchError(reason);
+          }
+        },
+      });
+    } catch (error: unknown) {
+      if (!(error instanceof GmailCalendarDeclineAttachmentFetchError))
+        throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      this.d.logWriter.write(
+        `Gmail calendar decline attachment fetch failed for ${messageId}: ${redactInboundReason(reason)}`,
+      );
+      if (!this.d.dryRun)
+        this.namedState.update((current) => ({
+          gmailPendingRetries: [
+            ...(current.gmailPendingRetries ?? []).filter(
+              (retry) => retry.messageId !== messageId,
+            ),
+            { messageId, firstFailedAtIso: this.d.clock.nowIso() },
+          ],
+        }));
+      return null;
+    }
     return decline ?? gmailMessageToInboundMessageWithThreadHeaders(raw);
   }
   private processInbound(
@@ -303,25 +339,8 @@ export class ServeInboundMessagesUseCase {
             ],
           }));
       } else {
-        let message: InboundMessage;
-        try {
-          message = await this.gmailInboundMessageOf(raw);
-        } catch (error: unknown) {
-          const reason = error instanceof Error ? error.message : String(error);
-          this.d.logWriter.write(
-            `Gmail message preparation failed for ${id}: ${redactInboundReason(reason)}`,
-          );
-          if (!this.d.dryRun)
-            this.namedState.update((current) => ({
-              gmailPendingRetries: [
-                ...(current.gmailPendingRetries ?? []).filter(
-                  (retry) => retry.messageId !== id,
-                ),
-                { messageId: id, firstFailedAtIso: this.d.clock.nowIso() },
-              ],
-            }));
-          continue;
-        }
+        const message = await this.gmailInboundMessageOf(raw, id);
+        if (message === null) continue;
         const isOtherMessage = otherMessageIds.has(id);
         const isWithinOtherMessageThreshold =
           !isOtherMessage ||
@@ -769,7 +788,13 @@ export class ServeInboundMessagesUseCase {
                   (currentRetry) => currentRetry.messageId !== retry.messageId,
                 ),
               }));
-          } else pendingMessages.push(await this.gmailInboundMessageOf(raw));
+          } else {
+            const message = await this.gmailInboundMessageOf(
+              raw,
+              retry.messageId,
+            );
+            if (message !== null) pendingMessages.push(message);
+          }
         }
         if (pendingMessages.length > 0) {
           const deliveryUnitIndex = units
@@ -1795,8 +1820,10 @@ export class ServeInboundMessagesUseCase {
         hold.messageId,
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
-      if (raw !== null) messages.push(await this.gmailInboundMessageOf(raw));
-      else if (!this.d.dryRun)
+      if (raw !== null) {
+        const message = await this.gmailInboundMessageOf(raw, hold.messageId);
+        if (message !== null) messages.push(message);
+      } else if (!this.d.dryRun)
         this.namedState.update((current) => ({
           consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
             (currentHold) => currentHold.messageId !== hold.messageId,
