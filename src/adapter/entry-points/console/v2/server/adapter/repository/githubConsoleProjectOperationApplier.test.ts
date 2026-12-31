@@ -1375,13 +1375,24 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     jest.useFakeTimers();
     try {
       const dependencies = makeDependencies();
+      const repository = dependencies.resolveProjectRepository('project-url');
       const turn = createConsoleV2StoryWriteTurn({
         v1AnswerLimitMilliseconds: 60_000,
         v2WaitLimitMilliseconds: 15_000,
         logError: jest.fn(),
       });
-      dependencies.runStoryWriteExclusively = turn.runV2StoryWrite;
-      turn.runV1StoryRequest(() => undefined);
+      let v1RequestStarted = false;
+      let releaseV1Request: jest.Mock<void, []> = jest.fn<void, []>();
+      turn.runV1StoryRequest((release) => {
+        v1RequestStarted = true;
+        releaseV1Request = jest.fn(release);
+      });
+      const storyWriteTaskStarted = jest.fn();
+      dependencies.runStoryWriteExclusively = (task) =>
+        turn.runV2StoryWrite(async () => {
+          storyWriteTaskStarted();
+          return task();
+        });
       const applier = createGithubConsoleProjectOperationApplier(dependencies);
 
       const outcome = applier.apply(
@@ -1393,14 +1404,19 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
         }),
       );
 
-      await jest.advanceTimersByTimeAsync(15_000);
+      await jest.advanceTimersByTimeAsync(14_999);
+      expect(v1RequestStarted).toBe(true);
+      expect(storyWriteTaskStarted).not.toHaveBeenCalled();
+      expect(repository.updateStoryList).not.toHaveBeenCalled();
+
+      await jest.advanceTimersByTimeAsync(1);
       await expect(outcome).resolves.toEqual({
         kind: 'retryable',
         reason: 'githubRequestFailed',
       });
-      expect(
-        dependencies.resolveProjectRepository('project-url').updateStoryList,
-      ).not.toHaveBeenCalled();
+      expect(storyWriteTaskStarted).not.toHaveBeenCalled();
+      expect(repository.updateStoryList).not.toHaveBeenCalled();
+      expect(releaseV1Request).not.toHaveBeenCalled();
     } finally {
       jest.useRealTimers();
     }
