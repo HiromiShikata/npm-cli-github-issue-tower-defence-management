@@ -8,6 +8,8 @@ import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import { createHash, randomUUID, timingSafeEqual } from 'crypto';
 import * as fs from 'fs';
 import * as http from 'http';
+import * as http2 from 'http2';
+import * as net from 'net';
 import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
@@ -1438,7 +1440,8 @@ const sendReadApiJsonResponse = async (
 };
 
 const sendRequestBodyTooLarge = (response: http.ServerResponse): void => {
-  response.setHeader('Connection', 'close');
+  if (response.req?.httpVersionMajor !== 2)
+    response.setHeader('Connection', 'close');
   sendJson(response, 413, { error: 'request body is too large' });
 };
 
@@ -2717,12 +2720,26 @@ const handleTokenedRequest = async (
         sendNotFound(response);
         return;
       }
-      await handleLiveSessionCreate(
+      const responseClosed = new Promise<void>((resolve) =>
+        response.once('close', resolve),
+      );
+      const pending = handleLiveSessionCreate(
         options,
         options.liveSessionRepository,
         request,
         response,
       );
+      const drainState = drainStates.get(options);
+      if (drainState !== undefined) {
+        const done = Promise.all([
+          pending.catch(() => undefined),
+          responseClosed,
+        ]).then(() => undefined);
+        const entry = { done };
+        drainState.operations.add(entry);
+        void done.then(() => drainState.operations.delete(entry));
+      }
+      await pending;
       return;
     }
     if (method === 'GET') {
@@ -3711,7 +3728,7 @@ export type StartWebServerOptions = WebServerOptions & {
 
 type WebServerResources = {
   flushProjectCacheFolds: () => Promise<void>;
-  httpsServer: https.Server | null;
+  httpsServer: http2.Http2SecureServer | null;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
@@ -3722,8 +3739,55 @@ type WebServerResources = {
 };
 const webServerResources = new WeakMap<http.Server, WebServerResources>();
 
+const secureServerSockets = new WeakMap<
+  http2.Http2SecureServer,
+  Set<net.Socket>
+>();
+
+const isConsoleCompatibleRequest = (
+  request: http2.Http2ServerRequest,
+): request is http2.Http2ServerRequest & http.IncomingMessage =>
+  typeof request.on === 'function' &&
+  typeof request.headers === 'object' &&
+  typeof request.socket === 'object';
+
+const isConsoleCompatibleResponse = (
+  response: http2.Http2ServerResponse,
+): response is http2.Http2ServerResponse & http.ServerResponse =>
+  typeof response.setHeader === 'function' &&
+  typeof response.writeHead === 'function' &&
+  typeof response.end === 'function';
+
+const createSecureConsoleServer = (
+  credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
+  options: WebServerOptions,
+): http2.Http2SecureServer => {
+  const server = http2.createSecureServer({
+    ...credentialsWithHttpsTlsOptions(credentials),
+    allowHTTP1: true,
+  });
+  const handler = createRequestHandler(options, true);
+  server.on('request', (request, response) => {
+    if (
+      isConsoleCompatibleRequest(request) &&
+      isConsoleCompatibleResponse(response)
+    ) {
+      handler(request, response);
+    } else {
+      response.destroy();
+    }
+  });
+  const sockets = new Set<net.Socket>();
+  secureServerSockets.set(server, sockets);
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.once('close', () => sockets.delete(socket));
+  });
+  return server;
+};
+
 const listenHttpsServer = (
-  server: https.Server,
+  server: http2.Http2SecureServer,
   port: number,
   host?: string,
 ): Promise<void> =>
@@ -3761,9 +3825,9 @@ const handBackAcmeDataDirectory = async (
 
 const certificateAcquisition = async (
   options: StartWebServerOptions,
-  httpsServer: https.Server | null,
+  httpsServer: http2.Http2SecureServer | null,
   listenHost?: string,
-): Promise<https.Server | null> => {
+): Promise<http2.Http2SecureServer | null> => {
   const acmeIpAddress = options.acmeIpAddress;
   if (
     !shouldScheduleCertificateRenewal(options) ||
@@ -3808,10 +3872,7 @@ const certificateAcquisition = async (
           key: fs.readFileSync(paths.keyPath),
           cert: fs.readFileSync(paths.certificatePath),
         };
-        const createdServer = https.createServer(
-          credentialsWithHttpsTlsOptions(credentials),
-          createRequestHandler(options, true),
-        );
+        const createdServer = createSecureConsoleServer(credentials, options);
         if (options.httpsPort === undefined) return httpsServer;
         await listenHttpsServer(createdServer, options.httpsPort, listenHost);
         return createdServer;
@@ -3826,10 +3887,7 @@ const certificateAcquisition = async (
       httpsServer.setSecureContext(credentialsWithHttpsTlsOptions(credentials));
       return httpsServer;
     }
-    const createdServer = https.createServer(
-      credentialsWithHttpsTlsOptions(credentials),
-      createRequestHandler(options, true),
-    );
+    const createdServer = createSecureConsoleServer(credentials, options);
     if (options.httpsPort === undefined) return httpsServer;
     await listenHttpsServer(createdServer, options.httpsPort, listenHost);
     return createdServer;
@@ -4099,7 +4157,7 @@ export const startWebServer = async (
     startConsoleStatusLabelSyncForWebServer(options);
   const stopConsoleListItemUpdateSync =
     startConsoleListItemUpdateSyncForWebServer(options);
-  let httpsServer: https.Server | null = null;
+  let httpsServer: http2.Http2SecureServer | null = null;
   if (shouldScheduleCertificateRenewal(options)) {
     httpsServer = await certificateAcquisition(
       options,
@@ -4176,20 +4234,29 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   resources?.stopConsoleStatusLabelSync?.();
   resources?.stopConsoleListItemUpdateSync?.();
   resources?.stopConsoleStatusWatch?.();
-  const closeServer = (target: http.Server | https.Server): Promise<void> =>
+  const closeServer = (
+    target: http.Server | http2.Http2SecureServer,
+    closeConnections: () => void,
+  ): Promise<void> =>
     new Promise((resolve, reject) => {
       target.close((error) =>
         error && (!('code' in error) || error.code !== 'ERR_SERVER_NOT_RUNNING')
           ? reject(error)
           : resolve(),
       );
-      target.closeAllConnections();
+      closeConnections();
     });
+  const secureServer = resources?.httpsServer;
   await Promise.all([
-    closeServer(server),
-    ...(resources?.httpsServer === null || resources?.httpsServer === undefined
+    closeServer(server, () => server.closeAllConnections()),
+    ...(secureServer == null
       ? []
-      : [closeServer(resources.httpsServer)]),
+      : [
+          closeServer(secureServer, () => {
+            for (const socket of secureServerSockets.get(secureServer) ?? [])
+              socket.destroy();
+          }),
+        ]),
   ]);
   const flushed = await Promise.allSettled([
     Promise.resolve().then(() => resources?.consoleSyncService.flush()),
