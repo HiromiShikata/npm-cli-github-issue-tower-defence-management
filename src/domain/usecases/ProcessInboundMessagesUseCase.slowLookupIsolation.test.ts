@@ -131,7 +131,10 @@ const harnessWithDelays = (
                 };
               },
             },
-            config: { model: 'gate-model', skillsDirectoryPath: '/unused-skills' },
+            config: {
+              model: 'gate-model',
+              skillsDirectoryPath: '/unused-skills',
+            },
             readDutiesText: () => 'none: no work',
             decisionLog: { append: async () => undefined },
             skippedMessageLog: { append: async () => undefined },
@@ -263,7 +266,8 @@ describe('ProcessInboundMessagesUseCase slow candidate lookup', () => {
 
   it('reports each message only in a batch that has its outcome', async () => {
     const harness = harnessWithDelays(() => -1);
-    const reportedBatches: { messageIds: string[]; outcomeKeys: string[] }[] = [];
+    const reportedBatches: { messageIds: string[]; outcomeKeys: string[] }[] =
+      [];
     const execution = harness.useCase.execute({
       project,
       triageModel: 'model',
