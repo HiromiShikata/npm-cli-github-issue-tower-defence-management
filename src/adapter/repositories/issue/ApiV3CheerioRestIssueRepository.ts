@@ -3729,7 +3729,7 @@ export class ApiV3CheerioRestIssueRepository
       Authorization: `Bearer ${this.ghToken}`,
       Accept: 'application/vnd.github+json',
     };
-    if (diskCache?.etag) {
+    if (diskCache?.etag && diskCache.contexts.length > 0) {
       page1Headers['If-None-Match'] = diskCache.etag;
     }
 

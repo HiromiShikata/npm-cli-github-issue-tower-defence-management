@@ -13135,6 +13135,38 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(result?.isPassedAllCiJob).toBe(false);
     });
 
+    it('re-reads check runs without a conditional header when the disk-cached list is empty, so a failing status on the same commit is not missed', async () => {
+      const fetchSpy = mockFetchRoutes({
+        slimPullRequest: () => buildSlimPullRequestResponse(),
+        checkRuns: () => ({ total_count: 0, check_runs: [] }),
+        combinedStatus: () => ({
+          state: 'failure',
+          statuses: [{ context: 'ci', state: 'failure' }],
+        }),
+      });
+
+      const { repository, localStorageCacheRepository } =
+        createApiV3CheerioRestIssueRepository();
+      localStorageCacheRepository.getSingle.mockResolvedValue({
+        etag: '"empty-list-etag"',
+        combinedStatusEtag: null,
+        contexts: [],
+        fetchedAt: '2026-09-05T06:00:00.000Z',
+      });
+
+      const result = await repository.getOpenPullRequest(
+        'https://github.com/HiromiShikata/test-repository/pull/31',
+      );
+
+      const checkRunsCall = fetchSpy.mock.calls.find(([input]) =>
+        requestUrlOf(input).includes('/check-runs'),
+      );
+      expect(
+        new Headers(checkRunsCall?.[1]?.headers).get('If-None-Match'),
+      ).toBeNull();
+      expect(result?.isPassedAllCiJob).toBe(false);
+    });
+
     it('makes only one check-runs HTTP call for two getOpenPullRequest calls with the same commit SHA', async () => {
       const fetchSpy = mockFetchRoutes({
         slimPullRequest: () => buildSlimPullRequestResponse(),
