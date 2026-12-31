@@ -79,7 +79,12 @@ const isCommentNotFound = (response: ConsoleOperationResponse): boolean =>
   isNotFound(response) &&
   isRecord(response.body) &&
   response.body.error === 'comment not found';
-const deferredCommentBodies = new Map<string, string>();
+const isReviewNotFound = (response: ConsoleOperationResponse): boolean =>
+  isNotFound(response) &&
+  isRecord(response.body) &&
+  response.body.error === 'review not found';
+const isRateLimitedUploadResult = (value: unknown): boolean =>
+  isRecord(value) && value.rateLimited === true;
 
 export class ConsoleAttachmentOutbox {
   private readonly directory: string;
@@ -182,7 +187,6 @@ export class ConsoleAttachmentOutbox {
     return this.listEntries(this.writeDirectory(), isDeferredWrite);
   }
   private async removeAttachment(attachment: AttachmentRecord): Promise<void> {
-    await fs.rm(this.attachmentPath(attachment.id), { force: true });
     await fs.rm(attachment.filePath, { force: true });
   }
   public async readAttachment(
@@ -292,7 +296,7 @@ export class ConsoleAttachmentOutbox {
         } else {
           const failed = results[0];
           attachment.results = results;
-          attachment.attempt += 1;
+          if (!isRateLimitedUploadResult(failed)) attachment.attempt += 1;
           attachment.permanent =
             failed?.status === 'failed' && failed.permanent === true;
           if (attachment.permanent) {
@@ -306,12 +310,11 @@ export class ConsoleAttachmentOutbox {
               this.now() + backoffMs(attachment.attempt),
             );
           }
-          if (failed?.status !== 'failed' || failed.rateLimited !== true)
-            console.error(
-              '[console-attachment-outbox] attachment upload failed:',
-              { id, fileName: attachment.fileName },
-              failed,
-            );
+          console.error(
+            '[console-attachment-outbox] attachment upload failed:',
+            { id, fileName: attachment.fileName },
+            failed,
+          );
         }
       } catch (error) {
         attachment.attempt += 1;
@@ -403,23 +406,12 @@ export class ConsoleAttachmentOutbox {
         }
         return;
       }
-      const replacedBody =
-        write.path === '/api/comment' &&
-        write.body.commentBodyUpdateFromOutbox === true
-          ? {
-              ...write.body,
-              ...(deferredCommentBodies.has(write.id)
-                ? {
-                    body: this.replacePlaceholders(
-                      deferredCommentBodies.get(write.id),
-                      byId,
-                    ),
-                  }
-                : {}),
-              attachmentIds: write.attachmentIds,
-            }
-          : this.replacePlaceholders(write.body, byId);
-      if (!isRecord(replacedBody)) return;
+      const replacedValue = this.replacePlaceholders(write.body, byId);
+      if (!isRecord(replacedValue)) return;
+      const replacedBody = {
+        ...replacedValue,
+        attachmentIds: write.attachmentIds,
+      };
       const response = await dependencies.executeWrite(
         write.path,
         replacedBody,
@@ -429,7 +421,6 @@ export class ConsoleAttachmentOutbox {
           id: write.id,
         });
         await fs.rm(this.writePath(write.id), { force: true });
-        deferredCommentBodies.delete(write.id);
         const remaining = (await this.writes()).flatMap(
           (candidate) => candidate.attachmentIds,
         );
@@ -438,17 +429,27 @@ export class ConsoleAttachmentOutbox {
           if (attachment && !attachment.permanent && !remaining.includes(id))
             await this.removeAttachment(attachment);
         }
-      } else if (write.path === '/api/comment' && isCommentNotFound(response)) {
+      } else if (
+        write.path === '/api/comment' &&
+        isCommentNotFound(response) &&
+        typeof write.body.commentId === 'number'
+      ) {
         await this.atomicWrite(this.completedWritePath(write.id), {
           id: write.id,
         });
         await fs.rm(this.writePath(write.id), { force: true });
-        deferredCommentBodies.delete(write.id);
+      } else if (
+        write.path === '/api/review' &&
+        isReviewNotFound(response) &&
+        typeof write.body.reviewId === 'number'
+      ) {
+        await this.atomicWrite(this.completedWritePath(write.id), {
+          id: write.id,
+        });
+        await fs.rm(this.writePath(write.id), { force: true });
       } else {
         write.attempt += 1;
-        write.nextAttemptAt = isNotFound(response)
-          ? this.now() + 60_000
-          : this.now() + backoffMs(write.attempt);
+        write.nextAttemptAt = this.now() + backoffMs(write.attempt);
         if (isRecord(response.body) && response.body.commentPosted === true)
           delete write.body.commentBody;
         await this.atomicWrite(this.writePath(write.id), write);
@@ -615,8 +616,13 @@ export class ConsoleAttachmentOutbox {
       attempt: 0,
       nextAttemptAt: this.now(),
     });
-    if (transientCommentBody !== undefined)
-      deferredCommentBodies.set(id, transientCommentBody);
+    if (transientCommentBody !== undefined) {
+      const write = await this.readEntry(this.writePath(id), isDeferredWrite);
+      if (write !== null) {
+        write.body = { ...write.body, body: transientCommentBody };
+        await this.atomicWrite(this.writePath(id), write);
+      }
+    }
     if (this.retryDependencies !== null)
       void this.processDue(this.retryDependencies).catch((error) =>
         console.error(
@@ -644,9 +650,9 @@ export class ConsoleAttachmentOutbox {
           ? {}
           : { commentKind: input.commentKind }),
         commentBodyUpdateFromOutbox: true,
+        body: input.body,
       },
       input.attachmentIds,
-      input.body,
     );
   }
   public async markdownFor(id: string): Promise<string | null> {

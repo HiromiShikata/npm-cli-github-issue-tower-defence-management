@@ -109,6 +109,11 @@ export type PullRequestReviewInlineLocation = {
   side: PullRequestReviewCommentSide;
 };
 
+export type PostedTextTarget = {
+  kind: 'issue' | 'review' | 'reviewSummary';
+  id: number;
+};
+
 export interface IssueRepository {
   listRecentlyUpdatedIssues: (
     repositoryNameWithOwner: string,
@@ -295,13 +300,22 @@ export interface IssueRepository {
     changedFilePath: string | null,
     commentBody: string,
     inlineCommentLocation?: PullRequestReviewInlineLocation | null,
-  ) => Promise<void>;
+  ) => Promise<PostedTextTarget[]>;
   createPullRequestReviewComment: (
     prUrl: string,
     path: string,
     line: number,
     side: PullRequestReviewCommentSide,
     commentBody: string,
+  ) => Promise<PostedTextTarget | null>;
+  getPullRequestReviewBody: (
+    prUrl: string,
+    reviewId: number,
+  ) => Promise<string | null>;
+  updatePullRequestReviewBody: (
+    prUrl: string,
+    reviewId: number,
+    body: string,
   ) => Promise<void>;
   closePullRequest: (prUrl: string) => Promise<void>;
   closeIssueByUrl: (

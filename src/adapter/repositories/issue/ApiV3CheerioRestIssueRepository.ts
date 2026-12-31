@@ -12,6 +12,7 @@ import {
   PullRequestCommit,
   PullRequestReviewCommentSide,
   PullRequestReviewInlineLocation,
+  PostedTextTarget,
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
@@ -5848,11 +5849,13 @@ export class ApiV3CheerioRestIssueRepository
     changedFilePath: string | null,
     commentBody: string,
     inlineCommentLocation: PullRequestReviewInlineLocation | null = null,
-  ): Promise<void> => {
+  ): Promise<PostedTextTarget[]> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     if (changedFilePath === null) {
-      await this.createCommentByUrl(prUrl, commentBody);
-      return;
+      const comment = await this.createCommentByUrl(prUrl, commentBody);
+      return typeof comment.id === 'number'
+        ? [{ kind: 'issue', id: comment.id }]
+        : [];
     }
     const inlineComment =
       inlineCommentLocation === null
@@ -5890,19 +5893,52 @@ export class ApiV3CheerioRestIssueRepository
         response.status === 422 &&
         probeReason.includes(SELF_AUTHORED_REVIEW_REFUSAL)
       ) {
-        await this.recordRequestedChangesWithoutReview(
+        return this.recordRequestedChangesWithoutReview(
           prUrl,
           changedFilePath,
           commentBody,
           inlineCommentLocation,
         );
-        return;
       }
       await this.throwGitHubError(
         `Failed to request changes on PR ${prUrl}`,
         response,
       );
     }
+    const reviewResponse: unknown = await response.json();
+    if (!isRecord(reviewResponse) || typeof reviewResponse.id !== 'number') {
+      return [];
+    }
+    const reviewId = reviewResponse.id;
+    const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/reviews/${reviewId}/comments?per_page=100`;
+    const commentsResponse = await this.fetchReadWithRateLimitRetry(
+      (token) =>
+        fetch(commentsUrl, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+          },
+        }),
+      { method: 'GET', path: sanitizeRestPath(commentsUrl) },
+    );
+    const targets: PostedTextTarget[] = [
+      { kind: 'reviewSummary', id: reviewId },
+    ];
+    if (commentsResponse.ok) {
+      const comments: unknown = await commentsResponse.json();
+      if (Array.isArray(comments)) {
+        const inlineComment = comments.find(
+          (comment) =>
+            isRecord(comment) &&
+            typeof comment.id === 'number' &&
+            comment.body === commentBody,
+        );
+        if (isRecord(inlineComment) && typeof inlineComment.id === 'number') {
+          targets.push({ kind: 'review', id: inlineComment.id });
+        }
+      }
+    }
+    return targets;
   };
 
   private recordRequestedChangesWithoutReview = async (
@@ -5910,18 +5946,21 @@ export class ApiV3CheerioRestIssueRepository
     changedFilePath: string,
     commentBody: string,
     inlineCommentLocation: PullRequestReviewInlineLocation | null,
-  ): Promise<void> => {
+  ): Promise<PostedTextTarget[]> => {
     if (inlineCommentLocation === null) {
-      await this.createCommentByUrl(prUrl, commentBody);
-      return;
+      const comment = await this.createCommentByUrl(prUrl, commentBody);
+      return typeof comment.id === 'number'
+        ? [{ kind: 'issue', id: comment.id }]
+        : [];
     }
-    await this.createPullRequestReviewComment(
+    const target = await this.createPullRequestReviewComment(
       prUrl,
       changedFilePath,
       inlineCommentLocation.line,
       inlineCommentLocation.side,
       commentBody,
     );
+    return target === null ? [] : [target];
   };
 
   private fetchPullRequestHeadSha = async (
@@ -5979,43 +6018,55 @@ export class ApiV3CheerioRestIssueRepository
       repo,
       issueNumber: prNumber,
     } = this.parseIssueUrl(pullRequestUrl);
-    const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/comments?per_page=100`;
-    const response = await this.fetchReadWithRateLimitRetry(
-      (token) =>
-        fetch(commentsUrl, {
-          method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'application/vnd.github+json',
+    const comments: Array<{
+      id: number;
+      path: string;
+      line: number;
+      side: PullRequestReviewCommentSide;
+      body: string;
+      createdAt: Date;
+    }> = [];
+    for (let page = 1; ; page += 1) {
+      const commentsUrl = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${prNumber}/comments?per_page=100&page=${page}`;
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
+          fetch(commentsUrl, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+            },
+          }),
+        { method: 'GET', path: sanitizeRestPath(commentsUrl) },
+      );
+      if (!response.ok) {
+        await this.throwGitHubError(
+          `Failed to fetch review comments for ${pullRequestUrl}`,
+          response,
+        );
+      }
+      const body: unknown = await response.json();
+      if (!Array.isArray(body)) {
+        throw new Error(
+          `Unexpected review comments response for ${pullRequestUrl}`,
+        );
+      }
+      const pageComments = body.flatMap((entry) => {
+        if (!isPullRequestReviewCommentResponseItem(entry)) return [];
+        return [
+          {
+            id: entry.id,
+            path: entry.path,
+            line: entry.line,
+            side: entry.side,
+            body: entry.body,
+            createdAt: new Date(entry.created_at),
           },
-        }),
-      { method: 'GET', path: sanitizeRestPath(commentsUrl) },
-    );
-    if (!response.ok) {
-      await this.throwGitHubError(
-        `Failed to fetch review comments for ${pullRequestUrl}`,
-        response,
-      );
+        ];
+      });
+      comments.push(...pageComments);
+      if (body.length < 100) return comments;
     }
-    const body: unknown = await response.json();
-    if (!Array.isArray(body)) {
-      throw new Error(
-        `Unexpected review comments response for ${pullRequestUrl}`,
-      );
-    }
-    return body.flatMap((entry) => {
-      if (!isPullRequestReviewCommentResponseItem(entry)) return [];
-      return [
-        {
-          id: entry.id,
-          path: entry.path,
-          line: entry.line,
-          side: entry.side,
-          body: entry.body,
-          createdAt: new Date(entry.created_at),
-        },
-      ];
-    });
   };
 
   createPullRequestReviewComment = async (
@@ -6024,7 +6075,7 @@ export class ApiV3CheerioRestIssueRepository
     line: number,
     side: PullRequestReviewCommentSide,
     commentBody: string,
-  ): Promise<void> => {
+  ): Promise<PostedTextTarget | null> => {
     const { owner, repo, issueNumber: prNumber } = this.parseIssueUrl(prUrl);
     const commitId = await this.fetchPullRequestHeadSha(
       owner,
@@ -6057,6 +6108,65 @@ export class ApiV3CheerioRestIssueRepository
     if (!response.ok) {
       await this.throwGitHubError(
         `Failed to create review comment on PR ${prUrl}`,
+        response,
+      );
+    }
+    const body: unknown = await response.json();
+    return isRecord(body) && typeof body.id === 'number'
+      ? { kind: 'review', id: body.id }
+      : null;
+  };
+
+  getPullRequestReviewBody = async (
+    prUrl: string,
+    reviewId: number,
+  ): Promise<string | null> => {
+    const { owner, repo, issueNumber } = this.parseIssueUrl(prUrl);
+    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${issueNumber}/reviews/${reviewId}`;
+    const response = await this.fetchReadWithRateLimitRetry(
+      (token) =>
+        fetch(url, {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+          },
+        }),
+      { method: 'GET', path: sanitizeRestPath(url) },
+    );
+    if (response.status === 404) return null;
+    if (!response.ok) {
+      await this.throwGitHubError(
+        `Failed to fetch review body for ${prUrl}`,
+        response,
+      );
+    }
+    const body: unknown = await response.json();
+    return isRecord(body) && typeof body.body === 'string' ? body.body : '';
+  };
+
+  updatePullRequestReviewBody = async (
+    prUrl: string,
+    reviewId: number,
+    body: string,
+  ): Promise<void> => {
+    const { owner, repo, issueNumber } = this.parseIssueUrl(prUrl);
+    const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${issueNumber}/reviews/${reviewId}`;
+    const response = await this.fetchWithRateLimitRetryForWrite(
+      () =>
+        fetch(url, {
+          method: 'PUT',
+          headers: {
+            Authorization: `Bearer ${this.ghToken}`,
+            'Content-Type': 'application/json',
+            Accept: 'application/vnd.github+json',
+          },
+          body: JSON.stringify({ body }),
+        }),
+      { method: 'PUT', path: sanitizeRestPath(url) },
+    );
+    if (!response.ok) {
+      await this.throwGitHubError(
+        `Failed to update review body for ${prUrl}`,
         response,
       );
     }
