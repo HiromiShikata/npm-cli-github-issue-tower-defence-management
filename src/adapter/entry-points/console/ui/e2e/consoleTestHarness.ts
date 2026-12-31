@@ -2055,6 +2055,11 @@ export type ConsoleE2eHarness = {
   reorderStoryCalls: ConsoleE2eReorderStoryCall[];
   reorderStoryWritesStarted: number;
   reorderStoryWritesCompleted: number;
+  waitForReorderStoryWriteStart: () => Promise<void>;
+  waitForReorderStoryWritesCompleted: (
+    minimumCompleted?: number,
+  ) => Promise<void>;
+  waitForReorderStoryOrder: (expectedStoryOptionIds: string[]) => Promise<void>;
   releaseHeldReorderStoryWrites: () => void;
   addStoryCalls: ConsoleE2eAddStoryCall[];
   deleteStoryCalls: ConsoleE2eDeleteStoryCall[];
@@ -2351,6 +2356,44 @@ export const startConsoleE2eHarness = async (options?: {
     for (const release of heldReorderStoryWrites) release();
     heldReorderStoryWrites.clear();
   };
+  const reorderStateWaiters = new Set<() => void>();
+  const notifyReorderStateWaiters = (): void => {
+    for (const waiter of [...reorderStateWaiters]) waiter();
+  };
+  const waitForReorderState = (predicate: () => boolean): Promise<void> => {
+    if (predicate()) return Promise.resolve();
+    return new Promise<void>((resolve) => {
+      const check = (): void => {
+        if (!predicate()) return;
+        reorderStateWaiters.delete(check);
+        resolve();
+      };
+      reorderStateWaiters.add(check);
+    });
+  };
+  const waitForReorderStoryWriteStart = (): Promise<void> =>
+    waitForReorderState(() => reorderStoryWritesStarted >= 1);
+  const waitForReorderStoryWritesCompleted = (
+    minimumCompleted = 1,
+  ): Promise<void> =>
+    waitForReorderState(
+      () =>
+        reorderStoryWritesCompleted >= minimumCompleted &&
+        reorderStoryWritesCompleted === reorderStoryWritesStarted,
+    );
+  const waitForReorderStoryOrder = (
+    expectedStoryOptionIds: string[],
+  ): Promise<void> =>
+    waitForReorderState(() => {
+      const lastCall = reorderStoryCalls.at(-1);
+      return (
+        lastCall !== undefined &&
+        lastCall.storyOptionIds.length === expectedStoryOptionIds.length &&
+        lastCall.storyOptionIds.every(
+          (id, index) => id === expectedStoryOptionIds[index],
+        )
+      );
+    });
   let storyListWriteQueue: Promise<void> = Promise.resolve();
   const addStoryCalls: ConsoleE2eAddStoryCall[] = [];
   const deleteStoryCalls: ConsoleE2eDeleteStoryCall[] = [];
@@ -2604,6 +2647,7 @@ export const startConsoleE2eHarness = async (options?: {
               }
             } else {
               reorderStoryWritesStarted += 1;
+              notifyReorderStateWaiters();
               if (!reorderStoryWritesReleased) {
                 await new Promise<void>((resolve) => {
                   heldReorderStoryWrites.add(resolve);
@@ -2614,11 +2658,13 @@ export const startConsoleE2eHarness = async (options?: {
                 );
               }
               reorderStoryWritesCompleted += 1;
+              notifyReorderStateWaiters();
               reorderStoryCalls.push({
                 storyOptionIds: stories
                   .map((s) => s.id)
                   .filter((id): id is string => id !== null),
               });
+              notifyReorderStateWaiters();
             }
           }
           const result = stories as FieldOption[];
@@ -2834,6 +2880,9 @@ export const startConsoleE2eHarness = async (options?: {
     get reorderStoryWritesCompleted(): number {
       return reorderStoryWritesCompleted;
     },
+    waitForReorderStoryWriteStart,
+    waitForReorderStoryWritesCompleted,
+    waitForReorderStoryOrder,
     releaseHeldReorderStoryWrites,
     addStoryCalls,
     deleteStoryCalls,

@@ -25,7 +25,6 @@ test('presses during held writes stay under 100 ms without CPU throttling', asyn
   page,
   context,
 }) => {
-  test.setTimeout(120_000);
   await runHeldWritePressScenario({ page, context }, false);
 });
 
@@ -33,7 +32,6 @@ test('story reorder during held writes under 4x CPU throttling keeps every click
   page,
   context,
 }) => {
-  test.setTimeout(120_000);
   await runHeldWritePressScenario({ page, context }, true);
 });
 

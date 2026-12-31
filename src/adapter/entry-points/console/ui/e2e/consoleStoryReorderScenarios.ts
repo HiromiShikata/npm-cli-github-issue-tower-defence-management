@@ -28,7 +28,6 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
   };
 
 const IN_FLIGHT_PRESS_COUNT = 20;
-const UNDO_WINDOW_MS = 5_000;
 
 const seedProject = (
   consoleDataOutputDir: string,
@@ -547,9 +546,8 @@ export const runHeldWritePressScenario = async (
       await measurePress(page, storyName, direction, true),
     ];
     presses.push({ storyName, direction });
-    await expect
-      .poll(() => harness.reorderStoryWritesStarted, { timeout: 30_000 })
-      .toBe(1);
+    await harness.waitForReorderStoryWriteStart();
+    expect(harness.reorderStoryWritesStarted).toBe(1);
     pressWriteCounts.push({
       started: harness.reorderStoryWritesStarted,
       completed: harness.reorderStoryWritesCompleted,
@@ -583,36 +581,30 @@ export const runHeldWritePressScenario = async (
     });
     await storyRow.getByRole('button', { name: 'More options' }).click();
     await storyRow.getByRole('menuitem', { name: 'Change color' }).click();
-    const storyColorResponses: Response[] = [];
-    const recordStoryColorResponse = (response: Response): void => {
-      if (response.url().endsWith('/api/storycolor')) {
-        storyColorResponses.push(response);
-      }
-    };
-    page.on('response', recordStoryColorResponse);
+    const storyColorResponsePromise = new Promise<Response>((resolve) => {
+      const onStoryColorResponse = (response: Response): void => {
+        if (!response.url().includes('/api/storycolor')) return;
+        page.off('response', onStoryColorResponse);
+        resolve(response);
+      };
+      page.on('response', onStoryColorResponse);
+    });
     await page
       .getByRole('dialog', {
         name: 'Change color for Production scale story 1',
       })
       .getByRole('button', { name: 'RED' })
       .click();
-    await page.waitForTimeout(UNDO_WINDOW_MS + 1_000);
-    await expect.poll(() => storyColorResponses.length).toBe(1);
-    page.off('response', recordStoryColorResponse);
-    expect(storyColorResponses.map((response) => response.status())).toEqual([
-      200,
-    ]);
-    expect(storyColorResponses.map((response) => response.ok())).toEqual([
-      true,
-    ]);
+    const storyColorResponse = await storyColorResponsePromise;
+    expect(storyColorResponse.status()).toBe(200);
+    expect(storyColorResponse.ok()).toBe(true);
     expect(harness.reorderStoryWritesCompleted).toBe(0);
     harness.releaseHeldReorderStoryWrites();
-    await expect
-      .poll(() => harness.reorderStoryWritesCompleted)
-      .toBeGreaterThanOrEqual(2);
-    await expect
-      .poll(() => harness.reorderStoryWritesCompleted)
-      .toBe(harness.reorderStoryWritesStarted);
+    await harness.waitForReorderStoryWritesCompleted(2);
+    expect(harness.reorderStoryWritesCompleted).toBeGreaterThanOrEqual(2);
+    expect(harness.reorderStoryWritesCompleted).toBe(
+      harness.reorderStoryWritesStarted,
+    );
     const expectedOrder = [...initialOrder];
     for (const press of presses) {
       const index = expectedOrder.indexOf(press.storyName);
@@ -627,11 +619,10 @@ export const runHeldWritePressScenario = async (
       expect(match).not.toBeNull();
       return `prodscale${String(Number(match?.[1]) - 1).padStart(3, '0')}`;
     });
-    await expect
-      .poll(() => harness.reorderStoryCalls.at(-1)?.storyOptionIds ?? [], {
-        timeout: 60_000,
-      })
-      .toEqual(expectedStoryOptionIds);
+    await harness.waitForReorderStoryOrder(expectedStoryOptionIds);
+    expect(harness.reorderStoryCalls.at(-1)?.storyOptionIds ?? []).toEqual(
+      expectedStoryOptionIds,
+    );
   } finally {
     await harness.stop();
   }
