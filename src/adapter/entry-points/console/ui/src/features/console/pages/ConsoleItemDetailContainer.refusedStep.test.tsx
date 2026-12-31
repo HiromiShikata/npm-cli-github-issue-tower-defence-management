@@ -241,7 +241,9 @@ describe('refused steps in multi-write actions', () => {
           '/api/comment',
           '/api/triage',
         ]);
-        expect(view.container).toHaveTextContent('2 not sent');
+        await waitFor(() => {
+          expect(view.container).toHaveTextContent('2 not sent');
+        });
       }
       expect(applied).toEqual(scenario === 'close' ? ['comment'] : []);
     } finally {
