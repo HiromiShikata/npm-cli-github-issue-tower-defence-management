@@ -783,6 +783,8 @@ describe('writeRemoteMachineStatus', () => {
       machines: previous.machines.map((machine) => ({
         ...machine,
         reachable: false,
+        subagentCounts: null,
+        unmeasuredClaudeIssueUrls: [],
       })),
     });
     expect(reportError).toHaveBeenCalledTimes(1);
