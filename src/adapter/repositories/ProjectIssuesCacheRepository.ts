@@ -371,7 +371,12 @@ const foldPendingPatches = (
       ? { lastFetchedAt: syncedFields.lastFetchedAt }
       : {}),
     ...(syncedFields.itemUpdatedAtByItemId !== undefined
-      ? { itemUpdatedAtByItemId: syncedFields.itemUpdatedAtByItemId }
+      ? {
+          itemUpdatedAtByItemId: {
+            ...deserializeItemUpdatedAtByItemId(raw),
+            ...syncedFields.itemUpdatedAtByItemId,
+          },
+        }
       : {}),
   };
   const rawProject: unknown =
