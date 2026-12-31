@@ -1376,7 +1376,10 @@ export const ConsoleItemDetailContainer = ({
               let acceptedSendId: string | null = null;
               const unsubscribe = subscribeConsoleActionAccepted((actionId) => {
                 if (actionId === commentActionId && acceptedSendId === null) {
-                  acceptedSendId = recordUnsentCommentSend(item.projectItemId, resolvedBody);
+                  acceptedSendId = recordUnsentCommentSend(
+                    item.projectItemId,
+                    resolvedBody,
+                  );
                 }
               });
               try {
@@ -1389,12 +1392,14 @@ export const ConsoleItemDetailContainer = ({
                 );
                 if (unsentSendId !== null)
                   settleUnsentCommentSend(unsentSendId);
-                if (acceptedSendId !== null) settleUnsentCommentSend(acceptedSendId);
+                if (acceptedSendId !== null)
+                  settleUnsentCommentSend(acceptedSendId);
                 setPostedComments((previous) => [...previous, comment]);
               } catch (cause) {
                 if (unsentSendId !== null)
                   restoreUnsentCommentSend(unsentSendId);
-                if (acceptedSendId !== null) restoreUnsentCommentSend(acceptedSendId);
+                if (acceptedSendId !== null)
+                  restoreUnsentCommentSend(acceptedSendId);
                 throw cause;
               } finally {
                 unsubscribe();

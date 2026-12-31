@@ -20,7 +20,11 @@ const deferred = () => {
     resolve = resolvePromise;
     reject = rejectPromise;
   });
-  return { promise, resolve: () => resolve(), reject: (error: Error) => reject(error) };
+  return {
+    promise,
+    resolve: () => resolve(),
+    reject: (error: Error) => reject(error),
+  };
 };
 
 describe('pressed operation predecessor ordering', () => {
@@ -41,7 +45,13 @@ describe('pressed operation predecessor ordering', () => {
       log: () => {},
       dispatch: async (path) => {
         if (path === '/api/comment') {
-          return { statusCode: 200, body: { state: 'in_progress', actionId: 'comment' }, backgroundTask: gate.promise.then(() => { writes.push('comment'); }) };
+          return {
+            statusCode: 200,
+            body: { state: 'in_progress', actionId: 'comment' },
+            backgroundTask: gate.promise.then(() => {
+              writes.push('comment');
+            }),
+          };
         }
         writes.push('close');
         return { statusCode: 200, body: { ok: true } };
@@ -66,7 +76,8 @@ describe('pressed operation predecessor ordering', () => {
       now: () => now,
       log: () => {},
       dispatch: async (path) => {
-        if (path === '/api/comment' && limited) throw new GitHubRateLimitError('exhausted', resetAt);
+        if (path === '/api/comment' && limited)
+          throw new GitHubRateLimitError('exhausted', resetAt);
         writes.push(path);
         return { statusCode: 200, body: { ok: true } };
       },
@@ -90,7 +101,12 @@ describe('pressed operation predecessor ordering', () => {
       now: () => now,
       log: () => {},
       dispatch: async (path) => {
-        if (path === '/api/comment') return { statusCode: 200, body: { state: 'in_progress', actionId: 'comment' }, backgroundTask: gate.promise };
+        if (path === '/api/comment')
+          return {
+            statusCode: 200,
+            body: { state: 'in_progress', actionId: 'comment' },
+            backgroundTask: gate.promise,
+          };
         writes.push(path);
         return { statusCode: 200, body: { ok: true } };
       },
@@ -107,16 +123,18 @@ describe('pressed operation predecessor ordering', () => {
   it('preserves ordering when a rate-limited predecessor survives restart', async () => {
     const writes: string[] = [];
     let limited = true;
-    const createQueue = () => createConsolePressedOperationQueue({
-      queue: createFileRateLimitWriteQueue(join(directory, 'pressed.json')),
-      now: () => now,
-      log: () => {},
-      dispatch: async (path) => {
-        if (path === '/api/comment' && limited) throw new GitHubRateLimitError('exhausted', resetAt);
-        writes.push(path);
-        return { statusCode: 200, body: { ok: true } };
-      },
-    });
+    const createQueue = () =>
+      createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(join(directory, 'pressed.json')),
+        now: () => now,
+        log: () => {},
+        dispatch: async (path) => {
+          if (path === '/api/comment' && limited)
+            throw new GitHubRateLimitError('exhausted', resetAt);
+          writes.push(path);
+          return { statusCode: 200, body: { ok: true } };
+        },
+      });
     const queue = createQueue();
     await queue.run('/api/comment', first);
     await queue.run('/api/triage', second);
@@ -135,13 +153,17 @@ describe('pressed operation predecessor ordering', () => {
       now: () => now,
       log: () => {},
       dispatch: async (path) => {
-        if (path === '/api/comment') throw new GitHubRateLimitError('exhausted', resetAt);
+        if (path === '/api/comment')
+          throw new GitHubRateLimitError('exhausted', resetAt);
         writes.push(path);
         return { statusCode: 200, body: { ok: true } };
       },
     });
     await queue.run('/api/comment', first);
-    await queue.run('/api/triage', { actionId: 'legacy', acceptsInProgress: true });
+    await queue.run('/api/triage', {
+      actionId: 'legacy',
+      acceptsInProgress: true,
+    });
     expect(writes).toEqual(['/api/triage']);
   });
 });

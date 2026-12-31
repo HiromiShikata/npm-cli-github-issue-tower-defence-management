@@ -29,7 +29,10 @@ const consoleActionAcceptedListeners = new Set<ConsoleActionAcceptedListener>();
 const acceptedConsoleActionIds = new Set<string>();
 const consoleActionPredecessors = new Map<string, string>();
 
-export const setConsoleActionPredecessor = (actionId: string, predecessorActionId: string): void => {
+export const setConsoleActionPredecessor = (
+  actionId: string,
+  predecessorActionId: string,
+): void => {
   consoleActionPredecessors.set(actionId, predecessorActionId);
 };
 
@@ -1245,16 +1248,21 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
   body: T,
   itemUrl: string | null = null,
 ): Promise<unknown> => {
-  const predecessorActionId = typeof body.actionId === 'string'
-    ? consoleActionPredecessors.get(body.actionId)
-    : undefined;
+  const predecessorActionId =
+    typeof body.actionId === 'string'
+      ? consoleActionPredecessors.get(body.actionId)
+      : undefined;
   const requestBody =
     CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(apiPath) &&
     typeof body.actionId === 'string' &&
     body.actionId.length > 0
       ? { ...body, acceptsInProgress: true }
       : body;
-  const payload = await postConsoleOperationPayload(apiPath, requestBody, predecessorActionId);
+  const payload = await postConsoleOperationPayload(
+    apiPath,
+    requestBody,
+    predecessorActionId,
+  );
   const acceptedActionId =
     isRecord(payload) &&
     payload.state === 'in_progress' &&
@@ -1289,7 +1297,11 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
     finalPayload.state === 'completed'
       ? finalPayload.result
       : finalPayload.payload;
-  if (!isRecord(resolvedPayload) || resolvedPayload.ok === false || resolvedPayload.state === 'failed') {
+  if (
+    !isRecord(resolvedPayload) ||
+    resolvedPayload.ok === false ||
+    resolvedPayload.state === 'failed'
+  ) {
     throw new ConsoleOperationRejectedError('Action failed', null, 500, null);
   }
   notifyElapsedCommentFailure(resolvedPayload, itemUrl);

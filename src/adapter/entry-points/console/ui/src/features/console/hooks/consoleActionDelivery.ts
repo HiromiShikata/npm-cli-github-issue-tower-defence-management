@@ -914,7 +914,9 @@ const deliverConsoleActionRequest = async (
           'Content-Type': 'application/json',
           ...(action.predecessorActionId === undefined
             ? {}
-            : { 'x-console-predecessor-action-id': action.predecessorActionId }),
+            : {
+                'x-console-predecessor-action-id': action.predecessorActionId,
+              }),
         },
         body: JSON.stringify(requestBody),
         signal,

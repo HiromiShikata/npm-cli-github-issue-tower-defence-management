@@ -2810,7 +2810,10 @@ const handleTokenedRequest = async (
       }
       const predecessorActionId =
         request.headers['x-console-predecessor-action-id'];
-      if (typeof predecessorActionId === 'string' && predecessorActionId.length > 0)
+      if (
+        typeof predecessorActionId === 'string' &&
+        predecessorActionId.length > 0
+      )
         parsedBody.predecessorActionId = predecessorActionId;
       if (requestPath === CONSOLE_STATUS_CHANGE_PATH) {
         const urls = parseStatusChangeUrls(parsedBody);

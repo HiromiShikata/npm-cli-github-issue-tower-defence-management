@@ -225,7 +225,11 @@ export const consoleActionStepsRun = async (
   actionIds?: ReadonlyArray<string>,
 ): Promise<void> => {
   const completions: Promise<void>[] = [];
-  for (let stepIndex = sentStepCount; stepIndex < steps.length; stepIndex += 1) {
+  for (
+    let stepIndex = sentStepCount;
+    stepIndex < steps.length;
+    stepIndex += 1
+  ) {
     const actionId = actionIds?.[stepIndex];
     let unsubscribe = () => {};
     const accepted = new Promise<void>((resolve) => {
@@ -234,7 +238,9 @@ export const consoleActionStepsRun = async (
       });
     });
     const completion = steps[stepIndex]().catch((cause: unknown) => {
-      throw stepIndex === 0 ? cause : new ConsoleActionPartiallySentError(stepIndex, cause);
+      throw stepIndex === 0
+        ? cause
+        : new ConsoleActionPartiallySentError(stepIndex, cause);
     });
     completions.push(completion);
     void completion.catch(() => {});
