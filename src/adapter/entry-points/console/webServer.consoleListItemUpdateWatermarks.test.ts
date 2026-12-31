@@ -175,4 +175,31 @@ describe('web server list item update watermarks', () => {
       writes().filter(([, dest]) => String(dest).includes('/one/')),
     ).toHaveLength(1);
   });
+
+  it('starts no tick after stop and does not advance a repository whose read failed during the stop', async () => {
+    const issues = mock<IssueRepository>();
+    let failListing: (error: Error) => void = () => undefined;
+    issues.listRecentlyUpdatedIssues.mockImplementation((repo) =>
+      repo === 'acme/a'
+        ? new Promise((_resolve, reject) => {
+            failListing = reject;
+          })
+        : Promise.resolve(updates(repo)),
+    );
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const { server, writes, watermark } = await setup(issues);
+    await jest.advanceTimersByTimeAsync(0);
+    await stopWebServer(server);
+    failListing(new Error('listing stopped'));
+    await jest.advanceTimersByTimeAsync(0);
+    const callsAfterStop = issues.listRecentlyUpdatedIssues.mock.calls.length;
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(issues.listRecentlyUpdatedIssues.mock.calls).toHaveLength(
+      callsAfterStop,
+    );
+    expect(watermark('one', 'acme/a')).toEqual(old);
+    expect(watermark('one', 'acme/b')).toEqual(advanced);
+    expect(watermark('two', 'acme/c')).toEqual(advanced);
+    expect(writes()).toHaveLength(2);
+  });
 });
