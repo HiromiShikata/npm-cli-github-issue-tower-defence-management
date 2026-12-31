@@ -2287,7 +2287,10 @@ const handleOperationApi = async (
       return null;
     }
     if (requestPath === '/api/actionstatus') {
-      const result = await handleActionStatus(context, body);
+      const result =
+        (pressed?.isDependent(body.actionId)
+          ? pressed.status(body.actionId)
+          : null) ?? (await handleActionStatus(context, body));
       statusCode = result.statusCode;
       return result;
     }
@@ -2806,6 +2809,13 @@ const handleTokenedRequest = async (
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;
       }
+      const predecessorActionId =
+        request.headers['x-console-predecessor-action-id'];
+      if (
+        typeof predecessorActionId === 'string' &&
+        predecessorActionId.length > 0
+      )
+        parsedBody.predecessorActionId = predecessorActionId;
       if (requestPath === CONSOLE_STATUS_CHANGE_PATH) {
         const urls = parseStatusChangeUrls(parsedBody);
         if (urls === null) {
@@ -3674,10 +3684,14 @@ export const createWebServer = (
   );
   serverDrainStates.set(server, drainState);
   if (syncStateParent !== null) {
+    const context = operationContextOf(options);
     const pressed = createPressedOperationRuntime(
       syncStateParent,
       (requestPath, body) =>
         dispatchPressedOperationReplay(options, requestPath, body),
+      context === null
+        ? undefined
+        : (actionId) => readStoredActionRecordFor(context, actionId),
     );
     pressedOperationsByServerOptions.set(options, pressed);
     if (options.issueRepository != null) {

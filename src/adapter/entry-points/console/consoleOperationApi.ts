@@ -96,6 +96,7 @@ import {
   ACTION_RESULT_LIMIT,
   createdIssueListingNotBeforeMsOf,
   deleteConsoleActionRecord,
+  readConsoleActionRecordById,
   readConsoleActionRecords,
   writeConsoleActionRecord,
 } from './consoleActionResultStore';
@@ -378,10 +379,14 @@ export const readStoredActionRecordFor = (
   context: ConsoleOperationContext,
   actionId: string,
 ): ConsoleActionRecord | null => {
-  const records =
+  const record =
     context.consoleDataOutputDir === null
       ? null
-      : readConsoleActionRecords(context.consoleDataOutputDir, Date.now());
+      : readConsoleActionRecordById(
+          context.consoleDataOutputDir,
+          actionId,
+          Date.now(),
+        );
   const memoryRecord = inMemoryActionRecords.get(actionId) ?? null;
   const currentMemoryRecord =
     memoryRecord !== null && memoryRecord.recordedAtMs <= Date.now()
@@ -389,7 +394,7 @@ export const readStoredActionRecordFor = (
       : null;
   return context.consoleDataOutputDir === null
     ? currentMemoryRecord
-    : (records?.[actionId] ?? currentMemoryRecord);
+    : (record ?? currentMemoryRecord);
 };
 
 const elapsedCommentRetryTimers = new Map<

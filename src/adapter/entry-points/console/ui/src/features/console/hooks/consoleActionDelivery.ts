@@ -910,7 +910,14 @@ const deliverConsoleActionRequest = async (
     response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
       fetch(action.apiPath, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(action.predecessorActionId === undefined
+            ? {}
+            : {
+                'x-console-predecessor-action-id': action.predecessorActionId,
+              }),
+        },
         body: JSON.stringify(requestBody),
         signal,
         ...(keepalive ? { keepalive: true } : {}),
