@@ -1992,13 +1992,12 @@ export class ApiV3CheerioRestIssueRepository
               const before = issuesBeforeFetch.get(issue.itemId);
               const current = issuesAtMerge.get(issue.itemId);
               if (before === undefined || current === undefined) return issue;
+              if (isDeepStrictEqual(current, before)) return issue;
+              const fieldsBeforeFetch = new Map(Object.entries(before));
               const changedFields = Object.fromEntries(
                 Object.entries(current).filter(
                   ([name, value]) =>
-                    !isDeepStrictEqual(
-                      value,
-                      Object.entries(before).find(([key]) => key === name)?.[1],
-                    ),
+                    !isDeepStrictEqual(value, fieldsBeforeFetch.get(name)),
                 ),
               );
               return { ...issue, ...changedFields };

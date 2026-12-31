@@ -46,7 +46,7 @@ export const runFullBoardWrite = async (
         throw new Error(
           'Cache changed before full-board write; next sync must retry',
         );
-      const { pendingFileNames } = await session.readRawWithStoredItemIds();
+      const pendingFileNames = await session.readPendingFileNames();
       const merged = session.reapplyChangesMadeSince(
         request.cached,
         new Set(request.pendingFileNamesBeforeFetch),

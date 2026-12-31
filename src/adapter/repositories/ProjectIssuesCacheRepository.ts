@@ -40,6 +40,7 @@ export type ProjectIssuesCacheSession = {
     storedItemIds: ReadonlySet<string>;
     pendingFileNames: ReadonlySet<string>;
   }>;
+  readPendingFileNames(): Promise<ReadonlySet<string>>;
   lastReadChangesStoredItem(): boolean;
   read(): Promise<CachedProjectIssues | null>;
   write(cached: CachedProjectIssues): Promise<void>;
@@ -824,6 +825,12 @@ export class ProjectIssuesCacheRepository {
     const pendingFileNames = new Set<string>();
     let pendingPatches: readonly PendingPatchEntry[] = [];
     let lastReadPendingChangesStoredItem = false;
+    const readPendingFileNames = async (): Promise<ReadonlySet<string>> => {
+      pendingPatches =
+        (await this.localStorageCacheRepository.listPendingPatches(key)) ?? [];
+      for (const { fileName } of pendingPatches) pendingFileNames.add(fileName);
+      return new Set(pendingPatches.map(({ fileName }) => fileName));
+    };
     const readRawWithStoredItemIds = async (): Promise<{
       raw: object | null;
       storedItemIds: ReadonlySet<string>;
@@ -998,6 +1005,7 @@ export class ProjectIssuesCacheRepository {
     return {
       readRaw,
       readRawWithStoredItemIds,
+      readPendingFileNames,
       lastReadChangesStoredItem,
       read,
       write,
