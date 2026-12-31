@@ -240,6 +240,7 @@ const pendingPatchesNotTakenIn = (
 const foldPendingPatches = (
   raw: unknown,
   pending: readonly PendingPatchEntry[],
+  isolatePendingChanges = false,
 ): object | null => {
   if (typeof raw !== 'object' || raw === null) return null;
   const rawIssues: unknown = 'issues' in raw ? raw.issues : null;
@@ -247,7 +248,9 @@ const foldPendingPatches = (
     Object.entries(raw).filter(([key]) => key !== 'takenInPendingFileNames'),
   );
   if (!isUnknownArray(rawIssues)) return rawWithoutTakenInPendingFileNames;
-  const issues: unknown[] = [...rawIssues];
+  const issues: unknown[] = isolatePendingChanges
+    ? structuredClone(rawIssues)
+    : [...rawIssues];
   let storyFieldPatched = false;
   for (const { payload } of pending) {
     if (
@@ -800,13 +803,14 @@ export class ProjectIssuesCacheRepository {
         base.loaded?.pendingKey === pendingKey
           ? base.loaded.raw
           : foldPendingPatches(
-              structuredClone(settled.body),
+              settled.body,
               pendingChangesToFold,
+              !holdsLock && pendingChangesToFold.length > 0,
             );
       if (base !== undefined && base.raw === settled.body)
         base.loaded = { pendingKey, raw: loaded };
       return {
-        raw: structuredClone(loaded),
+        raw: loaded,
         storedItemIds,
         pendingFileNames: allPendingFileNames,
       };

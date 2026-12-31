@@ -1,4 +1,7 @@
 import { mock } from 'jest-mock-extended';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { Issue } from '../../domain/entities/Issue';
 import {
   CachedProjectIssues,
@@ -10,6 +13,7 @@ import {
   Sleep,
 } from './LocalStorageCacheRepository';
 import { withInMemoryPendingPatches } from './projectIssuesCacheTestHelper';
+import { LocalStorageRepository } from './LocalStorageRepository';
 
 const projectId = 'project';
 const cacheKey = `allIssues-${projectId}`;
@@ -206,6 +210,103 @@ describe('append-only project cache', () => {
     jest.clearAllTimers();
     jest.useRealTimers();
     jest.restoreAllMocks();
+  });
+
+  it.each([true, false])(
+    'preserves unchanged project and metadata references with fingerprint available: %s',
+    async (fingerprintAvailable) => {
+      const { storage, getSingle, getSingleFingerprint } = buildStorage();
+      const cached = initialCache();
+      await storage.setSingle(cacheKey, cached);
+      getSingle.mockResolvedValue(cached);
+      if (!fingerprintAvailable) getSingleFingerprint.mockResolvedValue(null);
+      const repository = new RepositoryConstructor(storage);
+
+      for (let readIndex = 0; readIndex < 2; readIndex += 1) {
+        const result = await repository.read(projectId);
+        expect(result?.project).toBe(cached.project);
+        expect(result?.storyIssueUrlByOptionName).toBe(
+          cached.storyIssueUrlByOptionName,
+        );
+        expect(result?.storyOptions).toBe(cached.storyOptions);
+        expect(result?.itemUpdatedAtByItemId).toBe(
+          cached.itemUpdatedAtByItemId,
+        );
+      }
+    },
+  );
+
+  it('isolates pending issue changes from earlier reads and restores the base after pending removal', async () => {
+    const { repository, storage, setSingle } = await setup();
+    const beforePatch = await repository.read(projectId);
+    expect(beforePatch?.issues[0].status).toBe('Todo');
+
+    await deferChange(repository);
+    const withPatch = await repository.read(projectId);
+    expect(withPatch?.issues[0].status).toBe('Done');
+    expect(withPatch?.project).toBe(beforePatch?.project);
+    expect(beforePatch?.issues[0].status).toBe('Todo');
+
+    const pending = (await storage.listPendingPatches(cacheKey)) ?? [];
+    expect(pending).toHaveLength(1);
+    await storage.removePendingPatches(
+      cacheKey,
+      pending.map(({ fileName }) => fileName),
+    );
+    const afterRemoval = await repository.read(projectId);
+    expect(afterRemoval?.issues[0].status).toBe('Todo');
+    expect(beforePatch?.issues[0].status).toBe('Todo');
+    expect(withPatch?.issues[0].status).toBe('Done');
+    expect(setSingle).not.toHaveBeenCalled();
+  });
+
+  it('flushes deferred changes into latest.json and removes pending files before shutdown resolves', async () => {
+    const cacheDirectoryPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'append-only-project-cache-'),
+    );
+    try {
+      const storage = new LocalStorageCacheRepository(
+        new LocalStorageRepository(),
+        cacheDirectoryPath,
+      );
+      await storage.setSingle(cacheKey, initialCache());
+      const repository = new RepositoryConstructor(storage);
+      const latestFilePath = path.join(
+        cacheDirectoryPath,
+        cacheKey,
+        'latest.json',
+      );
+      const pendingDirectoryPath = path.join(
+        cacheDirectoryPath,
+        `${cacheKey}.pending`,
+      );
+
+      await deferChange(repository, 0, 'Done');
+      await deferChange(repository, 1, 'In progress');
+      expect(fs.readdirSync(pendingDirectoryPath)).toHaveLength(2);
+      const beforeFlush: unknown = JSON.parse(
+        fs.readFileSync(latestFilePath, 'utf8'),
+      );
+      expect(beforeFlush).toHaveProperty('issues.0.status', 'Todo');
+      expect(beforeFlush).toHaveProperty('issues.1.status', 'Todo');
+
+      if (repository.flushPendingFolds === undefined)
+        throw new Error('flushPendingFolds export is missing');
+      await repository.flushPendingFolds();
+
+      const afterFlush: unknown = JSON.parse(
+        fs.readFileSync(latestFilePath, 'utf8'),
+      );
+      expect(afterFlush).toHaveProperty('issues.0.status', 'Done');
+      expect(afterFlush).toHaveProperty('issues.1.status', 'In progress');
+      expect(
+        fs.existsSync(pendingDirectoryPath)
+          ? fs.readdirSync(pendingDirectoryPath)
+          : [],
+      ).toEqual([]);
+    } finally {
+      fs.rmSync(cacheDirectoryPath, { recursive: true, force: true });
+    }
   });
 
   it.each([
