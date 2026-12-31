@@ -180,11 +180,8 @@ jobs:
             awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' .github/workflows/console-ui.yml || { echo "::error::$f is not assigned to a console UI E2E shard"; exit 1; }
           done
 
-      - name: Ensure Ubuntu apt archive source (console UI E2E)
-        run: bash scripts/ensureUbuntuAptArchiveSource.sh
-
       - name: Install Playwright browsers (console UI E2E)
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Run console UI browser E2E (Playwright, shard ${{ matrix.shard }}/8)
         run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts ${{ matrix.files }}
