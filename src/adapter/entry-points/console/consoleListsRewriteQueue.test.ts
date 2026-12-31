@@ -1,6 +1,105 @@
 import { createConsoleListsRewriteQueue } from './consoleListsRewriteQueue';
 
 describe('console lists rewrite queue', () => {
+  it('coalesces waiting changes per board without losing changes after a write starts', async () => {
+    const cases = [
+      {
+        name: 'coalesces changes that arrive while a rewrite is waiting',
+        boards: ['acme'],
+        waitingChanges: 3,
+        changeAfterStart: false,
+        expectedCalls: { acme: 2 },
+      },
+      {
+        name: 'does not coalesce across boards',
+        boards: ['acme', 'globex'],
+        waitingChanges: 3,
+        changeAfterStart: false,
+        expectedCalls: { acme: 2, globex: 2 },
+      },
+      {
+        name: 'a change arriving after the write started is not merged into it',
+        boards: ['acme'],
+        waitingChanges: 1,
+        changeAfterStart: true,
+        expectedCalls: { acme: 1 + 1 + 1 },
+      },
+    ];
+    const actual = [];
+    const expected = [];
+    for (const scenario of cases) {
+      const releases = new Map<string, () => void>();
+      const starts = new Map<string, () => void>();
+      const started = scenario.boards.map(
+        (board) =>
+          new Promise<void>((resolve) => {
+            starts.set(board, resolve);
+          }),
+      );
+      let releaseSecond = () => {};
+      let signalSecond = () => {};
+      const secondStarted = new Promise<void>((resolve) => {
+        signalSecond = resolve;
+      });
+      const calls = new Map<string, number>();
+      const changes = new Map<string, number>();
+      const writtenChanges = new Map<string, number>();
+      const rewriteLists = jest.fn<Promise<'wrote' | 'skipped'>, [string]>(
+        async (board) => {
+          const count = (calls.get(board) ?? 0) + 1;
+          calls.set(board, count);
+          writtenChanges.set(board, changes.get(board) ?? 0);
+          if (count === 1) {
+            await new Promise<void>((resolve) => {
+              releases.set(board, resolve);
+              starts.get(board)?.();
+            });
+          } else if (scenario.changeAfterStart && count === 2) {
+            await new Promise<void>((resolve) => {
+              releaseSecond = resolve;
+              signalSecond();
+            });
+          }
+          return count === 1 ? 'wrote' : 'skipped';
+        },
+      );
+      const queue = createConsoleListsRewriteQueue(rewriteLists, {
+        log: jest.fn(),
+      });
+      const promises = scenario.boards.map((board) => queue.rewrite(board));
+      await Promise.all(started);
+      for (const board of scenario.boards) {
+        for (let change = 1; change <= scenario.waitingChanges; change++) {
+          changes.set(board, change);
+          promises.push(queue.rewrite(board));
+        }
+      }
+      for (const release of releases.values()) release();
+      if (scenario.changeAfterStart) {
+        await secondStarted;
+        changes.set('acme', scenario.waitingChanges + 1);
+        promises.push(queue.rewrite('acme'));
+        releaseSecond();
+      }
+      const results = await Promise.all(promises);
+      actual.push({
+        name: scenario.name,
+        calls: Object.fromEntries(calls),
+        allResolved: results.every(
+          (result) => result === 'wrote' || result === 'skipped',
+        ),
+        writtenChanges: Object.fromEntries(writtenChanges),
+      });
+      expected.push({
+        name: scenario.name,
+        calls: scenario.expectedCalls,
+        allResolved: true,
+        writtenChanges: Object.fromEntries(changes),
+      });
+    }
+    expect(actual).toEqual(expected);
+  });
+
   it('serializes each project, continues after rejection, and tracks the latest result', async () => {
     let releaseFirst: (() => void) | undefined;
     const calls: string[] = [];

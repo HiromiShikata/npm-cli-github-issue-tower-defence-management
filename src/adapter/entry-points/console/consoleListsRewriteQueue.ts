@@ -3,15 +3,19 @@ export const createConsoleListsRewriteQueue = (
   options: { log: (message: string) => void } = { log: console.log },
 ) => {
   const pending = new Map<string, Promise<'wrote' | 'skipped'>>();
+  const waiting = new Map<string, Promise<'wrote' | 'skipped'>>();
   const failed = new Set<string>();
   const scheduled = new Map<string, ReturnType<typeof setTimeout>>();
   const failures = new Map<string, number>();
   const enqueue = (pjcode: string): Promise<'wrote' | 'skipped'> => {
+    const queued = waiting.get(pjcode);
+    if (queued !== undefined) return queued;
     const previous =
       pending.get(pjcode) ?? Promise.resolve<'wrote' | 'skipped'>('skipped');
     const operation = previous
       .catch((): 'skipped' => 'skipped')
       .then(async () => {
+        if (waiting.get(pjcode) === operation) waiting.delete(pjcode);
         try {
           const result = await rewriteLists(pjcode);
           failed.delete(pjcode);
@@ -42,6 +46,7 @@ export const createConsoleListsRewriteQueue = (
           throw error;
         }
       });
+    if (pending.has(pjcode)) waiting.set(pjcode, operation);
     pending.set(pjcode, operation);
     void operation.then(
       () => {
