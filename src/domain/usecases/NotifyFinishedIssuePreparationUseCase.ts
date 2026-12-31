@@ -760,7 +760,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.patchConsoleTab(issue);
       await this.createCommentWithDedup(
         issue,
-        SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}${apiErrorTokenLine}`,
       );
       return;
     }
