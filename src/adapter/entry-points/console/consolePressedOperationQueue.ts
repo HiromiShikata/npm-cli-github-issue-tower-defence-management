@@ -171,9 +171,11 @@ export const createConsolePressedOperationQueue = (params: {
   const recordOutcome = (
     entry: RateLimitQueuedWrite,
     outcome: 'completed' | 'failed',
+    visited = new Set<string>(),
   ): void => {
     const actionId = operationOf(entry).body.actionId;
-    if (typeof actionId !== 'string') return;
+    if (typeof actionId !== 'string' || visited.has(actionId)) return;
+    visited.add(actionId);
     if (params.outcomes !== undefined) {
       const stored = params.outcomes
         .list()
@@ -195,8 +197,11 @@ export const createConsolePressedOperationQueue = (params: {
       const operation = operationOf(dependent);
       if (operation.body.predecessorActionId !== actionId) continue;
       operation.predecessorState = outcome;
+      if (outcome === 'failed') operation.failed = true;
       dependent.args[0] = operation;
       params.queue.update(dependent);
+      if (outcome === 'failed' && operation.body.actionId !== actionId)
+        recordOutcome(dependent, 'failed', visited);
     }
   };
   const predecessorStateOf = (
@@ -259,6 +264,14 @@ export const createConsolePressedOperationQueue = (params: {
   };
   return {
     accept,
+    isDependent: (actionId: unknown): boolean =>
+      typeof actionId === 'string' &&
+      params.queue.list().some((item) => {
+        const operation = operationOf(item);
+        return operation.body.actionId === actionId &&
+          typeof operation.body.predecessorActionId === 'string' &&
+          operation.body.predecessorActionId.length > 0;
+      }),
     status: (actionId: unknown): ConsoleOperationResponse | null => {
       if (typeof actionId !== 'string') return null;
       const entry = params.queue.list().find((item) => {
@@ -303,7 +316,9 @@ export const createConsolePressedOperationQueue = (params: {
           );
         })
       )
-        return { statusCode: 200, body: { ok: true, queued: true } };
+        return typeof body.predecessorActionId === 'string'
+          ? { statusCode: 200, body: { ok: true, state: 'in_progress', actionId: body.actionId } }
+          : { statusCode: 200, body: { ok: true, queued: true } };
       const entry = accepted ?? accept(requestPath, body);
       const storedEntry = params.queue
         .list()
@@ -325,7 +340,7 @@ export const createConsolePressedOperationQueue = (params: {
           typeof predecessor === 'string' ? active.get(predecessor) : undefined;
         inFlight.delete(entry.id);
         if (predecessorTask === undefined)
-          return { statusCode: 200, body: { ok: true, queued: true } };
+          return { statusCode: 200, body: { ok: true, state: 'in_progress', actionId: body.actionId } };
         const backgroundTask = predecessorTask
           .catch(() => {})
           .then(async () => {
@@ -428,6 +443,20 @@ export const createConsolePressedOperationQueue = (params: {
       }
     },
     resend: createNonOverlappingRunner(async () => {
+      for (const entry of params.queue.list()) {
+        const operation = operationOf(entry);
+        if (entry.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS)
+          recordOutcome(entry, 'failed');
+        if (
+          operation.failed ||
+          predecessorStateOf(operation) === 'failed'
+        ) {
+          operation.failed = true;
+          entry.args[0] = operation;
+          params.queue.update(entry);
+          recordOutcome(entry, 'failed');
+        }
+      }
       const queue: RateLimitWriteQueue = {
         ...params.queue,
         list: () =>
@@ -457,6 +486,7 @@ export const createConsolePressedOperationQueue = (params: {
               );
               await response.backgroundTask;
             } catch (error) {
+              if (!isGitHubRateLimitError(error)) recordOutcome(entry, 'failed');
               if (error instanceof UnknownConsoleWriteOutcomeError) {
                 operation.failed = true;
                 entry.args[0] = operation;
@@ -588,6 +618,7 @@ export const createPressedOperationRuntime = (
     resend: pressedQueue.resend,
     accept: pressedQueue.accept,
     status: pressedQueue.status,
+    isDependent: pressedQueue.isDependent,
     run: (
       requestPath: string,
       body: Record<string, unknown>,

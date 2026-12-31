@@ -136,8 +136,12 @@ describe('predecessor action HTTP header', () => {
     const legacy = jest.spyOn(operationApi, 'handleActionStatus');
     const response = await request(server, '/api/actionstatus', { actionId: 'never-pressed' });
     expect(legacy).toHaveBeenCalledWith(expect.anything(), { actionId: 'never-pressed' });
-    expect(response.statusCode).toBe((await legacy.mock.results[0].value).statusCode);
-    expect(JSON.parse(response.body)).toEqual((await legacy.mock.results[0].value).body);
+    const expected: unknown = await legacy.mock.results[0].value;
+    if (typeof expected !== 'object' || expected === null || !('statusCode' in expected) || !('body' in expected)) {
+      throw new Error('Invalid action status response');
+    }
+    expect(response.statusCode).toBe(expected.statusCode);
+    expect(JSON.parse(response.body)).toEqual(expected.body);
     expect(pressedStatus).not.toHaveBeenCalled();
   });
 

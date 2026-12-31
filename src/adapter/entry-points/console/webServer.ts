@@ -2288,7 +2288,7 @@ const handleOperationApi = async (
     }
     if (requestPath === '/api/actionstatus') {
       const result =
-        pressed?.status(body.actionId) ??
+        (pressed?.isDependent(body.actionId) ? pressed.status(body.actionId) : null) ??
         (await handleActionStatus(context, body));
       statusCode = result.statusCode;
       return result;
