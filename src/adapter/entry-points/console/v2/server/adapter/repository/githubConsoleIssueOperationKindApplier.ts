@@ -393,19 +393,25 @@ const applyCreateTaskStatus = async (
   const marker = markerOf(operation);
   const existing = matches.find((item) => item.body.includes(marker));
   if (existing !== undefined) return existing.url;
+  const blockquote = (body: string | undefined): string =>
+    body === undefined
+      ? ''
+      : body
+          .split('\n')
+          .map((line) => `> ${line}`)
+          .join('\n');
+  const comment = blockquote(value.commentBody);
+  const body =
+    value.itemUrl !== undefined && value.itemTitle !== undefined
+      ? `${value.itemUrl}\n\n${value.itemTitle}\n\n\n\n\n\n${comment}`
+      : value.itemTitle !== undefined
+        ? `${value.itemTitle}\n\n\n\n\n\n${comment}`
+        : comment;
   const number = await repository.createNewIssue(
     parts[0],
     parts[1],
     title,
-    marked(
-      [
-        value.commentBody === undefined ? '' : `> ${value.commentBody}`,
-        value.itemUrl === undefined ? '' : `Related: ${value.itemUrl}`,
-      ]
-        .filter((line) => line !== '')
-        .join('\n\n'),
-      operation,
-    ),
+    marked(body, operation),
     [],
     [],
   );

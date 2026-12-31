@@ -773,7 +773,10 @@ export const ProjectItemDetailView = ({
             setTaskComment(selectedComment);
             setTaskTitle('');
           }}
-          canCreateTask={screen.defaultNameWithOwner !== null}
+          canCreateTask={
+            typeof screen.defaultNameWithOwner === 'string' &&
+            screen.defaultNameWithOwner.length > 0
+          }
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>
@@ -828,21 +831,12 @@ export const ProjectItemDetailView = ({
                 setTaskComment(null);
                 const action = {
                   type: 'CreateTaskStatus',
-                  nameWithOwner:
-                    screen.defaultNameWithOwner ??
-                    item.repositoryNameWithOwner ??
-                    screen.itemDetail?.detail?.url?.match(
-                      /^https:\/\/github\.com\/([^/]+\/[^/]+)/,
-                    )?.[1] ??
-                    '',
+                  nameWithOwner: screen.defaultNameWithOwner ?? '',
                   title: taskTitle,
+                  commentBody: taskComment?.body,
+                  itemUrl: detail.url,
+                  itemTitle: detail.title ?? item.title,
                 } as ProjectItemDetailSubmitAction;
-                if (taskComment !== null) {
-                  Object.defineProperties(action, {
-                    commentBody: { value: taskComment.body },
-                    itemUrl: { value: detail.url },
-                  });
-                }
                 void announce(action);
               }}
             >
