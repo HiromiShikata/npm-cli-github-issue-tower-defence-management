@@ -512,19 +512,9 @@ const readRemoteMachineStatusFile = (
   capturedAt: string,
   reportError: (message: string) => void,
 ): RemoteMachineStatusFile | null => {
+  let content: string;
   try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
-    if (isRecord(parsed) && Array.isArray(parsed.machines)) {
-      return {
-        capturedAt:
-          typeof parsed.capturedAt === 'string'
-            ? parsed.capturedAt
-            : capturedAt,
-        machines: parsed.machines.filter(isRemoteMachineStatusEntry),
-      };
-    }
-    reportError(`Could not parse remote machine status file ${outputPath}`);
-    return null;
+    content = fs.readFileSync(outputPath, 'utf8');
   } catch (error) {
     if (isRecord(error) && error.code === 'ENOENT') {
       return { capturedAt, machines: [] };
@@ -536,6 +526,23 @@ const readRemoteMachineStatusFile = (
     );
     return null;
   }
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (isRecord(parsed) && Array.isArray(parsed.machines)) {
+      return {
+        capturedAt:
+          typeof parsed.capturedAt === 'string'
+            ? parsed.capturedAt
+            : capturedAt,
+        machines: parsed.machines.filter(isRemoteMachineStatusEntry),
+      };
+    }
+  } catch {
+    reportError(`Could not parse remote machine status file ${outputPath}`);
+    return { capturedAt, machines: [] };
+  }
+  reportError(`Could not parse remote machine status file ${outputPath}`);
+  return { capturedAt, machines: [] };
 };
 
 const markRemoteMachineFailed = (
