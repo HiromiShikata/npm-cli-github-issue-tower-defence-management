@@ -1552,6 +1552,8 @@ const createStubIssueRepository = (
   updateIssueTitle: async (issue, title): Promise<void> => {
     renameIssueCalls.push({ issueUrl: issue.url, newTitle: title });
   },
+  getPullRequestReviewBody: async (): Promise<null> => null,
+  updatePullRequestReviewBody: async (): Promise<void> => undefined,
   updateIssueCommentBody: async (comment, newBody): Promise<void> => {
     updateIssueCommentBodyCalls.push({
       issueUrl: `https://github.com/${comment.org}/${comment.repo}`,
@@ -1641,13 +1643,14 @@ const createStubIssueRepository = (
     changedFilePath: string | null,
     commentBody: string,
     inlineCommentLocation?: { line: number; side: string } | null,
-  ): Promise<void> => {
+  ): Promise<never[]> => {
     requestChangesCalls.push({
       url: prUrl,
       changedFilePath,
       body: commentBody,
       inlineCommentLocation: inlineCommentLocation ?? null,
     });
+    return [];
   },
   createPullRequestReviewComment: async (
     prUrl: string,
@@ -1655,7 +1658,7 @@ const createStubIssueRepository = (
     line: number,
     side: string,
     commentBody: string,
-  ): Promise<void> => {
+  ): Promise<null> => {
     reviewCommentCalls.push({
       url: prUrl,
       path: filePath,
@@ -1663,6 +1666,7 @@ const createStubIssueRepository = (
       side,
       body: commentBody,
     });
+    return null;
   },
   closePullRequest: async (): Promise<void> => undefined,
   closeIssueByUrl: async (url: string): Promise<void> => {
