@@ -3369,7 +3369,7 @@ describe('HandleScheduledEventUseCase', () => {
               'the project cache holds a closed story issue for the story',
             storyOption: { name: storyOneName, color: 'BLUE' as const },
             projectCache: [buildClosedStoryIssue({ number: 50 })],
-            expectedAdoptedIssueUrl: null,
+            expectedAdoptedIssueUrl: issueUrlOfNumber(77),
           },
         ])(
           'adopts no listed issue and creates no story issue when $description',

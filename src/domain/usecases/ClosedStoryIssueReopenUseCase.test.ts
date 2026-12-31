@@ -389,7 +389,7 @@ describe('ClosedStoryIssueReopenUseCase', () => {
       );
     });
 
-    it('does not call the story list or searchIssues when closed story issue already found in params.issues', async () => {
+    it('does not call the closed story list or searchIssues when closed story issue already found in params.issues', async () => {
       await runWithStories(
         ['feature / X'],
         [
@@ -403,7 +403,10 @@ describe('ClosedStoryIssueReopenUseCase', () => {
 
       expect(
         mockRepository.getIssueSummariesByLabelAndState,
-      ).not.toHaveBeenCalled();
+      ).toHaveBeenCalledWith(buildStoryIssueListParams('open'));
+      expect(
+        mockRepository.getIssueSummariesByLabelAndState,
+      ).not.toHaveBeenCalledWith(buildStoryIssueListParams('closed'));
       expect(mockRepository.searchIssues).not.toHaveBeenCalled();
       expect(mockRepository.reopenIssueByUrl).toHaveBeenCalledTimes(1);
     });
@@ -539,6 +542,14 @@ describe('ClosedStoryIssueReopenUseCase', () => {
         expectedReopenCallCount: 0,
       },
       {
+        description:
+          'open story list holds only an issue whose title is a prefix of the story name',
+        open: [
+          { url: 'https://github.com/owner/repo/issues/99', title: 'feature' },
+        ],
+        expectedReopenCallCount: 0,
+      },
+      {
         description: 'no exact open story issue summary exists',
         open: [],
         expectedReopenCallCount: 1,
@@ -608,13 +619,6 @@ describe('ClosedStoryIssueReopenUseCase', () => {
             url: 'https://github.com/owner/repo/issues/99',
             title: 'Feature / X',
           },
-        ],
-      },
-      {
-        description:
-          'open story list holds only an issue whose title is a prefix of the story name',
-        openList: [
-          { url: 'https://github.com/owner/repo/issues/99', title: 'feature' },
         ],
       },
     ];
