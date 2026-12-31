@@ -23,7 +23,10 @@ import {
   type ConsoleCompletedWrite,
 } from '../../repositories/issue/consoleOperationWriteJournal';
 import { isPendingIntent } from './consoleActionResultStore';
-import { createFilePressedOperationOutcomeStore } from './pressedOperationOutcomeStore';
+import {
+  createFilePressedOperationOutcomeStore,
+  PRESSED_OPERATION_OUTCOME_RETENTION_MS,
+} from './pressedOperationOutcomeStore';
 
 export type ConsoleOperationResponse = {
   statusCode: number;
@@ -174,14 +177,13 @@ export const createConsolePressedOperationQueue = (params: {
   const outcomes = new Map<string, RateLimitQueuedWrite>();
   const expired = (item: RateLimitQueuedWrite): boolean =>
     params.now().getTime() - Date.parse(item.completedAt ?? item.enqueuedAt) >=
-    30 * 24 * 60 * 60 * 1000;
+    PRESSED_OPERATION_OUTCOME_RETENTION_MS;
   for (const item of params.outcomes?.list() ?? []) {
     outcomes.set(item.id, item);
   }
   const evictExpired = (): void => {
     for (const [id, item] of outcomes) {
       if (!expired(item)) break;
-      params.outcomes?.remove(id);
       outcomes.delete(id);
     }
   };
@@ -695,6 +697,7 @@ export const createPressedOperationRuntime = (
       filePath: join(directory, 'pressed-operation-outcomes.jsonl'),
       legacyFilePath: join(directory, 'pressed-operation-outcomes.json'),
       now: queueOptions.now,
+      log: queueOptions.log,
     }),
   });
   return {

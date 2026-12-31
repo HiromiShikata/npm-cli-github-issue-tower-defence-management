@@ -1,4 +1,4 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -6,6 +6,7 @@ import {
   type RateLimitWriteQueue,
 } from '../../repositories/issue/rateLimitWriteQueue';
 import { createConsolePressedOperationQueue } from './consolePressedOperationQueue';
+import { createFilePressedOperationOutcomeStore } from './pressedOperationOutcomeStore';
 
 describe('pressed operation outcome records', () => {
   let directory: string;
@@ -28,7 +29,10 @@ describe('pressed operation outcome records', () => {
   beforeEach(() => {
     directory = mkdtempSync(join(tmpdir(), 'pressed-outcomes-'));
     now = new Date('2026-12-29T00:00:00.000Z');
-    outcomes = createFileRateLimitWriteQueue(join(directory, 'outcomes.json'));
+    outcomes = createFilePressedOperationOutcomeStore({
+      filePath: join(directory, 'outcomes.jsonl'),
+      now: () => now,
+    });
     dispatch = jest.fn(
       async (path: string, _body: Record<string, unknown>) => ({
         statusCode: path === '/api/fail' ? 500 : 200,
@@ -138,7 +142,7 @@ describe('pressed operation outcome records', () => {
   });
 
   it('preserves outcomes when a partial temporary file remains after a crash', async () => {
-    const path = join(directory, 'outcomes.json');
+    const path = join(directory, 'outcomes.jsonl');
     const queue = createQueue();
     await queue.run('/api/write', { actionId: 'before-crash' });
     const before = outcomes.list();
@@ -152,6 +156,6 @@ describe('pressed operation outcome records', () => {
     const after = outcomes.list();
     expect(after).toEqual(expect.arrayContaining(before));
     expect(after).toHaveLength(before.length + 1);
-    expect(JSON.parse(readFileSync(path, 'utf8'))).toEqual(after);
+    expect(createFilePressedOperationOutcomeStore({ filePath: path, now: () => now }).list()).toEqual(after);
   });
 });
