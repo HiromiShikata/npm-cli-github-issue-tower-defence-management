@@ -589,7 +589,14 @@ export const createConsolePressedOperationQueue = (params: {
         ...params,
         queue,
         retainFailed: true,
-        continueAfterFailedCheck: (error) =>
+        onFailedCheckAtAttemptCap: (failedEntry) => {
+          const failedOperation = operationOf(failedEntry);
+          failedOperation.failed = true;
+          failedEntry.args[0] = failedOperation;
+          params.queue.update(failedEntry);
+        },
+        continueAfterFailedCheck: (error, resendAttempts) =>
+          resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS ||
           error instanceof ConsoleReplayContinueAfterFailedCheckError ||
           error instanceof ConsoleReplayRecordCommentError ||
           (error instanceof Error &&

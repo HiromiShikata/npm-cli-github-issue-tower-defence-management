@@ -567,7 +567,12 @@ export const resendQueuedRateLimitWrites = async (params: {
     item: RateLimitQueuedWrite,
   ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
   retainFailed?: boolean;
-  continueAfterFailedCheck?: boolean | ((error: unknown) => boolean);
+  continueAfterFailedCheck?:
+    boolean | ((error: unknown, resendAttempts: number) => boolean);
+  onFailedCheckAtAttemptCap?: (
+    item: RateLimitQueuedWrite,
+    error: unknown,
+  ) => void;
   shouldSend?: (item: RateLimitQueuedWrite) => Promise<boolean>;
   confirmAcceptedBeforeRestart?: (
     item: RateLimitQueuedWrite,
@@ -656,6 +661,7 @@ export const resendQueuedRateLimitWrites = async (params: {
           params.log(
             `[console-write-queue] id=${item.id} method=${item.method} failed after ${resendAttempts} attempts: ${error instanceof Error ? error.message : String(error)}`,
           );
+          params.onFailedCheckAtAttemptCap?.(item, error);
         }
         if (
           !params.retainFailed &&
@@ -672,7 +678,7 @@ export const resendQueuedRateLimitWrites = async (params: {
         if (
           params.continueAfterFailedCheck === true ||
           (typeof params.continueAfterFailedCheck === 'function' &&
-            params.continueAfterFailedCheck(error))
+            params.continueAfterFailedCheck(error, resendAttempts))
         )
           continue;
         break;
