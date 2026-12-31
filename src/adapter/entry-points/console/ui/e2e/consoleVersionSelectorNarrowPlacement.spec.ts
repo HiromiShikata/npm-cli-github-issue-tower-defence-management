@@ -121,9 +121,7 @@ const assertPlacement = async (
     row.x + row.width - 16,
   );
   expect(selector.y).toBeGreaterThanOrEqual(row.y);
-  expect(selector.y + selector.height).toBeLessThanOrEqual(
-    row.y + row.height,
-  );
+  expect(selector.y + selector.height).toBeLessThanOrEqual(row.y + row.height);
   await expectSelectorDoesNotOverlap(page);
   await expectTabsRemainReachable(page);
 };
