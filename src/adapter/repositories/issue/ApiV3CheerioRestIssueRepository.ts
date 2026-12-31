@@ -1945,135 +1945,122 @@ export class ApiV3CheerioRestIssueRepository
         }
       }
       const nowIso = now.toISOString();
-      const { mergedIssues: issues, mergedProject } =
-        await this.projectIssuesCacheRepository.withLock(
-          projectId,
-          async (session) => {
-            const freshCache = await this.readCachedProjectIssues(
-              projectId,
-              session,
-            );
-            if (
-              generation !==
-              (this.refreshGenerationByProjectId.get(projectId) ?? 0)
-            ) {
-              return {
-                mergedIssues: freshCache?.issues ?? [],
-                mergedProject: freshCache?.project ?? project,
-              };
-            }
-            const mergedIssues =
-              this.mergeFetchedItemsSkippingOnesRemovedFromCacheWhileFetchWasInFlight(
-                freshCache?.issues ?? [],
-                itemIdsKnownBeforeFetch,
-                items,
-              );
-            const reconciledIssues =
-              this.reconcileIssuesAbsentFromFullFetchResult(
-                mergedIssues,
-                liveProjectItemsByItemIdAbsentFromFetchResult,
-              );
-            const mergedProject =
-              this.mergeFetchedProjectPreservingCacheChangeWhileFetchWasInFlight(
-                freshCache?.project ?? null,
-                cache?.project ?? null,
-                project,
-              );
-            const issuesBeforeFetch = new Map(
-              cache?.issues.map((issue) => [issue.itemId, issue]),
-            );
-            const issuesAtMerge = new Map(
-              freshCache?.issues.map((issue) => [issue.itemId, issue]),
-            );
-            const issuesPreservingConcurrentWrites = this
-              .syncWritesOffloadedToFoldWorker
-              ? reconciledIssues.map((issue) => {
-                  const before = issuesBeforeFetch.get(issue.itemId);
-                  const current = issuesAtMerge.get(issue.itemId);
-                  if (before === undefined || current === undefined)
-                    return issue;
-                  const changedFields = Object.fromEntries(
-                    Object.entries(current).filter(
-                      ([name, value]) =>
-                        JSON.stringify(value) !==
-                        JSON.stringify(
-                          Object.entries(before).find(
-                            ([key]) => key === name,
-                          )?.[1],
-                        ),
-                    ),
-                  );
-                  return { ...issue, ...changedFields };
-                })
-              : reconciledIssues;
-            const written = session.reapplyChangesMadeSince(
-              {
-                lastFetchedAt: nowIso,
-                lastFullFetchAt:
-                  fullFetchInconsistencyMessage === null
-                    ? nowIso
-                    : (cache?.lastFullFetchAt ?? '1970-01-01T00:00:00.000Z'),
-                project: mergedProject,
-                issues: issuesPreservingConcurrentWrites,
-                storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-                  reconciledIssues,
-                  project.story?.stories ?? [],
-                ),
-                storyOptions: buildStoryOptions(project),
-                itemUpdatedAtByItemId:
-                  buildItemUpdatedAtByItemIdOfResultingIssues(
-                    reconciledIssues,
-                    [
-                      ...items,
-                      ...[
-                        ...liveProjectItemsByItemIdAbsentFromFetchResult.values(),
-                      ].flatMap((liveProjectItem) => liveProjectItem ?? []),
-                    ],
-                  ),
-              },
-              pendingFileNamesBeforeFetch,
-            );
-            if (!this.syncWritesOffloadedToFoldWorker) {
-              await session.write(written);
-            } else {
-              const unchanged =
-                freshCache !== null &&
-                freshCache.issues.length === written.issues.length &&
-                freshCache.issues.every(
-                  (issue, index) =>
-                    JSON.stringify(issue) ===
-                    JSON.stringify(written.issues[index]),
-                ) &&
-                JSON.stringify(freshCache.project) ===
-                  JSON.stringify(written.project) &&
-                JSON.stringify(freshCache.itemUpdatedAtByItemId) ===
-                  JSON.stringify(written.itemUpdatedAtByItemId);
-              if (!unchanged) {
-                try {
-                  const { issues, itemUpdatedAtByItemId, ...metadata } =
-                    written;
-                  await this.projectIssuesCacheRepository.recordSyncedChanges(
-                    projectId,
-                    pendingFileNamesBeforeFetch,
-                    {
-                      issues,
-                      itemUpdatedAtByItemId,
-                      project: written.project,
-                      lastFetchedAt: written.lastFetchedAt,
-                      fullBoard: metadata,
-                    },
-                  );
-                } catch (error) {
-                  console.error(
-                    `Failed to record full-board synced changes for board ${projectId}; the next sync retries`,
-                    error,
-                  );
-                }
-              }
-            }
-            return { mergedIssues: written.issues, mergedProject };
-          },
+      const { mergedIssues: issues, mergedProject } = await (
+        this.syncWritesOffloadedToFoldWorker
+          ? this.projectIssuesCacheRepository.withoutLock
+          : this.projectIssuesCacheRepository.withLock
+      )(projectId, async (session) => {
+        const { cache: freshCache, pendingFileNames: pendingFileNamesAtMerge } =
+          await this.readCachedProjectIssuesWithStoredItemIds(
+            projectId,
+            session,
+          );
+        if (
+          generation !== (this.refreshGenerationByProjectId.get(projectId) ?? 0)
+        ) {
+          return {
+            mergedIssues: freshCache?.issues ?? [],
+            mergedProject: freshCache?.project ?? project,
+          };
+        }
+        const mergedIssues =
+          this.mergeFetchedItemsSkippingOnesRemovedFromCacheWhileFetchWasInFlight(
+            freshCache?.issues ?? [],
+            itemIdsKnownBeforeFetch,
+            items,
+          );
+        const reconciledIssues = this.reconcileIssuesAbsentFromFullFetchResult(
+          mergedIssues,
+          liveProjectItemsByItemIdAbsentFromFetchResult,
         );
+        const mergedProject =
+          this.mergeFetchedProjectPreservingCacheChangeWhileFetchWasInFlight(
+            freshCache?.project ?? null,
+            cache?.project ?? null,
+            project,
+          );
+        const issuesBeforeFetch = new Map(
+          cache?.issues.map((issue) => [issue.itemId, issue]),
+        );
+        const issuesAtMerge = new Map(
+          freshCache?.issues.map((issue) => [issue.itemId, issue]),
+        );
+        const issuesPreservingConcurrentWrites = this
+          .syncWritesOffloadedToFoldWorker
+          ? reconciledIssues.map((issue) => {
+              const before = issuesBeforeFetch.get(issue.itemId);
+              const current = issuesAtMerge.get(issue.itemId);
+              if (before === undefined || current === undefined) return issue;
+              const changedFields = Object.fromEntries(
+                Object.entries(current).filter(
+                  ([name, value]) =>
+                    JSON.stringify(value) !==
+                    JSON.stringify(
+                      Object.entries(before).find(([key]) => key === name)?.[1],
+                    ),
+                ),
+              );
+              return { ...issue, ...changedFields };
+            })
+          : reconciledIssues;
+        const written = session.reapplyChangesMadeSince(
+          {
+            lastFetchedAt: nowIso,
+            lastFullFetchAt:
+              fullFetchInconsistencyMessage === null
+                ? nowIso
+                : (cache?.lastFullFetchAt ?? '1970-01-01T00:00:00.000Z'),
+            project: mergedProject,
+            issues: issuesPreservingConcurrentWrites,
+            storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
+              reconciledIssues,
+              project.story?.stories ?? [],
+            ),
+            storyOptions: buildStoryOptions(project),
+            itemUpdatedAtByItemId: buildItemUpdatedAtByItemIdOfResultingIssues(
+              reconciledIssues,
+              [
+                ...items,
+                ...[
+                  ...liveProjectItemsByItemIdAbsentFromFetchResult.values(),
+                ].flatMap((liveProjectItem) => liveProjectItem ?? []),
+              ],
+            ),
+          },
+          pendingFileNamesBeforeFetch,
+        );
+        if (!this.syncWritesOffloadedToFoldWorker) {
+          await session.write(written);
+        } else {
+          const unchanged =
+            freshCache !== null &&
+            freshCache.issues.length === written.issues.length &&
+            freshCache.issues.every(
+              (issue, index) =>
+                JSON.stringify(issue) === JSON.stringify(written.issues[index]),
+            ) &&
+            JSON.stringify(freshCache.project) ===
+              JSON.stringify(written.project) &&
+            JSON.stringify(freshCache.itemUpdatedAtByItemId) ===
+              JSON.stringify(written.itemUpdatedAtByItemId);
+          if (!unchanged) {
+            try {
+              await this.projectIssuesCacheRepository.writeFullBoard(
+                projectId,
+                written,
+                pendingFileNamesBeforeFetch,
+                pendingFileNamesAtMerge,
+              );
+            } catch (error) {
+              console.error(
+                `Failed to write full-board cache for board ${written.project.name} (${projectId}); the next sync retries`,
+                error,
+              );
+            }
+          }
+        }
+        return { mergedIssues: written.issues, mergedProject };
+      });
       if (
         generation === (this.refreshGenerationByProjectId.get(projectId) ?? 0)
       ) {

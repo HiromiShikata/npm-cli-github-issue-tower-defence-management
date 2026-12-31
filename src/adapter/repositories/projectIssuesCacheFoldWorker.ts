@@ -6,9 +6,69 @@ import {
 } from './LocalStorageCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
 import {
+  CachedProjectIssues,
   ProjectIssuesCacheDependencies,
   ProjectIssuesCacheRepository,
 } from './ProjectIssuesCacheRepository';
+
+type CacheFingerprint = Awaited<
+  ReturnType<ProjectIssuesCacheDependencies['getSingleFingerprint']>
+>;
+export type FullBoardWriteRequest = {
+  cached: CachedProjectIssues;
+  pendingFileNamesBeforeFetch: string[];
+  knownPendingFileNames: string[];
+  expectedFingerprint: CacheFingerprint;
+};
+export type FullBoardWriteResult = {
+  fingerprint: CacheFingerprint;
+  mergedUnknownChanges: boolean;
+};
+
+export const runFullBoardWrite = async (
+  storage: ProjectIssuesCacheDependencies,
+  key: string,
+  request: FullBoardWriteRequest,
+): Promise<FullBoardWriteResult> => {
+  const repository = new ProjectIssuesCacheRepository(storage);
+  return storage.withLock(key, () =>
+    repository.withoutLock(key.slice('allIssues-'.length), async (session) => {
+      const fingerprint = await storage.getSingleFingerprint(key);
+      const expected = request.expectedFingerprint;
+      if (
+        expected != null &&
+        (fingerprint == null ||
+          fingerprint.inode !== expected.inode ||
+          fingerprint.size !== expected.size ||
+          fingerprint.mtimeNs !== expected.mtimeNs ||
+          fingerprint.ctimeNs !== expected.ctimeNs)
+      )
+        throw new Error(
+          'Cache changed before full-board write; next sync must retry',
+        );
+      const { pendingFileNames } = await session.readRawWithStoredItemIds();
+      const merged = session.reapplyChangesMadeSince(
+        request.cached,
+        new Set(request.pendingFileNamesBeforeFetch),
+      );
+      await session.write(merged);
+      return {
+        fingerprint: await storage.getSingleFingerprint(key),
+        mergedUnknownChanges: [...pendingFileNames].some(
+          (name) => !request.knownPendingFileNames.includes(name),
+        ),
+      };
+    }),
+  );
+};
+
+type FullBoardMessage =
+  | ({ kind: 'start'; metadata: Omit<CachedProjectIssues, 'issues'> } & Omit<
+      FullBoardWriteRequest,
+      'cached'
+    >)
+  | { kind: 'issues'; issues: CachedProjectIssues['issues'] }
+  | { kind: 'finish' };
 
 export type FoldOutcome =
   | { status: 'folded'; appliedFileNames: string[] }
@@ -85,10 +145,41 @@ if (
     typeof options.key !== 'string'
   )
     throw new Error('Invalid project cache fold worker data');
-  void runProjectCacheFold({
-    cachePath: options.cachePath,
-    key: options.key,
-  }).then((result) => {
-    parentPort?.postMessage(result);
-  });
+  if ('fullBoardMessages' in options && options.fullBoardMessages === true) {
+    const storage = new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      options.cachePath,
+    );
+    const key = options.key;
+    let request: FullBoardWriteRequest | null = null;
+    const receive = (message: FullBoardMessage): void => {
+      if (message.kind === 'start') {
+        request = {
+          cached: { ...message.metadata, issues: [] },
+          pendingFileNamesBeforeFetch: message.pendingFileNamesBeforeFetch,
+          knownPendingFileNames: message.knownPendingFileNames,
+          expectedFingerprint: message.expectedFingerprint,
+        };
+      } else if (message.kind === 'issues') {
+        if (request === null || message.issues.length > 500)
+          throw new Error('Invalid full-board issue batch');
+        request.cached.issues.push(...message.issues);
+      } else {
+        if (request === null) throw new Error('Missing full-board metadata');
+        parentPort?.off('message', receive);
+        void runFullBoardWrite(storage, key, request).then((result) => {
+          parentPort?.postMessage(result);
+          parentPort?.close();
+        });
+      }
+    };
+    parentPort?.on('message', receive);
+  } else {
+    void runProjectCacheFold({
+      cachePath: options.cachePath,
+      key: options.key,
+    }).then((result) => {
+      parentPort?.postMessage(result);
+    });
+  }
 }

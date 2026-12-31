@@ -1,8 +1,9 @@
 import path from 'node:path';
-import { randomUUID } from 'node:crypto';
 import { Worker } from 'node:worker_threads';
 import {
   FoldOutcome,
+  FullBoardWriteResult,
+  runFullBoardWrite,
   resolveFoldWorkerPath,
   runFoldWithStorage,
   runProjectCacheFold,
@@ -241,12 +242,6 @@ type SyncFetchedPayload = {
   project: unknown;
   lastFetchedAt: string | null;
   itemUpdatedAtByItemId: Record<string, string>;
-  fullBoard?: {
-    id: string;
-    batchIndex: number;
-    batchCount: number;
-    metadata: Omit<CachedProjectIssues, 'issues' | 'itemUpdatedAtByItemId'>;
-  };
 };
 
 type SyncedFields = {
@@ -270,61 +265,19 @@ const foldPendingPatches = (
   pending: readonly PendingPatchEntry[],
   isolatePendingChanges = false,
 ): object | null => {
-  const fullBoardBatches = new Map<string, SyncFetchedPayload[]>();
-  for (const { payload } of pending) {
-    if (isSyncFetchedPayload(payload) && payload.fullBoard !== undefined) {
-      const batches = fullBoardBatches.get(payload.fullBoard.id) ?? [];
-      batches.push(payload);
-      fullBoardBatches.set(payload.fullBoard.id, batches);
-    }
-  }
-  const completeFullBoards = new Map(
-    [...fullBoardBatches].filter(
-      ([, batches]) =>
-        batches.length === batches[0].fullBoard?.batchCount &&
-        batches.every((batch, index) => batch.fullBoard?.batchIndex === index),
-    ),
-  );
-  if (typeof raw !== 'object' || raw === null) {
-    const first = completeFullBoards.values().next().value?.[0];
-    if (first?.fullBoard === undefined) return null;
-    raw = { ...first.fullBoard.metadata, issues: [] };
-  }
   if (typeof raw !== 'object' || raw === null) return null;
   const rawIssues: unknown = 'issues' in raw ? raw.issues : null;
   const rawWithoutTakenInPendingFileNames = Object.fromEntries(
     Object.entries(raw).filter(([key]) => key !== 'takenInPendingFileNames'),
   );
   if (!isUnknownArray(rawIssues)) return rawWithoutTakenInPendingFileNames;
-  let issues: unknown[] = isolatePendingChanges
+  const issues: unknown[] = isolatePendingChanges
     ? structuredClone(rawIssues)
     : [...rawIssues];
   let storyFieldPatched = false;
-  let syncedFields: SyncedFields = {};
-  let fullBoardMetadata: object = {};
+  const syncedFields: SyncedFields = {};
   for (const { payload } of pending) {
     if (isSyncFetchedPayload(payload)) {
-      if (payload.fullBoard !== undefined) {
-        const batches = completeFullBoards.get(payload.fullBoard.id);
-        if (
-          batches === undefined ||
-          payload.fullBoard.batchIndex !== batches.length - 1
-        )
-          continue;
-        issues = batches.flatMap((batch) => batch.issues);
-        fullBoardMetadata = payload.fullBoard.metadata;
-        syncedFields = {
-          itemUpdatedAtByItemId: batches.reduce<Record<string, string>>(
-            (watermarks, batch) => ({
-              ...watermarks,
-              ...batch.itemUpdatedAtByItemId,
-            }),
-            {},
-          ),
-        };
-        storyFieldPatched = true;
-        continue;
-      }
       for (const syncedIssue of payload.issues) {
         const issueIndex = issues.findIndex(
           (candidate) =>
@@ -410,7 +363,6 @@ const foldPendingPatches = (
   }
   const withSyncedFields = {
     ...rawWithoutTakenInPendingFileNames,
-    ...fullBoardMetadata,
     ...(syncedFields.project !== undefined
       ? { project: syncedFields.project }
       : {}),
@@ -663,6 +615,7 @@ export class ProjectIssuesCacheRepository {
       loaded?: { pendingKey: string; raw: object | null };
     }
   >();
+  private readonly fullWrites = new Map<string, Promise<void>>();
   private readonly folds = new Map<string, PendingFold>();
   private readonly retryDelayMs: number;
   private readonly foldRunner: (key: string) => Promise<FoldOutcome>;
@@ -810,6 +763,7 @@ export class ProjectIssuesCacheRepository {
 
   flushPendingFolds = async (projectId?: Project['id']): Promise<void> => {
     if (projectId === undefined) {
+      await Promise.all(this.fullWrites.values());
       const results = await Promise.allSettled(
         [...this.folds.keys()].map((id) => this.flushPendingFolds(id)),
       );
@@ -820,6 +774,7 @@ export class ProjectIssuesCacheRepository {
       if (failure !== undefined) throw failure.reason;
       return;
     }
+    await this.fullWrites.get(projectId);
     let state = this.folds.get(projectId);
     if (state === undefined) {
       state = {
@@ -1203,6 +1158,87 @@ export class ProjectIssuesCacheRepository {
     }
   };
 
+  writeFullBoard = (
+    projectId: string,
+    cached: CachedProjectIssues,
+    pendingFileNamesBeforeFetch: ReadonlySet<string>,
+    pendingFileNamesAtMerge: ReadonlySet<string>,
+  ): Promise<void> => {
+    const expectedFingerprint = this.bases.get(projectId)?.fingerprint ?? null;
+    const writing = (async () => {
+      await this.fullWrites.get(projectId);
+      const storage = this.localStorageCacheRepository;
+      const key = this.cacheKey(projectId);
+      const knownPendingFileNames = [...pendingFileNamesAtMerge];
+      const request = {
+        cached,
+        pendingFileNamesBeforeFetch: [...pendingFileNamesBeforeFetch],
+        knownPendingFileNames,
+        expectedFingerprint,
+      };
+      let result: FullBoardWriteResult;
+      if (
+        !(storage instanceof LocalStorageCacheRepository) ||
+        shouldRunFoldInProcess(__filename)
+      ) {
+        result = await runFullBoardWrite(storage, key, request);
+      } else {
+        result = await new Promise<FullBoardWriteResult>((resolve, reject) => {
+          const worker = new Worker(resolveFoldWorkerPath(__filename), {
+            workerData: {
+              projectCacheFold: true,
+              fullBoardMessages: true,
+              cachePath: storage.cachePath,
+              key,
+            },
+          });
+          let outcome: FullBoardWriteResult | null = null;
+          worker.once('message', (message: FullBoardWriteResult) => {
+            outcome = message;
+          });
+          worker.once('error', reject);
+          worker.once('exit', (code) => {
+            if (code === 0 && outcome !== null) resolve(outcome);
+            else
+              reject(
+                new Error(
+                  `Project cache full-board worker exited without a result (code ${code})`,
+                ),
+              );
+          });
+          const { issues, ...metadata } = cached;
+          worker.postMessage({
+            kind: 'start',
+            metadata,
+            pendingFileNamesBeforeFetch: request.pendingFileNamesBeforeFetch,
+            knownPendingFileNames,
+            expectedFingerprint,
+          });
+          for (let offset = 0; offset < issues.length; offset += 500)
+            worker.postMessage({
+              kind: 'issues',
+              issues: issues.slice(offset, offset + 500),
+            });
+          worker.postMessage({ kind: 'finish' });
+        });
+      }
+      if (result.mergedUnknownChanges) this.bases.delete(projectId);
+      else
+        this.bases.set(projectId, {
+          fingerprint: result.fingerprint,
+          raw: cached,
+        });
+    })();
+    this.fullWrites.set(projectId, writing);
+    void writing
+      .finally(() => {
+        if (this.fullWrites.get(projectId) === writing)
+          this.fullWrites.delete(projectId);
+      })
+      .catch(() => undefined);
+    return writing;
+  };
+
   recordSyncedChanges = async (
     projectId: Project['id'],
     pendingFileNamesBeforeFetch: ReadonlySet<string>,
@@ -1211,71 +1247,31 @@ export class ProjectIssuesCacheRepository {
       project: Project | null;
       lastFetchedAt: string | null;
       itemUpdatedAtByItemId: Record<string, string>;
-      fullBoard?: Omit<CachedProjectIssues, 'issues' | 'itemUpdatedAtByItemId'>;
     },
   ): Promise<void> => {
     const key = this.cacheKey(projectId);
-    const batchSize =
-      synced.fullBoard === undefined ? Math.max(1, synced.issues.length) : 500;
-    const batchCount = Math.max(1, Math.ceil(synced.issues.length / batchSize));
-    const fullBoardId = randomUUID();
-    const appendedFileNames: string[] = [];
-    let syncFileName = '';
+    const payload: SyncFetchedPayload = {
+      kind: 'syncFetched',
+      issues: synced.issues.map((issue) =>
+        Object.fromEntries(
+          Object.entries(issue).map(([name, value]) => [
+            name,
+            value instanceof Date ? value.toISOString() : value,
+          ]),
+        ),
+      ),
+      project: synced.project,
+      lastFetchedAt: synced.lastFetchedAt,
+      itemUpdatedAtByItemId: synced.itemUpdatedAtByItemId,
+    };
+    const syncFileName =
+      await this.localStorageCacheRepository.appendPendingPatch(key, payload);
     try {
-      for (let batchIndex = 0; batchIndex < batchCount; batchIndex++) {
-        const batch = synced.issues.slice(
-          batchIndex * batchSize,
-          (batchIndex + 1) * batchSize,
-        );
-        const payload: SyncFetchedPayload = {
-          kind: 'syncFetched',
-          issues: batch.map((issue) =>
-            Object.fromEntries(
-              Object.entries(issue).map(([name, value]) => [
-                name,
-                value instanceof Date ? value.toISOString() : value,
-              ]),
-            ),
-          ),
-          project: synced.project,
-          lastFetchedAt: synced.lastFetchedAt,
-          itemUpdatedAtByItemId:
-            synced.fullBoard === undefined
-              ? synced.itemUpdatedAtByItemId
-              : Object.fromEntries(
-                  batch.flatMap((issue) => {
-                    const updatedAt =
-                      synced.itemUpdatedAtByItemId[issue.itemId];
-                    return updatedAt === undefined
-                      ? []
-                      : [[issue.itemId, updatedAt]];
-                  }),
-                ),
-          ...(synced.fullBoard === undefined
-            ? {}
-            : {
-                fullBoard: {
-                  id: fullBoardId,
-                  batchIndex,
-                  batchCount,
-                  metadata: synced.fullBoard,
-                },
-              }),
-        };
-        syncFileName =
-          await this.localStorageCacheRepository.appendPendingPatch(
-            key,
-            payload,
-          );
-        appendedFileNames.push(syncFileName);
-      }
       const pendingAfterSync =
         (await this.localStorageCacheRepository.listPendingPatches(key)) ?? [];
       const changedSinceFetch = pendingAfterSync.filter(
         ({ fileName }) =>
-          fileName < syncFileName &&
-          !appendedFileNames.includes(fileName) &&
-          !pendingFileNamesBeforeFetch.has(fileName),
+          fileName < syncFileName && !pendingFileNamesBeforeFetch.has(fileName),
       );
       for (const { payload: changedPayload } of changedSinceFetch)
         await this.localStorageCacheRepository.appendPendingPatch(
@@ -1288,10 +1284,9 @@ export class ProjectIssuesCacheRepository {
           changedSinceFetch.map(({ fileName }) => fileName),
         );
     } catch (error) {
-      await this.localStorageCacheRepository.removePendingPatches(
-        key,
-        appendedFileNames,
-      );
+      await this.localStorageCacheRepository.removePendingPatches(key, [
+        syncFileName,
+      ]);
       throw error;
     }
     this.scheduleFold(projectId);
