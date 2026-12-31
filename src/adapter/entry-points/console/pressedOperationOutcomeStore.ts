@@ -28,7 +28,7 @@ export const createFilePressedOperationOutcomeStore = (params: {
   let lastCompaction = params.now().getTime();
   const unexpired = (item: RateLimitQueuedWrite): boolean =>
     params.now().getTime() - Date.parse(item.completedAt ?? item.enqueuedAt) <
-    24 * 60 * 60 * 1000;
+    30 * 24 * 60 * 60 * 1000;
   const write = (path: string, contents: string, flags: string): void => {
     const fd = openSync(path, flags, 0o600);
     try {

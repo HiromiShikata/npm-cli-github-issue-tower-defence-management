@@ -174,7 +174,7 @@ export const createConsolePressedOperationQueue = (params: {
   const outcomes = new Map<string, RateLimitQueuedWrite>();
   const expired = (item: RateLimitQueuedWrite): boolean =>
     params.now().getTime() - Date.parse(item.completedAt ?? item.enqueuedAt) >=
-    24 * 60 * 60 * 1000;
+    30 * 24 * 60 * 60 * 1000;
   for (const item of params.outcomes?.list() ?? []) {
     outcomes.set(item.id, item);
   }
