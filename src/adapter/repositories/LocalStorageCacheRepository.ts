@@ -91,6 +91,12 @@ export class LocalStorageCacheRepository {
     this.localStorageRepository.write(tmpPath, JSON.stringify(value));
     this.localStorageRepository.rename(tmpPath, finalPath);
   };
+  getSingleFingerprint = async (
+    key: string,
+  ): Promise<ReturnType<LocalStorageRepository['statFingerprint']>> =>
+    this.localStorageRepository.statFingerprint(
+      `${this.cachePath}/${key}/latest.json`,
+    );
   appendPendingPatch = async (
     key: string,
     payload: unknown,

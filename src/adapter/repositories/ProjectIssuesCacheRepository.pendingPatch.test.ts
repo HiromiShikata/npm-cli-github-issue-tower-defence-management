@@ -106,6 +106,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
         };
         let merged = false;
         const dependencies = {
+          getSingleFingerprint: async () => null,
           getSingle: async (requestedKey: string): Promise<unknown> => {
             const value = await cache.getSingle(requestedKey);
             if (bodyFirst && !merged) {
@@ -151,6 +152,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
         patch: { status: 'Changed' },
       });
       const dependencies = {
+        getSingleFingerprint: async () => null,
         getSingle: cache.getSingle,
         setSingle: cache.setSingle,
         withLock: cache.withLock,
@@ -209,6 +211,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
 
         let firstBodyRead = true;
         const foldingDependencies: ProjectIssuesCacheDependencies = {
+          getSingleFingerprint: async () => null,
           getSingle: cache.getSingle,
           setSingle: cache.setSingle,
           withLock: cache.withLock,
@@ -222,6 +225,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
           foldingDependencies,
         );
         const readerDependencies: ProjectIssuesCacheDependencies = {
+          getSingleFingerprint: async () => null,
           getSingle: async (requestedKey) => {
             if (firstBodyRead) {
               firstBodyRead = false;
@@ -274,6 +278,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
         patch: { status: 'A' },
       });
       const dependencies: ProjectIssuesCacheDependencies = {
+        getSingleFingerprint: async () => null,
         getSingle: cache.getSingle,
         setSingle: cache.setSingle,
         withLock: cache.withLock,
@@ -336,6 +341,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       ],
     };
     const dependencies: ProjectIssuesCacheDependencies = {
+      getSingleFingerprint: async () => null,
       getSingle: jest.fn(async () => {
         const bodyBeforeWrite = body;
         if (bodyReadCount === 0) {
@@ -526,6 +532,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       pending: [sessionFirstPendingPatch],
     });
     const foldingRepository = new ProjectIssuesCacheRepository({
+      getSingleFingerprint: async () => null,
       getSingle: cache.getSingle,
       setSingle: cache.setSingle,
       withLock: cache.withLock,
@@ -535,6 +542,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
     });
     let firstListing = true;
     const readerDependencies: ProjectIssuesCacheDependencies = {
+      getSingleFingerprint: async () => null,
       getSingle: cache.getSingle,
       setSingle: cache.setSingle,
       withLock: cache.withLock,
@@ -676,6 +684,7 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
         takenInPendingFileNames: [pendingFileName],
       });
       const repository = new ProjectIssuesCacheRepository({
+        getSingleFingerprint: async () => null,
         getSingle: cache.getSingle,
         setSingle: cache.setSingle,
         withLock: cache.withLock,

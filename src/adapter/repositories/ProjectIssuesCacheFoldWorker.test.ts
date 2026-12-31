@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import workerThreads from 'node:worker_threads';
+import { ProjectIssuesCacheRepository } from './ProjectIssuesCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
 
@@ -48,6 +50,63 @@ describe('project cache fold worker integration', () => {
 
   afterEach(() => {
     fs.rmSync(cachePath, { recursive: true, force: true });
+  });
+
+  it('launches a real worker through the default repository fold path', async () => {
+    await storage.setSingle(key, {
+      issues: [{ itemId: 'item', status: 'Todo' }],
+    });
+    const mainThreadWrites = jest.spyOn(storage, 'setSingle');
+    const RealWorker = workerThreads.Worker;
+    const spawnedWorkers = jest
+      .spyOn(workerThreads, 'Worker')
+      .mockImplementation((fileName, options) => {
+        const sourcePath =
+          fileName instanceof URL ? fileName.pathname : fileName;
+        return new RealWorker(
+          `
+            const fs = require('node:fs');
+            const typescript = require('typescript');
+            require.extensions['.ts'] = (loadedModule, sourceFileName) => {
+              const source = fs.readFileSync(sourceFileName, 'utf8');
+              const output = typescript.transpileModule(source, {
+                compilerOptions: {
+                  module: typescript.ModuleKind.CommonJS,
+                  target: typescript.ScriptTarget.ES2022,
+                  esModuleInterop: true,
+                },
+              }).outputText;
+              loadedModule._compile(output, sourceFileName);
+            };
+            require(${JSON.stringify(sourcePath)});
+          `,
+          { ...options, eval: true },
+        );
+      });
+
+    try {
+      const repository = new ProjectIssuesCacheRepository(storage);
+      await repository.patchIssueFields(
+        'project',
+        'item',
+        { status: 'Done' },
+        'deferred',
+      );
+      const writesBeforeFlush = mainThreadWrites.mock.calls.length;
+
+      await repository.flushPendingFolds('project');
+
+      expect(writesBeforeFlush).toBe(0);
+      expect(spawnedWorkers).toHaveBeenCalledTimes(1);
+      expect(mainThreadWrites).not.toHaveBeenCalled();
+      expect(await storage.getSingle(key)).toEqual({
+        issues: [{ itemId: 'item', status: 'Done' }],
+      });
+      expect((await storage.listPendingPatches(key)) ?? []).toEqual([]);
+    } finally {
+      spawnedWorkers.mockRestore();
+      mainThreadWrites.mockRestore();
+    }
   });
 
   it('folds both pending files into latest.json, removes exactly those files and leaves no temporary files', async () => {

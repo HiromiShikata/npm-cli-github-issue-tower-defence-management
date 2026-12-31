@@ -288,6 +288,24 @@ describe('append-only project cache', () => {
     );
   });
 
+  it('keeps the ten-second busy retry deadline when another deferred change arrives', async () => {
+    const { repository, runFold, storage } = await setup();
+    runFold.mockResolvedValueOnce({ status: 'lock-busy' });
+    await deferChange(repository);
+    await jest.advanceTimersByTimeAsync(10_000);
+    expect(runFold).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(5_000);
+    await deferChange(repository, 1);
+    await jest.advanceTimersByTimeAsync(4_999);
+    expect(runFold).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(runFold).toHaveBeenCalledTimes(2);
+    expect((await storage.listPendingPatches(cacheKey)) ?? []).toEqual([]);
+    const folded = await storage.getSingle(cacheKey);
+    expect(folded).toHaveProperty('issues.0.status', 'Done');
+    expect(folded).toHaveProperty('issues.1.status', 'Done');
+  });
+
   it('logs runner errors, retries after ten seconds, and rejects flush with the same error without deleting patches', async () => {
     const { repository, runFold, storage } = await setup();
     const error = new Error('fold runner failed');
