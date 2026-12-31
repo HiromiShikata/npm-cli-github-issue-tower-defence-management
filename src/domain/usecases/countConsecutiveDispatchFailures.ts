@@ -267,7 +267,11 @@ export const lastDispatchEndTokenFingerprintOf = (
 ): string | null => {
   const lastDispatchEnd = [...comments]
     .reverse()
-    .find((comment) => isDispatchEndComment(comment.content));
+    .find(
+      (comment) =>
+        isDispatchEndComment(comment.content) ||
+        apiErrorTokenFingerprintOf(comment.content) !== null,
+    );
   if (lastDispatchEnd === undefined) {
     return null;
   }

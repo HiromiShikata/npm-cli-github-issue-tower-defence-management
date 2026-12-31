@@ -399,6 +399,30 @@ describe('API error token fingerprint line', () => {
       comments: [ownerComment(1)],
       expected: null,
     },
+    {
+      name: 'a Failed Preparation transition that carries the failed token is read as the latest mark',
+      comments: [
+        progressReport(1),
+        comment(
+          2,
+          BOT,
+          `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\n\n${API_ERROR_TOKEN_FINGERPRINT_LINE_HEAD}${fingerprint}`,
+        ),
+      ],
+      expected: fingerprint,
+    },
+    {
+      name: 'an agent report after a transition that carried the failed token clears it',
+      comments: [
+        comment(
+          2,
+          BOT,
+          `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\n\n${API_ERROR_TOKEN_FINGERPRINT_LINE_HEAD}${fingerprint}`,
+        ),
+        progressReport(3),
+      ],
+      expected: null,
+    },
   ])('$name', ({ comments, expected }) => {
     expect(lastDispatchEndTokenFingerprintOf(comments)).toBe(expected);
   });

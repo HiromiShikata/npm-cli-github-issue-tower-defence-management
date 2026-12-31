@@ -290,6 +290,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingWorkspaceStatusOption,
         await this.isReactivationTriggerPending(issue, project),
         params.sessionErrorLine ?? null,
+        apiErrorTokenLine,
       );
       return;
     }
@@ -680,7 +681,10 @@ export class NotifyFinishedIssuePreparationUseCase {
           failedPreparationStatusOption.id,
         );
         await this.patchConsoleTab(issue);
-        await this.createCommentWithDedup(issue, repetition.comment);
+        await this.createCommentWithDedup(
+          issue,
+          `${repetition.comment}${apiErrorTokenLine}`,
+        );
         await this.sendWorkflowBlockerNotification(
           params.issueUrl,
           params.workflowBlockerResolvedWebhookUrl,
@@ -697,7 +701,10 @@ export class NotifyFinishedIssuePreparationUseCase {
           failedPreparationStatusOption.id,
         );
         await this.patchConsoleTab(issue);
-        await this.createCommentWithDedup(issue, repetition.comment);
+        await this.createCommentWithDedup(
+          issue,
+          `${repetition.comment}${apiErrorTokenLine}`,
+        );
         return true;
       }
       if (repetition.type === 'escalateDispatchLoop') {
@@ -709,7 +716,10 @@ export class NotifyFinishedIssuePreparationUseCase {
           failedPreparationStatusOption.id,
         );
         await this.patchConsoleTab(issue);
-        await this.createCommentWithDedup(issue, repetition.comment);
+        await this.createCommentWithDedup(
+          issue,
+          `${repetition.comment}${apiErrorTokenLine}`,
+        );
         await this.sendWorkflowBlockerNotification(
           params.issueUrl,
           params.workflowBlockerResolvedWebhookUrl,
@@ -732,7 +742,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       );
       if (interruptedFailure.count >= params.thresholdForAutoReject) {
         await movesToFailedPreparation(
-          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
+          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.${apiErrorTokenLine}`,
           false,
         );
         return;
@@ -802,7 +812,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       );
       if (interruptedFailure.count >= params.thresholdForAutoReject) {
         await movesToFailedPreparation(
-          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
+          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.${apiErrorTokenLine}`,
           false,
         );
         return;
@@ -821,7 +831,10 @@ export class NotifyFinishedIssuePreparationUseCase {
         );
         await this.patchConsoleTab(issue);
       }
-      await this.createCommentWithDedup(issue, repetition.comment);
+      await this.createCommentWithDedup(
+        issue,
+        `${repetition.comment}${apiErrorTokenLine}`,
+      );
       return;
     }
 
@@ -969,6 +982,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     awaitingWorkspaceStatusOption: { id: string },
     isTriggerPending: boolean,
     sessionErrorLine: string | null,
+    apiErrorTokenLine: string,
   ): Promise<void> => {
     const targetStatusOption = isTriggerPending
       ? awaitingWorkspaceStatusOption
@@ -986,8 +1000,8 @@ export class NotifyFinishedIssuePreparationUseCase {
     await this.createCommentWithDedup(
       issue,
       isTriggerPending
-        ? `Preparation reached the consecutive failure threshold; kept in Awaiting Workspace because a reactivation trigger is set.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`
-        : `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`,
+        ? `Preparation reached the consecutive failure threshold; kept in Awaiting Workspace because a reactivation trigger is set.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}${apiErrorTokenLine}`
+        : `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}${apiErrorTokenLine}`,
     );
   };
 
@@ -1052,7 +1066,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     );
     await this.patchConsoleTab(issue);
     console.log(
-      `Preparation deferred due to transient failure; item reactivates from ${tomorrow.toISOString().split('T')[0]}\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`,
+      `Preparation deferred due to transient failure; item reactivates from ${tomorrow.toISOString().split('T')[0]}\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}${apiErrorTokenLine}`,
     );
   };
 
@@ -1435,6 +1449,12 @@ export class NotifyFinishedIssuePreparationUseCase {
     if (decision === 'keepAwaitingWorkspace') {
       if (issue.status === AWAITING_WORKSPACE_STATUS_NAME) {
         await this.patchConsoleTab(issue);
+        if (apiErrorTokenLine !== '') {
+          await this.createCommentWithDedup(
+            issue,
+            `Auto Status Check: AWAITING_WORKSPACE${apiErrorTokenLine}`,
+          );
+        }
         return false;
       }
       issue.status = AWAITING_WORKSPACE_STATUS_NAME;
@@ -1445,6 +1465,12 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingWorkspaceStatusOption.id,
       );
       await this.patchConsoleTab(issue);
+      if (apiErrorTokenLine !== '') {
+        await this.createCommentWithDedup(
+          issue,
+          `Auto Status Check: AWAITING_WORKSPACE${apiErrorTokenLine}`,
+        );
+      }
       return false;
     }
     issue.status = AWAITING_OWNER_STATUS_NAME;
