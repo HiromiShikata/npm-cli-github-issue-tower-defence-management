@@ -139,10 +139,10 @@ describe('pressed operation outcome retention', () => {
       expect(response).toMatchObject({ statusCode: 200, body: { ok: true } });
       expect(dispatch).toHaveBeenCalledTimes(1);
       counts.push({
-        read: read.mock.results.reduce(
-          (sum, result) => sum + (result.value?.length ?? 0),
-          0,
-        ),
+        read: read.mock.results.reduce((sum, result) => {
+          const listed: unknown = result.value;
+          return sum + (Array.isArray(listed) ? listed.length : 0);
+        }, 0),
         written: append.mock.calls.length,
       });
     }
