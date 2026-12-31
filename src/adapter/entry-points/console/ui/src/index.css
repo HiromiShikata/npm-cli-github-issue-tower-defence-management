@@ -349,6 +349,11 @@ body {
   .console-tab-version-selector .console-version-selector {
     width: 40px;
   }
+
+  .console-tab-geninfo {
+    padding-left: 0;
+    padding-right: 0;
+  }
 }
 
 .console-tab-settings {
