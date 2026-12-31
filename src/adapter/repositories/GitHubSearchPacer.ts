@@ -32,6 +32,14 @@ export class GitHubSearchPacer {
     await this.sleepFunction(milliseconds);
   }
 
+  holdFor(milliseconds: number): void {
+    if (milliseconds <= 0) return;
+    this.nextAllowedMilliseconds = Math.max(
+      this.nextAllowedMilliseconds,
+      this.now() + milliseconds,
+    );
+  }
+
   async beforeRequest(): Promise<void> {
     const currentMilliseconds = this.now();
     const requestStartMilliseconds = Math.max(

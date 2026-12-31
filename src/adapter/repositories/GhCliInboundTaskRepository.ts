@@ -39,6 +39,12 @@ import type {
   InboundTaskSearchScope,
 } from '../../domain/usecases/adapter-interfaces/InboundTaskRepository';
 import { GitHubSearchPacer } from './GitHubSearchPacer';
+import {
+  GITHUB_LOOKUP_MAX_CONCURRENT_REQUESTS,
+  runWithConcurrencyLimit,
+  valueOfSettledLookup,
+  type SettledLookup,
+} from './boundedLookups';
 import { searchRateLimitWaitMillisecondsOf } from '../../domain/services/inboundMessage/inboundSearchRateLimit';
 import {
   type ProjectBoardOwnerField,
@@ -533,6 +539,15 @@ const ISSUE_BODY_EDITS_QUERY =
 const ISSUE_BODY_EDITS_MAX_PAGES = 10;
 
 type IssueBodyEdit = { createdAtIso: string; diff: string | null };
+type IssueBodyEditsFetch = {
+  edits: IssueBodyEdit[];
+  firstPageTotalCount: number;
+  oldest: IssueBodyEdit | null;
+};
+type CandidateItemLookup = {
+  comments: SearchComment[];
+  bodyEdits: IssueBodyEditsFetch | undefined;
+};
 type IssueBodyEditsPage = {
   totalCount: number;
   hasNextPage: boolean;
@@ -970,9 +985,25 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (terms.length === 0) return [];
     const items = await this.searchOpenTasksByAnyTerm(searchScope, terms, 100);
     const result: CounterpartyRecordTask[] = [];
+    const openItems = items.filter((item) => item.state === 'open');
+    const commentLookups = await runWithConcurrencyLimit(
+      openItems,
+      GITHUB_LOOKUP_MAX_CONCURRENT_REQUESTS,
+      (item) => this.issueCommentsOf(item.htmlUrl),
+      { stopLaunchingOnFailure: true },
+    );
+    const commentLookupByUrl = new Map(
+      openItems.map(
+        (item, index) => [item.htmlUrl, commentLookups[index]] as const,
+      ),
+    );
     for (const item of items) {
       if (item.state !== 'open') continue;
-      const comments = await this.issueCommentsOf(item.htmlUrl);
+      const commentLookup = commentLookupByUrl.get(item.htmlUrl);
+      const comments =
+        commentLookup === undefined
+          ? await this.issueCommentsOf(item.htmlUrl)
+          : valueOfSettledLookup(commentLookup);
       const pieces = comments
         .filter((comment) => !isInboundTaskCommentBody(comment.body))
         .map((comment) => ({
@@ -1293,12 +1324,23 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         ],
         100,
       );
+      const itemLookups = await this.lookUpCandidateItems(
+        items.filter((item) => item.state === 'open'),
+        commentsByUrl,
+        mentionDecidingBodiesByUrl,
+      );
       for (const item of items) {
         if (item.state !== 'open') continue;
         itemsByUrl.set(item.htmlUrl, item);
+        const itemLookup = itemLookups.get(item.htmlUrl);
+        const prefetched =
+          itemLookup === undefined
+            ? undefined
+            : valueOfSettledLookup(itemLookup);
         let comments = commentsByUrl.get(item.htmlUrl);
         if (comments === undefined) {
-          comments = await this.issueCommentsOf(item.htmlUrl);
+          comments =
+            prefetched?.comments ?? (await this.issueCommentsOf(item.htmlUrl));
           commentsByUrl.set(item.htmlUrl, comments);
         }
         const body = item.body;
@@ -1308,6 +1350,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             body,
             mentionDecidingBodiesByUrl,
             creationBodyUnknownUrls,
+            prefetched?.bodyEdits,
           );
           if (conversationId === undefined) {
             const recipientRecordPieces: TimedRecordText[] = [
@@ -1505,14 +1548,34 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       });
   }
 
-  private async mentionDecidingBodiesOf(
+  private async lookUpCandidateItems(
+    items: SearchItem[],
+    commentsByUrl: ReadonlyMap<string, SearchComment[]>,
+    mentionDecidingBodiesByUrl: ReadonlyMap<string, string[]>,
+  ): Promise<Map<string, SettledLookup<CandidateItemLookup> | undefined>> {
+    const lookups = await runWithConcurrencyLimit(
+      items,
+      GITHUB_LOOKUP_MAX_CONCURRENT_REQUESTS,
+      async (item): Promise<CandidateItemLookup> => {
+        const comments =
+          commentsByUrl.get(item.htmlUrl) ??
+          (await this.issueCommentsOf(item.htmlUrl));
+        const bodyEdits =
+          item.body === null || mentionDecidingBodiesByUrl.has(item.htmlUrl)
+            ? undefined
+            : await this.issueBodyEditsOf(item.htmlUrl);
+        return { comments, bodyEdits };
+      },
+      { stopLaunchingOnFailure: true },
+    );
+    return new Map(
+      items.map((item, index) => [item.htmlUrl, lookups[index]] as const),
+    );
+  }
+
+  private async issueBodyEditsOf(
     htmlUrl: string,
-    currentBody: string,
-    cache: Map<string, string[]>,
-    creationBodyUnknownUrls: Set<string>,
-  ): Promise<string[]> {
-    const cached = cache.get(htmlUrl);
-    if (cached !== undefined) return cached;
+  ): Promise<IssueBodyEditsFetch> {
     const { repository, number } = issueRepositoryAndNumberOf(htmlUrl);
     const [owner, repo] = repository.split('/');
     let oldest: IssueBodyEdit | null = null;
@@ -1559,6 +1622,20 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       throw new Error(
         `gh issue body edit lookup of ${htmlUrl} returned no edit nodes for a non-zero totalCount`,
       );
+    return { edits, firstPageTotalCount, oldest };
+  }
+
+  private async mentionDecidingBodiesOf(
+    htmlUrl: string,
+    currentBody: string,
+    cache: Map<string, string[]>,
+    creationBodyUnknownUrls: Set<string>,
+    prefetchedBodyEdits?: IssueBodyEditsFetch,
+  ): Promise<string[]> {
+    const cached = cache.get(htmlUrl);
+    if (cached !== undefined) return cached;
+    const { edits, firstPageTotalCount, oldest } =
+      prefetchedBodyEdits ?? (await this.issueBodyEditsOf(htmlUrl));
     const mentionDecidingBodies =
       firstPageTotalCount === 0
         ? [currentBody]
@@ -1829,12 +1906,15 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           const resetAtEpochSeconds =
             rateLimitResetEpochSecondsOf(result.stderr) ??
             (await this.rateLimitResetEpochSeconds('search'));
-          await this.searchPacer.sleep(
-            searchRateLimitWaitMillisecondsOf({
-              resetAtEpochSeconds,
-              nowMilliseconds: this.searchPacer.now(),
-            }),
+          const waitMilliseconds = searchRateLimitWaitMillisecondsOf({
+            resetAtEpochSeconds,
+            nowMilliseconds: this.searchPacer.now(),
+          });
+          console.warn(
+            `GhCliInboundTaskRepository: the GitHub search API rate limit was reached on search page ${page ?? 1}; waiting ${Math.ceil(waitMilliseconds / 1000)} seconds before retrying the search`,
           );
+          this.searchPacer.holdFor(waitMilliseconds);
+          await this.searchPacer.sleep(waitMilliseconds);
           continue;
         }
         throw new Error(message);
