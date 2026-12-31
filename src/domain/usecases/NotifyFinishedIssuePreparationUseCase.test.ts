@@ -9292,6 +9292,40 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       );
     });
 
+    it('moves a signal-terminated session to Failed Preparation when its dispatch reaches the dispatch-loop ceiling, instead of returning it to Awaiting Workspace', async () => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Preparation',
+        story: 'regular / some story',
+      });
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/user/repo/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 3,
+        thresholdForDispatchLoop: 1,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        sessionEndedWithoutCompletingTurn: true,
+        sessionTerminatedBySignal: true,
+      });
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Failed Preparation' }),
+        'failed-preparation-id',
+      );
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.anything(),
+        'awaiting-workspace-id',
+      );
+    });
+
     it('does not return an interrupted session whose report asks the owner for a decision to Awaiting Workspace', async () => {
       const issue = createMockIssue({
         url: 'https://github.com/user/repo/issues/1',
