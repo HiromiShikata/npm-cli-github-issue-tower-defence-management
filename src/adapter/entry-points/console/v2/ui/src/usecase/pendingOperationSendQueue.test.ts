@@ -266,6 +266,8 @@ describe('pendingOperationSendQueue', () => {
 
   it('marks an operation the server does not apply as rejected and sends every later operation', async () => {
     const localStore = createInMemoryLocalStore();
+    const now = new Date('2026-12-24T01:02:03.456Z');
+    const clock = { now: () => now };
     await localStore.pendingOperationRepository.save('p', operation('a'));
     await localStore.pendingOperationRepository.save('p', operation('b'));
     const gateway = createInMemoryServerGateway({
@@ -285,7 +287,7 @@ describe('pendingOperationSendQueue', () => {
     };
 
     await expect(
-      pendingOperationSendQueue({ localStore, serverGateway })('p'),
+      pendingOperationSendQueue({ localStore, serverGateway, clock })('p'),
     ).resolves.toEqual({
       kind: 'sent',
       appliedOperationIds: ['b'],
@@ -294,7 +296,11 @@ describe('pendingOperationSendQueue', () => {
     });
     expect(
       await localStore.pendingOperationRepository.find('p', 'a'),
-    ).toMatchObject({ state: 'Rejected', rejectionReason: 'unsupportedKind' });
+    ).toMatchObject({
+      state: 'Rejected',
+      rejectionReason: 'unsupportedKind',
+      rejectedAt: now,
+    });
     expect(
       await localStore.pendingOperationRepository.find('p', 'b'),
     ).toBeUndefined();
