@@ -2209,7 +2209,7 @@ describe('HandleScheduledEventUseCase', () => {
           expect(storyIssueCalls).toHaveLength(0);
         });
 
-        it('does not attempt the write when the matched existing issue has no project item (empty itemId, regression for issue 3128)', async () => {
+        it('adds the matched open story issue to the project before writing its Story value when it has no project item', async () => {
           mockIssueRepository.getAllIssues.mockResolvedValue({
             issues: [],
             project: storyProject,
@@ -2231,14 +2231,22 @@ describe('HandleScheduledEventUseCase', () => {
           mockIssueRepository.getIssueByUrl.mockResolvedValue(
             existingIssueWithNoProjectItem,
           );
+          const addedProjectItemId = 'item-added-3128';
+          mockIssueRepository.addIssueToProject.mockResolvedValue(
+            addedProjectItemId,
+          );
 
           const runPromise = useCase.run(storyInput);
           await jest.runAllTimersAsync();
           await runPromise;
 
+          expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledWith(
+            storyProject,
+            existingIssueUrl,
+          );
           expect(
             mockIssueRepository.updateStoryByProjectItemId,
-          ).not.toHaveBeenCalled();
+          ).toHaveBeenCalledWith(storyProject, addedProjectItemId, 'story-1');
         });
       });
 
