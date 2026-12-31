@@ -101,6 +101,7 @@ const expectTabsRemainReachable = async (page: Page) => {
 const expectSelectorPlacement = async (
   page: Page,
   expectedRow: 'top' | 'bottom',
+  mainRowFits: boolean | undefined,
 ) => {
   const selector = await readBox(page, '.console-tab-version-selector');
   const row = await readBox(
@@ -138,8 +139,69 @@ const expectSelectorPlacement = async (
   expect(otherBoxes.some((otherBox) => overlaps(selector, otherBox))).toBe(
     false,
   );
+  if (mainRowFits === true) {
+    const topOverflow = await page.locator('.console-tabbar-top').evaluate(
+      (element) => element.scrollWidth > element.clientWidth,
+    );
+    expect(topOverflow).toBe(false);
+  }
   await expectTabsRemainReachable(page);
 };
+
+const readPlainPlacementMeasurement = async (page: Page) =>
+  page.evaluate(() => {
+    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+    if (top === null) {
+      throw new Error('Plain placement targets are missing');
+    }
+    const selector = top.querySelector<HTMLElement>(
+      '.console-tab-version-selector',
+    );
+    if (selector === null) {
+      throw new Error('Plain placement targets are missing');
+    }
+
+    const topStyle = getComputedStyle(top);
+    const gap = Number.parseFloat(topStyle.columnGap);
+    const padding =
+      Number.parseFloat(topStyle.paddingLeft) +
+      Number.parseFloat(topStyle.paddingRight);
+    const children = [...top.children].filter(
+      (child) => child !== selector,
+    ) as HTMLElement[];
+    const originalStyles = children.map((child) => child.getAttribute('style'));
+
+    children.forEach((child) => {
+      child.style.flex = '0 0 auto';
+      child.style.minWidth = 'max-content';
+      child.style.width = 'max-content';
+      child.style.maxWidth = 'none';
+      child.style.overflow = 'visible';
+      child.style.textOverflow = 'clip';
+      child.style.whiteSpace = 'nowrap';
+    });
+
+    const naturalWidths = children.map(
+      (child) => child.getBoundingClientRect().width,
+    );
+    const selectorWidth = selector.getBoundingClientRect().width;
+    children.forEach((child, index) => {
+      const originalStyle = originalStyles[index];
+      if (originalStyle === null) child.removeAttribute('style');
+      else child.setAttribute('style', originalStyle);
+    });
+
+    const mainWidth =
+      padding +
+      naturalWidths.reduce((total, width) => total + width, 0) +
+      Math.max(0, naturalWidths.length - 1) * gap;
+    const selectorWidthWithGap =
+      mainWidth + selectorWidth + (naturalWidths.length > 0 ? gap : 0);
+    return {
+      mainRowFits: mainWidth <= top.clientWidth,
+      selectorFits: selectorWidthWithGap <= top.clientWidth,
+    };
+  });
 
 const runState = async (
   page: Page,
@@ -171,8 +233,15 @@ const runState = async (
     }
 
     await expectSelectorIsPressable(page);
-    const expectedRow = state === 'plain' && width === 1280 ? 'top' : 'bottom';
-    await expectSelectorPlacement(page, expectedRow);
+    const measurement =
+      state === 'plain' ? await readPlainPlacementMeasurement(page) : undefined;
+    const expectedRow =
+      state === 'plain' && measurement?.selectorFits === true ? 'top' : 'bottom';
+    await expectSelectorPlacement(
+      page,
+      expectedRow,
+      measurement?.mainRowFits,
+    );
     const current = await readLayout(page);
     expect(current.top.height).toBe(baseline.top.height);
     expect(current.bottom.height).toBe(baseline.bottom.height);
