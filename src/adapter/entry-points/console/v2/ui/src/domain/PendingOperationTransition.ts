@@ -7,7 +7,7 @@ export type PendingOperationEvent =
   | { type: 'Send' }
   | { type: 'ServerApplied' }
   | { type: 'ServerUnreached' }
-  | { type: 'ServerRejected'; reason: string }
+  | { type: 'ServerRejected'; reason: string; at?: Date }
   | { type: 'Resend' }
   | { type: 'Cancel' };
 
@@ -50,13 +50,21 @@ export const transitionPendingOperation = (
         ...operation,
         state: 'Rejected',
         rejectionReason: event.reason,
+        ...(event.at !== undefined || 'rejectedAt' in operation
+          ? { rejectedAt: event.at ?? null }
+          : {}),
       },
     };
   }
   if (operation.state === 'Rejected' && event.type === 'Resend') {
     return {
       outcome: 'Transitioned',
-      operation: { ...operation, state: 'Queued', rejectionReason: null },
+      operation: {
+        ...operation,
+        state: 'Queued',
+        rejectionReason: null,
+        ...('rejectedAt' in operation ? { rejectedAt: null } : {}),
+      },
     };
   }
   if (operation.state === 'Rejected' && event.type === 'Cancel') {

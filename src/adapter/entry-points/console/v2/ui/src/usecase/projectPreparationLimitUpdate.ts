@@ -29,6 +29,7 @@ export const projectPreparationLimitUpdate =
         state: 'Queued',
         attemptCount: 0,
         rejectionReason: null,
+        rejectedAt: null,
         createdAt: clock.now(),
       });
     }

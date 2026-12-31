@@ -67,6 +67,31 @@ describe('projectSyncRun', () => {
     });
   });
 
+  it('stores the injected clock time for a rejected send', async () => {
+    const localStore = createInMemoryLocalStore();
+    const clock = createInMemoryClock(new Date('2026-12-24T04:00:00Z'));
+    await localStore.syncCursorRepository.save({
+      pjcode: 'p',
+      revision: 1,
+      lastFullSyncAt: clock.now(),
+    });
+    await localStore.pendingOperationRepository.save('p', operation);
+    const gateway = createInMemoryServerGateway({
+      submissions: [{ kind: 'rejected', reason: 'cannot apply' }],
+      changes: [{ kind: 'upToDate', latestRevision: 2 }],
+    });
+
+    await projectSyncRun({ localStore, serverGateway: gateway, clock })('p');
+
+    await expect(
+      localStore.pendingOperationRepository.find('p', operation.operationId),
+    ).resolves.toMatchObject({
+      state: 'Rejected',
+      rejectionReason: 'cannot apply',
+      rejectedAt: clock.now(),
+    });
+  });
+
   it.each([
     { elapsedMilliseconds: 3_599_999, readsSnapshot: false },
     { elapsedMilliseconds: 3_600_000, readsSnapshot: true },
