@@ -1,13 +1,19 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { mock } from 'jest-mock-extended';
 import {
   ProjectIssuesCacheRepository,
   ProjectIssuesCacheSession,
+  ProjectIssuesCacheDependencies,
+  readProjectCacheWithPendingPatches,
   isUnknownArray,
 } from './ProjectIssuesCacheRepository';
 import {
   LocalStorageCacheRepository,
   ProjectCacheLockBusyError,
 } from './LocalStorageCacheRepository';
+import { LocalStorageRepository } from './LocalStorageRepository';
 
 const readIssues = (raw: object | null): Array<Record<string, unknown>> => {
   const candidate: unknown =
@@ -59,6 +65,633 @@ const buildRepository = (options?: {
 };
 
 describe('ProjectIssuesCacheRepository pending issue operations', () => {
+  const buildRealCache = () => {
+    const cachePath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-issues-cache-race-'),
+    );
+    const localStorageRepository = new LocalStorageRepository();
+    const cache = new LocalStorageCacheRepository(
+      localStorageRepository,
+      cachePath,
+    );
+    return { cache, cachePath };
+  };
+
+  const cacheRaw = {
+    issues: [{ itemId: 'item-1', status: 'Todo' }],
+  };
+
+  test.each([
+    { name: 'the body is read before pending files', bodyFirst: true },
+    { name: 'pending files are read before the body', bodyFirst: false },
+  ])(
+    'returns the merged value when the merge finishes during the read and $name',
+    async ({ bodyFirst }) => {
+      const { cache, cachePath } = buildRealCache();
+      const key = 'allIssues-race-project';
+      try {
+        await cache.setSingle(key, cacheRaw);
+        const pendingFileName = await cache.appendPendingPatch(key, {
+          kind: 'issueFields',
+          itemId: 'item-1',
+          patch: { status: 'Changed' },
+        });
+        const oldBody = await cache.getSingle(key);
+        const pendingSnapshot = await cache.listPendingPatches(key);
+        const merge = async (): Promise<void> => {
+          await cache.setSingle(key, {
+            issues: [{ itemId: 'item-1', status: 'Changed' }],
+          });
+          await cache.removePendingPatches(key, [pendingFileName]);
+        };
+        let merged = false;
+        const dependencies = {
+          getSingle: async (requestedKey: string): Promise<unknown> => {
+            const value = await cache.getSingle(requestedKey);
+            if (bodyFirst && !merged) {
+              merged = true;
+              await merge();
+            }
+            return value;
+          },
+          setSingle: cache.setSingle,
+          withLock: cache.withLock,
+          appendPendingPatch: cache.appendPendingPatch,
+          listPendingPatches: async (requestedKey: string) => {
+            const value = await cache.listPendingPatches(requestedKey);
+            if (!bodyFirst && !merged) {
+              merged = true;
+              await merge();
+            }
+            return value;
+          },
+          removePendingPatches: cache.removePendingPatches,
+        };
+        const repository = new ProjectIssuesCacheRepository(dependencies);
+
+        await expect(repository.readRaw('race-project')).resolves.toEqual({
+          issues: [{ itemId: 'item-1', status: 'Changed' }],
+        });
+        expect(oldBody).toEqual(cacheRaw);
+        expect(pendingSnapshot).toHaveLength(1);
+      } finally {
+        fs.rmSync(cachePath, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test('does not reapply a merged pending value over a newer public write', async () => {
+    const { cache, cachePath } = buildRealCache();
+    const key = 'allIssues-newer-value-project';
+    try {
+      await cache.setSingle(key, cacheRaw);
+      await cache.appendPendingPatch(key, {
+        kind: 'issueFields',
+        itemId: 'item-1',
+        patch: { status: 'Changed' },
+      });
+      const dependencies = {
+        getSingle: cache.getSingle,
+        setSingle: cache.setSingle,
+        withLock: cache.withLock,
+        appendPendingPatch: cache.appendPendingPatch,
+        listPendingPatches: cache.listPendingPatches,
+        removePendingPatches: async (): Promise<void> => {},
+      };
+      const repository = new ProjectIssuesCacheRepository(dependencies);
+
+      await repository.withLock(
+        key.slice('allIssues-'.length),
+        async (session) => {
+          const raw = await session.readRaw();
+          if (raw === null) throw new Error('expected a cache body');
+          await session.writeRaw(raw);
+        },
+      );
+      await repository.withLock(
+        key.slice('allIssues-'.length),
+        async (session) => {
+          await session.readRaw();
+          await session.writeRaw({
+            issues: [{ itemId: 'item-1', status: 'Newer' }],
+          });
+        },
+      );
+
+      await expect(
+        repository.readRaw(key.slice('allIssues-'.length)),
+      ).resolves.toEqual({
+        issues: [{ itemId: 'item-1', status: 'Newer' }],
+      });
+    } finally {
+      fs.rmSync(cachePath, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    { name: 'pending files remain', removePendingPatches: false },
+    { name: 'pending files are removed', removePendingPatches: true },
+  ])(
+    'returns the later pending value after a lock holder folds both changes while the read is in progress and $name',
+    async ({ removePendingPatches }) => {
+      const { cache, cachePath } = buildRealCache();
+      const projectId = 'pending-read-race-project';
+      const key = `allIssues-${projectId}`;
+      try {
+        await cache.setSingle(key, {
+          issues: [{ itemId: 'item-1', status: 'Initial' }],
+        });
+        await cache.appendPendingPatch(key, {
+          kind: 'issueFields',
+          itemId: 'item-1',
+          patch: { status: 'A' },
+        });
+
+        let firstBodyRead = true;
+        const foldingDependencies: ProjectIssuesCacheDependencies = {
+          getSingle: cache.getSingle,
+          setSingle: cache.setSingle,
+          withLock: cache.withLock,
+          appendPendingPatch: cache.appendPendingPatch,
+          listPendingPatches: cache.listPendingPatches,
+          removePendingPatches: removePendingPatches
+            ? cache.removePendingPatches
+            : async (): Promise<void> => {},
+        };
+        const foldingRepository = new ProjectIssuesCacheRepository(
+          foldingDependencies,
+        );
+        const readerDependencies: ProjectIssuesCacheDependencies = {
+          getSingle: async (requestedKey) => {
+            if (firstBodyRead) {
+              firstBodyRead = false;
+              await cache.appendPendingPatch(requestedKey, {
+                kind: 'issueFields',
+                itemId: 'item-1',
+                patch: { status: 'B' },
+              });
+              await foldingRepository.withLock(projectId, async (session) => {
+                const raw = await session.readRaw();
+                if (raw === null) throw new Error('expected a cache body');
+                await session.writeRaw(raw);
+              });
+            }
+            return cache.getSingle(requestedKey);
+          },
+          setSingle: cache.setSingle,
+          withLock: cache.withLock,
+          appendPendingPatch: cache.appendPendingPatch,
+          listPendingPatches: cache.listPendingPatches,
+          removePendingPatches: removePendingPatches
+            ? cache.removePendingPatches
+            : async (): Promise<void> => {},
+        };
+
+        await expect(
+          new ProjectIssuesCacheRepository(readerDependencies).readRaw(
+            projectId,
+          ),
+        ).resolves.toEqual({
+          issues: [{ itemId: 'item-1', status: 'B' }],
+        });
+      } finally {
+        fs.rmSync(cachePath, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test('does not reapply an older pending value after a newer source write and a later fold', async () => {
+    const { cache, cachePath } = buildRealCache();
+    const projectId = 'pending-source-write-project';
+    const key = `allIssues-${projectId}`;
+    try {
+      await cache.setSingle(key, {
+        issues: [{ itemId: 'item-1', status: 'Initial' }],
+      });
+      await cache.appendPendingPatch(key, {
+        kind: 'issueFields',
+        itemId: 'item-1',
+        patch: { status: 'A' },
+      });
+      const dependencies: ProjectIssuesCacheDependencies = {
+        getSingle: cache.getSingle,
+        setSingle: cache.setSingle,
+        withLock: cache.withLock,
+        appendPendingPatch: cache.appendPendingPatch,
+        listPendingPatches: cache.listPendingPatches,
+        removePendingPatches: async (): Promise<void> => {},
+      };
+      const repository = new ProjectIssuesCacheRepository(dependencies);
+
+      await repository.withLock(projectId, async (session) => {
+        const raw = await session.readRaw();
+        if (raw === null) throw new Error('expected a cache body');
+        await session.writeRaw({
+          ...raw,
+          issues: [{ itemId: 'item-1', status: 'Source' }],
+        });
+      });
+
+      await expect(repository.readRaw(projectId)).resolves.toEqual({
+        issues: [{ itemId: 'item-1', status: 'Source' }],
+      });
+
+      await repository.withLock(projectId, async (session) => {
+        const raw = await session.readRaw();
+        if (raw === null) throw new Error('expected a cache body');
+        await session.writeRaw(raw);
+      });
+
+      await expect(repository.readRaw(projectId)).resolves.toEqual({
+        issues: [{ itemId: 'item-1', status: 'Source' }],
+      });
+    } finally {
+      fs.rmSync(cachePath, { recursive: true, force: true });
+    }
+  });
+
+  test('keeps the newest body after every bounded pending read attempt observes a removed file', async () => {
+    const pendingPayload = (itemId: string, status: string) => ({
+      kind: 'issueFields',
+      itemId,
+      patch: { status },
+    });
+    const pendingSnapshots = [
+      [{ fileName: 'p1.json', payload: pendingPayload('item-1', 'old-1') }],
+      [{ fileName: 'p2.json', payload: pendingPayload('item-1', 'old-2') }],
+      [{ fileName: 'p2.json', payload: pendingPayload('item-1', 'old-2') }],
+      [{ fileName: 'p3.json', payload: pendingPayload('item-1', 'old-3') }],
+      [{ fileName: 'p3.json', payload: pendingPayload('item-1', 'old-3') }],
+      [
+        { fileName: 'p4.json', payload: pendingPayload('item-1', 'later') },
+        { fileName: 'p5.json', payload: pendingPayload('item-2', 'pending') },
+      ],
+    ];
+    let pendingListReadCount = 0;
+    let bodyReadCount = 0;
+    let body: object = {
+      issues: [
+        { itemId: 'item-1', status: 'initial' },
+        { itemId: 'item-2', status: 'Todo' },
+      ],
+    };
+    const dependencies: ProjectIssuesCacheDependencies = {
+      getSingle: jest.fn(async () => {
+        const bodyBeforeWrite = body;
+        if (bodyReadCount === 0) {
+          body = {
+            issues: [
+              { itemId: 'item-1', status: 'value-1' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
+            takenInPendingFileNames: ['p1.json'],
+          };
+        } else if (bodyReadCount === 1) {
+          body = {
+            issues: [
+              { itemId: 'item-1', status: 'value-2' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
+            takenInPendingFileNames: ['p2.json'],
+          };
+        } else if (bodyReadCount === 2) {
+          body = {
+            issues: [
+              { itemId: 'item-1', status: 'value-3' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
+            takenInPendingFileNames: ['p3.json'],
+          };
+        } else {
+          body = {
+            issues: [
+              { itemId: 'item-1', status: 'newest' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
+            takenInPendingFileNames: ['p4.json'],
+          };
+        }
+        bodyReadCount += 1;
+        return bodyBeforeWrite;
+      }),
+      setSingle: jest.fn(),
+      withLock: jest.fn(),
+      appendPendingPatch: jest.fn(),
+      listPendingPatches: jest.fn(
+        async () => pendingSnapshots[pendingListReadCount++],
+      ),
+      removePendingPatches: jest.fn(),
+    };
+
+    const result = await new ProjectIssuesCacheRepository(dependencies).readRaw(
+      'race-project',
+    );
+
+    expect(result).toEqual({
+      issues: [
+        { itemId: 'item-1', status: 'later' },
+        { itemId: 'item-2', status: 'pending' },
+      ],
+    });
+    expect(bodyReadCount).toBeLessThanOrEqual(4);
+    expect(pendingListReadCount).toBeGreaterThan(0);
+  });
+
+  test('keeps the newest body in the file-backed read after every bounded pending read attempt observes a removed file', () => {
+    const cacheDirectoryPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-issues-cache-read-'),
+    );
+    const cachePath = path.join(cacheDirectoryPath, 'allIssues-project');
+    const pendingPath = `${cachePath}.pending`;
+    fs.mkdirSync(cachePath, { recursive: true });
+    fs.mkdirSync(pendingPath, { recursive: true });
+    const writeJson = (filePath: string, value: unknown): void => {
+      fs.writeFileSync(filePath, JSON.stringify(value), 'utf8');
+    };
+    const pendingPayload = (itemId: string, status: string) => ({
+      kind: 'issueFields',
+      itemId,
+      patch: { status },
+    });
+    const bodyPath = path.join(cachePath, 'latest.json');
+    const pendingFilePath = (fileName: string): string =>
+      path.join(pendingPath, fileName);
+    writeJson(bodyPath, {
+      issues: [
+        { itemId: 'item-1', status: 'initial' },
+        { itemId: 'item-2', status: 'Todo' },
+      ],
+    });
+    writeJson(pendingFilePath('p1.json'), pendingPayload('item-1', 'old-1'));
+    let bodyReadCount = 0;
+    try {
+      const result = readProjectCacheWithPendingPatches(cachePath, () => {
+        const bodyBeforeWrite: unknown = JSON.parse(
+          fs.readFileSync(bodyPath, 'utf8'),
+        );
+        bodyReadCount += 1;
+        if (bodyReadCount === 1) {
+          writeJson(bodyPath, {
+            issues: [
+              { itemId: 'item-1', status: 'value-1' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
+          });
+          writeJson(
+            pendingFilePath('p2.json'),
+            pendingPayload('item-1', 'old-2'),
+          );
+          fs.rmSync(pendingFilePath('p1.json'));
+        } else if (bodyReadCount === 2) {
+          writeJson(bodyPath, {
+            issues: [
+              { itemId: 'item-1', status: 'value-2' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
+          });
+          writeJson(
+            pendingFilePath('p3.json'),
+            pendingPayload('item-1', 'old-3'),
+          );
+          fs.rmSync(pendingFilePath('p2.json'));
+        } else if (bodyReadCount === 3) {
+          writeJson(bodyPath, {
+            issues: [
+              { itemId: 'item-1', status: 'value-3' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
+            takenInPendingFileNames: ['p3.json'],
+          });
+          writeJson(
+            pendingFilePath('p4.json'),
+            pendingPayload('item-1', 'later'),
+          );
+          writeJson(
+            pendingFilePath('p5.json'),
+            pendingPayload('item-2', 'pending'),
+          );
+          fs.rmSync(pendingFilePath('p3.json'));
+        } else {
+          writeJson(bodyPath, {
+            issues: [
+              { itemId: 'item-1', status: 'newest' },
+              { itemId: 'item-2', status: 'Todo' },
+            ],
+            takenInPendingFileNames: ['p4.json'],
+          });
+          writeJson(
+            pendingFilePath('p4.json'),
+            pendingPayload('item-1', 'later'),
+          );
+          writeJson(
+            pendingFilePath('p5.json'),
+            pendingPayload('item-2', 'pending'),
+          );
+          fs.rmSync(pendingFilePath('p4.json'));
+        }
+        return bodyBeforeWrite;
+      });
+
+      expect(result).toEqual({
+        issues: [
+          { itemId: 'item-1', status: 'later' },
+          { itemId: 'item-2', status: 'pending' },
+        ],
+      });
+      expect(bodyReadCount).toBeLessThanOrEqual(4);
+    } finally {
+      fs.rmSync(cacheDirectoryPath, { recursive: true, force: true });
+    }
+  });
+
+  test('returns the folded body when pending files are appended before the body read', async () => {
+    const pendingPatch = (status: string) => ({
+      kind: 'issueFields',
+      itemId: 'item-1',
+      patch: { status },
+    });
+    const sessionInitialBody = {
+      issues: [{ itemId: 'item-1', status: 'Initial' }],
+    };
+    const sessionFirstPendingPatch = {
+      fileName: 'p.json',
+      payload: pendingPatch('A'),
+    };
+    const sessionSecondPendingPatch = {
+      fileName: 'q.json',
+      payload: pendingPatch('B'),
+    };
+    const { cache, state } = buildRepository({
+      raw: sessionInitialBody,
+      pending: [sessionFirstPendingPatch],
+    });
+    const foldingRepository = new ProjectIssuesCacheRepository({
+      getSingle: cache.getSingle,
+      setSingle: cache.setSingle,
+      withLock: cache.withLock,
+      appendPendingPatch: cache.appendPendingPatch,
+      listPendingPatches: cache.listPendingPatches,
+      removePendingPatches: cache.removePendingPatches,
+    });
+    let firstListing = true;
+    const readerDependencies: ProjectIssuesCacheDependencies = {
+      getSingle: cache.getSingle,
+      setSingle: cache.setSingle,
+      withLock: cache.withLock,
+      appendPendingPatch: cache.appendPendingPatch,
+      listPendingPatches: async (key) => {
+        const listing = await cache.listPendingPatches(key);
+        if (firstListing) {
+          firstListing = false;
+          state.pending.push(sessionSecondPendingPatch);
+          await foldingRepository.withLock('project-id', async (session) => {
+            const raw = await session.readRaw();
+            if (raw === null) throw new Error('expected a cache body');
+            await session.writeRaw({
+              ...raw,
+              issues: [{ itemId: 'item-1', status: 'B' }],
+            });
+          });
+          state.raw = {
+            issues: [{ itemId: 'item-1', status: 'B' }],
+          };
+          state.pending = [sessionFirstPendingPatch, sessionSecondPendingPatch];
+        }
+        return listing;
+      },
+      removePendingPatches: cache.removePendingPatches,
+    };
+
+    await expect(
+      new ProjectIssuesCacheRepository(readerDependencies).readRaw(
+        'project-id',
+      ),
+    ).resolves.toEqual({
+      issues: [{ itemId: 'item-1', status: 'B' }],
+    });
+
+    const cacheDirectoryPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-issues-cache-appended-'),
+    );
+    const cachePath = path.join(cacheDirectoryPath, 'allIssues-project-id');
+    const pendingPath = `${cachePath}.pending`;
+    fs.mkdirSync(cachePath, { recursive: true });
+    fs.mkdirSync(pendingPath, { recursive: true });
+    const writeJson = (filePath: string, value: unknown): void => {
+      fs.writeFileSync(filePath, JSON.stringify(value), 'utf8');
+    };
+    const fileInitialBody = {
+      issues: [{ itemId: 'item-1', status: 'Initial' }],
+    };
+    const fileFirstPendingPatch = {
+      fileName: 'p.json',
+      payload: pendingPatch('A'),
+    };
+    const fileSecondPendingPatch = {
+      fileName: 'q.json',
+      payload: pendingPatch('B'),
+    };
+    try {
+      writeJson(path.join(cachePath, 'latest.json'), fileInitialBody);
+      writeJson(
+        path.join(pendingPath, fileFirstPendingPatch.fileName),
+        fileFirstPendingPatch.payload,
+      );
+      let bodyRead = false;
+      const result = readProjectCacheWithPendingPatches(cachePath, () => {
+        if (!bodyRead) {
+          bodyRead = true;
+          writeJson(
+            path.join(pendingPath, fileSecondPendingPatch.fileName),
+            fileSecondPendingPatch.payload,
+          );
+          writeJson(path.join(cachePath, 'latest.json'), {
+            issues: [{ itemId: 'item-1', status: 'B' }],
+          });
+        }
+        return JSON.parse(
+          fs.readFileSync(path.join(cachePath, 'latest.json'), 'utf8'),
+        );
+      });
+
+      expect(result).toEqual({
+        issues: [{ itemId: 'item-1', status: 'B' }],
+      });
+    } finally {
+      fs.rmSync(cacheDirectoryPath, { recursive: true, force: true });
+    }
+  });
+
+  test('does not reapply a taken pending patch in the exported file reader', () => {
+    const cacheDirectoryPath = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'project-issues-cache-taken-'),
+    );
+    const cachePath = path.join(cacheDirectoryPath, 'allIssues-project-id');
+    const pendingPath = `${cachePath}.pending`;
+    fs.mkdirSync(cachePath, { recursive: true });
+    fs.mkdirSync(pendingPath, { recursive: true });
+    try {
+      fs.writeFileSync(
+        path.join(cachePath, 'latest.json'),
+        JSON.stringify({
+          issues: [{ itemId: 'item-1', status: 'Newer' }],
+          takenInPendingFileNames: ['p.json'],
+        }),
+      );
+      fs.writeFileSync(
+        path.join(pendingPath, 'p.json'),
+        JSON.stringify({
+          kind: 'issueFields',
+          itemId: 'item-1',
+          patch: { status: 'Older' },
+        }),
+      );
+
+      const result = readProjectCacheWithPendingPatches(cachePath, () =>
+        JSON.parse(
+          fs.readFileSync(path.join(cachePath, 'latest.json'), 'utf8'),
+        ),
+      );
+
+      expect(result).toEqual({
+        issues: [{ itemId: 'item-1', status: 'Newer' }],
+      });
+    } finally {
+      fs.rmSync(cacheDirectoryPath, { recursive: true, force: true });
+    }
+  });
+
+  test('does not reapply a taken pending patch in the repository read', async () => {
+    const { cache, cachePath } = buildRealCache();
+    const projectId = 'taken-pending-project';
+    const key = `allIssues-${projectId}`;
+    try {
+      const pendingFileName = await cache.appendPendingPatch(key, {
+        kind: 'issueFields',
+        itemId: 'item-1',
+        patch: { status: 'Older' },
+      });
+      await cache.setSingle(key, {
+        issues: [{ itemId: 'item-1', status: 'Newer' }],
+        takenInPendingFileNames: [pendingFileName],
+      });
+      const repository = new ProjectIssuesCacheRepository({
+        getSingle: cache.getSingle,
+        setSingle: cache.setSingle,
+        withLock: cache.withLock,
+        appendPendingPatch: cache.appendPendingPatch,
+        listPendingPatches: cache.listPendingPatches,
+        removePendingPatches: cache.removePendingPatches,
+      });
+
+      await expect(repository.readRaw(projectId)).resolves.toEqual({
+        issues: [{ itemId: 'item-1', status: 'Newer' }],
+      });
+    } finally {
+      fs.rmSync(cachePath, { recursive: true, force: true });
+    }
+  });
+
   test('persists an issue field patch and returns without throwing when the lock is busy', async () => {
     const { repository, cache } = buildRepository({ acquired: false });
     const nextActionDate = new Date('2026-12-28T12:34:56.000Z');
@@ -226,6 +859,42 @@ describe('ProjectIssuesCacheRepository pending issue operations', () => {
       expect.arrayContaining(['0001.json']),
     );
     expect(cache.setSingle).not.toHaveBeenCalled();
+  });
+
+  test('reads an unapplied replaceIssue patch over the stored issue without writing the cache', async () => {
+    const storedRaw = {
+      issues: [{ itemId: 'item-1', title: 'old', status: 'Todo' }],
+    };
+    const { repository, state } = buildRepository({
+      raw: storedRaw,
+      pending: [
+        {
+          fileName: 'pending-0',
+          payload: {
+            kind: 'replaceIssue',
+            itemId: 'item-1',
+            issue: { itemId: 'item-1', title: 'new', status: 'Todo' },
+          },
+        },
+        {
+          fileName: 'pending-1',
+          payload: {
+            kind: 'replaceIssue',
+            itemId: 'item-2',
+            issue: { itemId: 'item-2', title: 'added', status: 'Todo' },
+          },
+        },
+      ],
+    });
+
+    await expect(repository.readRaw('replace-read-project')).resolves.toEqual({
+      issues: [
+        { itemId: 'item-1', title: 'new', status: 'Todo' },
+        { itemId: 'item-2', title: 'added', status: 'Todo' },
+      ],
+    });
+    expect(state.raw).toEqual(storedRaw);
+    expect(state.pending).toHaveLength(2);
   });
 
   test('removing an item is represented as an idempotent pending operation', async () => {

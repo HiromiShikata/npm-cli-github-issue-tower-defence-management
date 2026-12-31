@@ -313,6 +313,10 @@ const boardEmptyResult = {
 };
 
 describe('runIngestSlackInboundMessages persistence', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   test('does not persist processed keys when inbound record persistence fails', async () => {
     const paths = await createTestPaths();
     await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
@@ -375,7 +379,8 @@ describe('runIngestSlackInboundMessages persistence', () => {
     const paths = await createTestPaths();
     await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
     const { runner, runCommand } = createCommandRunner();
-    const originalRename = fs.promises.rename;
+    const originalRename =
+      jest.requireActual<typeof import('fs')>('fs').promises.rename;
     let shouldFailProcessedStateFlush = true;
     const rename = jest
       .spyOn(fs.promises, 'rename')
@@ -460,7 +465,8 @@ describe('runIngestSlackInboundMessages persistence', () => {
     const paths = await createTestPaths();
     await seedSlackCursors(paths, { C1EXAMPLE: EXISTING_CHANNEL_CURSOR });
     const { runner, runCommand } = createCommandRunner();
-    const originalRename = fs.promises.rename;
+    const originalRename =
+      jest.requireActual<typeof import('fs')>('fs').promises.rename;
     const rename = jest
       .spyOn(fs.promises, 'rename')
       .mockImplementation(async (source, destination) => {
@@ -1099,6 +1105,95 @@ describe('persistInboundIngestRecords', () => {
         },
       ],
     });
+  });
+
+  it('does not duplicate a marked record or wake entry when persistence is retried', async () => {
+    const paths = await createTestPaths();
+    const message: InboundMessage = {
+      messageId: 'slack:C1EXAMPLE/1797175800.000000',
+      channel: 'slack',
+      conversationId: 'C1EXAMPLE/1797175800.000000',
+      senderAddress: 'slack:U1EXAMPLE',
+      sentAtIso: '2026-12-13T15:30:00.000Z',
+      subject: 'Please review this existing matter',
+      body: 'Please review this existing matter',
+      labelIds: [],
+      isSentByMailbox: false,
+      senderDisplayName: null,
+    };
+    await fs.promises.writeFile(
+      paths.messagesFilePath,
+      JSON.stringify([message]),
+    );
+    const outcome: InboundMessageOutcome = {
+      messageKey: inboundMessageKeyOf(message),
+      outcome: 'actionOnExistingTask',
+      issueUrl,
+    };
+    const retryInput = {
+      configFilePath: paths.configFilePath,
+      projectCode: 'example',
+      messagesFilePath: paths.messagesFilePath,
+      outcomes: [outcome],
+      nowIso: '2026-12-13T16:00:00.000Z',
+      mayAlreadyBeRecorded: true,
+    };
+
+    const normalInput = {
+      ...retryInput,
+      mayAlreadyBeRecorded: false,
+    };
+    await persistInboundIngestRecords(normalInput);
+    await persistInboundIngestRecords(retryInput);
+
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    ).toEqual({ records: [expect.anything()] });
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    ).toEqual({ pending: [expect.anything()] });
+  });
+
+  it('writes a marked record and wake entry when no prior record exists', async () => {
+    const paths = await createTestPaths();
+    const message: InboundMessage = {
+      messageId: 'slack:C1EXAMPLE/1797175801.000000',
+      channel: 'slack',
+      conversationId: 'C1EXAMPLE/1797175801.000000',
+      senderAddress: 'slack:U1EXAMPLE',
+      sentAtIso: '2026-12-13T15:30:00.000Z',
+      subject: 'Please review this new matter',
+      body: 'Please review this new matter',
+      labelIds: [],
+      isSentByMailbox: false,
+      senderDisplayName: null,
+    };
+    await fs.promises.writeFile(
+      paths.messagesFilePath,
+      JSON.stringify([message]),
+    );
+    const outcome: InboundMessageOutcome = {
+      messageKey: inboundMessageKeyOf(message),
+      outcome: 'actionOnExistingTask',
+      issueUrl,
+    };
+    const retryInput = {
+      configFilePath: paths.configFilePath,
+      projectCode: 'example',
+      messagesFilePath: paths.messagesFilePath,
+      outcomes: [outcome],
+      nowIso: '2026-12-13T16:00:00.000Z',
+      mayAlreadyBeRecorded: true,
+    };
+
+    await persistInboundIngestRecords(retryInput);
+
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    ).toEqual({ records: [expect.anything()] });
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'wake-pending.json')),
+    ).toEqual({ pending: [expect.anything()] });
   });
 });
 

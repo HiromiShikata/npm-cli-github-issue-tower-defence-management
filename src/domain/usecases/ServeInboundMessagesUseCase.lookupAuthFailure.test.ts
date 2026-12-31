@@ -88,6 +88,7 @@ describe('ServeInboundMessagesUseCase permanent chat lookup failures', () => {
         outputTokens: 1,
       }));
       const processMessages = {
+        isProcessed: jest.fn().mockResolvedValue(false),
         execute: (
           input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
         ) =>

@@ -349,16 +349,16 @@ describe('authorizeConsoleRequest', () => {
 
   it.each([
     {
-      name: 'previous query beats current cookie',
+      name: 'current cookie wins over a previous query token',
       queryToken: previousToken,
       cookieToken: currentToken,
-      expected: { outcome: 'previous', via: 'query' } as const,
+      expected: { outcome: 'current' } as const,
     },
     {
-      name: 'wrong query beats current cookie',
+      name: 'current cookie wins over a wrong query token',
       queryToken: 'wrong-token',
       cookieToken: currentToken,
-      expected: { outcome: 'rejected' } as const,
+      expected: { outcome: 'current' } as const,
     },
   ])('$name', ({ queryToken, cookieToken, expected }) => {
     expect(

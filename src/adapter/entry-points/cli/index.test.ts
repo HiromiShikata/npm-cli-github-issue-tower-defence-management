@@ -124,7 +124,9 @@ jest.mock('../../repositories/OauthAPIClaudeRepository', () => ({
   })),
 }));
 jest.mock('../../repositories/GitHubIssueCommentRepository', () => ({
-  GitHubIssueCommentRepository: jest.fn().mockImplementation(() => ({})),
+  GitHubIssueCommentRepository: jest.fn().mockImplementation(() => ({
+    getCommentsFromIssue: jest.fn().mockResolvedValue([]),
+  })),
 }));
 jest.mock('../../repositories/FetchWebhookRepository', () => ({
   FetchWebhookRepository: jest.fn().mockImplementation(() => ({
@@ -222,6 +224,8 @@ jest.mock('./githubAppTokenMinter', () => {
 });
 import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
 import { mintReadOnlyTokensFromKeyPaths } from './githubAppTokenMinter';
+
+const anyEpochMilliseconds: unknown = expect.any(Number);
 
 describe('CLI', () => {
   const originalEnv = process.env;
@@ -3840,6 +3844,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           'consecutive-same-reason-failure[blocking_limit]:1/3',
         );
         expect(readStoredWorkerSessionFailureStreak()).toEqual({
+          lastFailureAtEpochMs: anyEpochMilliseconds,
           issueUrl: workerSessionIssueUrl,
           terminalReason: 'blocking_limit',
           consecutiveFailureCount: 1,
@@ -3863,6 +3868,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           expect.not.objectContaining({ promptTooLongOnResume: true }),
         );
         expect(readStoredWorkerSessionFailureStreak()).toEqual({
+          lastFailureAtEpochMs: anyEpochMilliseconds,
           issueUrl: workerSessionIssueUrl,
           terminalReason: 'blocking_limit',
           consecutiveFailureCount: 1,
@@ -3934,6 +3940,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           `consecutive-same-reason-failure-max-reached: moving to Failed Preparation, count=3, reason=api_error, url=${workerSessionIssueUrl}`,
         );
         expect(readStoredWorkerSessionFailureStreak()).toEqual({
+          lastFailureAtEpochMs: anyEpochMilliseconds,
           issueUrl: workerSessionIssueUrl,
           terminalReason: 'api_error',
           consecutiveFailureCount: 3,
@@ -4067,9 +4074,10 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           expect(mockRun).toHaveBeenCalledWith(
             expect.not.objectContaining({ moveToFailedPreparation: true }),
           );
-          expect(readStoredWorkerSessionFailureStreak()).toEqual(
-            expectedStreak,
-          );
+          expect(readStoredWorkerSessionFailureStreak()).toEqual({
+            ...expectedStreak,
+            lastFailureAtEpochMs: anyEpochMilliseconds,
+          });
         },
       );
 
@@ -4179,6 +4187,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             ),
           ).toEqual(['consecutive-same-reason-failure[api_error]:3/3']);
           expect(readStoredWorkerSessionFailureStreak()).toEqual({
+            lastFailureAtEpochMs: anyEpochMilliseconds,
             issueUrl: workerSessionIssueUrl,
             terminalReason: 'api_error',
             consecutiveFailureCount: 3,
@@ -4324,6 +4333,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             expect.stringContaining('rate-limited'),
           );
           expect(readStoredWorkerSessionFailureStreak()).toEqual({
+            lastFailureAtEpochMs: anyEpochMilliseconds,
             issueUrl: workerSessionIssueUrl,
             terminalReason: 'api_error',
             consecutiveFailureCount: 2,

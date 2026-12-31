@@ -126,7 +126,7 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
     private readonly sleep: Sleep = realSleep,
   ) {}
 
-  private parseIssueUrl(issue: Issue): {
+  private parseIssueUrl(issue: Pick<Issue, 'url'>): {
     owner: string;
     repo: string;
     issueNumber: number;
@@ -212,7 +212,7 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
     }
   }
 
-  async getCommentsFromIssue(issue: Issue): Promise<Comment[]> {
+  async getCommentsFromIssue(issue: Pick<Issue, 'url'>): Promise<Comment[]> {
     const { owner, repo, issueNumber } = this.parseIssueUrl(issue);
 
     const stateFilePath = secondaryRateLimitStateFilePath();

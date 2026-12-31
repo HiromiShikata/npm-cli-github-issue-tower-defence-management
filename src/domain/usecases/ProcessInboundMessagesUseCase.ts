@@ -417,11 +417,10 @@ export type ProcessInboundMessagesInput = {
   ownDomains?: readonly string[];
   ownMailboxDomains?: readonly string[];
   counterpartyKeyRules?: InboundCounterpartyKeyRules;
-  pendingRetryMessageKeys?: ReadonlySet<string>;
   onBeforeProcessedMark?: (
     messageKey: string,
     outcomes: readonly InboundMessageOutcome[],
-  ) => void;
+  ) => void | Promise<void>;
   onMessageSucceeded?: (messageKey: string) => void;
   onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
   onTriageStarted?: (messageKeys: string[]) => void;
@@ -430,6 +429,7 @@ export type ProcessInboundMessagesInput = {
   onCandidateSearchStarted?: (messageKey: string) => void;
   onCandidateSearchEnded?: (messageKey: string) => void;
   onGithubWritten?: (messageKey: string) => void;
+  onAlreadyProcessed?: (messageKey: string) => void | Promise<void>;
 };
 
 const uniqueRecipientRecordOwnerTaskOf = (
@@ -633,8 +633,6 @@ export class ProcessInboundMessagesUseCase {
     >();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
     const deferredProcessedMessageKeys = new Set<string>();
-    const pendingRetryMessageKeys =
-      input.pendingRetryMessageKeys ?? new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
     let recentInboundTaskSearchError: unknown = null;
     const state = this.dependencies.processedStateRepository;
@@ -802,11 +800,10 @@ export class ProcessInboundMessagesUseCase {
         const messageKey = inboundMessageKeyOf(message);
         if (seenMessageKeys.has(messageKey)) continue;
         seenMessageKeys.add(messageKey);
-        if (
-          !pendingRetryMessageKeys.has(messageKey) &&
-          (await state.isProcessed(messageKey))
-        )
+        if (await state.isProcessed(messageKey)) {
+          await input.onAlreadyProcessed?.(messageKey);
           continue;
+        }
         const workNeedGate = this.dependencies.workNeedGate;
         const isOwnerSideMessage =
           message.isSentByMailbox ||
@@ -936,7 +933,7 @@ export class ProcessInboundMessagesUseCase {
                   category: 'record',
                 });
 
-                input.onBeforeProcessedMark?.(
+                await input.onBeforeProcessedMark?.(
                   messageKey,
                   outcomesOfMessage(outcomes, messageKey),
                 );
@@ -969,7 +966,7 @@ export class ProcessInboundMessagesUseCase {
                   continue;
                 }
                 outcomes.push({ messageKey, outcome: 'ignored' });
-                input.onBeforeProcessedMark?.(
+                await input.onBeforeProcessedMark?.(
                   messageKey,
                   outcomesOfMessage(outcomes, messageKey),
                 );
@@ -1021,7 +1018,7 @@ export class ProcessInboundMessagesUseCase {
                     retrySentRecordResult.succeededIssueUrls,
                   ),
                 );
-              input.onBeforeProcessedMark?.(
+              await input.onBeforeProcessedMark?.(
                 messageKey,
                 outcomesOfMessage(outcomes, messageKey),
               );
@@ -1133,7 +1130,7 @@ export class ProcessInboundMessagesUseCase {
               outcome: 'skipped',
               reason: skipReason,
             });
-          input.onBeforeProcessedMark?.(
+          await input.onBeforeProcessedMark?.(
             messageKey,
             outcomesOfMessage(outcomes, messageKey),
           );
@@ -1146,7 +1143,7 @@ export class ProcessInboundMessagesUseCase {
             messageKey,
             outcome: 'calendarNotificationExcluded',
           });
-          input.onBeforeProcessedMark?.(
+          await input.onBeforeProcessedMark?.(
             messageKey,
             outcomesOfMessage(outcomes, messageKey),
           );
@@ -1233,7 +1230,7 @@ export class ProcessInboundMessagesUseCase {
                 message.conversationId,
                 body.issueUrl,
               );
-            input.onBeforeProcessedMark?.(
+            await input.onBeforeProcessedMark?.(
               messageKey,
               outcomesOfMessage(outcomes, messageKey),
             );
@@ -1463,7 +1460,7 @@ export class ProcessInboundMessagesUseCase {
         );
         if (processedMessageKeys.length > 0) {
           for (const messageKey of processedMessageKeys)
-            input.onBeforeProcessedMark?.(
+            await input.onBeforeProcessedMark?.(
               messageKey,
               outcomesOfMessage(outcomes, messageKey),
             );
@@ -1497,6 +1494,10 @@ export class ProcessInboundMessagesUseCase {
         .map(({ outcome }) => this.withGateAnswer(outcome)),
       triageUsages,
     };
+  }
+
+  isProcessed(messageKey: string): Promise<boolean> {
+    return this.dependencies.processedStateRepository.isProcessed(messageKey);
   }
 
   async execute(
@@ -2933,11 +2934,11 @@ export class ProcessInboundMessagesUseCase {
       project: InboundIngestProjectConfig;
       triageModel: string;
       criteriaText: string;
-      pendingRetryMessageKeys?: ReadonlySet<string>;
       onBeforeProcessedMark?: (
         messageKey: string,
         outcomes: readonly InboundMessageOutcome[],
-      ) => void;
+      ) => void | Promise<void>;
+      onAlreadyProcessed?: (messageKey: string) => void | Promise<void>;
     },
     aiItems: InboundTriageBatchItem[],
     outcomes: InboundMessageOutcome[],
@@ -3049,18 +3050,15 @@ export class ProcessInboundMessagesUseCase {
       const unjudgedItems: InboundTriageBatchItem[] = [];
       for (const item of aiItems) {
         if (
-          unjudgedMessageIds.includes(item.message.messageId) &&
-          !deferredProcessedMessageKeys.has(
-            inboundMessageKeyOf(item.message),
-          ) &&
-          !(
-            input.pendingRetryMessageKeys?.has(
-              inboundMessageKeyOf(item.message),
-            ) ?? false
-          ) &&
-          !(await state.isProcessed(inboundMessageKeyOf(item.message)))
+          !unjudgedMessageIds.includes(item.message.messageId) ||
+          deferredProcessedMessageKeys.has(inboundMessageKeyOf(item.message))
         )
-          unjudgedItems.push(item);
+          continue;
+        if (await state.isProcessed(inboundMessageKeyOf(item.message))) {
+          await input.onAlreadyProcessed?.(inboundMessageKeyOf(item.message));
+          continue;
+        }
+        unjudgedItems.push(item);
       }
       if (unjudgedItems.length === 0) {
         for (const item of aiItems) {
@@ -3510,7 +3508,7 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
-        input.onBeforeProcessedMark?.(
+        await input.onBeforeProcessedMark?.(
           messageKey,
           outcomesOfMessage(outcomes, messageKey),
         );
