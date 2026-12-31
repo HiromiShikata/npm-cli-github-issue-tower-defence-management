@@ -27,7 +27,7 @@ export type ProjectItemAction =
   | { type: 'SetInTmuxByHuman' }
   | { type: 'SetStory'; storyOptionId: string | null }
   | { type: 'Close' }
-  | { type: 'OkAndAwaitingWorkspace' }
+  | { type: 'OkAndAwaitingWorkspace'; statusName?: string }
   | { type: 'Comment'; body: string }
   | { type: 'CommentAndAwaitingWorkspace'; body: string }
   | { type: 'CommentAndClose'; body: string }
@@ -163,7 +163,10 @@ export const buildProjectItemActionChanges = (
       return [
         {
           kind: 'Status',
-          value: { statusName: 'Awaiting Workspace', commentBody: 'ok' },
+          value: {
+            statusName: action.statusName ?? 'Awaiting Workspace',
+            commentBody: 'ok',
+          },
         },
       ];
     case 'Comment':
