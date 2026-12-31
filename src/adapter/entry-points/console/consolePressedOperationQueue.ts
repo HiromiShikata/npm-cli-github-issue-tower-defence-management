@@ -22,6 +22,7 @@ import {
   type ConsoleAttemptedWrite,
   type ConsoleCompletedWrite,
 } from '../../repositories/issue/consoleOperationWriteJournal';
+import { isPendingIntent } from './consoleActionResultStore';
 import { createFilePressedOperationOutcomeStore } from './pressedOperationOutcomeStore';
 
 export type ConsoleOperationResponse = {
@@ -165,6 +166,9 @@ export const createConsolePressedOperationQueue = (params: {
   log: (line: string) => void;
   dispatch: ConsoleOperationDispatch;
   outcomes?: RateLimitWriteQueue;
+  readStoredActionRecord?: (
+    actionId: string,
+  ) => { body: Record<string, unknown>; recordedAtMs: number } | null;
 }) => {
   const inFlight = new Set<string>();
   const outcomes = new Map<string, RateLimitQueuedWrite>();
@@ -247,6 +251,13 @@ export const createConsolePressedOperationQueue = (params: {
         ? predecessorOutcome.args[0]
         : undefined;
     if (outcome === 'completed' || outcome === 'failed') return outcome;
+    const stored = params.readStoredActionRecord?.(predecessor);
+    if (stored != null)
+      return isPendingIntent(stored)
+        ? 'pending'
+        : stored.body.ok === true
+          ? 'completed'
+          : 'failed';
     const entry = params.queue
       .list()
       .find((item) => operationOf(item).body.actionId === predecessor);
@@ -289,8 +300,14 @@ export const createConsolePressedOperationQueue = (params: {
         predecessorOutcome !== undefined && !expired(predecessorOutcome)
           ? predecessorOutcome.args[0]
           : undefined;
-      if (outcome === 'completed' || outcome === 'failed')
+      if (outcome === 'completed' || outcome === 'failed') {
         operation.predecessorState = outcome;
+      } else {
+        const stored = params.readStoredActionRecord?.(predecessor);
+        if (stored != null && !isPendingIntent(stored))
+          operation.predecessorState =
+            stored.body.ok === true ? 'completed' : 'failed';
+      }
     }
     params.queue.append(entry);
     inFlight.add(entry.id);
@@ -650,6 +667,9 @@ export const defaultConsoleActionsDir = (
 export const createPressedOperationRuntime = (
   directory: string,
   dispatch: ConsoleOperationDispatch,
+  readStoredActionRecord?: (
+    actionId: string,
+  ) => { body: Record<string, unknown>; recordedAtMs: number } | null,
 ) => {
   const pressed = createFileRateLimitWriteQueue(
     join(directory, 'pressed-operation-queue.json'),
@@ -666,6 +686,7 @@ export const createPressedOperationRuntime = (
   const pressedQueue = createConsolePressedOperationQueue({
     ...queueOptions,
     dispatch,
+    readStoredActionRecord,
     outcomes: createFilePressedOperationOutcomeStore({
       filePath: join(directory, 'pressed-operation-outcomes.jsonl'),
       legacyFilePath: join(directory, 'pressed-operation-outcomes.json'),

@@ -3684,10 +3684,14 @@ export const createWebServer = (
   );
   serverDrainStates.set(server, drainState);
   if (syncStateParent !== null) {
+    const context = operationContextOf(options);
     const pressed = createPressedOperationRuntime(
       syncStateParent,
       (requestPath, body) =>
         dispatchPressedOperationReplay(options, requestPath, body),
+      context === null
+        ? undefined
+        : (actionId) => readStoredActionRecordFor(context, actionId),
     );
     pressedOperationsByServerOptions.set(options, pressed);
     if (options.issueRepository != null) {
