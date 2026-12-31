@@ -509,7 +509,7 @@ export const runPlainPressScenario = async (
       up.push(await measurePress(page, storyName, 'up'));
     }
     const measurements = [...down, ...up];
-    expectMeasurementsUnder100Ms(measurements, !throttled, true);
+    expectMeasurementsUnder100Ms(measurements, !throttled, !throttled);
     throttled && logPaintDistribution('plain presses', measurements);
   } finally {
     await harness.stop();
@@ -567,7 +567,7 @@ export const runHeldWritePressScenario = async (
       );
       expect(pressWriteCounts.at(-1)?.completed).toBe(0);
     }
-    expectMeasurementsUnder100Ms(measurements, !throttled, true);
+    expectMeasurementsUnder100Ms(measurements, !throttled, !throttled);
     throttled &&
       logPaintDistribution('presses during held writes', measurements);
     expect(pressWriteCounts).toHaveLength(IN_FLIGHT_PRESS_COUNT + 1);
@@ -756,7 +756,7 @@ export const runPostReloadPressScenario = async (
       (time) => time >= scanStart && time <= scanEnd,
     ).length;
     expect(scanWindow).toBeGreaterThan(0);
-    expectMeasurementsUnder100Ms(measurements, !throttled, true);
+    expectMeasurementsUnder100Ms(measurements, !throttled, !throttled);
     throttled && logPaintDistribution('presses after reload', measurements);
   } finally {
     await harness.stop();

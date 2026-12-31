@@ -73,17 +73,17 @@ describe('stored item detail prefetch scanning', () => {
 
     expect(events).toEqual([
       'hydrate',
-      'deliver:item-a',
       'parse:item-a-body',
       'yield',
       'parse:item-a-comment',
       'yield',
+      'deliver:item-a',
       'yield',
-      'deliver:item-b',
       'parse:item-b-body',
       'yield',
       'parse:item-b-comment',
       'yield',
+      'deliver:item-b',
       'persist',
     ]);
     expect(delivered).toEqual([
