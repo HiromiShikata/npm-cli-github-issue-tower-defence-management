@@ -11,9 +11,13 @@ import {
 } from '../../repositories/ProcHostMetricsRepository';
 import {
   measureWorkerCpu,
+  parseWorkerCpuMeasurement,
   type WorkerCpuSample,
 } from '../../repositories/workerCpuUsage';
-import { FileSystemWorkerToolCallRepository } from '../../repositories/FileSystemWorkerToolCallRepository';
+import {
+  readWorkerToolCallCounts,
+  workerToolCallCountForHostname,
+} from '../../repositories/FileSystemWorkerToolCallRepository';
 
 export type MachineStatusWriterParams = {
   dashboardDataDir: string | null | undefined;
@@ -23,6 +27,7 @@ export type MachineStatusWriterParams = {
   hostMetricsRepository?: ProcHostMetricsRepository;
   now?: Date;
   workerLogDirectory?: string;
+  reportError?: (message: string) => void;
 };
 
 export type MachineStatusDisk = {
@@ -80,34 +85,6 @@ const readLastFetchedAtFromJsonFile = (filePath: string): string | null => {
   return null;
 };
 
-const readPreviousWorkerMeasurement = (
-  filePath: string,
-): { percent: number | null; sample: WorkerCpuSample | null } => {
-  try {
-    const value: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
-    if (!isRecord(value)) return { percent: null, sample: null };
-    const sampleValue = value.workerCpuSample;
-    const sample =
-      isRecord(sampleValue) &&
-      typeof sampleValue.userUsec === 'number' &&
-      typeof sampleValue.capturedAtMs === 'number' &&
-      typeof sampleValue.logicalCpuCount === 'number'
-        ? {
-            userUsec: sampleValue.userUsec,
-            capturedAtMs: sampleValue.capturedAtMs,
-            logicalCpuCount: sampleValue.logicalCpuCount,
-          }
-        : null;
-    return {
-      percent:
-        typeof value.workerCpuPct === 'number' ? value.workerCpuPct : null,
-      sample,
-    };
-  } catch {
-    return { percent: null, sample: null };
-  }
-};
-
 export const writeMachineStatus = async (
   params: MachineStatusWriterParams,
 ): Promise<void> => {
@@ -127,9 +104,20 @@ export const writeMachineStatus = async (
   const swapUsedPercent = hostMetricsRepository.readSwapUsedPercent();
   const hostname = hostMetricsRepository.readHostname();
   const capturedAt = params.now ?? new Date();
-  const previousWorkerMeasurement = readPreviousWorkerMeasurement(
-    path.join(dashboardDataDir, 'machine-status.json'),
-  );
+  const previousWorkerMeasurement = (() => {
+    try {
+      return parseWorkerCpuMeasurement(
+        JSON.parse(
+          fs.readFileSync(
+            path.join(dashboardDataDir, 'machine-status.json'),
+            'utf8',
+          ),
+        ),
+      );
+    } catch {
+      return { percent: null, sample: null };
+    }
+  })();
   const currentWorkerSample = (() => {
     const userUsec = hostMetricsRepository.readWorkerCpuUserUsec();
     return userUsec === null
@@ -144,24 +132,17 @@ export const writeMachineStatus = async (
     previousWorkerMeasurement,
     currentWorkerSample,
   );
-  let workerToolCallCount: number | null = null;
-  try {
-    if (hostname !== null) {
-      workerToolCallCount =
-        (
-          await new FileSystemWorkerToolCallRepository({
-            logDirectory:
-              params.workerLogDirectory ?? path.join(os.homedir(), 'logs-aw'),
-            stateFilePath: path.join(
-              dashboardDataDir,
-              'worker-tool-call-state.json',
-            ),
-          }).countByHostname(capturedAt.getTime())
-        ).get(hostname) ?? 0;
-    }
-  } catch {
-    workerToolCallCount = null;
-  }
+  const workerToolCallCounts = await readWorkerToolCallCounts({
+    logDirectory:
+      params.workerLogDirectory ?? path.join(os.homedir(), 'logs-aw'),
+    stateFilePath: path.join(dashboardDataDir, 'worker-tool-call-state.json'),
+    nowMs: capturedAt.getTime(),
+    reportError: params.reportError ?? ((message) => console.error(message)),
+  });
+  const workerToolCallCount = workerToolCallCountForHostname(
+    workerToolCallCounts,
+    hostname,
+  );
   const runqueue = parseCpuRunqueueStateLine(
     hostMetricsRepository.readCpuRunqueueStateText() ?? '',
   );

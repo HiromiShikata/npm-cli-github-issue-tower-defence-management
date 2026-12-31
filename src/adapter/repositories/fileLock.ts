@@ -31,7 +31,7 @@ export const withExclusiveFileLock = async <T>(
         if (errorCode(statError) !== 'ENOENT') throw statError;
       }
       if (Date.now() - startedAt >= timeoutMs) {
-        throw new Error(`Could not acquire lock ${lockPath}`);
+        throw new Error(`Could not acquire lock ${lockPath}`, { cause: error });
       }
       await sleep(50);
     }

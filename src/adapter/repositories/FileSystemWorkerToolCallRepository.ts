@@ -9,13 +9,12 @@ import {
   writeFile,
 } from 'fs/promises';
 import { join } from 'path';
+import { withExclusiveFileLock } from './fileLock';
 
 export const WORKER_TOOL_CALL_WINDOW_MS = 60 * 60 * 1000;
 export const WORKER_LOG_MAX_LINE_BYTES = 4 * 1024 * 1024;
 
-const LOCK_RETRY_MS = 50;
 const LOCK_TIMEOUT_MS_DEFAULT = 10 * 1000;
-const STALE_LOCK_MS = 60 * 1000;
 const READ_CHUNK_BYTES = 64 * 1024;
 
 type StoredLogState = {
@@ -59,54 +58,10 @@ const parseState = (value: unknown): StoredState | null => {
   return state;
 };
 
-const sleep = async (milliseconds: number): Promise<void> =>
-  new Promise((resolve) => setTimeout(resolve, milliseconds));
-
 const errorCode = (error: unknown): unknown =>
   typeof error === 'object' && error !== null && 'code' in error
     ? error.code
     : undefined;
-
-const acquireLock = async (
-  lockPath: string,
-  timeoutMs: number,
-): Promise<void> => {
-  const startedAt = Date.now();
-  while (Date.now() - startedAt < timeoutMs) {
-    try {
-      const handle = await open(lockPath, 'wx');
-      await handle.close();
-      return;
-    } catch (error) {
-      if (errorCode(error) !== 'EEXIST') {
-        throw error;
-      }
-      try {
-        const lockStat = await stat(lockPath);
-        if (Date.now() - lockStat.mtimeMs > STALE_LOCK_MS) {
-          await unlink(lockPath);
-          continue;
-        }
-      } catch (statError) {
-        if (errorCode(statError) !== 'ENOENT') {
-          throw statError;
-        }
-      }
-      await sleep(LOCK_RETRY_MS);
-    }
-  }
-  throw new Error(
-    `Could not acquire worker tool call lock ${lockPath} after ${timeoutMs} milliseconds`,
-  );
-};
-
-const releaseLock = async (lockPath: string): Promise<void> => {
-  await unlink(lockPath).catch((error: unknown) => {
-    if (errorCode(error) !== 'ENOENT') {
-      throw error;
-    }
-  });
-};
 
 const parseToolResultTime = (line: string): number | null => {
   if (!line.includes('"tool_result"')) {
@@ -149,8 +104,9 @@ export class FileSystemWorkerToolCallRepository {
   ): Promise<ReadonlyMap<string, number>> => {
     const lockPath = `${this.params.stateFilePath}.lock`;
     try {
-      await acquireLock(
+      return await withExclusiveFileLock(
         lockPath,
+        async () => this.readAndCountLogs(nowMs),
         this.params.lockTimeoutMs ?? LOCK_TIMEOUT_MS_DEFAULT,
       );
     } catch (error) {
@@ -163,67 +119,68 @@ export class FileSystemWorkerToolCallRepository {
       if (state === null) throw error;
       return this.countState(state, nowMs);
     }
-    try {
-      const state = await this.readState();
-      const cutoff = nowMs - WORKER_TOOL_CALL_WINDOW_MS;
-      const names = (await readdir(this.params.logDirectory)).filter((name) =>
-        name.endsWith('.log'),
-      );
-      const nextState: StoredState = {};
-      const seenIdentities = new Set<string>();
-      const lineBuffer = Buffer.allocUnsafe(WORKER_LOG_MAX_LINE_BYTES);
+  };
 
-      for (const name of names) {
-        const filePath = join(this.params.logDirectory, name);
-        let fileStat;
+  private readAndCountLogs = async (
+    nowMs: number,
+  ): Promise<ReadonlyMap<string, number>> => {
+    const state = await this.readState();
+    const cutoff = nowMs - WORKER_TOOL_CALL_WINDOW_MS;
+    const names = (await readdir(this.params.logDirectory)).filter((name) =>
+      name.endsWith('.log'),
+    );
+    const nextState: StoredState = {};
+    const seenIdentities = new Set<string>();
+    const lineBuffer = Buffer.allocUnsafe(WORKER_LOG_MAX_LINE_BYTES);
+
+    for (const name of names) {
+      const filePath = join(this.params.logDirectory, name);
+      let fileStat;
+      try {
+        fileStat = await stat(filePath);
+      } catch (error) {
+        if (errorCode(error) === 'ENOENT') continue;
+        throw error;
+      }
+      const identity = `${fileStat.dev}:${fileStat.ino}:${name}`;
+      if (fileStat.mtimeMs <= cutoff || seenIdentities.has(identity)) {
+        continue;
+      }
+      seenIdentities.add(identity);
+      const previous = state[identity];
+      const initial =
+        previous !== undefined && fileStat.size >= previous.offset
+          ? previous
+          : { offset: 0, name, machine: null, times: [] };
+      const current: StoredLogState = {
+        offset: initial.offset,
+        name,
+        machine: initial.machine,
+        times: initial.times.filter((time) => time > cutoff && time <= nowMs),
+      };
+      if (fileStat.size > current.offset) {
         try {
-          fileStat = await stat(filePath);
+          await this.readLog(
+            filePath,
+            name,
+            fileStat.size,
+            current,
+            lineBuffer,
+            nowMs,
+          );
         } catch (error) {
-          if (errorCode(error) === 'ENOENT') continue;
-          throw error;
-        }
-        const identity = `${fileStat.dev}:${fileStat.ino}:${name}`;
-        if (fileStat.mtimeMs <= cutoff || seenIdentities.has(identity)) {
+          if (errorCode(error) !== 'ENOENT') throw error;
           continue;
         }
-        seenIdentities.add(identity);
-        const previous = state[identity];
-        const initial =
-          previous !== undefined && fileStat.size >= previous.offset
-            ? previous
-            : { offset: 0, name, machine: null, times: [] };
-        const current: StoredLogState = {
-          offset: initial.offset,
-          name,
-          machine: initial.machine,
-          times: initial.times.filter((time) => time > cutoff && time <= nowMs),
-        };
-        if (fileStat.size > current.offset) {
-          try {
-            await this.readLog(
-              filePath,
-              name,
-              fileStat.size,
-              current,
-              lineBuffer,
-              nowMs,
-            );
-          } catch (error) {
-            if (errorCode(error) !== 'ENOENT') throw error;
-            continue;
-          }
-        }
-        current.times = current.times.filter(
-          (time) => time > cutoff && time <= nowMs,
-        );
-        nextState[identity] = current;
       }
-
-      await this.writeState(nextState);
-      return this.countState(nextState, nowMs);
-    } finally {
-      await releaseLock(lockPath);
+      current.times = current.times.filter(
+        (time) => time > cutoff && time <= nowMs,
+      );
+      nextState[identity] = current;
     }
+
+    await this.writeState(nextState);
+    return this.countState(nextState, nowMs);
   };
 
   private readState = async (): Promise<StoredState> => {
@@ -360,3 +317,31 @@ export class FileSystemWorkerToolCallRepository {
     }
   };
 }
+
+export const readWorkerToolCallCounts = async (params: {
+  logDirectory: string;
+  stateFilePath: string;
+  nowMs: number;
+  reportError?: (message: string) => void;
+}): Promise<ReadonlyMap<string, number> | null> => {
+  try {
+    return await new FileSystemWorkerToolCallRepository({
+      logDirectory: params.logDirectory,
+      stateFilePath: params.stateFilePath,
+      reportError: params.reportError,
+    }).countByHostname(params.nowMs);
+  } catch (error) {
+    params.reportError?.(
+      `Could not count worker tool calls: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return null;
+  }
+};
+
+export const workerToolCallCountForHostname = (
+  counts: ReadonlyMap<string, number> | null,
+  hostname: string | null,
+): number | null =>
+  hostname === null || counts === null ? null : (counts.get(hostname) ?? 0);

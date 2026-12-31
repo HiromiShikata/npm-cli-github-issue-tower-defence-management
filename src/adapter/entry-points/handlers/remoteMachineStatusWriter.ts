@@ -19,13 +19,17 @@ import {
   countRunningSubagentsByWorkerKey,
   ProcessFact,
 } from '../../../domain/usecases/dashboard/CountRunningSubagentsUseCase';
-import { FileSystemWorkerToolCallRepository } from '../../repositories/FileSystemWorkerToolCallRepository';
+import {
+  readWorkerToolCallCounts,
+  workerToolCallCountForHostname,
+} from '../../repositories/FileSystemWorkerToolCallRepository';
 import { withExclusiveFileLock } from '../../repositories/fileLock';
 import {
   measureWorkerCpu,
+  parseWorkerCpuMeasurement,
   type WorkerCpuSample,
+  parseCgroupUserUsec,
 } from '../../repositories/workerCpuUsage';
-import { parseCgroupUserUsec } from '../../repositories/workerCpuUsage';
 
 export type WorkerHost = {
   name: string;
@@ -451,7 +455,7 @@ export type RemoteMachineStatusEntry = {
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
   load: [number, number, number] | null;
-  capturedAt: string;
+  capturedAt: string | null;
   hostname?: string | null;
   runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60?: number | null;
@@ -465,7 +469,7 @@ export type RemoteMachineStatusEntry = {
   workerToolCallCount?: number | null;
 };
 export type RemoteMachineStatusFile = {
-  capturedAt: string | null;
+  capturedAt: string;
   machines: RemoteMachineStatusEntry[];
 };
 
@@ -500,8 +504,36 @@ const isRemoteMachineStatusEntry = (
   isRecord(value) &&
   typeof value.name === 'string' &&
   typeof value.reachable === 'boolean' &&
-  typeof value.capturedAt === 'string' &&
+  (value.capturedAt === null || typeof value.capturedAt === 'string') &&
   (value.memPct === null || typeof value.memPct === 'number');
+
+const readRemoteMachineStatusFile = (
+  outputPath: string,
+  capturedAt: string,
+): RemoteMachineStatusFile => {
+  try {
+    const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
+    if (isRecord(parsed) && Array.isArray(parsed.machines)) {
+      return {
+        capturedAt:
+          typeof parsed.capturedAt === 'string'
+            ? parsed.capturedAt
+            : capturedAt,
+        machines: parsed.machines.filter(isRemoteMachineStatusEntry),
+      };
+    }
+  } catch {}
+  return { capturedAt, machines: [] };
+};
+
+const markRemoteMachineFailed = (
+  previous: RemoteMachineStatusEntry,
+): RemoteMachineStatusEntry => ({
+  ...previous,
+  reachable: false,
+  subagentCounts: null,
+  unmeasuredClaudeIssueUrls: [],
+});
 
 export const writeRemoteMachineStatus = async (params: {
   dashboardDataDir: string | null | undefined;
@@ -533,107 +565,83 @@ export const writeRemoteMachineStatus = async (params: {
   const readFile =
     params.readFile ??
     ((filePath: string) => fs.readFileSync(filePath, 'utf8'));
-  const attemptStartedAt = (params.now ?? new Date()).getTime();
-  const capturedAt = new Date(attemptStartedAt).toISOString();
+  const capturedAt = (params.now ?? new Date()).toISOString();
   let hosts: WorkerHost[];
   try {
     hosts = parseWorkerHostsYaml(readFile(params.workerHostsPath));
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     reportError(`could not read or parse worker hosts: ${message}`);
-    let previousNames: string[] = [];
-    try {
-      const previousText = fs.readFileSync(outputPath, 'utf8');
-      const extractMachines = (value: unknown): unknown =>
-        isRecord(value) ? value.machines : null;
-      const previousMachines = extractMachines(JSON.parse(previousText));
-      if (Array.isArray(previousMachines)) {
-        previousNames = previousMachines.flatMap((machine: unknown) =>
-          isRecord(machine) && typeof machine.name === 'string'
-            ? [machine.name]
-            : [],
-        );
-      }
-    } catch {
-      previousNames = [];
-    }
-    const previousEntries = (() => {
-      try {
-        const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
-        return isRecord(parsed) && Array.isArray(parsed.machines)
-          ? parsed.machines.filter(isRemoteMachineStatusEntry)
-          : [];
-      } catch {
-        return [];
-      }
-    })();
-    const machines: unknown[] = previousNames.map((name) => {
-      const previous = previousEntries.find((entry) => entry.name === name);
-      return previous === undefined
-        ? {
-            name,
-            reachable: false,
-            memPct: null,
-            cpuPct: null,
-            diskPct: null,
-            diskWaitProcessCount: null,
-            swapUsedPercent: null,
-            load: null,
-            subagentCounts: null,
-            capturedAt: null,
-          }
-        : { ...previous, reachable: false };
-    });
     fs.mkdirSync(params.dashboardDataDir, { recursive: true });
-    writeJsonAtomically(
-      outputPath,
-      JSON.stringify({
-        capturedAt,
-        machines,
-      }),
-      reportError,
+    await withExclusiveFileLock(
+      path.join(params.dashboardDataDir, 'remote-machine-status.lock'),
+      async () => {
+        const previous = readRemoteMachineStatusFile(outputPath, capturedAt);
+        writeJsonAtomically(
+          outputPath,
+          JSON.stringify({
+            capturedAt,
+            machines: previous.machines.map(markRemoteMachineFailed),
+          }),
+          reportError,
+        );
+      },
     );
     return;
   }
   const runRemoteCommand =
     params.runRemoteCommand ?? defaultRemoteCommandRunner;
-  const machines: RemoteMachineStatusEntry[] = [];
+  const workerToolCallCounts = await readWorkerToolCallCounts({
+    logDirectory:
+      params.workerLogDirectory ?? path.join(os.homedir(), 'logs-aw'),
+    stateFilePath: path.join(dashboardDataDir, 'worker-tool-call-state.json'),
+    nowMs: (params.now ?? new Date()).getTime(),
+    reportError,
+  });
+  type MeasuredRemoteMachine = {
+    entry: RemoteMachineStatusEntry;
+    attemptStartedAtMs: number;
+  };
+  const machines: MeasuredRemoteMachine[] = [];
   for (const host of hosts) {
-    let machineCapturedAt: string;
+    const attemptStartedAtMs = Date.now();
     let metrics: RemoteMachineMetrics;
     try {
       const metricsOutput = await runRemoteCommand(
         buildSshInvocation(host, REMOTE_METRICS_COMMAND),
         REMOTE_COMMAND_TIMEOUT_MS,
       );
-      machineCapturedAt = (params.now ?? new Date()).toISOString();
       metrics = parseRemoteMetricsOutput(metricsOutput);
     } catch (error) {
-      machineCapturedAt = (params.now ?? new Date()).toISOString();
       const message = error instanceof Error ? error.message : String(error);
       reportError(
         `remote machine ${host.name} could not be measured: ${message}`,
       );
       machines.push({
-        name: host.name,
-        reachable: false,
-        memPct: null,
-        cpuPct: null,
-        diskPct: null,
-        diskWaitProcessCount: null,
-        swapUsedPercent: null,
-        load: null,
-        subagentCounts: null,
-        capturedAt: machineCapturedAt,
-        hostname: null,
-        runqueue: null,
-        ioPressureSome60: null,
-        workerCpuPct: null,
-        workerCpuSample: null,
-        workerToolCallCount: null,
+        entry: {
+          name: host.name,
+          reachable: false,
+          memPct: null,
+          cpuPct: null,
+          diskPct: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
+          load: null,
+          subagentCounts: null,
+          unmeasuredClaudeIssueUrls: [],
+          capturedAt: null,
+          hostname: null,
+          runqueue: null,
+          ioPressureSome60: null,
+          workerCpuPct: null,
+          workerCpuSample: null,
+          workerToolCallCount: null,
+        },
+        attemptStartedAtMs,
       });
       continue;
     }
+    const machineCapturedAt = (params.now ?? new Date()).toISOString();
     let subagentCounts: RemoteSubagentCounts | null = null;
     let unmeasuredClaudeIssueUrls: string[] = [];
     try {
@@ -657,96 +665,71 @@ export const writeRemoteMachineStatus = async (params: {
       );
     }
     machines.push({
-      name: host.name,
-      reachable: true,
-      ...metrics,
-      subagentCounts,
-      unmeasuredClaudeIssueUrls,
-      capturedAt: machineCapturedAt,
-      hostname: metrics.hostname,
-      runqueue: metrics.runqueue,
-      ioPressureSome60: metrics.ioPressureSome60,
-      workerCpuPct: null,
-      workerCpuSample:
-        metrics.workerCpuUserUsec === null || metrics.logicalCpuCount === null
-          ? null
-          : {
-              userUsec: metrics.workerCpuUserUsec,
-              capturedAtMs: attemptStartedAt,
-              logicalCpuCount: metrics.logicalCpuCount,
-            },
-      workerToolCallCount: await (async () => {
-        try {
-          return (
-            (
-              await new FileSystemWorkerToolCallRepository({
-                logDirectory:
-                  params.workerLogDirectory ??
-                  path.join(os.homedir(), 'logs-aw'),
-                stateFilePath: path.join(
-                  dashboardDataDir,
-                  'worker-tool-call-state.json',
-                ),
-                reportError,
-              }).countByHostname(attemptStartedAt)
-            ).get(metrics.hostname ?? '') ?? 0
-          );
-        } catch {
-          return null;
-        }
-      })(),
+      entry: {
+        name: host.name,
+        reachable: true,
+        ...metrics,
+        subagentCounts,
+        unmeasuredClaudeIssueUrls,
+        capturedAt: machineCapturedAt,
+        hostname: metrics.hostname,
+        runqueue: metrics.runqueue,
+        ioPressureSome60: metrics.ioPressureSome60,
+        workerCpuPct: null,
+        workerCpuSample:
+          metrics.workerCpuUserUsec === null || metrics.logicalCpuCount === null
+            ? null
+            : {
+                userUsec: metrics.workerCpuUserUsec,
+                capturedAtMs: Date.parse(machineCapturedAt ?? capturedAt),
+                logicalCpuCount: metrics.logicalCpuCount,
+              },
+        workerToolCallCount: workerToolCallCountForHostname(
+          workerToolCallCounts,
+          metrics.hostname,
+        ),
+      },
+      attemptStartedAtMs,
     });
   }
   fs.mkdirSync(params.dashboardDataDir, { recursive: true });
   await withExclusiveFileLock(
     path.join(params.dashboardDataDir, 'remote-machine-status.lock'),
     async () => {
-      let previous: RemoteMachineStatusFile = { capturedAt, machines: [] };
-      try {
-        const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
-        if (isRecord(parsed) && Array.isArray(parsed.machines)) {
-          previous = {
-            capturedAt:
-              typeof parsed.capturedAt === 'string'
-                ? parsed.capturedAt
-                : capturedAt,
-            machines: parsed.machines.filter(isRemoteMachineStatusEntry),
-          };
-        }
-      } catch {
-        previous = { capturedAt, machines: [] };
-      }
-      const merged: unknown[] = machines.map((measured) => {
+      const previous = readRemoteMachineStatusFile(outputPath, capturedAt);
+      const merged: RemoteMachineStatusEntry[] = machines.map((measured) => {
         const old = previous.machines.find(
-          (entry) => entry.name === measured.name,
+          (entry) => entry.name === measured.entry.name,
         );
         if (
           old !== undefined &&
           old.reachable &&
           old.capturedAt !== null &&
-          Date.parse(old.capturedAt) >= attemptStartedAt
+          Date.parse(old.capturedAt) >= measured.attemptStartedAtMs
         ) {
           return old;
         }
-        if (!measured.reachable && old !== undefined && old.memPct !== null) {
-          return { ...old, reachable: false };
+        if (
+          !measured.entry.reachable &&
+          old !== undefined &&
+          old.memPct !== null
+        ) {
+          return markRemoteMachineFailed(old);
         }
-        if (measured.reachable) {
+        if (measured.entry.reachable) {
           const worker = measureWorkerCpu(
-            {
-              percent: old?.workerCpuPct ?? null,
-              sample: old?.workerCpuSample ?? null,
-            },
-            measured.workerCpuSample ?? null,
+            old === undefined
+              ? { percent: null, sample: null }
+              : parseWorkerCpuMeasurement(old),
+            measured.entry.workerCpuSample ?? null,
           );
           return {
-            ...measured,
-            capturedAt,
+            ...measured.entry,
             workerCpuPct: worker.percent,
             workerCpuSample: worker.sample,
           };
         }
-        return { ...measured, capturedAt: null };
+        return measured.entry;
       });
       writeJsonAtomically(
         outputPath,
