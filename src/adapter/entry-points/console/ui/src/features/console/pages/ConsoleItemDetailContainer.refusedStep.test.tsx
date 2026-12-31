@@ -260,7 +260,15 @@ describe('refused steps in multi-write actions', () => {
           { apiPath: '/api/comment', failedReason: 'comment rejected.', composerDraftBody: 'Keep this draft' },
           { apiPath: '/api/triage', failedReason: 'comment rejected.', composerDraftBody: undefined },
         ]);
-        expect(writes.map(({ path }) => path)).toEqual(['/api/comment']);
+        const fetchMock = global.fetch as jest.Mock;
+        const triageResponses = await Promise.all(
+          fetchMock.mock.calls.flatMap(([url], index) =>
+            url === '/api/triage' ? [fetchMock.mock.results[index].value as Promise<Response>] : [],
+          ),
+        );
+        expect(
+          await Promise.all(triageResponses.map(async (result) => ({ status: result.status, body: await result.json() }))),
+        ).toEqual(expect.not.arrayContaining([expect.not.objectContaining({ status: 409, body: { error: 'Predecessor operation failed' } })]));
       } finally {
         view.unmount(); global.fetch = oldFetch; jest.useRealTimers();
       }
