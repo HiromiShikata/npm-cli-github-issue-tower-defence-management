@@ -21,10 +21,7 @@ const listen = (server: http.Server | http2.Http2Server): Promise<number> =>
     });
   });
 
-const waitFor = <T>(
-  promise: Promise<T>,
-  milliseconds: number,
-): Promise<T> =>
+const waitFor = <T>(promise: Promise<T>, milliseconds: number): Promise<T> =>
   Promise.race([
     promise,
     new Promise<T>((_, reject) =>
