@@ -2,6 +2,10 @@ import type * as http from 'node:http';
 import { finished, type Readable } from 'node:stream';
 import type { ConsoleWebPushSubscriptionStore } from './consoleWebPushSubscriptionStore';
 import { readConsoleWebPushCurrentRevision } from './consoleWebPushRevision';
+import {
+  isClientDisconnect,
+  logClientDisconnect,
+} from '../../../http/clientDisconnect';
 
 const maximumSubscriptionBodyBytes = 16_384;
 const maximumP256dhCharacters = 128;
@@ -100,6 +104,10 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
   } catch (error) {
     if (error instanceof ConsoleWebPushRequestBodyTooLargeError) {
       input.sendJson(input.response, 413, { error: 'request body too large' });
+      return;
+    }
+    if (isClientDisconnect(error, input.request)) {
+      logClientDisconnect(error, input.request.url);
       return;
     }
     input.sendJson(input.response, 400, { error: 'invalid JSON body' });
