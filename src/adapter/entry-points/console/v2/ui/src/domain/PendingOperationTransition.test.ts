@@ -208,7 +208,9 @@ describe('PendingOperationTransition', () => {
     for (const testCase of cases) {
       expect(
         transitionPendingOperation(
-          testCase.operation as Parameters<typeof transitionPendingOperation>[0],
+          testCase.operation as Parameters<
+            typeof transitionPendingOperation
+          >[0],
           testCase.event as Parameters<typeof transitionPendingOperation>[1],
         ),
       ).toEqual(testCase.expected);
