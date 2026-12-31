@@ -3,17 +3,20 @@ import { awaitingOwnerListSettingsStorageKey } from '../src/pages/project-tab/it
 
 const prepareStoredVersion = async (page: Page) => {
   await page.goto('/v2/icon.svg');
-  await page.evaluate(() => {
-    localStorage.setItem('tdpm-console-version', 'v2');
-    localStorage.setItem(
-      'tdpm-console-v2-comment-fold-settings',
-      JSON.stringify({ oldestCount: 4, latestCount: 7 }),
-    );
-    localStorage.setItem(
-      awaitingOwnerListSettingsStorageKey,
-      JSON.stringify({ showExecutiveSummaryAndActionButton: false }),
-    );
-  });
+  await page.evaluate(
+    ({ awaitingOwnerKey }) => {
+      localStorage.setItem('tdpm-console-version', 'v2');
+      localStorage.setItem(
+        'tdpm-console-v2-comment-fold-settings',
+        JSON.stringify({ oldestCount: 4, latestCount: 7 }),
+      );
+      localStorage.setItem(
+        awaitingOwnerKey,
+        JSON.stringify({ showExecutiveSummaryAndActionButton: false }),
+      );
+    },
+    { awaitingOwnerKey: awaitingOwnerListSettingsStorageKey },
+  );
 };
 
 const openProject = async (page: Page) => {
@@ -253,12 +256,15 @@ test('opens, edits, saves, and closes max settings from a project screen', async
   await expect(page).toHaveURL(/\/v2\/projects\/acme\/todo-by-human$/);
   await expect
     .poll(() =>
-      page.evaluate(() => ({
-        commentFold: localStorage.getItem(
-          'tdpm-console-v2-comment-fold-settings',
-        ),
-        visibility: localStorage.getItem(awaitingOwnerListSettingsStorageKey),
-      })),
+      page.evaluate(
+        ({ awaitingOwnerKey }) => ({
+          commentFold: localStorage.getItem(
+            'tdpm-console-v2-comment-fold-settings',
+          ),
+          visibility: localStorage.getItem(awaitingOwnerKey),
+        }),
+        { awaitingOwnerKey: awaitingOwnerListSettingsStorageKey },
+      ),
     )
     .toEqual({
       commentFold: JSON.stringify({ oldestCount: 12, latestCount: 0 }),
