@@ -1,5 +1,8 @@
 import { setImmediate as realSetImmediate } from 'node:timers';
-import type { ConsoleActionQueue, ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
+import type {
+  ConsoleActionQueue,
+  ConsoleOfflineQueuedAction,
+} from './useConsoleActionQueue';
 
 jest.resetModules();
 jest.doMock('../lib/clientDiagnostics', () => ({
@@ -18,9 +21,14 @@ jest.doMock('../lib/consoleItemDetailPrefetch', () => ({
 }));
 
 const { act, renderHook } = require('@testing-library/react');
-const { setItemDetailPrefetchNetworkFailureHandler } = require('../lib/consoleItemDetailPrefetch');
+const {
+  setItemDetailPrefetchNetworkFailureHandler,
+} = require('../lib/consoleItemDetailPrefetch');
 const { durableSubmitQueueStore } = require('../lib/durableSubmitQueueStore');
-const { setPersistedConsoleActionsForStory, whenPersistedWritesSettled } = require('./consoleActionDelivery');
+const {
+  setPersistedConsoleActionsForStory,
+  whenPersistedWritesSettled,
+} = require('./consoleActionDelivery');
 const { useConsoleActionQueue } = require('./useConsoleActionQueue');
 const { CONSOLE_CONNECTIVITY_PROBE_PATH } = require('./useConsoleConnectivity');
 
@@ -39,23 +47,44 @@ const action = (id: string, itemNumber = 866): ConsoleOfflineQueuedAction => {
   const itemUrl = `https://github.com/o/r/issues/${itemNumber}`;
   const projectItemId = itemNumber === 866 ? 'PVTI_2' : 'PVTI_3';
   return {
-    id, actionId: id, message: `Closed issue ${itemNumber}`, color: 'green',
-    enqueuedAt: 1, itemUrl, projectItemId, itemNumber, repo: 'o/r',
-    nameWithOwner: 'o/r', isPr: false, apiPath: TRIAGE_PATH,
-    requestBody: { pjcode: 'acme', action: 'close', issueUrl: itemUrl, projectItemId, actionId: id },
+    id,
+    actionId: id,
+    message: `Closed issue ${itemNumber}`,
+    color: 'green',
+    enqueuedAt: 1,
+    itemUrl,
+    projectItemId,
+    itemNumber,
+    repo: 'o/r',
+    nameWithOwner: 'o/r',
+    isPr: false,
+    apiPath: TRIAGE_PATH,
+    requestBody: {
+      pjcode: 'acme',
+      action: 'close',
+      issueUrl: itemUrl,
+      projectItemId,
+      actionId: id,
+    },
   };
 };
 
 type Send = { actionId: string; sentAt: number };
-const installFetch = (answer: (send: Send, count: number) => Promise<unknown>) => {
+const installFetch = (
+  answer: (send: Send, count: number) => Promise<unknown>,
+) => {
   const sends: Send[] = [];
   global.fetch = jest.fn((url: string, init?: RequestInit) => {
-    if (url === CONSOLE_CONNECTIVITY_PROBE_PATH) return Promise.resolve(response(200, {}));
+    if (url === CONSOLE_CONNECTIVITY_PROBE_PATH)
+      return Promise.resolve(response(200, {}));
     if (url === TRIAGE_PATH) {
       const body = JSON.parse(String(init?.body)) as { actionId: string };
       const send = { actionId: body.actionId, sentAt: Date.now() };
       sends.push(send);
-      return answer(send, sends.filter((entry) => entry.actionId === send.actionId).length);
+      return answer(
+        send,
+        sends.filter((entry) => entry.actionId === send.actionId).length,
+      );
     }
     return Promise.reject(new Error(`unexpected request to ${url}`));
   }) as unknown as typeof fetch;
@@ -74,7 +103,9 @@ const settle = async (): Promise<void> => {
 };
 const advance = async (ms: number): Promise<void> => {
   for (let elapsed = 0; elapsed < ms; elapsed += 1000) {
-    await act(async () => { jest.advanceTimersByTime(Math.min(1000, ms - elapsed)); });
+    await act(async () => {
+      jest.advanceTimersByTime(Math.min(1000, ms - elapsed));
+    });
     await settle();
   }
 };
@@ -82,13 +113,19 @@ const mount = () => {
   const { result } = renderHook(() => useConsoleActionQueue());
   return () => result.current as ConsoleActionQueue;
 };
-const press = (queue: () => ConsoleActionQueue, submit: ConsoleOfflineQueuedAction) => {
+const press = (
+  queue: () => ConsoleActionQueue,
+  submit: ConsoleOfflineQueuedAction,
+) => {
   act(() => {
     queue().enqueue({
-      message: submit.message, color: submit.color, offline: [submit],
+      message: submit.message,
+      color: submit.color,
+      offline: [submit],
       commit: async () => {
         const result = await fetch(TRIAGE_PATH, {
-          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(submit.requestBody),
         });
         if (!result.ok) throw new Error(`HTTP ${result.status}`);
@@ -114,7 +151,9 @@ describe('connection-cut resend timing', () => {
   });
 
   it('resends a cut pressed action once with the same action id within one second', async () => {
-    const sends = installFetch((_send, count) => count === 1 ? cut() : accepted());
+    const sends = installFetch((_send, count) =>
+      count === 1 ? cut() : accepted(),
+    );
     const queue = mount();
     await settle();
     press(queue, action('a'));
@@ -141,16 +180,33 @@ describe('connection-cut resend timing', () => {
     expect(stored[0].failedReason).toBeUndefined();
     expect(queue().consoleFailedSubmits).toEqual([]);
     expect(queue().error).toEqual([]);
-    expect(sends.map((send, index) => index === 0 ? 0 : send.sentAt - sends[index - 1].sentAt)).toEqual([0, 1000, 30000, 60000, 120000, 120000]);
+    expect(
+      sends.map((send, index) =>
+        index === 0 ? 0 : send.sentAt - sends[index - 1].sentAt,
+      ),
+    ).toEqual([0, 1000, 30000, 60000, 120000, 120000]);
   }, 60000);
 
   it('starts from the one second resend again after an acceptance arrives', async () => {
-    const sends = installFetch((send, count) => send.actionId === 'a' ? (count <= 3 ? cut() : accepted()) : (count === 1 ? cut() : accepted()));
+    const sends = installFetch((send, count) =>
+      send.actionId === 'a'
+        ? count <= 3
+          ? cut()
+          : accepted()
+        : count === 1
+          ? cut()
+          : accepted(),
+    );
     const queue = mount();
     await settle();
     press(queue, action('a'));
     await settle();
-    for (let elapsed = 0; elapsed < 220000 && sends.filter((send) => send.actionId === 'a').length < 4; elapsed += 1000) {
+    for (
+      let elapsed = 0;
+      elapsed < 220000 &&
+      sends.filter((send) => send.actionId === 'a').length < 4;
+      elapsed += 1000
+    ) {
       await advance(1000);
     }
     expect(sends.filter((send) => send.actionId === 'a')).toHaveLength(4);
@@ -164,13 +220,20 @@ describe('connection-cut resend timing', () => {
     const bSends = sends.filter((send) => send.actionId === 'b');
     expect(bSends[1].sentAt - bSends[0].sentAt).toBe(1000);
     const aSends = sends.filter((send) => send.actionId === 'a');
-    expect(aSends.slice(1).map((send, index) => send.sentAt - aSends[index].sentAt)).toEqual([1000, 30000, 60000]);
+    expect(
+      aSends.slice(1).map((send, index) => send.sentAt - aSends[index].sentAt),
+    ).toEqual([1000, 30000, 60000]);
   }, 60000);
 
   it("sends the next action on the same item as soon as the previous action's acceptance arrives", async () => {
     let acceptFirst: ((value: unknown) => void) | undefined;
-    const sends = installFetch((send) => send.actionId === 'a'
-      ? new Promise((resolve) => { acceptFirst = resolve; }) : accepted());
+    const sends = installFetch((send) =>
+      send.actionId === 'a'
+        ? new Promise((resolve) => {
+            acceptFirst = resolve;
+          })
+        : accepted(),
+    );
     const queue = mount();
     await settle();
     press(queue, action('a'));
@@ -182,20 +245,28 @@ describe('connection-cut resend timing', () => {
     expect(sends.map((send) => send.actionId)).toEqual(['a']);
     const acceptedAt = Date.now();
     if (!acceptFirst) throw new Error('first action was not sent');
-    act(() => { acceptFirst?.(response(200, { ok: true })); });
+    act(() => {
+      acceptFirst?.(response(200, { ok: true }));
+    });
     await settle();
     expect(sends.map((send) => send.actionId)).toEqual(['a', 'b']);
     expect(sends[1].sentAt).toBe(acceptedAt);
   }, 60000);
 
   it('an item-detail prefetch network failure does not use up or delay the one second resend of a pressed action', async () => {
-    const sends = installFetch((_send, count) => count === 1 ? cut() : accepted());
+    const sends = installFetch((_send, count) =>
+      count === 1 ? cut() : accepted(),
+    );
     const queue = mount();
     await settle();
-    const calls = (setItemDetailPrefetchNetworkFailureHandler as jest.Mock).mock.calls;
+    const calls = (setItemDetailPrefetchNetworkFailureHandler as jest.Mock).mock
+      .calls;
     const handler = calls[calls.length - 1]?.[0] as (() => void) | undefined;
-    if (!handler) throw new Error('the item-detail prefetch failure handler is not set');
-    act(() => { handler(); });
+    if (!handler)
+      throw new Error('the item-detail prefetch failure handler is not set');
+    act(() => {
+      handler();
+    });
     await settle();
     press(queue, action('a'));
     await settle();
