@@ -67,6 +67,7 @@ const fakesWith = (input: {
   gateWorkNeeded?: boolean;
   gateError?: Error;
   existingTask?: boolean;
+  triageCandidateIssueUrl?: string;
 }): Fakes => {
   const processed = new Set<string>();
   const decisionRecords: InboundWorkNeedGateDecisionRecord[] = [];
@@ -80,12 +81,12 @@ const fakesWith = (input: {
         {
           messageId: 'm1',
           category: input.category,
-          candidateIssueUrl:
-            input.category === 'record' && input.existingTask
+          candidateIssueUrl: input.triageCandidateIssueUrl ??
+            (input.category === 'record' && input.existingTask
               ? issueUrl
               : input.category === 'record'
                 ? 'none'
-                : 'new',
+                : 'new'),
         },
       ],
     }),
@@ -237,6 +238,23 @@ describe('ProcessInboundMessagesUseCase work-needed messages are not discarded',
     expect(outcome.outcome).not.toBe('ignored');
     expect(outcome).toHaveProperty('issueUrl', issueUrl);
     expect(outcome).not.toHaveProperty('triageCategoryBeforeWorkNeed');
+  });
+
+  it('records gate-true triage record without a destination on the linked open task', async () => {
+    const fakes = fakesWith({
+      category: 'record',
+      gateWorkNeeded: true,
+      existingTask: true,
+      triageCandidateIssueUrl: 'none',
+    });
+    const result = await run(fakes, { withGate: true });
+    const outcome = outcomeOf(result);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+    expect(fakes.commentOnTask).toHaveBeenCalled();
+    expect(outcome.outcome).not.toBe('ignored');
+    expect(outcome).toHaveProperty('issueUrl', issueUrl);
+    expect(outcome).not.toHaveProperty('triageCategoryBeforeWorkNeed');
+    expect(outcome.triageCategoryBeforeWorkNeed).toBeUndefined();
   });
 
   it('keeps gate-true triage action unchanged', async () => {
