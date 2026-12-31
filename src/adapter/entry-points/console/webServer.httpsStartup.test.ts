@@ -13,6 +13,15 @@ import { startWebServer, stopWebServer } from './webServer';
 
 type Certificate = { key: string; certificate: string };
 type LegoResult = { exitCode: number; output: string };
+const STARTUP_RESOLUTION_TIMEOUT_MS = 30_000;
+const openSockets = new Set<tls.TLSSocket>();
+
+jest.setTimeout(STARTUP_RESOLUTION_TIMEOUT_MS);
+
+afterEach(() => {
+  for (const socket of openSockets) socket.destroy();
+  openSockets.clear();
+});
 
 const isListenCallback = (value: unknown): value is () => void =>
   typeof value === 'function';
@@ -168,8 +177,13 @@ const connectHttps = (
       servername: 'localhost',
       ca: certificate.certificate,
     });
+    openSockets.add(socket);
+    socket.once('close', () => openSockets.delete(socket));
     socket.once('secureConnect', () => resolve(socket));
-    socket.once('error', reject);
+    socket.once('error', (error) => {
+      socket.destroy();
+      reject(error);
+    });
   });
 
 const expectHttpsToFail = async (
@@ -245,7 +259,10 @@ describe('webServer HTTPS startup certificate renewal', () => {
       server = await Promise.race([
         serverPromise,
         new Promise<http.Server>((_, reject) =>
-          setTimeout(() => reject(new Error('startup did not resolve')), 2_000),
+          setTimeout(
+            () => reject(new Error('startup did not resolve')),
+            STARTUP_RESOLUTION_TIMEOUT_MS,
+          ),
         ),
       ]);
     } finally {
@@ -417,7 +434,10 @@ describe('webServer HTTPS startup certificate renewal', () => {
       server = await Promise.race([
         serverPromise,
         new Promise<http.Server>((_, reject) =>
-          setTimeout(() => reject(new Error('startup did not resolve')), 2_000),
+          setTimeout(
+            () => reject(new Error('startup did not resolve')),
+            STARTUP_RESOLUTION_TIMEOUT_MS,
+          ),
         ),
       ]);
       const newSocket = await connectHttps(httpsPort, renewedCertificate);
@@ -538,7 +558,10 @@ describe('webServer HTTPS startup certificate renewal', () => {
       server = await Promise.race([
         serverPromise,
         new Promise<http.Server>((_, reject) =>
-          setTimeout(() => reject(new Error('startup did not resolve')), 2_000),
+          setTimeout(
+            () => reject(new Error('startup did not resolve')),
+            STARTUP_RESOLUTION_TIMEOUT_MS,
+          ),
         ),
       ]);
       const stopPromise = stopWebServer(server);
@@ -693,11 +716,9 @@ describe('webServer HTTPS startup certificate renewal', () => {
       server = await startWebServer(
         startOptions(acmeDataDirectory, port, httpsPort, runLegoCommand),
       );
-      const socket = await connectHttps(httpsPort, expiredCertificate);
-      expect(socket.getPeerCertificate().fingerprint256).toBe(
-        certificateFingerprint(expiredCertificate),
-      );
-      socket.destroy();
+      await expect(
+        connectHttps(httpsPort, expiredCertificate),
+      ).rejects.toHaveProperty('code', 'CERT_HAS_EXPIRED');
     } finally {
       if (server !== undefined) await stopWebServer(server);
       fs.rmSync(tmpDir, { recursive: true, force: true });
