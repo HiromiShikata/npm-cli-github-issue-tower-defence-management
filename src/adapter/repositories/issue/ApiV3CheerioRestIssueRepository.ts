@@ -3692,7 +3692,14 @@ export class ApiV3CheerioRestIssueRepository
     const inMemoryCacheKey = `${owner}/${repo}/${commitSha}`;
     const inMemoryCached =
       this.commitCiContextsInMemoryCache.get(inMemoryCacheKey);
-    if (!rejectWhenBothEndpointsMissing && inMemoryCached) {
+    // An empty result is never reused: a check run or status can appear on the
+    // same commit later, and an empty cached result would hide it. An empty
+    // result is re-read with its ETag, so an unchanged commit still costs a 304.
+    if (
+      !rejectWhenBothEndpointsMissing &&
+      inMemoryCached &&
+      inMemoryCached.contexts.length > 0
+    ) {
       return {
         contexts: inMemoryCached.contexts,
         unreadable: inMemoryCached.unreadable === true,
@@ -3703,6 +3710,7 @@ export class ApiV3CheerioRestIssueRepository
     if (
       !rejectWhenBothEndpointsMissing &&
       diskCache &&
+      diskCache.contexts.length > 0 &&
       diskCache.contexts.every(
         (ctx) =>
           ctx.__typename === 'StatusContext' ||

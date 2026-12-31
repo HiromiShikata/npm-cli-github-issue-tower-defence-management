@@ -22701,6 +22701,23 @@ describe('CI gate for pull requests in repositories without CI', () => {
     ).toBe(true);
   });
 
+  it('reads the commit again after an empty check result, so a status posted later rejects the pull request', async () => {
+    const { repository } = createRepository();
+    mockGateRest({});
+    const first = await repository.getOpenPullRequest(prUrl);
+    expect(first?.isPassedAllCiJob).toBe(true);
+
+    mockGateRest({
+      statuses: {
+        statuses: [{ context: 'external-ci', state: 'failure' }],
+      },
+    });
+    const second = await repository.getOpenPullRequest(prUrl);
+
+    expect(second?.isCiStateSuccess).toBe(false);
+    expect(second?.isPassedAllCiJob).toBe(false);
+  });
+
   it('rejects the pull request when a 404 branch detail makes the required checks unreadable', async () => {
     mockGateRest({ branchDetail: jsonResponse({}, 404) });
     const { repository } = createRepository();
