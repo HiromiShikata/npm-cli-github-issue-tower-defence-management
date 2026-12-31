@@ -304,6 +304,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         await this.isReactivationTriggerPending(issue, project),
         isTrustedAuthor,
         params.sessionErrorLine ?? null,
+        apiErrorTokenLine,
       );
       return;
     }
@@ -331,6 +332,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingOwnerStatusOption,
         await this.isReactivationTriggerPending(issue, project),
         isTrustedAuthor,
+        apiErrorTokenLine,
       );
       return;
     }
@@ -551,7 +553,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       );
       await this.createCommentWithDedup(
         issue,
-        `Auto Status Check: REJECTED\n- ANY_CI_JOB_FAILED_OR_IN_PROGRESS: ${ciFailingPrUrl}`,
+        `Auto Status Check: REJECTED\n- ANY_CI_JOB_FAILED_OR_IN_PROGRESS: ${ciFailingPrUrl}${apiErrorTokenLine}`,
       );
       return;
     }
@@ -609,6 +611,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           lastAgentReport,
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -772,9 +775,11 @@ export class NotifyFinishedIssuePreparationUseCase {
         ? nextDispatchFailureOf(failureContext, 'rejected')
         : null;
     const rejectionCarryLine =
-      rejectedFailure !== null && rejectedFailure.mergedIntoPrevious
-        ? apiErrorTokenLineOf(lastDispatchEndTokenFingerprintOf(comments))
-        : '';
+      apiErrorTokenLine !== ''
+        ? apiErrorTokenLine
+        : rejectedFailure !== null && rejectedFailure.mergedIntoPrevious
+          ? apiErrorTokenLineOf(lastDispatchEndTokenFingerprintOf(comments))
+          : '';
     if (
       rejectedFailure !== null &&
       rejectedFailure.count >= params.thresholdForAutoReject
@@ -856,6 +861,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           lastAgentReport,
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -894,6 +900,12 @@ export class NotifyFinishedIssuePreparationUseCase {
           awaitingWorkspaceStatusOption.id,
         );
         await this.patchConsoleTab(issue);
+        if (apiErrorTokenLine !== '') {
+          await this.createCommentWithDedup(
+            issue,
+            `Auto Status Check: APPROVED${apiErrorTokenLine}`,
+          );
+        }
         return;
       }
       await this.changeTargetPullRequestApprover.approveIfConfined(
@@ -910,6 +922,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           lastAgentReport,
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -987,6 +1000,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     isTriggerPending: boolean,
     isTrustedAuthor: (author: string) => boolean,
     sessionErrorLine: string | null,
+    apiErrorTokenLine: string,
   ): Promise<void> => {
     const comments =
       await this.issueCommentRepository.getCommentsFromIssue(issue);
@@ -1013,6 +1027,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -1076,6 +1091,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -1105,6 +1121,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     awaitingOwnerStatusOption: { id: string },
     isTriggerPending: boolean,
     isTrustedAuthor: (author: string) => boolean,
+    apiErrorTokenLine: string,
   ): Promise<void> => {
     const comments =
       await this.issueCommentRepository.getCommentsFromIssue(issue);
@@ -1131,6 +1148,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -1393,6 +1411,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     statusAtRunStart: string | null,
     isTrustedAuthor: TrustedAuthorCheck,
     decisionReport: Comment | null,
+    apiErrorTokenLine: string,
   ): Promise<boolean> => {
     const decision = await resolveAwaitingOwnerWrite({
       issue,
@@ -1435,6 +1454,12 @@ export class NotifyFinishedIssuePreparationUseCase {
       issue,
       awaitingOwnerStatusOption.id,
     );
+    if (apiErrorTokenLine !== '') {
+      await this.createCommentWithDedup(
+        issue,
+        `Auto Status Check: AWAITING_OWNER${apiErrorTokenLine}`,
+      );
+    }
     return true;
   };
 

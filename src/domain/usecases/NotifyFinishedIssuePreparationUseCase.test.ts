@@ -935,6 +935,52 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     );
   });
 
+  it('should record the fingerprint of the token on the status check that follows an agent report when the dispatch ended with an API error', async () => {
+    const fingerprintOfUsedToken = 'e'.repeat(16);
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Preparation',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createMockComment({
+        author: 'test-user',
+        content: `From: :robot: developer (model)\n\n\`\`\`json\n{}\n\`\`\`\n\nReport.`,
+        createdAt: new Date(Date.now() - 60 * 60 * 1000),
+      }),
+    ]);
+    mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
+      {
+        url: 'https://github.com/user/repo/pull/1',
+        isConflicted: false,
+        isPassedAllCiJob: false,
+        isCiStateSuccess: false,
+        isResolvedAllReviewComments: true,
+        isBranchOutOfDate: false,
+        missingRequiredCheckNames: [],
+      },
+    ]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://github.com/user/repo/issues/1' }),
+      expect.stringContaining(
+        `API_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`,
+      ),
+    );
+  });
+
   it('should move to Failed Preparation on third dispatch without report', async () => {
     const issue = createMockIssue({
       url: 'https://github.com/user/repo/issues/1',
