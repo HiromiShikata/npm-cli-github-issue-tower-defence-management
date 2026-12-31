@@ -216,6 +216,22 @@ describe('readConsoleWebPushSubscriptionBody', () => {
     expect(source.request.isPaused()).toBe(true);
     expect(source.bytesProduced()).toBeLessThan(131_072);
   });
+
+  it('rejects when the client cuts the body mid-stream, instead of waiting forever', async () => {
+    const request = new http.IncomingMessage(new Socket());
+    const settled = readConsoleWebPushSubscriptionBody(request).then(
+      () => 'resolved',
+      (error: unknown) =>
+        typeof error === 'object' && error !== null && 'code' in error
+          ? error.code
+          : undefined,
+    );
+
+    request.push('{"endpoint":');
+    request.destroy();
+
+    await expect(settled).resolves.toBe('ERR_STREAM_PREMATURE_CLOSE');
+  });
 });
 
 describe('handleConsoleWebPushSubscriptionRequest with a streamed body', () => {

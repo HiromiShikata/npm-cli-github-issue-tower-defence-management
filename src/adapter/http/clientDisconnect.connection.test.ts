@@ -4,6 +4,7 @@ import * as net from 'node:net';
 import { finished, Readable } from 'node:stream';
 import { isClientDisconnect } from './clientDisconnect';
 import { readBoundedRequestBody } from './boundedRequestBody';
+import { readConsoleWebPushSubscriptionBody } from '../entry-points/console/webPush/consoleWebPushSubscriptionRequest';
 
 type Observed = {
   error: unknown;
@@ -60,6 +61,45 @@ describe('client disconnect while the request body is being read', () => {
         });
         stream.on('error', () => undefined);
         stream.write('{"partial"');
+        setTimeout(() => session.destroy(), 150);
+      });
+    });
+
+    const result = await waitFor(observed, 5000);
+
+    expect(result.error).toMatchObject({
+      code: 'ERR_STREAM_PREMATURE_CLOSE',
+    });
+    expect(isClientDisconnect(result.error, result.request)).toBe(true);
+  });
+
+  it('HTTP/2: the web push subscription body reader rejects when the body is cut mid-stream', async () => {
+    const observed = new Promise<Observed>((resolve) => {
+      const server = http2.createServer();
+      server.on('request', (request, response) => {
+        readConsoleWebPushSubscriptionBody(request)
+          .then(() => undefined)
+          .catch((error: unknown) => {
+            resolve({
+              error,
+              request: {
+                readableEnded: request.readableEnded,
+                aborted: request.aborted,
+              },
+            });
+            response.destroy();
+            server.close();
+          });
+      });
+      void listen(server).then((port) => {
+        const session = http2.connect(`http://127.0.0.1:${port}`);
+        session.on('error', () => undefined);
+        const stream = session.request({
+          ':method': 'POST',
+          ':path': '/subscription',
+        });
+        stream.on('error', () => undefined);
+        stream.write('{"endpoint":');
         setTimeout(() => session.destroy(), 150);
       });
     });
