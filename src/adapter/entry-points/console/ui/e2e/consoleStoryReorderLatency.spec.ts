@@ -490,6 +490,89 @@ test('plain presses stay under the phone CPU budget', async ({
   }
 });
 
+test('plain presses without CPU throttling paint under 100 ms', async ({
+  page,
+}) => {
+  const taskUrls = getConsoleE2eProductionScaleTaskUrls(
+    PRODUCTION_SCALE_TASK_DETAIL,
+  );
+  const imageUrls = taskImageUrls(
+    taskUrls,
+    PRODUCTION_SCALE_TASK_DETAIL.imagesPerItem,
+  );
+  const harness = await startConsoleE2eHarness({
+    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
+  });
+  try {
+    seedProject(
+      harness.consoleDataOutputDir,
+      'beta',
+      18,
+      177,
+      'Second project',
+    );
+    await page.goto(harness.appUrl, { waitUntil: 'domcontentloaded' });
+    await page.evaluate(async () => {
+      await navigator.serviceWorker.ready;
+    });
+    const storiesTab = page.locator('.console-tab', { hasText: 'Stories' });
+    await expect(storiesTab).not.toHaveAttribute('aria-busy', 'true');
+    const readStoredCounts = async () => {
+      const [storedImageUrls, storedBodyUrls] = await Promise.all([
+        readStoredResourceUrls(page, 'console-image-v1', '/api/img'),
+        readStoredResourceUrls(page, 'console-api-v1', '/api/itembody'),
+      ]);
+      const storedImages = new Set(storedImageUrls);
+      const storedBodies = new Set(storedBodyUrls);
+      return {
+        imageCount: imageUrls.filter((url) => storedImages.has(url)).length,
+        bodyCount: taskUrls.filter((url) => storedBodies.has(url)).length,
+      };
+    };
+    await seedConsoleE2eStoredDetails(
+      page,
+      getConsoleE2eProductionScaleTaskSignatures(PRODUCTION_SCALE_TASK_DETAIL),
+      imageUrls,
+      PRODUCTION_SCALE_TASK_DETAIL.imageBytes,
+    );
+    const storedCounts = await readStoredCounts();
+    expect(storedCounts.imageCount).toBe(imageUrls.length);
+    expect(storedCounts.bodyCount).toBe(taskUrls.length);
+    await storiesTab.click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+    const secondProjectResponse = page.waitForResponse((response) =>
+      response.url().endsWith('/projects/beta/lists'),
+    );
+    await page.goto(`${harness.baseUrl}/projects/beta/stories?k=e2e-token`, {
+      waitUntil: 'domcontentloaded',
+    });
+    const secondProjectListResponse = await secondProjectResponse;
+    expect(secondProjectListResponse.status()).toBe(200);
+    await expect(page.locator('.console-story-list-row')).toHaveCount(18);
+    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    await expect(
+      page.locator('.console-tab', { hasText: 'Stories' }),
+    ).toBeVisible();
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+    await installPressMeasurement(page);
+    const storyName = 'Production scale story 33';
+    const down = [];
+    for (let index = 0; index < 20; index += 1) {
+      down.push(await measurePress(page, storyName, 'down'));
+    }
+    const up = [];
+    for (let index = 0; index < 20; index += 1) {
+      up.push(await measurePress(page, storyName, 'up'));
+    }
+    const measurements = [...down, ...up];
+    expectAllMeasurementsUnder100Ms(measurements);
+    expect(measurements.every(({ paintMs }) => paintMs < 100)).toBe(true);
+  } finally {
+    await harness.stop();
+  }
+});
+
 test('presses during in-flight writes stay under the phone CPU budget', async ({
   page,
   context,
@@ -549,6 +632,26 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
         ({ started, completed }) => started > completed && completed === 0,
       ),
     ).toBe(true);
+    const storyRow = page.locator('.console-story-list-row').filter({
+      has: page.locator('.console-storytag').filter({
+        hasText: /^Production scale story 1$/,
+      }),
+    });
+    await storyRow.getByRole('button', { name: 'More options' }).click();
+    await storyRow.getByRole('menuitem', { name: 'Change color' }).click();
+    const storyColorResponsePromise = page.waitForResponse(
+      (response) =>
+        response.url().endsWith('/api/storycolor') &&
+        response.status() === 200,
+    );
+    await page.getByRole('dialog', {
+      name: 'Change color for Production scale story 1',
+    }).getByRole('button', { name: 'RED' }).click();
+    const storyColorResponse = await storyColorResponsePromise;
+    expect(storyColorResponse.status()).toBe(200);
+    expect(storyColorResponse.ok()).toBe(true);
+    expect(harness.storyColorCalls).toHaveLength(1);
+    expect(harness.reorderStoryWritesCompleted).toBe(0);
     harness.releaseHeldReorderStoryWrites();
     await expect
       .poll(() => harness.reorderStoryWritesCompleted)
@@ -570,9 +673,11 @@ test('presses during in-flight writes stay under the phone CPU budget', async ({
       expect(match).not.toBeNull();
       return `prodscale${String(Number(match?.[1]) - 1).padStart(3, '0')}`;
     });
-    expect(harness.reorderStoryCalls.at(-1)?.storyOptionIds).toEqual(
-      expectedStoryOptionIds,
-    );
+    await expect
+      .poll(() => harness.reorderStoryCalls.at(-1)?.storyOptionIds ?? [], {
+        timeout: 60_000,
+      })
+      .toEqual(expectedStoryOptionIds);
   } finally {
     await harness.stop();
   }
