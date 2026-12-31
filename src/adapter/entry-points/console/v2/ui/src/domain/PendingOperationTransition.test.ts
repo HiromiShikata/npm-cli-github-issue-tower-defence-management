@@ -165,4 +165,53 @@ describe('PendingOperationTransition', () => {
     transitionPendingOperation(operation, { type: 'Send' });
     expect(operation).toEqual(before);
   });
+
+  it('records rejection time and clears rejection details when resent', () => {
+    const rejectedAt = new Date('2026-12-24T01:02:03.456Z');
+    const cases = [
+      {
+        operation: { ...base, state: 'Sending' as const, rejectedAt: null },
+        event: {
+          type: 'ServerRejected' as const,
+          reason: 'invalid status',
+          at: rejectedAt,
+        },
+        expected: {
+          outcome: 'Transitioned' as const,
+          operation: {
+            ...base,
+            state: 'Rejected' as const,
+            rejectionReason: 'invalid status',
+            rejectedAt,
+          },
+        },
+      },
+      {
+        operation: {
+          ...base,
+          state: 'Rejected' as const,
+          rejectionReason: 'old reason',
+          rejectedAt,
+        },
+        event: { type: 'Resend' as const },
+        expected: {
+          outcome: 'Transitioned' as const,
+          operation: {
+            ...base,
+            state: 'Queued' as const,
+            rejectionReason: null,
+            rejectedAt: null,
+          },
+        },
+      },
+    ];
+    for (const testCase of cases) {
+      expect(
+        transitionPendingOperation(
+          testCase.operation as Parameters<typeof transitionPendingOperation>[0],
+          testCase.event as Parameters<typeof transitionPendingOperation>[1],
+        ),
+      ).toEqual(testCase.expected);
+    }
+  });
 });

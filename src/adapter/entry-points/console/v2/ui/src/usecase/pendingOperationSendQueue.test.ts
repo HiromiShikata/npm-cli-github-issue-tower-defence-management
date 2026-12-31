@@ -240,6 +240,30 @@ describe('pendingOperationSendQueue', () => {
       await localStore.pendingOperationRepository.find('p', 'b'),
     ).toBeUndefined();
   });
+  it('stores the injected current time and server reason for a rejected send', async () => {
+    const localStore = createInMemoryLocalStore();
+    const now = new Date('2026-12-24T01:02:03.456Z');
+    const clock = { now: () => now };
+    await localStore.pendingOperationRepository.save('p', operation('a'));
+    const gateway = createInMemoryServerGateway({
+      submissions: [{ kind: 'rejected', reason: 'cannot apply' }],
+    });
+
+    await pendingOperationSendQueue({
+      localStore,
+      serverGateway: gateway,
+      clock,
+    } as Parameters<typeof pendingOperationSendQueue>[0])('p');
+
+    expect(
+      await localStore.pendingOperationRepository.find('p', 'a'),
+    ).toMatchObject({
+      state: 'Rejected',
+      rejectionReason: 'cannot apply',
+      rejectedAt: now,
+    });
+  });
+
   it('marks an operation the server does not apply as rejected and sends every later operation', async () => {
     const localStore = createInMemoryLocalStore();
     await localStore.pendingOperationRepository.save('p', operation('a'));
