@@ -790,6 +790,41 @@ describe('CLI', () => {
     });
   });
 
+  describe('standard stream errors', () => {
+    const epipe = (): Error =>
+      Object.assign(new Error('write EPIPE'), { code: 'EPIPE' });
+
+    it('exits 1 without creating an error report when the stdout reader has gone', async () => {
+      process.env = {
+        ...originalEnv,
+        GH_TOKEN: 'test-token',
+        TDPM_ERROR_REPORT_REPOSITORY: 'test-owner/test-repo',
+      };
+      jest.spyOn(console, 'error').mockImplementation(() => undefined);
+      const exitSpy = jest
+        .spyOn(process, 'exit')
+        .mockImplementation(jest.fn<never, Parameters<typeof process.exit>>());
+      const fetchSpy = jest.spyOn(global, 'fetch');
+      await runCliProgram(
+        [
+          'node',
+          'cli',
+          'recordLiveSessionOauthTokenDispatchEnd',
+          '--sessionName',
+          'stdout-epipe-test',
+          '--cacheDir',
+          tmpDir,
+        ],
+        reportFatalErrorAndExit,
+      );
+
+      expect(() => process.stdout.emit('error', epipe())).not.toThrow();
+
+      expect(exitSpy).toHaveBeenCalledWith(1);
+      expect(fetchSpy).not.toHaveBeenCalled();
+    });
+  });
+
   describe('loadConfigFile', () => {
     it('should load config from YAML file', () => {
       const config = {
