@@ -1359,19 +1359,22 @@ const attachmentPlaceholderResponse = async (
 const deferPostedCommentAttachmentUpdate = async (
   context: ConsoleOperationContext,
   issueUrl: string,
-  comment: { id: number } | undefined,
+  comment: { id?: number; kind?: 'issue' | 'review' } | undefined,
   body: string,
 ): Promise<void> => {
   if (
     context.attachmentOutbox === undefined ||
-    (comment !== undefined && !Number.isInteger(comment.id))
+    (comment !== undefined &&
+      comment.id !== undefined &&
+      !Number.isInteger(comment.id))
   )
     return;
   const resolved = await context.attachmentOutbox.resolveText(body);
   if (resolved.ids.length === 0) return;
   await context.attachmentOutbox.deferCommentBodyUpdate({
     issueUrl,
-    ...(comment === undefined ? {} : { commentId: comment.id }),
+    ...(comment?.id === undefined ? {} : { commentId: comment.id }),
+    ...(comment?.kind === undefined ? {} : { commentKind: comment.kind }),
     body,
     attachmentIds: resolved.ids,
   });
@@ -1812,18 +1815,19 @@ const handleReviewImpl = async (
       isReviewCommentSide(body.side)
         ? { line: body.line, side: body.side }
         : null;
-    await context
-      .resolveIssueRepository(prUrl)
-      .requestChangesWithInlineComment(
-        prUrl,
-        changedFilePath,
-        appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
-        inlineCommentLocation,
-      );
+    const issueRepository = context.resolveIssueRepository(prUrl);
+    await issueRepository.requestChangesWithInlineComment(
+      prUrl,
+      changedFilePath,
+      appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
+      inlineCommentLocation,
+    );
     await deferPostedCommentAttachmentUpdate(
       context,
       prUrl,
-      undefined,
+      changedFilePath === null || inlineCommentLocation === null
+        ? undefined
+        : { kind: 'review' },
       commentBody,
     );
     const failure = await runWithExpectedStatusAtActionTime(
@@ -2702,7 +2706,11 @@ const handleCommentImpl = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
-  if (isPositiveInteger(body.commentId) && isNonEmptyString(body.issueUrl)) {
+  if (
+    (isPositiveInteger(body.commentId) ||
+      body.commentBodyUpdateFromOutbox === true) &&
+    isNonEmptyString(body.issueUrl)
+  ) {
     return handleIssueCommentBodyUpdate(context, body);
   }
   const url = body.url;
@@ -6052,7 +6060,9 @@ export const handleIssueCommentBodyUpdate = async (
     const attachmentOutbox = context.attachmentOutbox;
     if (attachmentOutbox === undefined) return ok();
     const comments =
-      await issueRepository.getIssueOrPullRequestComments(issueUrl);
+      body.commentKind === 'review'
+        ? await issueRepository.listPullRequestReviewComments(issueUrl)
+        : await issueRepository.getIssueOrPullRequestComments(issueUrl);
     const currentComment = comments.find((comment) =>
       Number.isInteger(commentId)
         ? comment.id === commentId
@@ -6062,6 +6072,12 @@ export const handleIssueCommentBodyUpdate = async (
           ),
     );
     if (currentComment === undefined) {
+      return { statusCode: 404, body: { error: 'comment not found' } };
+    }
+    if (
+      typeof currentComment.id !== 'number' ||
+      !Number.isInteger(currentComment.id)
+    ) {
       return { statusCode: 404, body: { error: 'comment not found' } };
     }
     currentCommentId = currentComment.id;
@@ -6095,7 +6111,9 @@ export const handleIssueCommentBodyUpdate = async (
       .then(async (lateResolution) => {
         if (lateResolution.pending) return undefined;
         const comments =
-          await issueRepository.getIssueOrPullRequestComments(issueUrl);
+          body.commentKind === 'review'
+            ? await issueRepository.listPullRequestReviewComments(issueUrl)
+            : await issueRepository.getIssueOrPullRequestComments(issueUrl);
         const currentComment = comments.find(
           (comment) => comment.id === currentCommentId,
         );

@@ -604,6 +604,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 type PullRequestReviewCommentResponseItem = {
+  id: number;
   path: string;
   line: number;
   side: PullRequestReviewCommentSide;
@@ -616,6 +617,7 @@ function isPullRequestReviewCommentResponseItem(
 ): value is PullRequestReviewCommentResponseItem {
   if (!isRecord(value)) return false;
   return (
+    typeof value.id === 'number' &&
     typeof value.path === 'string' &&
     typeof value.line === 'number' &&
     (value.side === 'LEFT' || value.side === 'RIGHT') &&
@@ -6005,6 +6007,7 @@ export class ApiV3CheerioRestIssueRepository
       if (!isPullRequestReviewCommentResponseItem(entry)) return [];
       return [
         {
+          id: entry.id,
           path: entry.path,
           line: entry.line,
           side: entry.side,

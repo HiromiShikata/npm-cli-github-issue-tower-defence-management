@@ -348,6 +348,7 @@ export interface IssueRepository {
   ) => Promise<IssueComment[]>;
   listPullRequestReviewComments: (pullRequestUrl: string) => Promise<
     Array<{
+      id?: number;
       path: string;
       line: number;
       side: PullRequestReviewCommentSide;

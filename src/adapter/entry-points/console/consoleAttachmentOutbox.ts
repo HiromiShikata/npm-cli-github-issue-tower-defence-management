@@ -447,7 +447,7 @@ export class ConsoleAttachmentOutbox {
       } else {
         write.attempt += 1;
         write.nextAttemptAt = isNotFound(response)
-          ? this.now()
+          ? this.now() + 60_000
           : this.now() + backoffMs(write.attempt);
         if (isRecord(response.body) && response.body.commentPosted === true)
           delete write.body.commentBody;
@@ -629,6 +629,7 @@ export class ConsoleAttachmentOutbox {
   public async deferCommentBodyUpdate(input: {
     issueUrl: string;
     commentId?: number;
+    commentKind?: 'issue' | 'review';
     body: string;
     attachmentIds: string[];
   }): Promise<void> {
@@ -639,6 +640,9 @@ export class ConsoleAttachmentOutbox {
         ...(input.commentId === undefined
           ? {}
           : { commentId: input.commentId }),
+        ...(input.commentKind === undefined
+          ? {}
+          : { commentKind: input.commentKind }),
         commentBodyUpdateFromOutbox: true,
       },
       input.attachmentIds,
