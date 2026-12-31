@@ -392,6 +392,51 @@ describe('console HTTPS protocol negotiation', () => {
     },
   );
 
+  it('logs a client cut mid body over HTTP/2 as a disconnect, not a console error', async () => {
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => {});
+    const consoleInfoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => {});
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const session = http2.connect(`https://127.0.0.1:${httpsPort}`, {
+          ca: trustedTestCertificate,
+          servername: 'localhost',
+          ALPNProtocols: ['h2'],
+        });
+        session.on('error', reject);
+        session.once('connect', () => {
+          const stream = session.request({
+            ':method': 'POST',
+            ':path': `/api/clientdiagnostics?k=${token}`,
+            'content-type': 'application/json',
+          });
+          stream.on('error', () => undefined);
+          stream.write('{"partial"');
+          setTimeout(() => {
+            session.destroy();
+            resolve();
+          }, 300);
+        });
+      });
+      await new Promise((resolve) => setTimeout(resolve, 300));
+
+      expect(consoleErrorSpy).not.toHaveBeenCalledWith(
+        'console request failed',
+        expect.anything(),
+      );
+      expect(consoleInfoSpy).toHaveBeenCalledWith(
+        'console request: client disconnected (ERR_STREAM_PREMATURE_CLOSE)',
+        expect.stringContaining('/api/clientdiagnostics'),
+      );
+    } finally {
+      consoleErrorSpy.mockRestore();
+      consoleInfoSpy.mockRestore();
+    }
+  });
+
   it('answers HTTP/1.1 clients with the console page', async () => {
     const response = await request(httpsPort, true);
     expect(response.status).toBe(200);

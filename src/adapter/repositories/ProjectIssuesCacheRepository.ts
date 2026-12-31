@@ -2,7 +2,10 @@ import path from 'node:path';
 import { Worker } from 'node:worker_threads';
 import {
   FoldOutcome,
+  FullBoardWriteResult,
+  runFullBoardWrite,
   resolveFoldWorkerPath,
+  runFoldWithStorage,
   runProjectCacheFold,
   shouldRunFoldInProcess,
 } from './projectIssuesCacheFoldWorker';
@@ -37,6 +40,7 @@ export type ProjectIssuesCacheSession = {
     storedItemIds: ReadonlySet<string>;
     pendingFileNames: ReadonlySet<string>;
   }>;
+  readPendingFileNames(): Promise<ReadonlySet<string>>;
   lastReadChangesStoredItem(): boolean;
   read(): Promise<CachedProjectIssues | null>;
   write(cached: CachedProjectIssues): Promise<void>;
@@ -233,6 +237,30 @@ const pendingPatchesNotTakenIn = (
   );
 };
 
+type SyncFetchedPayload = {
+  kind: 'syncFetched';
+  issues: Array<Record<string, unknown>>;
+  project: unknown;
+  lastFetchedAt: string | null;
+  itemUpdatedAtByItemId: Record<string, string>;
+};
+
+type SyncedFields = {
+  project?: unknown;
+  lastFetchedAt?: string;
+  itemUpdatedAtByItemId?: Record<string, string>;
+};
+
+const isSyncFetchedPayload = (
+  payload: unknown,
+): payload is SyncFetchedPayload =>
+  typeof payload === 'object' &&
+  payload !== null &&
+  'kind' in payload &&
+  payload.kind === 'syncFetched' &&
+  'issues' in payload &&
+  Array.isArray(payload.issues);
+
 const foldPendingPatches = (
   raw: unknown,
   pending: readonly PendingPatchEntry[],
@@ -248,7 +276,35 @@ const foldPendingPatches = (
     ? structuredClone(rawIssues)
     : [...rawIssues];
   let storyFieldPatched = false;
+  const syncedFields: SyncedFields = {};
   for (const { payload } of pending) {
+    if (isSyncFetchedPayload(payload)) {
+      for (const syncedIssue of payload.issues) {
+        const issueIndex = issues.findIndex(
+          (candidate) =>
+            typeof candidate === 'object' &&
+            candidate !== null &&
+            'itemId' in candidate &&
+            candidate.itemId === syncedIssue.itemId,
+        );
+        if (issueIndex >= 0) {
+          const existingIssue = issues[issueIndex];
+          if (typeof existingIssue === 'object' && existingIssue !== null)
+            issues[issueIndex] = { ...existingIssue, ...syncedIssue };
+        } else {
+          issues.push(syncedIssue);
+        }
+      }
+      if (payload.project !== null) syncedFields.project = payload.project;
+      if (payload.lastFetchedAt !== null)
+        syncedFields.lastFetchedAt = payload.lastFetchedAt;
+      syncedFields.itemUpdatedAtByItemId = {
+        ...syncedFields.itemUpdatedAtByItemId,
+        ...payload.itemUpdatedAtByItemId,
+      };
+      if (payload.project !== null) storyFieldPatched = true;
+      continue;
+    }
     if (
       typeof payload !== 'object' ||
       payload === null ||
@@ -306,11 +362,29 @@ const foldPendingPatches = (
       if ('story' in payload.patch) storyFieldPatched = true;
     }
   }
-  const rawProject: unknown = 'project' in raw ? raw.project : null;
-  if (pending.length === 0 || !isIssueArray(issues) || !isProject(rawProject))
-    return { ...rawWithoutTakenInPendingFileNames, issues };
-  return {
+  const withSyncedFields = {
     ...rawWithoutTakenInPendingFileNames,
+    ...(syncedFields.project !== undefined
+      ? { project: syncedFields.project }
+      : {}),
+    ...(syncedFields.lastFetchedAt !== undefined
+      ? { lastFetchedAt: syncedFields.lastFetchedAt }
+      : {}),
+    ...(syncedFields.itemUpdatedAtByItemId !== undefined
+      ? {
+          itemUpdatedAtByItemId: {
+            ...deserializeItemUpdatedAtByItemId(raw),
+            ...syncedFields.itemUpdatedAtByItemId,
+          },
+        }
+      : {}),
+  };
+  const rawProject: unknown =
+    'project' in withSyncedFields ? withSyncedFields.project : null;
+  if (pending.length === 0 || !isIssueArray(issues) || !isProject(rawProject))
+    return { ...withSyncedFields, issues };
+  return {
+    ...withSyncedFields,
     issues,
     storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
       issues,
@@ -489,6 +563,7 @@ const pendingChangesChangeIssues = (
 ): boolean => {
   if (!isUnknownArray(rawIssues)) return false;
   for (const { payload } of pending) {
+    if (isSyncFetchedPayload(payload)) return true;
     if (
       typeof payload !== 'object' ||
       payload === null ||
@@ -546,6 +621,7 @@ export class ProjectIssuesCacheRepository {
       loaded?: { pendingKey: string; raw: object | null };
     }
   >();
+  private readonly fullWrites = new Map<string, Promise<void>>();
   private readonly folds = new Map<string, PendingFold>();
   private readonly retryDelayMs: number;
   private readonly foldRunner: (key: string) => Promise<FoldOutcome>;
@@ -575,10 +651,11 @@ export class ProjectIssuesCacheRepository {
       previous.fingerprint != null &&
       previous.fingerprint.inode === fingerprint.inode &&
       previous.fingerprint.size === fingerprint.size &&
-      previous.fingerprint.mtimeNs === fingerprint.mtimeNs &&
-      previous.fingerprint.ctimeNs === fingerprint.ctimeNs
-    )
+      previous.fingerprint.mtimeNs === fingerprint.mtimeNs
+    ) {
+      previous.fingerprint = fingerprint;
       return previous.raw;
+    }
     const raw = await this.localStorageCacheRepository.getSingle(key);
     this.bases.set(projectId, { fingerprint, raw });
     if (
@@ -626,9 +703,7 @@ export class ProjectIssuesCacheRepository {
   private runWorkerFold = (key: string): Promise<FoldOutcome> => {
     const storage = this.localStorageCacheRepository;
     if (!(storage instanceof LocalStorageCacheRepository))
-      return Promise.reject(
-        new Error('A fold runner is required for in-memory cache storage'),
-      );
+      return runFoldWithStorage(storage, key);
     if (shouldRunFoldInProcess(__filename))
       return runProjectCacheFold({ cachePath: storage.cachePath, key });
     return new Promise((resolve, reject) => {
@@ -695,6 +770,7 @@ export class ProjectIssuesCacheRepository {
 
   flushPendingFolds = async (projectId?: Project['id']): Promise<void> => {
     if (projectId === undefined) {
+      await Promise.all(this.fullWrites.values());
       const results = await Promise.allSettled(
         [...this.folds.keys()].map((id) => this.flushPendingFolds(id)),
       );
@@ -705,6 +781,7 @@ export class ProjectIssuesCacheRepository {
       if (failure !== undefined) throw failure.reason;
       return;
     }
+    await this.fullWrites.get(projectId);
     let state = this.folds.get(projectId);
     if (state === undefined) {
       state = {
@@ -753,6 +830,12 @@ export class ProjectIssuesCacheRepository {
     const pendingFileNames = new Set<string>();
     let pendingPatches: readonly PendingPatchEntry[] = [];
     let lastReadPendingChangesStoredItem = false;
+    const readPendingFileNames = async (): Promise<ReadonlySet<string>> => {
+      pendingPatches =
+        (await this.localStorageCacheRepository.listPendingPatches(key)) ?? [];
+      for (const { fileName } of pendingPatches) pendingFileNames.add(fileName);
+      return new Set(pendingPatches.map(({ fileName }) => fileName));
+    };
     const readRawWithStoredItemIds = async (): Promise<{
       raw: object | null;
       storedItemIds: ReadonlySet<string>;
@@ -784,13 +867,16 @@ export class ProjectIssuesCacheRepository {
         ({ payload }) => {
           const itemId = pendingPatchItemId(payload);
           return (
-            itemId !== null &&
-            (storedItemIds.has(itemId) || isReplaceIssuePayload(payload))
+            isSyncFetchedPayload(payload) ||
+            (itemId !== null &&
+              (storedItemIds.has(itemId) || isReplaceIssuePayload(payload)))
           );
         },
       );
       const base = this.bases.get(projectId);
-      const pendingKey = JSON.stringify(pendingPatches);
+      const pendingKey = JSON.stringify(
+        pendingPatches.map(({ fileName }) => fileName),
+      );
       const loaded =
         base !== undefined &&
         base.raw === settled.body &&
@@ -924,6 +1010,7 @@ export class ProjectIssuesCacheRepository {
     return {
       readRaw,
       readRawWithStoredItemIds,
+      readPendingFileNames,
       lastReadChangesStoredItem,
       read,
       write,
@@ -1085,6 +1172,140 @@ export class ProjectIssuesCacheRepository {
     }
   };
 
+  writeFullBoard = (
+    projectId: string,
+    cached: CachedProjectIssues,
+    pendingFileNamesBeforeFetch: ReadonlySet<string>,
+    pendingFileNamesAtMerge: ReadonlySet<string>,
+  ): Promise<void> => {
+    const expectedFingerprint = this.bases.get(projectId)?.fingerprint ?? null;
+    const writing = (async () => {
+      await this.fullWrites.get(projectId);
+      const storage = this.localStorageCacheRepository;
+      const key = this.cacheKey(projectId);
+      const knownPendingFileNames = [...pendingFileNamesAtMerge];
+      const request = {
+        cached,
+        pendingFileNamesBeforeFetch: [...pendingFileNamesBeforeFetch],
+        knownPendingFileNames,
+        expectedFingerprint,
+      };
+      let result: FullBoardWriteResult;
+      if (
+        !(storage instanceof LocalStorageCacheRepository) ||
+        shouldRunFoldInProcess(__filename)
+      ) {
+        result = await runFullBoardWrite(storage, key, request);
+      } else {
+        result = await new Promise<FullBoardWriteResult>((resolve, reject) => {
+          const worker = new Worker(resolveFoldWorkerPath(__filename), {
+            workerData: {
+              projectCacheFold: true,
+              fullBoardMessages: true,
+              cachePath: storage.cachePath,
+              key,
+            },
+          });
+          let outcome: FullBoardWriteResult | null = null;
+          worker.once('message', (message: FullBoardWriteResult) => {
+            outcome = message;
+          });
+          worker.once('error', reject);
+          worker.once('exit', (code) => {
+            if (code === 0 && outcome !== null) resolve(outcome);
+            else
+              reject(
+                new Error(
+                  `Project cache full-board worker exited without a result (code ${code})`,
+                ),
+              );
+          });
+          const { issues, ...metadata } = cached;
+          worker.postMessage({
+            kind: 'start',
+            metadata,
+            pendingFileNamesBeforeFetch: request.pendingFileNamesBeforeFetch,
+            knownPendingFileNames,
+            expectedFingerprint,
+          });
+          for (let offset = 0; offset < issues.length; offset += 500)
+            worker.postMessage({
+              kind: 'issues',
+              issues: issues.slice(offset, offset + 500),
+            });
+          worker.postMessage({ kind: 'finish' });
+        });
+      }
+      if (result.mergedUnknownChanges) this.bases.delete(projectId);
+      else
+        this.bases.set(projectId, {
+          fingerprint: result.fingerprint,
+          raw: cached,
+        });
+    })();
+    this.fullWrites.set(projectId, writing);
+    void writing
+      .finally(() => {
+        if (this.fullWrites.get(projectId) === writing)
+          this.fullWrites.delete(projectId);
+      })
+      .catch(() => undefined);
+    return writing;
+  };
+
+  recordSyncedChanges = async (
+    projectId: Project['id'],
+    pendingFileNamesBeforeFetch: ReadonlySet<string>,
+    synced: {
+      issues: readonly Issue[];
+      project: Project | null;
+      lastFetchedAt: string | null;
+      itemUpdatedAtByItemId: Record<string, string>;
+    },
+  ): Promise<void> => {
+    const key = this.cacheKey(projectId);
+    const payload: SyncFetchedPayload = {
+      kind: 'syncFetched',
+      issues: synced.issues.map((issue) =>
+        Object.fromEntries(
+          Object.entries(issue).map(([name, value]) => [
+            name,
+            value instanceof Date ? value.toISOString() : value,
+          ]),
+        ),
+      ),
+      project: synced.project,
+      lastFetchedAt: synced.lastFetchedAt,
+      itemUpdatedAtByItemId: synced.itemUpdatedAtByItemId,
+    };
+    const syncFileName =
+      await this.localStorageCacheRepository.appendPendingPatch(key, payload);
+    try {
+      const pendingAfterSync =
+        (await this.localStorageCacheRepository.listPendingPatches(key)) ?? [];
+      const changedSinceFetch = pendingAfterSync.filter(
+        ({ fileName }) =>
+          fileName < syncFileName && !pendingFileNamesBeforeFetch.has(fileName),
+      );
+      for (const { payload: changedPayload } of changedSinceFetch)
+        await this.localStorageCacheRepository.appendPendingPatch(
+          key,
+          changedPayload,
+        );
+      if (changedSinceFetch.length > 0)
+        await this.localStorageCacheRepository.removePendingPatches(
+          key,
+          changedSinceFetch.map(({ fileName }) => fileName),
+        );
+    } catch (error) {
+      await this.localStorageCacheRepository.removePendingPatches(key, [
+        syncFileName,
+      ]);
+      throw error;
+    }
+    this.scheduleFold(projectId);
+  };
+
   updateFieldOptions = async (
     projectId: Project['id'],
     fieldId: string,
@@ -1135,6 +1356,16 @@ export class ProjectIssuesCacheRepository {
   };
 }
 
+const synchronousBases = new Map<
+  string,
+  {
+    fingerprint: NonNullable<
+      ReturnType<LocalStorageRepository['statFingerprint']>
+    >;
+    raw: unknown;
+  }
+>();
+
 export const readProjectCacheWithPendingPatches = (
   cacheDirectoryPath: string,
   readBody: () => unknown,
@@ -1145,8 +1376,27 @@ export const readProjectCacheWithPendingPatches = (
   );
   const settled = readPendingPatchesSynchronously(
     () => cache.listPendingPatchesSync(path.basename(cacheDirectoryPath)),
-    readBody,
+    () => {
+      const fingerprint = new LocalStorageRepository().statFingerprint(
+        path.join(cacheDirectoryPath, 'latest.json'),
+      );
+      const previous = synchronousBases.get(cacheDirectoryPath);
+      if (
+        fingerprint !== null &&
+        previous !== undefined &&
+        previous.fingerprint.inode === fingerprint.inode &&
+        previous.fingerprint.size === fingerprint.size &&
+        previous.fingerprint.mtimeNs === fingerprint.mtimeNs
+      )
+        return previous.raw;
+      const raw = readBody();
+      if (fingerprint !== null)
+        synchronousBases.set(cacheDirectoryPath, { fingerprint, raw });
+      else synchronousBases.delete(cacheDirectoryPath);
+      return raw;
+    },
   );
-  if (!isObjectWithIssues(settled.body)) return settled.body;
-  return foldPendingPatches(settled.body, settled.patchesToFold);
+  if (!isObjectWithIssues(settled.body) && settled.patchesToFold.length === 0)
+    return settled.body;
+  return foldPendingPatches(settled.body, settled.patchesToFold, true);
 };
