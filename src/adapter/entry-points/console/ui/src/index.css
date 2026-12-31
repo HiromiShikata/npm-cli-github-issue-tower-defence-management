@@ -324,36 +324,14 @@ body {
 
 .console-tab-geninfo {
   align-self: center;
-  flex: 1 1 0;
-  min-width: 0;
-  overflow: hidden;
   padding: 0 4px;
   color: #8b949e;
   font-size: 0.6875rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 .console-tab-refreshinfo {
   max-width: 6rem;
   line-height: 1.2;
-}
-
-@media (max-width: 412px) {
-  .console-tabbar-top {
-    column-gap: 4px;
-    padding-left: 4px;
-    padding-right: 4px;
-  }
-
-  .console-tab-version-selector .console-version-selector {
-    width: 40px;
-  }
-
-  .console-tab-geninfo {
-    padding-left: 0;
-    padding-right: 0;
-  }
 }
 
 .console-tab-settings {
