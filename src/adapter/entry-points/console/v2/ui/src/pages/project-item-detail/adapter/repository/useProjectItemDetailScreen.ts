@@ -417,6 +417,7 @@ export const useProjectItemDetailScreen = (
                 baseUrl: window.location.origin,
                 fetch,
               }),
+              clock: { now: () => new Date() },
             })(pjcode));
         const sent = await sendQueue(repositories);
         if (sent.createdIssueUrl !== undefined) setNotice(sent.createdIssueUrl);

@@ -319,6 +319,7 @@ describe('ProjectItemCommentCreateTask', () => {
     const result = await pendingOperationSendQueue({
       localStore,
       serverGateway,
+      clock: { now: () => new Date() },
     })('project');
     const notice =
       (result as unknown as { createdIssueUrl?: string }).createdIssueUrl ??
