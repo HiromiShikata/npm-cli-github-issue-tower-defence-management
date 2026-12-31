@@ -557,18 +557,28 @@ export class ProcessInboundMessagesUseCase {
     message: InboundMessage,
   ): Promise<void> {
     const markerKey = `inbound-body-commented:${inboundMessageKeyOf(message)}:${issueUrl}`;
-    if (await this.isRetryMarkerProcessed(markerKey)) return;
-    await this.dependencies.taskRepository.commentOnTask(
-      issueUrl,
-      inboundTaskCommentBodyOf(message),
-    );
-    const markerWrite = this.markRetryMarkers([markerKey]);
-    this.pendingRetryMarkerWrites.add(markerWrite);
-    void markerWrite.then(
-      () => this.pendingRetryMarkerWrites.delete(markerWrite),
-      () => undefined,
-    );
-    await markerWrite.catch(() => undefined);
+    if (!(await this.isRetryMarkerProcessed(markerKey))) {
+      const alreadyRecorded =
+        message.channel === 'gmail' &&
+        this.dependencies.taskRepository.inboundMessageRecordedOn !==
+          undefined &&
+        (await this.dependencies.taskRepository.inboundMessageRecordedOn(
+          issueUrl,
+          message,
+        ));
+      if (!alreadyRecorded)
+        await this.dependencies.taskRepository.commentOnTask(
+          issueUrl,
+          inboundTaskCommentBodyOf(message),
+        );
+      const markerWrite = this.markRetryMarkers([markerKey]);
+      this.pendingRetryMarkerWrites.add(markerWrite);
+      void markerWrite.then(
+        () => this.pendingRetryMarkerWrites.delete(markerWrite),
+        () => undefined,
+      );
+      await markerWrite.catch(() => undefined);
+    }
     const statusWake = this.dependencies.inboundStatusWake;
     if (statusWake === undefined) return;
     const gateAnswer = this.gateAnswerByMessage.get(message);
