@@ -4796,7 +4796,11 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(fetchSpy).toHaveBeenCalledTimes(1);
       expect(fetchSpy).toHaveBeenCalledWith(
         'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/files?per_page=100&page=1',
-        expect.objectContaining({ method: 'GET' }),
+        expect.objectContaining({
+          headers: expect.objectContaining({
+            Accept: 'application/vnd.github+json',
+          }),
+        }),
       );
     });
 
@@ -8157,12 +8161,12 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       expect(fetchSpy).toHaveBeenNthCalledWith(
         1,
-        'https://api.github.com/repos/owner/test-repository/pulls/42/reviews/7',
+        'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/reviews/7',
         expect.objectContaining({ method: 'GET' }),
       );
       expect(fetchSpy).toHaveBeenNthCalledWith(
         2,
-        'https://api.github.com/repos/owner/test-repository/pulls/42/reviews/7',
+        'https://api.github.com/repos/HiromiShikata/test-repository/pulls/42/reviews/7',
         expect.objectContaining({
           method: 'PUT',
           body: JSON.stringify({ body: 'new review body' }),

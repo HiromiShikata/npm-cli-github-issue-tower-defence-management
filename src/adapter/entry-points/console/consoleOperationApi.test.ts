@@ -469,7 +469,7 @@ describe('consoleOperationApi', () => {
       );
 
     it.each([
-      { action: 'close', close: undefined },
+      { action: 'close', close: 'completed' },
       { action: 'close_not_planned', close: 'not_planned' },
     ] as const)('sends triage %s text before attachment delivery', async ({ action, close }) => {
       const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-triage-delivery-'));
@@ -489,7 +489,7 @@ describe('consoleOperationApi', () => {
         );
         expect(response.statusCode).toBe(200);
         expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
-        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(...(close === undefined ? [url] : [url, close]));
+        expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(url, close);
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
       }
@@ -18389,7 +18389,10 @@ describe('consoleOperationApi', () => {
               'not_planned',
             );
           else
-            expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(url);
+            expect(issueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+              url,
+              'completed',
+            );
           upload.resolveUpload([
             {
               fileName: 'image.png',
