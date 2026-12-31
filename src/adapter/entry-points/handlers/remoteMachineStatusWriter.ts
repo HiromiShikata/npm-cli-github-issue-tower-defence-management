@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import YAML from 'yaml';
 import {
   cpuUsedPercentFromSamples,
@@ -18,6 +19,13 @@ import {
   countRunningSubagentsByWorkerKey,
   ProcessFact,
 } from '../../../domain/usecases/dashboard/CountRunningSubagentsUseCase';
+import { FileSystemWorkerToolCallRepository } from '../../repositories/FileSystemWorkerToolCallRepository';
+import { withExclusiveFileLock } from '../../repositories/fileLock';
+import {
+  measureWorkerCpu,
+  type WorkerCpuSample,
+} from '../../repositories/workerCpuUsage';
+import { parseCgroupUserUsec } from '../../repositories/workerCpuUsage';
 
 export type WorkerHost = {
   name: string;
@@ -202,7 +210,7 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
 }
 `;
 export const REMOTE_SUBAGENT_FACTS_COMMAND = `if command -v perl >/dev/null 2>&1; then exec perl -e '${REMOTE_SUBAGENT_FACTS_PERL_PROGRAM}'; else echo ${REMOTE_SUBAGENT_FACTS_PERL_MISSING_MARKER}; fi`;
-export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat "\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state" 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/pressure/io 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; hostname`;
+export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat "\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state" 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/pressure/io 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; hostname; echo '${REMOTE_METRICS_SEPARATOR}'; cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/aiagents.slice/cpu.stat 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; nproc --all`;
 
 export type RemoteMachineMetrics = {
   memPct: number;
@@ -212,6 +220,8 @@ export type RemoteMachineMetrics = {
   swapUsedPercent: number | null;
   load: [number, number, number];
   hostname: string | null;
+  workerCpuUserUsec: number | null;
+  logicalCpuCount: number | null;
   runqueue: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60: number | null;
 };
@@ -223,7 +233,7 @@ export type RemoteSubagentCounts = {
 
 const parseRemoteMetricsOutputSections = (stdout: string): string[] => {
   const sections = stdout.split(/^(?:#TDPM-SEP)\s*$/m);
-  if (sections.length !== 8)
+  if (sections.length !== 10)
     throw new Error('remote metrics sections are malformed');
   return sections;
 };
@@ -253,6 +263,10 @@ export const parseRemoteMetricsOutput = (
     swapUsedPercent: parseSwapUsedPercent(sections[0]),
     load: [load.oneMinute, load.fiveMinute, load.fifteenMinute],
     hostname: sections[7].trim() || null,
+    workerCpuUserUsec: parseCgroupUserUsec(sections[8]),
+    logicalCpuCount: Number.isInteger(Number(sections[9].trim()))
+      ? Number(sections[9].trim())
+      : null,
     runqueue: parseCpuRunqueueStateLine(sections[5]),
     ioPressureSome60: parseIoPressureSome60(sections[6]),
   };
@@ -446,9 +460,12 @@ export type RemoteMachineStatusEntry = {
     codexByIssueUrl: Record<string, number>;
   } | null;
   unmeasuredClaudeIssueUrls?: string[];
+  workerCpuPct?: number | null;
+  workerCpuSample?: WorkerCpuSample | null;
+  workerToolCallCount?: number | null;
 };
 export type RemoteMachineStatusFile = {
-  capturedAt: string;
+  capturedAt: string | null;
   machines: RemoteMachineStatusEntry[];
 };
 
@@ -477,6 +494,15 @@ const writeJsonAtomically = (
   }
 };
 
+const isRemoteMachineStatusEntry = (
+  value: unknown,
+): value is RemoteMachineStatusEntry =>
+  isRecord(value) &&
+  typeof value.name === 'string' &&
+  typeof value.reachable === 'boolean' &&
+  typeof value.capturedAt === 'string' &&
+  (value.memPct === null || typeof value.memPct === 'number');
+
 export const writeRemoteMachineStatus = async (params: {
   dashboardDataDir: string | null | undefined;
   workerHostsPath: string | null | undefined;
@@ -484,8 +510,10 @@ export const writeRemoteMachineStatus = async (params: {
   runRemoteCommand?: RemoteCommandRunner;
   now?: Date;
   reportError?: (message: string) => void;
+  workerLogDirectory?: string;
 }): Promise<void> => {
   if (!params.dashboardDataDir) return;
+  const dashboardDataDir = params.dashboardDataDir;
   const reportError =
     params.reportError ?? ((message: string) => console.error(message));
   const outputPath = path.join(
@@ -505,7 +533,8 @@ export const writeRemoteMachineStatus = async (params: {
   const readFile =
     params.readFile ??
     ((filePath: string) => fs.readFileSync(filePath, 'utf8'));
-  const capturedAt = (params.now ?? new Date()).toISOString();
+  const attemptStartedAt = (params.now ?? new Date()).getTime();
+  const capturedAt = new Date(attemptStartedAt).toISOString();
   let hosts: WorkerHost[];
   try {
     hosts = parseWorkerHostsYaml(readFile(params.workerHostsPath));
@@ -528,25 +557,40 @@ export const writeRemoteMachineStatus = async (params: {
     } catch {
       previousNames = [];
     }
-    const machines = previousNames.map((name) => ({
-      name,
-      reachable: false,
-      memPct: null,
-      cpuPct: null,
-      diskPct: null,
-      diskWaitProcessCount: null,
-      swapUsedPercent: null,
-      load: null,
-      subagentCounts: null,
-      capturedAt,
-    }));
+    const previousEntries = (() => {
+      try {
+        const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
+        return isRecord(parsed) && Array.isArray(parsed.machines)
+          ? parsed.machines.filter(isRemoteMachineStatusEntry)
+          : [];
+      } catch {
+        return [];
+      }
+    })();
+    const machines: unknown[] = previousNames.map((name) => {
+      const previous = previousEntries.find((entry) => entry.name === name);
+      return previous === undefined
+        ? {
+            name,
+            reachable: false,
+            memPct: null,
+            cpuPct: null,
+            diskPct: null,
+            diskWaitProcessCount: null,
+            swapUsedPercent: null,
+            load: null,
+            subagentCounts: null,
+            capturedAt: null,
+          }
+        : { ...previous, reachable: false };
+    });
     fs.mkdirSync(params.dashboardDataDir, { recursive: true });
     writeJsonAtomically(
       outputPath,
       JSON.stringify({
         capturedAt,
         machines,
-      } satisfies RemoteMachineStatusFile),
+      }),
       reportError,
     );
     return;
@@ -584,6 +628,9 @@ export const writeRemoteMachineStatus = async (params: {
         hostname: null,
         runqueue: null,
         ioPressureSome60: null,
+        workerCpuPct: null,
+        workerCpuSample: null,
+        workerToolCallCount: null,
       });
       continue;
     }
@@ -619,12 +666,93 @@ export const writeRemoteMachineStatus = async (params: {
       hostname: metrics.hostname,
       runqueue: metrics.runqueue,
       ioPressureSome60: metrics.ioPressureSome60,
+      workerCpuPct: null,
+      workerCpuSample:
+        metrics.workerCpuUserUsec === null || metrics.logicalCpuCount === null
+          ? null
+          : {
+              userUsec: metrics.workerCpuUserUsec,
+              capturedAtMs: attemptStartedAt,
+              logicalCpuCount: metrics.logicalCpuCount,
+            },
+      workerToolCallCount: await (async () => {
+        try {
+          return (
+            (
+              await new FileSystemWorkerToolCallRepository({
+                logDirectory:
+                  params.workerLogDirectory ??
+                  path.join(os.homedir(), 'logs-aw'),
+                stateFilePath: path.join(
+                  dashboardDataDir,
+                  'worker-tool-call-state.json',
+                ),
+                reportError,
+              }).countByHostname(attemptStartedAt)
+            ).get(metrics.hostname ?? '') ?? 0
+          );
+        } catch {
+          return null;
+        }
+      })(),
     });
   }
   fs.mkdirSync(params.dashboardDataDir, { recursive: true });
-  writeJsonAtomically(
-    outputPath,
-    JSON.stringify({ capturedAt, machines } satisfies RemoteMachineStatusFile),
-    reportError,
+  await withExclusiveFileLock(
+    path.join(params.dashboardDataDir, 'remote-machine-status.lock'),
+    async () => {
+      let previous: RemoteMachineStatusFile = { capturedAt, machines: [] };
+      try {
+        const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
+        if (isRecord(parsed) && Array.isArray(parsed.machines)) {
+          previous = {
+            capturedAt:
+              typeof parsed.capturedAt === 'string'
+                ? parsed.capturedAt
+                : capturedAt,
+            machines: parsed.machines.filter(isRemoteMachineStatusEntry),
+          };
+        }
+      } catch {
+        previous = { capturedAt, machines: [] };
+      }
+      const merged: unknown[] = machines.map((measured) => {
+        const old = previous.machines.find(
+          (entry) => entry.name === measured.name,
+        );
+        if (
+          old !== undefined &&
+          old.reachable &&
+          old.capturedAt !== null &&
+          Date.parse(old.capturedAt) >= attemptStartedAt
+        ) {
+          return old;
+        }
+        if (!measured.reachable && old !== undefined && old.memPct !== null) {
+          return { ...old, reachable: false };
+        }
+        if (measured.reachable) {
+          const worker = measureWorkerCpu(
+            {
+              percent: old?.workerCpuPct ?? null,
+              sample: old?.workerCpuSample ?? null,
+            },
+            measured.workerCpuSample ?? null,
+          );
+          return {
+            ...measured,
+            capturedAt,
+            workerCpuPct: worker.percent,
+            workerCpuSample: worker.sample,
+          };
+        }
+        return { ...measured, capturedAt: null };
+      });
+      writeJsonAtomically(
+        outputPath,
+        JSON.stringify({ capturedAt, machines: merged }),
+        reportError,
+      );
+    },
   );
 };

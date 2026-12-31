@@ -1,0 +1,46 @@
+import { open, stat, unlink } from 'fs/promises';
+
+const sleep = (milliseconds: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+const errorCode = (error: unknown): unknown =>
+  typeof error === 'object' && error !== null && 'code' in error
+    ? error.code
+    : undefined;
+
+export const withExclusiveFileLock = async <T>(
+  lockPath: string,
+  action: () => Promise<T>,
+  timeoutMs = 10000,
+): Promise<T> => {
+  const startedAt = Date.now();
+  while (true) {
+    try {
+      const handle = await open(lockPath, 'wx');
+      await handle.close();
+      break;
+    } catch (error) {
+      if (errorCode(error) !== 'EEXIST') throw error;
+      try {
+        const lockStat = await stat(lockPath);
+        if (Date.now() - lockStat.mtimeMs > 60000) {
+          await unlink(lockPath);
+          continue;
+        }
+      } catch (statError) {
+        if (errorCode(statError) !== 'ENOENT') throw statError;
+      }
+      if (Date.now() - startedAt >= timeoutMs) {
+        throw new Error(`Could not acquire lock ${lockPath}`);
+      }
+      await sleep(50);
+    }
+  }
+  try {
+    return await action();
+  } finally {
+    await unlink(lockPath).catch((error: unknown) => {
+      if (errorCode(error) !== 'ENOENT') throw error;
+    });
+  }
+};

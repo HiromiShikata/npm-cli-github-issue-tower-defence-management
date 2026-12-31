@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
+import { randomUUID } from 'crypto';
 import { DiskConfig } from '../cli/projectConfig';
 import {
   ProcHostMetricsRepository,
@@ -7,6 +9,11 @@ import {
   parseCpuRunqueueStateLine,
   parseIoPressureSome60,
 } from '../../repositories/ProcHostMetricsRepository';
+import {
+  measureWorkerCpu,
+  type WorkerCpuSample,
+} from '../../repositories/workerCpuUsage';
+import { FileSystemWorkerToolCallRepository } from '../../repositories/FileSystemWorkerToolCallRepository';
 
 export type MachineStatusWriterParams = {
   dashboardDataDir: string | null | undefined;
@@ -15,6 +22,7 @@ export type MachineStatusWriterParams = {
   configuredName?: string | null;
   hostMetricsRepository?: ProcHostMetricsRepository;
   now?: Date;
+  workerLogDirectory?: string;
 };
 
 export type MachineStatusDisk = {
@@ -37,12 +45,15 @@ export type MachineStatusFile = {
   configuredName?: string | null;
   runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60?: number | null;
+  workerCpuPct?: number | null;
+  workerCpuSample?: WorkerCpuSample | null;
+  workerToolCallCount?: number | null;
 };
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${filePath}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data));
   fs.renameSync(tmpPath, filePath);
 };
@@ -69,6 +80,34 @@ const readLastFetchedAtFromJsonFile = (filePath: string): string | null => {
   return null;
 };
 
+const readPreviousWorkerMeasurement = (
+  filePath: string,
+): { percent: number | null; sample: WorkerCpuSample | null } => {
+  try {
+    const value: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    if (!isRecord(value)) return { percent: null, sample: null };
+    const sampleValue = value.workerCpuSample;
+    const sample =
+      isRecord(sampleValue) &&
+      typeof sampleValue.userUsec === 'number' &&
+      typeof sampleValue.capturedAtMs === 'number' &&
+      typeof sampleValue.logicalCpuCount === 'number'
+        ? {
+            userUsec: sampleValue.userUsec,
+            capturedAtMs: sampleValue.capturedAtMs,
+            logicalCpuCount: sampleValue.logicalCpuCount,
+          }
+        : null;
+    return {
+      percent:
+        typeof value.workerCpuPct === 'number' ? value.workerCpuPct : null,
+      sample,
+    };
+  } catch {
+    return { percent: null, sample: null };
+  }
+};
+
 export const writeMachineStatus = async (
   params: MachineStatusWriterParams,
 ): Promise<void> => {
@@ -87,6 +126,42 @@ export const writeMachineStatus = async (
   const diskWaitProcessCount = hostMetricsRepository.readDiskWaitProcessCount();
   const swapUsedPercent = hostMetricsRepository.readSwapUsedPercent();
   const hostname = hostMetricsRepository.readHostname();
+  const capturedAt = params.now ?? new Date();
+  const previousWorkerMeasurement = readPreviousWorkerMeasurement(
+    path.join(dashboardDataDir, 'machine-status.json'),
+  );
+  const currentWorkerSample = (() => {
+    const userUsec = hostMetricsRepository.readWorkerCpuUserUsec();
+    return userUsec === null
+      ? null
+      : {
+          userUsec,
+          capturedAtMs: capturedAt.getTime(),
+          logicalCpuCount: hostMetricsRepository.readLogicalCpuCount(),
+        };
+  })();
+  const workerCpu = measureWorkerCpu(
+    previousWorkerMeasurement,
+    currentWorkerSample,
+  );
+  let workerToolCallCount: number | null = null;
+  try {
+    if (hostname !== null) {
+      workerToolCallCount =
+        (
+          await new FileSystemWorkerToolCallRepository({
+            logDirectory:
+              params.workerLogDirectory ?? path.join(os.homedir(), 'logs-aw'),
+            stateFilePath: path.join(
+              dashboardDataDir,
+              'worker-tool-call-state.json',
+            ),
+          }).countByHostname(capturedAt.getTime())
+        ).get(hostname) ?? 0;
+    }
+  } catch {
+    workerToolCallCount = null;
+  }
   const runqueue = parseCpuRunqueueStateLine(
     hostMetricsRepository.readCpuRunqueueStateText() ?? '',
   );
@@ -123,11 +198,14 @@ export const writeMachineStatus = async (
     diskWaitProcessCount,
     swapUsedPercent,
     lastFetchedAt: currentLastFetchedAt,
-    capturedAt: (params.now ?? new Date()).toISOString(),
+    capturedAt: capturedAt.toISOString(),
     hostname,
     configuredName: params.configuredName ?? null,
     runqueue,
     ioPressureSome60,
+    workerCpuPct: workerCpu.percent,
+    workerCpuSample: workerCpu.sample,
+    workerToolCallCount,
   };
 
   writeJsonAtomic(machineStatusPath, file);
