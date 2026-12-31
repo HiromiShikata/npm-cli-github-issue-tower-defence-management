@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   type BrowserContext,
@@ -8,6 +9,7 @@ import {
 } from '@playwright/test';
 import {
   type ConsoleE2eProductionScaleTaskDetailOptions,
+  type ConsoleE2eSyncWriteGate,
   getConsoleE2eProductionScaleTaskSignatures,
   getConsoleE2eProductionScaleTaskUrls,
   seedConsoleE2eStoredDetails,
@@ -629,7 +631,20 @@ export const runHeldWritePressScenario = async (
     await harness.stop();
   }
 };
-const BLOCKED_SYNC_WRITE_MS = 3_500;
+const SYNC_WRITE_MAX_BLOCK_MS = 30_000;
+const SYNC_WRITE_MARKER_WAIT_MS = 20_000;
+
+const waitForMarkerFile = async (markerPath: string): Promise<void> => {
+  const deadline = Date.now() + SYNC_WRITE_MARKER_WAIT_MS;
+  while (!fs.existsSync(markerPath)) {
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `marker file did not appear within ${SYNC_WRITE_MARKER_WAIT_MS} ms: ${markerPath}`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
 
 export const runBlockedSyncWriteClickScenario = async ({
   page,
@@ -637,6 +652,15 @@ export const runBlockedSyncWriteClickScenario = async ({
   const harness = await startConsoleE2eReorderHarness({
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
   });
+  const gateDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'console-sync-write-gate-'),
+  );
+  const gate: ConsoleE2eSyncWriteGate = {
+    startedMarkerPath: path.join(gateDirectory, 'write-started'),
+    endedMarkerPath: path.join(gateDirectory, 'write-ended'),
+    releaseMarkerPath: path.join(gateDirectory, 'write-release'),
+    maxBlockMs: SYNC_WRITE_MAX_BLOCK_MS,
+  };
   try {
     await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
     await page.locator('.console-tab', { hasText: 'Stories' }).click();
@@ -647,15 +671,18 @@ export const runBlockedSyncWriteClickScenario = async ({
         has: page.getByText(storyName, { exact: true }),
       })
       .getByRole('button', { name: 'Move up' });
-    await harness.blockSyncWrites(BLOCKED_SYNC_WRITE_MS);
-    for (let index = 0; index < 3; index += 1) {
-      await moveUpButton.click();
-    }
-    await harness.blockSyncWrites(0);
-    await harness.waitForReorderStoryWritesCompleted(3);
-    expect(await harness.reorderStoryWritesStarted()).toBe(3);
+    await harness.blockSyncWrites(gate);
+    await moveUpButton.click();
+    expect(fs.existsSync(gate.endedMarkerPath)).toBe(false);
+    await waitForMarkerFile(gate.startedMarkerPath);
+    expect(fs.existsSync(gate.endedMarkerPath)).toBe(false);
+    fs.writeFileSync(gate.releaseMarkerPath, '');
+    await waitForMarkerFile(gate.endedMarkerPath);
+    await harness.waitForReorderStoryWritesCompleted(1);
+    expect(await harness.reorderStoryWritesStarted()).toBe(1);
   } finally {
     await harness.stop();
+    fs.rmSync(gateDirectory, { recursive: true, force: true });
   }
 };
 

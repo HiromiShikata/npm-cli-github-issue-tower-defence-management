@@ -56,7 +56,7 @@ test('untimed presses keep moving the story one row up in the bare browser', asy
   await runUntimedPressScenario({ page });
 });
 
-test('two move-up clicks stay within the action timeout while each synchronous write blocks for 3.5 s', async ({
+test('a move-up click resolves while its synchronous write is still blocked', async ({
   page,
 }) => {
   await runBlockedSyncWriteClickScenario({ page });

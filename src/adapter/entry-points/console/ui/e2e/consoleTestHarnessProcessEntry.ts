@@ -1,5 +1,6 @@
 import {
   type ConsoleE2eHarness,
+  type ConsoleE2eSyncWriteGate,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
 import type {
@@ -29,7 +30,7 @@ const exposedMembers: Record<
   releaseHeldReorderStoryWrites: (harness) =>
     harness.releaseHeldReorderStoryWrites(),
   blockSyncWrites: (harness, args) =>
-    harness.blockSyncWrites(args[0] as number),
+    harness.blockSyncWrites(args[0] as ConsoleE2eSyncWriteGate),
 };
 
 const isExposedMember = (

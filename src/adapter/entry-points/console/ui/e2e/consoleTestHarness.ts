@@ -2094,22 +2094,43 @@ export type ConsoleE2eHarness = {
   clearProjectTimer: () => void;
   releaseUploadAttachment: () => void;
   releaseHeldCommentPosts: () => void;
-  blockSyncWrites: (delayMs: number) => void;
+  blockSyncWrites: (gate: ConsoleE2eSyncWriteGate) => void;
   stop: () => Promise<void>;
 };
 
-const installBlockedSyncWrites = (delayMs: number): (() => void) => {
+export type ConsoleE2eSyncWriteGate = {
+  startedMarkerPath: string;
+  endedMarkerPath: string;
+  releaseMarkerPath: string;
+  maxBlockMs: number;
+};
+
+const installGatedSyncWrites = (
+  gate: ConsoleE2eSyncWriteGate,
+): (() => void) => {
   const originalFsyncSync = realFs.fsyncSync;
   const originalRenameSync = realFs.renameSync;
-  const blockEventLoopOnce = (): void => {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delayMs);
+  let armed = true;
+  const blockUntilReleasedOnce = (): void => {
+    if (!armed) return;
+    armed = false;
+    realFs.writeFileSync(gate.startedMarkerPath, '');
+    const wakeSignal = new Int32Array(new SharedArrayBuffer(4));
+    const deadline = Date.now() + gate.maxBlockMs;
+    while (
+      !realFs.existsSync(gate.releaseMarkerPath) &&
+      Date.now() < deadline
+    ) {
+      Atomics.wait(wakeSignal, 0, 0, 10);
+    }
+    realFs.writeFileSync(gate.endedMarkerPath, '');
   };
   realFs.fsyncSync = ((...args: Parameters<typeof originalFsyncSync>) => {
-    blockEventLoopOnce();
+    blockUntilReleasedOnce();
     return originalFsyncSync(...args);
   }) as typeof originalFsyncSync;
   realFs.renameSync = ((...args: Parameters<typeof originalRenameSync>) => {
-    blockEventLoopOnce();
+    blockUntilReleasedOnce();
     return originalRenameSync(...args);
   }) as typeof originalRenameSync;
   return (): void => {
@@ -3079,9 +3100,9 @@ export const startConsoleE2eHarness = async (options?: {
       consoleProxyMediaRequestsAtLastCommentPost:
         proxyMediaRequestsAtLastCommentPost,
     }),
-    blockSyncWrites: (delayMs: number): void => {
+    blockSyncWrites: (gate: ConsoleE2eSyncWriteGate): void => {
       restoreBlockedSyncWrites?.();
-      restoreBlockedSyncWrites = installBlockedSyncWrites(delayMs);
+      restoreBlockedSyncWrites = installGatedSyncWrites(gate);
     },
     releaseHeldCommentPosts: (): void => {
       (

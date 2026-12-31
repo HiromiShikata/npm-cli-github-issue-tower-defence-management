@@ -1,6 +1,9 @@
 import { type ChildProcess, fork } from 'node:child_process';
 import * as path from 'node:path';
-import type { ConsoleE2eReorderStoryCall } from './consoleTestHarness';
+import type {
+  ConsoleE2eReorderStoryCall,
+  ConsoleE2eSyncWriteGate,
+} from './consoleTestHarness';
 import type {
   ConsoleE2eReorderHarnessChildRequest,
   ConsoleE2eReorderHarnessChildResponse,
@@ -19,7 +22,7 @@ export type ConsoleE2eReorderHarness = ConsoleE2eReorderHarnessEndpoints & {
   ) => Promise<void>;
   waitForReorderStoryOrder: (expectedStoryOptionIds: string[]) => Promise<void>;
   releaseHeldReorderStoryWrites: () => Promise<void>;
-  blockSyncWrites: (delayMs: number) => Promise<void>;
+  blockSyncWrites: (gate: ConsoleE2eSyncWriteGate) => Promise<void>;
   stop: () => Promise<void>;
 };
 
@@ -123,8 +126,8 @@ export const startConsoleE2eReorderHarness = (
           releaseHeldReorderStoryWrites: async () => {
             await call('releaseHeldReorderStoryWrites', []);
           },
-          blockSyncWrites: async (delayMs) => {
-            await call('blockSyncWrites', [delayMs]);
+          blockSyncWrites: async (gate) => {
+            await call('blockSyncWrites', [gate]);
           },
           stop: async () => {
             if (stopRequested) return;
