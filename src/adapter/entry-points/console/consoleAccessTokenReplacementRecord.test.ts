@@ -9,6 +9,7 @@ import {
   saveConsoleAccessTokenReplacementRecord,
   sha256Hex,
   updateConsoleAccessTokenReplacementRecord,
+  applyConsoleAccessTokenReplacementRecordAtStartup,
 } from './consoleAccessTokenReplacementRecord';
 
 describe('sha256Hex', () => {
@@ -319,26 +320,194 @@ describe('saveConsoleAccessTokenReplacementRecord', () => {
   });
 });
 
+describe('applyConsoleAccessTokenReplacementRecordAtStartup', () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-startup-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('writes a mode 600 record without the token value on first start', () => {
+    const filePath = path.join(directory, 'record.json');
+    const currentToken = 'startup-current-token';
+
+    expect(
+      applyConsoleAccessTokenReplacementRecordAtStartup({
+        filePath,
+        currentToken,
+        now: new Date('2026-12-31T00:00:00.000Z'),
+        reportError: jest.fn(),
+      }),
+    ).toEqual({
+      currentTokenSha256: sha256Hex(currentToken),
+      replacedTokens: [],
+    });
+    expect(fs.statSync(filePath).mode & 0o777).toBe(0o600);
+    expect(fs.readFileSync(filePath, 'utf8')).not.toContain(currentToken);
+  });
+
+  it('records the old token and keeps it in grace for seven days after a change', () => {
+    const filePath = path.join(directory, 'record.json');
+    const firstNow = new Date('2026-12-31T00:00:00.000Z');
+    const secondNow = new Date('2027-01-01T00:00:00.000Z');
+    const oldToken = 'startup-old-token';
+    const currentToken = 'startup-new-token';
+
+    applyConsoleAccessTokenReplacementRecordAtStartup({
+      filePath,
+      currentToken: oldToken,
+      now: firstNow,
+      reportError: jest.fn(),
+    });
+    const record = applyConsoleAccessTokenReplacementRecordAtStartup({
+      filePath,
+      currentToken,
+      now: secondNow,
+      reportError: jest.fn(),
+    });
+
+    expect(record.replacedTokens).toEqual([
+      { tokenSha256: sha256Hex(oldToken), replacedAt: secondNow },
+    ]);
+    expect(
+      isConsoleAccessTokenInReplacementGrace({
+        record,
+        presentedTokenSha256: sha256Hex(oldToken),
+        now: new Date(secondNow.getTime() + 24 * 60 * 60 * 1000),
+      }),
+    ).toBe(true);
+    expect(
+      isConsoleAccessTokenInReplacementGrace({
+        record,
+        presentedTokenSha256: sha256Hex(oldToken),
+        now: new Date(secondNow.getTime() + 8 * 24 * 60 * 60 * 1000),
+      }),
+    ).toBe(false);
+  });
+
+  it('keeps both old and current token values out of the record file', () => {
+    const filePath = path.join(directory, 'record.json');
+    const oldToken = 'startup-file-old-token';
+    const currentToken = 'startup-file-current-token';
+
+    applyConsoleAccessTokenReplacementRecordAtStartup({
+      filePath,
+      currentToken: oldToken,
+      now: new Date('2026-12-31T00:00:00.000Z'),
+      reportError: jest.fn(),
+    });
+    applyConsoleAccessTokenReplacementRecordAtStartup({
+      filePath,
+      currentToken,
+      now: new Date('2027-01-01T00:00:00.000Z'),
+      reportError: jest.fn(),
+    });
+
+    const contents = fs.readFileSync(filePath, 'utf8');
+    expect(contents).not.toContain(oldToken);
+    expect(contents).not.toContain(currentToken);
+  });
+});
+
 describe('defaultConsoleAccessTokenReplacementRecordFilePath', () => {
+  const configFilePath = '/home/test/config.yml';
+  const port = 9980;
+
   it.each([
-    [
-      { XDG_STATE_HOME: '/state' },
-      '/state/github-issue-tower-defence-management/console-access-token-replacement-record.json',
-    ],
-    [
-      { XDG_STATE_HOME: '' },
-      '/home/test/.local/state/github-issue-tower-defence-management/console-access-token-replacement-record.json',
-    ],
-    [
-      {},
-      '/home/test/.local/state/github-issue-tower-defence-management/console-access-token-replacement-record.json',
-    ],
+    [{ XDG_STATE_HOME: '/state' }, '/state'],
+    [{ XDG_STATE_HOME: '' }, '/home/test/.local/state'],
+    [{}, '/home/test/.local/state'],
   ])('selects the state path for %j', (env, expected) => {
     expect(
       defaultConsoleAccessTokenReplacementRecordFilePath({
         env,
         homeDirectory: '/home/test',
+        configFilePath,
+        port,
       }),
-    ).toBe(expected);
+    ).toBe(
+      path.join(
+        expected,
+        'github-issue-tower-defence-management',
+        `console-access-token-replacement-record-${sha256Hex(
+          `${configFilePath}\n${port}`,
+        ).slice(0, 16)}.json`,
+      ),
+    );
+  });
+
+  it('returns the same path for the same inputs across calls', () => {
+    const input = {
+      env: { XDG_STATE_HOME: '/state' },
+      homeDirectory: '/home/test',
+      configFilePath,
+      port,
+    };
+    expect(defaultConsoleAccessTokenReplacementRecordFilePath(input)).toBe(
+      defaultConsoleAccessTokenReplacementRecordFilePath(input),
+    );
+  });
+
+  it.each([
+    { configFilePath, port: port + 1 },
+    { configFilePath: '/home/test/other-config.yml', port },
+  ])('returns a different path when the instance identity changes', (input) => {
+    const basePath = defaultConsoleAccessTokenReplacementRecordFilePath({
+      env: {},
+      homeDirectory: '/home/test',
+      configFilePath,
+      port,
+    });
+    expect(
+      defaultConsoleAccessTokenReplacementRecordFilePath({
+        env: {},
+        homeDirectory: '/home/test',
+        ...input,
+      }),
+    ).not.toBe(basePath);
+  });
+
+  it('does not load a record saved at another instance path', () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-instance-'),
+    );
+    try {
+      const firstPath = defaultConsoleAccessTokenReplacementRecordFilePath({
+        env: { XDG_STATE_HOME: directory },
+        homeDirectory: '/home/test',
+        configFilePath,
+        port,
+      });
+      const secondPath = defaultConsoleAccessTokenReplacementRecordFilePath({
+        env: { XDG_STATE_HOME: directory },
+        homeDirectory: '/home/test',
+        configFilePath,
+        port: port + 1,
+      });
+      const record = {
+        currentTokenSha256: sha256Hex('instance-token'),
+        replacedTokens: [],
+      };
+      saveConsoleAccessTokenReplacementRecord({
+        filePath: firstPath,
+        record,
+        reportError: jest.fn(),
+      });
+      expect(
+        loadConsoleAccessTokenReplacementRecord({
+          filePath: secondPath,
+          now: new Date('2026-12-31T00:00:00.000Z'),
+          reportError: jest.fn(),
+        }),
+      ).toEqual({ currentTokenSha256: null, replacedTokens: [] });
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

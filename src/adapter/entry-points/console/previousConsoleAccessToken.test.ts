@@ -1,5 +1,6 @@
 import {
   MAX_PREVIOUS_CONSOLE_ACCESS_TOKEN_LIFETIME_MS,
+  reportPreviousConsoleAccessTokenWarnings,
   resolvePreviousConsoleAccessToken,
   resolvePreviousConsoleAccessTokens,
 } from './previousConsoleAccessToken';
@@ -255,6 +256,30 @@ describe('resolvePreviousConsoleAccessTokens', () => {
       expect(result.warnings).toHaveLength(warningCount);
     },
   );
+});
+
+describe('reportPreviousConsoleAccessTokenWarnings', () => {
+  it('reports every warning in order at error level', () => {
+    const warnings = ['first warning', 'second warning'];
+    const reportError = jest.fn();
+
+    reportPreviousConsoleAccessTokenWarnings({ warnings, reportError });
+
+    expect(reportError).toHaveBeenCalledTimes(warnings.length);
+    expect(reportError.mock.calls.map(([message]) => message)).toEqual(
+      warnings,
+    );
+    expect(reportError).toHaveBeenCalledWith(warnings[0]);
+    expect(reportError).toHaveBeenCalledWith(warnings[1]);
+  });
+
+  it('does not report when there are no warnings', () => {
+    const reportError = jest.fn();
+
+    reportPreviousConsoleAccessTokenWarnings({ warnings: [], reportError });
+
+    expect(reportError).toHaveBeenCalledTimes(0);
+  });
 });
 
 describe('authorizeConsoleRequest', () => {
