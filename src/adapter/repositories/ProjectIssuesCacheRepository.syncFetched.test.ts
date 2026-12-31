@@ -7,7 +7,6 @@ import {
 } from './ProjectIssuesCacheRepository';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
-import { createInMemoryPendingPatchStore } from './projectIssuesCacheTestHelper';
 import { Issue } from '../../domain/entities/Issue';
 import { Project } from '../../domain/entities/Project';
 
@@ -62,7 +61,14 @@ const buildIssue = (itemId: string, title: string, status: string): Issue => ({
 });
 
 describe('project cache repeated file reads', () => {
-  it('R7: reuses the in-memory cache on consecutive reads of an unchanged file', async () => {
+  beforeEach(() =>
+    jest.useFakeTimers({ now: new Date('2026-12-31T12:00:00Z') }),
+  );
+  afterEach(() => {
+    jest.restoreAllMocks();
+    jest.useRealTimers();
+  });
+  it('reuses memory on unchanged reads', async () => {
     const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), 'fold-read-'));
     const storage = new LocalStorageRepository();
     const cache = new LocalStorageCacheRepository(storage, cacheHome);
@@ -103,140 +109,114 @@ const baseRaw = {
   itemUpdatedAtByItemId: { 'item-1': '2026-02-01T00:00:00.000Z' },
 };
 
-const buildRepository = (options?: {
-  appendFailure?: Error;
-  beforeSyncAppend?: () => Promise<void>;
-}) => {
-  const store = createInMemoryPendingPatchStore();
-  let base: unknown = baseRaw;
-  const setSingle = jest.fn(async (_key: string, value: unknown) => {
-    base = value;
-  });
-  let syncAppended = false;
-  const deps = {
-    getSingle: async () => base,
-    getSingleFingerprint: async () => null,
-    setSingle,
-    withLock: async <T>(_key: string, fn: () => Promise<T>): Promise<T> => fn(),
-    listPendingPatches: store.listPendingPatches,
-    removePendingPatches: store.removePendingPatches,
-    appendPendingPatch: async (key: string, payload: unknown) => {
-      if (options?.appendFailure !== undefined) throw options.appendFailure;
-      if (
-        typeof payload === 'object' &&
-        payload !== null &&
-        'kind' in payload &&
-        payload.kind === 'syncFetched' &&
-        !syncAppended
-      ) {
-        syncAppended = true;
-        await options?.beforeSyncAppend?.();
-      }
-      return store.appendPendingPatch(key, payload);
-    },
-  };
-  const repository = new ProjectIssuesCacheRepository(deps, {
-    runFold: async () => ({ status: 'lock-busy' }),
-  });
-  return { repository, setSingle, store };
-};
-
-const kindOf = (payload: unknown): unknown =>
-  typeof payload === 'object' && payload !== null && 'kind' in payload
-    ? payload.kind
-    : undefined;
-
-const buildRepositoryOrThrow = <T>(value: T | undefined): T => {
-  if (value === undefined) throw new Error('repository was not built');
-  return value;
-};
-
-const syncedChange = {
-  issues: [buildIssue('item-1', 'after', 'Done')],
-  project: null,
-  lastFetchedAt: '2026-02-02T00:00:00.000Z',
-  itemUpdatedAtByItemId: { 'item-1': '2026-02-02T00:00:00.000Z' },
-};
-
-describe('ProjectIssuesCacheRepository.recordSyncedChanges', () => {
-  it('records one sync patch and writes no full cache on the calling thread', async () => {
-    const { repository, setSingle, store } = buildRepository();
-
-    await repository.recordSyncedChanges(projectId, new Set(), syncedChange);
-
-    expect(setSingle).not.toHaveBeenCalled();
-    const pending = await store.listPendingPatches('allIssues-PVT_project123');
-    expect(pending?.map(({ payload }) => kindOf(payload))).toEqual([
-      'syncFetched',
-    ]);
+describe('project cache notification and operator durability', () => {
+  beforeEach(() =>
+    jest.useFakeTimers({ now: new Date('2026-12-31T12:00:00Z') }),
+  );
+  afterEach(() => {
+    jest.clearAllTimers();
+    jest.restoreAllMocks();
+    jest.useRealTimers();
   });
 
-  it('folds the recorded sync into the cache when it is read', async () => {
-    const { repository } = buildRepository();
+  it('keeps previous cache on rename failure', async () => {
+    const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), 'cache-failure-'));
+    try {
+      const storage = new LocalStorageRepository();
+      const cache = new LocalStorageCacheRepository(storage, cacheHome);
+      const key = `allIssues-${projectId}`;
+      await cache.setSingle(key, baseRaw);
+      const filename = path.join(cacheHome, key, 'latest.json');
+      const previous = fs.readFileSync(filename, 'utf8');
+      jest.spyOn(storage, 'rename').mockImplementation(() => {
+        throw new Error('replacement refused');
+      });
 
-    await repository.recordSyncedChanges(projectId, new Set(), syncedChange);
-    const raw = await repository.readRaw(projectId);
-
-    expect(raw).toMatchObject({
-      lastFetchedAt: '2026-02-02T00:00:00.000Z',
-      issues: [
-        expect.objectContaining({
-          itemId: 'item-1',
-          title: 'after',
-          status: 'Done',
+      await expect(
+        cache.setSingle(key, {
+          ...baseRaw,
+          lastFetchedAt: '2026-12-31T12:00:00Z',
+          issues: [],
         }),
-      ],
-      itemUpdatedAtByItemId: { 'item-1': '2026-02-02T00:00:00.000Z' },
-    });
+      ).rejects.toThrow('replacement refused');
+
+      expect(fs.readFileSync(filename, 'utf8')).toBe(previous);
+    } finally {
+      fs.rmSync(cacheHome, { recursive: true, force: true });
+    }
   });
 
-  it('keeps a change recorded between the sync read and its append', async () => {
-    const racing = {
+  it.each([
+    {
+      name: 'Status notification',
+      write: (repository: ProjectIssuesCacheRepository) =>
+        repository.patchIssueFields(
+          projectId,
+          'item-1',
+          { status: 'Blocked' },
+          'deferred',
+        ),
+      expected: { status: 'Blocked' },
       kind: 'issueFields',
-      itemId: 'item-1',
-      patch: { status: 'Blocked' },
-    };
-    const repositoryForRace: { current?: ReturnType<typeof buildRepository> } =
-      {};
-    repositoryForRace.current = buildRepository({
-      beforeSyncAppend: async () => {
-        await repositoryForRace.current?.store.appendPendingPatch(
-          'allIssues-PVT_project123',
-          racing,
-        );
-      },
-    });
-    const { repository, store } = buildRepositoryOrThrow(
-      repositoryForRace.current,
+    },
+    {
+      name: 'operator write',
+      write: (repository: ProjectIssuesCacheRepository) =>
+        repository.patchIssueFields(
+          projectId,
+          'item-1',
+          { story: 'Operator story' },
+          'deferred',
+        ),
+      expected: { story: 'Operator story' },
+      kind: 'issueFields',
+    },
+    {
+      name: 'watched issue update',
+      write: (repository: ProjectIssuesCacheRepository) =>
+        repository.replaceIssue(
+          projectId,
+          buildIssue('item-1', 'Watched title', 'Done'),
+          'deferred',
+        ),
+      expected: { title: 'Watched title', status: 'Done' },
+      kind: 'replaceIssue',
+    },
+  ])('appends and recovers $name', async ({ write, expected, kind }) => {
+    const cacheHome = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'cache-notification-'),
     );
+    try {
+      const storage = new LocalStorageRepository();
+      jest
+        .spyOn(storage, 'readProcessStartTime')
+        .mockReturnValue('constructed-process');
+      const cache = new LocalStorageCacheRepository(storage, cacheHome);
+      const key = `allIssues-${projectId}`;
+      await cache.setSingle(key, baseRaw);
+      const filename = path.join(cacheHome, key, 'latest.json');
+      const previous = fs.readFileSync(filename, 'utf8');
+      const repository = new ProjectIssuesCacheRepository(cache);
+      const fullWrite = jest.spyOn(cache, 'setSingle');
 
-    await repository.recordSyncedChanges(projectId, new Set(), syncedChange);
-    const raw = await repository.readRaw(projectId);
-    const pending = await store.listPendingPatches('allIssues-PVT_project123');
+      await write(repository);
 
-    expect(pending?.map(({ payload }) => kindOf(payload))).toEqual([
-      'syncFetched',
-      'issueFields',
-    ]);
-    expect(raw).toMatchObject({
-      issues: [
-        expect.objectContaining({ itemId: 'item-1', status: 'Blocked' }),
-      ],
-    });
-  });
-
-  it('propagates a failed append and leaves the cache and pending patches unchanged', async () => {
-    const { repository, setSingle, store } = buildRepository({
-      appendFailure: new Error('disk full'),
-    });
-
-    await expect(
-      repository.recordSyncedChanges(projectId, new Set(), syncedChange),
-    ).rejects.toThrow('disk full');
-
-    expect(setSingle).not.toHaveBeenCalled();
-    expect(await store.listPendingPatches('allIssues-PVT_project123')).toEqual(
-      [],
-    );
+      expect(fullWrite).not.toHaveBeenCalled();
+      expect(fs.readFileSync(filename, 'utf8')).toBe(previous);
+      const pending = await cache.listPendingPatches(key);
+      expect(pending).toHaveLength(1);
+      expect(pending?.[0].payload).toMatchObject({ kind });
+      const restarted = new ProjectIssuesCacheRepository(
+        new LocalStorageCacheRepository(
+          new LocalStorageRepository(),
+          cacheHome,
+        ),
+      );
+      expect(await restarted.read(projectId)).toMatchObject({
+        issues: [expect.objectContaining(expected)],
+      });
+    } finally {
+      fs.rmSync(cacheHome, { recursive: true, force: true });
+    }
   });
 });

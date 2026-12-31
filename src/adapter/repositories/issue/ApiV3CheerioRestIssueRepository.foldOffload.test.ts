@@ -1,3 +1,9 @@
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { EventEmitter } from 'node:events';
+import { Worker, testThread } from 'node:worker_threads';
 import { mock } from 'jest-mock-extended';
 import type { DateRepository } from '../../../domain/usecases/adapter-interfaces/DateRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
@@ -5,8 +11,6 @@ import type { Project } from '../../../domain/entities/Project';
 import { LocalStorageCacheRepository } from '../LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../LocalStorageRepository';
 import { ProjectIssuesCacheRepository } from '../ProjectIssuesCacheRepository';
-import { createInMemoryPendingPatchStore } from '../projectIssuesCacheTestHelper';
-import { runFoldWithStorage } from '../projectIssuesCacheFoldWorker';
 import type { ApiV3IssueRepository } from './ApiV3IssueRepository';
 import type { RestIssueRepository } from './RestIssueRepository';
 import type {
@@ -14,6 +18,58 @@ import type {
   ProjectItem,
 } from './GraphqlProjectItemRepository';
 import { ApiV3CheerioRestIssueRepository } from './ApiV3CheerioRestIssueRepository';
+
+type ThreadScope = {
+  data: unknown;
+  port: EventEmitter & {
+    postMessage: (value: unknown) => void;
+    close: () => void;
+  };
+};
+
+declare module 'node:worker_threads' {
+  export const testThread: AsyncLocalStorage<ThreadScope>;
+}
+
+jest.mock('node:worker_threads', () => {
+  const actual = jest.requireActual<typeof import('node:worker_threads')>(
+    'node:worker_threads',
+  );
+  const { AsyncLocalStorage } =
+    jest.requireActual<typeof import('node:async_hooks')>('node:async_hooks');
+  const thread = new AsyncLocalStorage<ThreadScope>();
+  return {
+    ...actual,
+    Worker: jest.fn(),
+    testThread: thread,
+    get isMainThread() {
+      return !thread.getStore();
+    },
+    get workerData() {
+      return thread.getStore()?.data;
+    },
+    get parentPort() {
+      return thread.getStore()?.port ?? null;
+    },
+  };
+});
+jest.mock('../projectIssuesCacheFoldWorker', () => ({
+  ...jest.requireActual<typeof import('../projectIssuesCacheFoldWorker')>(
+    '../projectIssuesCacheFoldWorker',
+  ),
+  shouldRunFoldInProcess: () => false,
+}));
+jest.mock('../LocalStorageRepository', () => {
+  const actual = jest.requireActual<typeof import('../LocalStorageRepository')>(
+    '../LocalStorageRepository',
+  );
+  return {
+    ...actual,
+    LocalStorageRepository: class extends actual.LocalStorageRepository {
+      readProcessStartTime = () => 'constructed-process';
+    },
+  };
+});
 
 const project: Project = {
   id: 'PVT_fold_offload',
@@ -53,19 +109,40 @@ const buildItem = (number: number, title = 'Fetched issue'): ProjectItem => ({
   customFields: [{ name: 'Status', value: 'Todo' }],
 });
 
-const buildRepository = (offload = true, issueCount = 1) => {
-  const cache = mock<LocalStorageCacheRepository>();
-  const store = createInMemoryPendingPatchStore();
-  cache.withLock.mockImplementation((_key, fn) => fn());
-  cache.getSingleFingerprint.mockResolvedValue(null);
-  cache.appendPendingPatch.mockImplementation(store.appendPendingPatch);
-  cache.listPendingPatches.mockImplementation(store.listPendingPatches);
-  cache.removePendingPatches.mockImplementation(store.removePendingPatches);
-  let stored: unknown = null;
-  cache.getSingle.mockImplementation(async () => stored);
-  cache.setSingle.mockImplementation(async (_key, value) => {
-    stored = JSON.parse(JSON.stringify(value));
+const deferred = <T>() => {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((complete) => {
+    resolve = complete;
   });
+  return { promise, resolve };
+};
+
+const isIssue = (value: unknown): value is { itemId: string } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'itemId' in value &&
+  typeof value.itemId === 'string';
+
+const issueBatches = (value: unknown): Array<Array<{ itemId: string }>> => {
+  if (Array.isArray(value)) {
+    const values: unknown[] = value;
+    if (values.length > 0 && values.every(isIssue)) return [values];
+    return values.flatMap(issueBatches);
+  }
+  if (typeof value !== 'object' || value === null) return [];
+  return Object.values(value).flatMap(issueBatches);
+};
+
+const rawCache = (filename: string): unknown =>
+  JSON.parse(fs.readFileSync(filename, 'utf8'));
+
+const buildRepository = async (offload = true, issueCount = 1) => {
+  const cacheHome = fs.mkdtempSync(path.join(os.tmpdir(), 'console-sync-'));
+  const storage = new LocalStorageRepository();
+  jest
+    .spyOn(storage, 'readProcessStartTime')
+    .mockReturnValue('constructed-process');
+  const cache = new LocalStorageCacheRepository(storage, cacheHome);
   const graphql = mock<GraphqlProjectItemRepository>();
   const projects = mock<ProjectRepository>();
   projects.getProject.mockResolvedValue(project);
@@ -78,169 +155,445 @@ const buildRepository = (offload = true, issueCount = 1) => {
     issues: items,
     inconsistencyMessage: null,
   });
-  const repository = new ApiV3CheerioRestIssueRepository(
-    mock<ApiV3IssueRepository>(),
-    mock<RestIssueRepository>(),
-    graphql,
-    cache,
-    projects,
-    dates,
-    mock<LocalStorageRepository>(),
-    'dummy',
-    undefined,
-    undefined,
-    undefined,
-    offload,
-  );
-  const seed = (title = 'Previously stored issue') => {
-    const issues = items.map((item) =>
-      repository.convertProjectItemToIssue({ ...item, title }),
+  graphql.fetchProjectItemsLight.mockResolvedValue({
+    lightItems: [],
+    inconsistencyMessage: null,
+  });
+  const construct = () =>
+    new ApiV3CheerioRestIssueRepository(
+      mock<ApiV3IssueRepository>(),
+      mock<RestIssueRepository>(),
+      graphql,
+      cache,
+      projects,
+      dates,
+      storage,
+      'dummy',
+      undefined,
+      undefined,
+      undefined,
+      offload,
     );
-    stored = JSON.parse(
-      JSON.stringify({
-        lastFetchedAt: previousFetch,
-        lastFullFetchAt: previousFetch,
-        project,
-        issues,
-        storyIssueUrlByOptionName: {},
-        storyOptions: [],
-        itemUpdatedAtByItemId: Object.fromEntries(
-          items.map((item) => [item.id, item.updatedAt]),
-        ),
+  const repository = construct();
+  const previous = {
+    lastFetchedAt: previousFetch,
+    lastFullFetchAt: previousFetch,
+    project,
+    issues: items.map((item) =>
+      repository.convertProjectItemToIssue({
+        ...item,
+        title: 'Previously stored issue',
       }),
-    );
-    return stored;
+    ),
+    storyIssueUrlByOptionName: {},
+    storyOptions: [],
+    itemUpdatedAtByItemId: Object.fromEntries(
+      items.map((item) => [item.id, item.updatedAt]),
+    ),
   };
-  return { repository, cache, store, graphql, items, seed };
+  await cache.setSingle(key, previous);
+  const filename = path.join(cacheHome, key, 'latest.json');
+  const initialBytes = fs.readFileSync(filename, 'utf8');
+  const writes = jest.spyOn(cache, 'setSingle');
+  const appends = jest.spyOn(cache, 'appendPendingPatch');
+  const reads = jest.spyOn(storage, 'read');
+  const mainEffects = {
+    fullWrites: 0,
+    serializations: 0,
+    fileWrites: 0,
+    replacements: 0,
+  };
+  const stringify = JSON.stringify;
+  jest
+    .spyOn(JSON, 'stringify')
+    .mockImplementation((...args: Parameters<typeof JSON.stringify>) => {
+      if (!testThread.getStore() && issueBatches(args[0]).length > 0)
+        mainEffects.serializations++;
+      return stringify(...args);
+    });
+  const workerEffects = { fullWrites: 0 };
+  const writeFile = fs.writeFileSync;
+  jest
+    .spyOn(fs, 'writeFileSync')
+    .mockImplementation((...args: Parameters<typeof fs.writeFileSync>) => {
+      if (String(args[0]).startsWith(filename)) {
+        if (testThread.getStore()) workerEffects.fullWrites++;
+        else mainEffects.fullWrites++;
+      }
+      if (!testThread.getStore() && String(args[0]).includes('.json'))
+        mainEffects.fileWrites++;
+      return writeFile(...args);
+    });
+  const rename = fs.renameSync;
+  jest
+    .spyOn(fs, 'renameSync')
+    .mockImplementation((...args: Parameters<typeof fs.renameSync>) => {
+      if (!testThread.getStore() && String(args[1]).includes('.json'))
+        mainEffects.replacements++;
+      return rename(...args);
+    });
+  return {
+    repository,
+    construct,
+    cache,
+    storage,
+    graphql,
+    dates,
+    items,
+    previous,
+    filename,
+    initialBytes,
+    writes,
+    appends,
+    reads,
+    mainEffects,
+    workerEffects,
+    dispose: () => fs.rmSync(cacheHome, { recursive: true, force: true }),
+    flush: () =>
+      repository['projectIssuesCacheRepository'].flushPendingFolds(project.id),
+  };
 };
 
-describe('console full-board fold offload', () => {
-  beforeEach(() => jest.useFakeTimers());
-  afterEach(() => {
+type Harness = Awaited<ReturnType<typeof buildRepository>>;
+let harness: Harness;
+let messages: unknown[];
+let workerGate: ReturnType<typeof deferred<void>>;
+let workerRuns: Promise<void>[];
+let workerInstances: Worker[];
+let failReplacement: boolean;
+
+const drain = async () => {
+  for (let index = 0; index < 50; index++) await Promise.resolve();
+};
+
+const settle = async (sync: Promise<unknown>) => {
+  await sync;
+  await harness.flush();
+  await Promise.all(workerRuns);
+};
+
+describe('console full-board worker write', () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers({ now: new Date(now) });
+    messages = [];
+    workerRuns = [];
+    workerInstances = [];
+    workerGate = deferred<void>();
+    failReplacement = false;
+    jest.mocked(Worker).mockImplementation((workerFile, options) => {
+      const worker = mock<Worker>();
+      workerInstances.push(worker);
+      const events = new EventEmitter();
+      worker.once.mockImplementation((event, listener) => {
+        events.once(event, listener);
+        return worker;
+      });
+      worker.on.mockImplementation((event, listener) => {
+        events.on(event, listener);
+        return worker;
+      });
+      let terminated = false;
+      const port = Object.assign(new EventEmitter(), {
+        postMessage: (value: unknown) => {
+          events.emit('message', value);
+          if (port.listenerCount('message') === 0) events.emit('exit', 0);
+        },
+        close: () => {
+          events.emit('exit', 0);
+        },
+      });
+      worker.postMessage.mockImplementation((message: unknown) => {
+        messages.push(structuredClone(message));
+        void workerGate.promise.then(() =>
+          testThread.run({ data: options?.workerData, port }, () =>
+            port.emit('message', structuredClone(message)),
+          ),
+        );
+      });
+      worker.terminate.mockImplementation(async () => {
+        terminated = true;
+        events.emit('exit', 1);
+        return 1;
+      });
+      worker.unref.mockReturnValue(undefined);
+      const running = workerGate.promise
+        .then(() => {
+          if (terminated) return;
+          if (failReplacement) {
+            events.emit('error', new Error('disk full'));
+            return;
+          }
+          testThread.run({ data: options?.workerData, port }, () => {
+            jest.isolateModules(() => {
+              jest.requireActual(String(workerFile));
+            });
+          });
+        })
+        .catch((error: unknown) => {
+          events.emit('error', error);
+        });
+      workerRuns.push(running);
+      return worker;
+    });
+  });
+  afterEach(async () => {
+    workerGate.resolve();
+    await Promise.all(workerRuns);
     jest.clearAllTimers();
-    jest.useRealTimers();
     jest.restoreAllMocks();
+    harness?.dispose();
+    jest.useRealTimers();
   });
 
-  it('R1: records a console full-board result as pending patches without a caller-thread whole-cache write', async () => {
-    const { repository, cache, store, graphql, seed } = buildRepository();
-    seed();
+  it('offloads console full writes', async () => {
+    harness = await buildRepository();
+    workerGate.resolve();
+    await settle(harness.repository.getAllIssues(project.id));
 
-    const result = await repository.getAllIssues(project.id);
-
-    expect(graphql.fetchProjectItems).toHaveBeenCalledWith(project.id);
-    expect(result.issues[0].title).toBe('Fetched issue');
-    expect(cache.setSingle).not.toHaveBeenCalled();
-    expect((await store.listPendingPatches(key))?.length).toBeGreaterThan(0);
+    expect(harness.mainEffects.fullWrites).toBe(0);
+    expect(harness.mainEffects.serializations).toBe(0);
+    expect(harness.mainEffects.fileWrites).toBe(0);
+    expect(harness.mainEffects.replacements).toBe(0);
+    expect(Worker).toHaveBeenCalled();
+    expect(harness.workerEffects.fullWrites).toBe(1);
+    expect(rawCache(harness.filename)).toMatchObject({
+      lastFetchedAt: now,
+      issues: [expect.objectContaining({ title: 'Fetched issue' })],
+    });
   });
 
-  it('R2: does not rewrite or append patches for identical full-board content', async () => {
-    const { repository, cache, store, graphql, seed } = buildRepository();
-    seed('Fetched issue');
+  it('does not rewrite unchanged boards', async () => {
+    harness = await buildRepository();
+    harness.graphql.fetchProjectItems.mockResolvedValue({
+      issues: harness.items.map((item) => ({
+        ...item,
+        title: 'Previously stored issue',
+      })),
+      inconsistencyMessage: null,
+    });
+    const before = fs.statSync(harness.filename, { bigint: true });
+    const rename = jest.mocked(fs.renameSync);
+    workerGate.resolve();
+    await settle(harness.repository.getAllIssues(project.id));
 
-    const result = await repository.getAllIssues(project.id);
-
-    expect(graphql.fetchProjectItems).toHaveBeenCalledTimes(1);
-    expect(result.issues).toHaveLength(1);
-    expect(cache.setSingle).not.toHaveBeenCalled();
-    expect(await store.listPendingPatches(key)).toEqual([]);
+    expect(harness.writes).not.toHaveBeenCalled();
+    expect(
+      rename.mock.calls.filter(([, target]) => target === harness.filename),
+    ).toHaveLength(0);
+    expect(fs.statSync(harness.filename, { bigint: true }).ino).toBe(
+      before.ino,
+    );
+    expect(fs.readFileSync(harness.filename, 'utf8')).toBe(
+      harness.initialBytes,
+    );
   });
 
-  it('R3: preserves a Status write made while an older full-board read is in flight after folding', async () => {
-    const { repository, cache, graphql, items, seed } = buildRepository();
-    seed();
-    let completeFetch!: (value: {
+  it.each([
+    {
+      name: 'Status notification',
+      stage: 'read',
+      patch: { status: 'Blocked' },
+    },
+    {
+      name: 'operator write',
+      stage: 'read',
+      patch: { story: 'Operator story' },
+    },
+    {
+      name: 'Status notification',
+      stage: 'write',
+      patch: { status: 'Blocked' },
+    },
+    {
+      name: 'operator write',
+      stage: 'write',
+      patch: { story: 'Operator story' },
+    },
+  ])('keeps $name during a stale $stage', async ({ patch, stage }) => {
+    harness = await buildRepository();
+    const fetch = deferred<{
       issues: ProjectItem[];
       inconsistencyMessage: null;
-    }) => void;
-    let markFetchStarted!: () => void;
-    const fetchStarted = new Promise<void>((resolve) => {
-      markFetchStarted = resolve;
+    }>();
+    const fetchStarted = deferred<void>();
+    harness.graphql.fetchProjectItems.mockImplementationOnce(() => {
+      fetchStarted.resolve();
+      return fetch.promise;
     });
-    graphql.fetchProjectItems.mockImplementationOnce(() => {
-      markFetchStarted();
-      return new Promise((resolve) => {
-        completeFetch = resolve;
-      });
-    });
-    const reading = repository.getAllIssues(project.id);
-    await fetchStarted;
-    await repository['applyIssueFieldsToLaterReads'](project.id, 'item-1', {
-      status: 'Blocked',
-    });
-    expect(await cache.getSingle(key)).toMatchObject({
-      issues: [expect.objectContaining({ status: 'Blocked' })],
-    });
-    completeFetch({ issues: items, inconsistencyMessage: null });
-    await reading;
-    await runFoldWithStorage(cache, key);
-
-    expect(await new ProjectIssuesCacheRepository(cache).read(project.id))
-      .toMatchObject({
-        issues: [expect.objectContaining({ itemId: 'item-1', status: 'Blocked' })],
-      });
-  });
-
-  it('R4: keeps the previous cache and logs the board and append failure then persists on the next sync', async () => {
-    const { repository, cache, store, seed } = buildRepository();
-    const previous = seed();
-    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
-    cache.appendPendingPatch.mockRejectedValueOnce(new Error('disk full'));
-
-    await repository.getAllIssues(project.id);
-
-    expect(await cache.getSingle(key)).toEqual(previous);
-    expect(await store.listPendingPatches(key)).toEqual([]);
-    const messages = errorLog.mock.calls
-      .flat()
-      .map((value: unknown) => String(value))
-      .join(' ');
-    expect(messages).toContain(project.id);
-    expect(messages).toContain('disk full');
-
-    await repository.getAllIssues(project.id, { refresh: true });
-    expect((await store.listPendingPatches(key))?.length).toBeGreaterThan(0);
-    await runFoldWithStorage(cache, key);
-    expect(await cache.getSingle(key)).toMatchObject({
-      issues: [expect.objectContaining({ title: 'Fetched issue' })],
-    });
-  });
-
-  it('R5: keeps the inline main-thread full write for CLI and scheduled repositories', async () => {
-    const { repository, cache, store, seed } = buildRepository(false);
-    seed();
-
-    await repository.getAllIssues(project.id);
-
-    expect(cache.setSingle).toHaveBeenCalledTimes(1);
-    expect(cache.setSingle).toHaveBeenCalledWith(key, expect.objectContaining({
-      issues: [expect.objectContaining({ title: 'Fetched issue' })],
-    }));
-    expect(await store.listPendingPatches(key)).toEqual([]);
-  });
-
-  it('R6: console production constructor offloads 3000 issues in pending batches of at most 500', async () => {
-    const { repository, cache, store, graphql, seed } = buildRepository(true, 3000);
-    seed();
-
-    const result = await repository.getAllIssues(project.id);
-
-    expect(graphql.fetchProjectItems).toHaveBeenCalledTimes(1);
-    expect(result.issues).toHaveLength(3000);
-    expect(cache.setSingle).not.toHaveBeenCalled();
-    const pending = await store.listPendingPatches(key);
-    expect(pending).toHaveLength(6);
-    const payloadIssues = (payload: unknown): unknown[] => {
-      if (typeof payload !== 'object' || payload === null ||
-          !('issues' in payload) || !Array.isArray(payload.issues)) {
-        throw new Error('Expected an issue batch in each pending patch');
-      }
-      return payload.issues;
-    };
-    for (const [, payload] of cache.appendPendingPatch.mock.calls) {
-      expect(payloadIssues(payload).length).toBeLessThanOrEqual(500);
+    const syncing = harness.repository.getAllIssues(project.id);
+    await fetchStarted.promise;
+    const changes = new ProjectIssuesCacheRepository(harness.cache);
+    if (stage === 'read')
+      await changes.patchIssueFields(project.id, 'item-1', patch, 'deferred');
+    fetch.resolve({ issues: harness.items, inconsistencyMessage: null });
+    await drain();
+    const flushing = harness.flush();
+    await drain();
+    expect(Worker).toHaveBeenCalled();
+    if (stage === 'write')
+      await changes.patchIssueFields(project.id, 'item-1', patch, 'deferred');
+    harness.reads.mockClear();
+    workerGate.resolve();
+    await settle(syncing);
+    await flushing;
+    expect(
+      await harness.repository['projectIssuesCacheRepository'].read(project.id),
+    ).toMatchObject({ issues: [expect.objectContaining(patch)] });
+    if (stage === 'write') {
+      expect(
+        harness.reads.mock.calls.filter(([file]) => file === harness.filename),
+      ).toHaveLength(1);
+      await harness.repository['projectIssuesCacheRepository'].read(project.id);
+      expect(
+        harness.reads.mock.calls.filter(([file]) => file === harness.filename),
+      ).toHaveLength(1);
     }
-    expect(pending?.flatMap(({ payload }) => payloadIssues(payload)))
-      .toHaveLength(3000);
+
+    expect(
+      await new ProjectIssuesCacheRepository(harness.cache).read(project.id),
+    ).toMatchObject({
+      issues: [expect.objectContaining({ title: 'Fetched issue', ...patch })],
+    });
+  });
+
+  it('keeps failed writes and retries with board diagnostics', async () => {
+    harness = await buildRepository();
+    const errorLog = jest.spyOn(console, 'error').mockImplementation(() => {});
+    failReplacement = true;
+    workerGate.resolve();
+    await settle(harness.repository.getAllIssues(project.id)).catch(() => {});
+
+    expect(fs.readFileSync(harness.filename, 'utf8')).toBe(
+      harness.initialBytes,
+    );
+    expect(errorLog.mock.calls.flat().map(String).join(' ')).toContain(
+      project.id,
+    );
+    expect(errorLog.mock.calls.flat().map(String).join(' ')).toContain(
+      'disk full',
+    );
+    failReplacement = false;
+    await settle(
+      harness.repository.getAllIssues(project.id, { refresh: true }),
+    );
+    expect(rawCache(harness.filename)).toMatchObject({
+      lastFetchedAt: now,
+      issues: [expect.objectContaining({ title: 'Fetched issue' })],
+    });
+  });
+
+  it('replays changes after interrupted writes on restart', async () => {
+    harness = await buildRepository();
+    const syncing = harness.repository.getAllIssues(project.id);
+    await drain();
+    const flushing = harness.flush().catch(() => {});
+    await drain();
+    expect(rawCache(harness.filename)).toMatchObject({
+      lastFetchedAt: previousFetch,
+    });
+    const appendsBeforeRestart = harness.appends.mock.calls.length;
+    for (const worker of workerInstances) await worker.terminate();
+    await syncing.catch(() => {});
+    await flushing;
+    const restarted = harness.construct();
+    workerGate.resolve();
+    harness.graphql.fetchProjectItems.mockClear();
+    await restarted.getAllIssues(project.id);
+    expect(harness.graphql.fetchProjectItems).toHaveBeenCalledWith(project.id);
+    await restarted['projectIssuesCacheRepository'].flushPendingFolds(
+      project.id,
+    );
+    expect(appendsBeforeRestart).toBe(0);
+    expect(rawCache(harness.filename)).toMatchObject({
+      issues: [expect.objectContaining({ title: 'Fetched issue' })],
+    });
+  });
+
+  it.each([500, 501, 3000])(
+    'sends %i issues in bounded messages without disk hand-off',
+    async (count) => {
+      harness = await buildRepository(true, count);
+      workerGate.resolve();
+      await settle(harness.repository.getAllIssues(project.id));
+      const batches = messages.flatMap(issueBatches);
+
+      expect(harness.appends).not.toHaveBeenCalled();
+      expect(harness.mainEffects).toEqual({
+        fullWrites: 0,
+        serializations: 0,
+        fileWrites: 0,
+        replacements: 0,
+      });
+      expect(batches.length).toBeGreaterThan(0);
+      expect(batches.every((batch) => batch.length <= 500)).toBe(true);
+      expect(
+        batches
+          .flat()
+          .map((issue) => issue.itemId)
+          .sort(),
+      ).toEqual(harness.items.map((item) => item.id).sort());
+    },
+  );
+
+  it('keeps worker results in memory without re-reading', async () => {
+    harness = await buildRepository();
+    workerGate.resolve();
+    await settle(harness.repository.getAllIssues(project.id));
+    harness.reads.mockClear();
+    await settle(
+      harness.repository.getAllIssues(project.id, { refresh: true }),
+    );
+
+    expect(
+      harness.reads.mock.calls.filter(([file]) => file === harness.filename),
+    ).toHaveLength(0);
+    expect(
+      await harness.repository['projectIssuesCacheRepository'].read(project.id),
+    ).toMatchObject({
+      issues: [expect.objectContaining({ title: 'Fetched issue' })],
+    });
+    expect(
+      harness.reads.mock.calls.filter(([file]) => file === harness.filename),
+    ).toHaveLength(0);
+  });
+
+  it('reloads unknown external replacements', async () => {
+    harness = await buildRepository();
+    workerGate.resolve();
+    await settle(harness.repository.getAllIssues(project.id));
+    const external = new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      harness.cache.cachePath,
+    );
+    await external.setSingle(key, {
+      ...harness.previous,
+      issues: harness.previous.issues.map((issue) => ({
+        ...issue,
+        title: 'External writer',
+      })),
+    });
+    harness.reads.mockClear();
+    expect(
+      await harness.repository['projectIssuesCacheRepository'].read(project.id),
+    ).toMatchObject({
+      issues: [expect.objectContaining({ title: 'External writer' })],
+    });
+    expect(
+      harness.reads.mock.calls.filter(([file]) => file === harness.filename),
+    ).toHaveLength(1);
+  });
+
+  it('keeps non-console direct full writes', async () => {
+    harness = await buildRepository(false);
+    await harness.repository.getAllIssues(project.id);
+
+    expect(harness.writes).toHaveBeenCalledTimes(1);
+    expect(harness.mainEffects.fullWrites).toBe(1);
+    expect(harness.appends).not.toHaveBeenCalled();
+    expect(Worker).not.toHaveBeenCalled();
+    expect(rawCache(harness.filename)).toMatchObject({
+      issues: [expect.objectContaining({ title: 'Fetched issue' })],
+    });
   });
 });
