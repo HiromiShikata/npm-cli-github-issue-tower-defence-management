@@ -283,6 +283,68 @@ describe('ProcessInboundMessagesUseCase recorded destinations', () => {
     expect(markProcessed).toHaveBeenCalledWith([messageKey]);
   });
 
+  it('does not repeat a comment after the destination marker write is rejected', async () => {
+    const destination = phoneTasks[0];
+    const markerKey = `inbound-body-commented:gmail:${phoneMessage.messageId}:${destination.issueUrl}`;
+    let markerWriteFailed = false;
+    const markProcessed = jest.fn(async (keys: string[]) => {
+      if (keys.includes(markerKey) && !markerWriteFailed) {
+        markerWriteFailed = true;
+        throw new Error('destination marker write failed');
+      }
+    });
+    const commentOnTask = jest.fn(async () => undefined);
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => [destination]),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask,
+      createTask: jest.fn(async () => destination),
+    };
+    const useCase = new ProcessInboundMessagesUseCase({
+      taskRepository,
+      triageRepository: {
+        runTriage: jest.fn(async () => ({
+          rawText: JSON.stringify({
+            judgements: [
+              {
+                messageId: phoneMessage.messageId,
+                category: 'record',
+                candidateIssueUrl: null,
+              },
+            ],
+          }),
+          inputTokens: 1,
+          outputTokens: 1,
+        })),
+      },
+      processedStateRepository: {
+        isProcessed: jest.fn(async () => false),
+        markProcessed,
+      },
+      threadIdOfRfcMessageId: jest.fn(async () => null),
+    });
+    const input = {
+      project,
+      triageModel: 'triage-model',
+      criteriaText: 'criteria',
+      messages: [phoneMessage],
+      reserveNewTask: () => true,
+    };
+
+    await expect(useCase.execute(input)).rejects.toThrow(
+      'destination marker write failed',
+    );
+
+    await useCase.execute(input);
+
+    expect(commentOnTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      destination.issueUrl,
+      expect.any(String),
+    );
+  });
+
   it('waits for the destination marker before commenting on the next destination', async () => {
     const messageKey = `gmail:${phoneMessage.messageId}`;
     const markerKey = `inbound-body-commented:${messageKey}:${phoneTasks[0].issueUrl}`;
