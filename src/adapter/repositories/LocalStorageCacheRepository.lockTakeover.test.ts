@@ -28,6 +28,7 @@ const buildRepository = () => {
       },
     ),
     statMtimeMs: jest.fn((path: string) => mtimes.get(path) ?? null),
+    statFingerprint: jest.fn(() => null),
     isProcessAlive: jest.fn((pid: number) => pid === process.pid),
     readProcessStartTime: jest.fn(() => 'start-time'),
   };

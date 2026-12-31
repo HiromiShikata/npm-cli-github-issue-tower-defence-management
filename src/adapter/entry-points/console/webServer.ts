@@ -45,6 +45,7 @@ import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCach
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
+import type { FoldOutcome } from '../../repositories/projectIssuesCacheFoldWorker';
 import type { VoiceConsoleServerEventHandler } from '../../repositories/OpenAiLiveSessionSideband';
 import {
   attachVoiceConsoleBackendWithEnvironment,
@@ -671,6 +672,10 @@ export type LiveSessionCloser = {
 };
 
 export type WebServerOptions = {
+  projectCacheFoldRunner?: (options: {
+    cachePath: string;
+    key: string;
+  }) => Promise<FoldOutcome>;
   accessToken: string;
   requestBodyMaxBytes?: number;
   enableConsoleV2IssueOperations?: boolean;
@@ -3454,16 +3459,35 @@ const createConsoleRequestLogHandler =
     listener(request, response);
   };
 
-const createRequestHandler = (
-  options: WebServerOptions,
-  secure: boolean,
-  redirectQueryToken = true,
-) => {
-  const defaultProjectIssuesCacheRepository = new ProjectIssuesCacheRepository(
-    new LocalStorageCacheRepository(
-      new LocalStorageRepository(),
-      projectCacheDirectory(options.dashboardProjectNames[0] ?? 'default'),
-    ),
+const projectCacheStates = new WeakMap<
+  WebServerOptions,
+  {
+    resolver: (pjcode: string) => Pick<ProjectIssuesCacheRepository, 'read'>;
+    repositories: Map<string, ProjectIssuesCacheRepository>;
+  }
+>();
+
+const projectCachesFor = (options: WebServerOptions) => {
+  const existing = projectCacheStates.get(options);
+  if (existing !== undefined) return existing;
+  const repositories = new Map<string, ProjectIssuesCacheRepository>();
+  const build = (pjcode: string): ProjectIssuesCacheRepository => {
+    const cachePath = projectCacheDirectory(pjcode);
+    const runFold = options.projectCacheFoldRunner;
+    const repository = new ProjectIssuesCacheRepository(
+      new LocalStorageCacheRepository(new LocalStorageRepository(), cachePath),
+      {
+        recoverPendingOnRead: true,
+        ...(runFold === undefined
+          ? {}
+          : { runFold: (key: string) => runFold({ cachePath, key }) }),
+      },
+    );
+    repositories.set(pjcode, repository);
+    return repository;
+  };
+  const defaultProjectIssuesCacheRepository = build(
+    options.dashboardProjectNames[0] ?? 'default',
   );
   const projectIssuesCacheRepository =
     options.projectIssuesCacheRepository ?? defaultProjectIssuesCacheRepository;
@@ -3471,19 +3495,33 @@ const createRequestHandler = (
     createProjectIssuesCacheRepositoryResolver(
       options.dashboardProjectNames[0] ?? 'default',
       defaultProjectIssuesCacheRepository,
-      (pjcode) =>
-        new ProjectIssuesCacheRepository(
-          new LocalStorageCacheRepository(
-            new LocalStorageRepository(),
-            projectCacheDirectory(pjcode),
-          ),
-        ),
+      build,
     );
   const projectIssuesCacheRepositoryResolver =
     options.projectIssuesCacheRepositoryResolver ??
     (options.projectIssuesCacheRepository === undefined
       ? (pjcode) => defaultProjectIssuesCacheRepositoryResolver(pjcode)
       : () => projectIssuesCacheRepository);
+  const state = {
+    resolver: projectIssuesCacheRepositoryResolver,
+    repositories,
+  };
+  projectCacheStates.set(options, state);
+  return state;
+};
+
+const createRequestHandler = (
+  options: WebServerOptions,
+  secure: boolean,
+  redirectQueryToken = true,
+) => {
+  const projectIssuesCacheRepositoryResolver =
+    projectCachesFor(options).resolver;
+  const projectIssuesCacheRepository =
+    options.projectIssuesCacheRepository ??
+    projectIssuesCacheRepositoryResolver(
+      options.dashboardProjectNames[0] ?? 'default',
+    );
   const handleV1: ConsoleHttpRequestListener = (request, response) => {
     applyConsoleSecurityHeaders(response, options.uiDistDir);
     if (secure) {
@@ -3634,6 +3672,18 @@ export const createWebServer = (
     stopConsoleStatusLabelSync: null,
     stopConsoleListItemUpdateSync: null,
     stopConsoleStatusWatch: null,
+    flushProjectCacheFolds: async () => {
+      const results = await Promise.allSettled(
+        [...projectCachesFor(options).repositories.values()].map((repository) =>
+          repository.flushPendingFolds(),
+        ),
+      );
+      const failed = results.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === 'rejected',
+      );
+      if (failed !== undefined) throw failed.reason;
+    },
     consoleSyncService: options.consoleSyncService,
     consoleWebPushTimer: null,
   });
@@ -3646,6 +3696,7 @@ export type StartWebServerOptions = WebServerOptions & {
 };
 
 type WebServerResources = {
+  flushProjectCacheFolds: () => Promise<void>;
   httpsServer: https.Server | null;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
@@ -3900,17 +3951,28 @@ export const startWebServer = async (
   let stopConsoleStatusWatch: (() => void) | null = null;
   let statusChangeProcessor = startOptions.statusChangeProcessor;
   const recentListRequests = new Map<string, number>();
+  const projectCaches = projectCachesFor(startOptions);
+  for (const pjcode of startOptions.dashboardProjectNames) {
+    if (!(startOptions.isPjcodeConfigured?.(pjcode) ?? true)) continue;
+    const repository = projectCaches.resolver(pjcode);
+    if (!(repository instanceof ProjectIssuesCacheRepository)) continue;
+    const projectIds = new Set<string>();
+    if (projectCaches.repositories.has(pjcode)) {
+      const storage = new LocalStorageRepository();
+      for (const name of storage.listFiles(projectCacheDirectory(pjcode)))
+        if (name.startsWith('allIssues-') && name.endsWith('.pending'))
+          projectIds.add(name.slice('allIssues-'.length, -'.pending'.length));
+    }
+    for (const projectId of projectIds)
+      await repository.flushPendingFolds(projectId).catch((error: unknown) => {
+        console.error(
+          `Failed to recover project cache for board ${pjcode}`,
+          error,
+        );
+      });
+  }
   if (startOptions.consoleDataOutputDir !== null) {
-    const statusChangeCacheResolver =
-      startOptions.projectIssuesCacheRepositoryResolver ??
-      ((pjcode: string) =>
-        startOptions.projectIssuesCacheRepository ??
-        new ProjectIssuesCacheRepository(
-          new LocalStorageCacheRepository(
-            new LocalStorageRepository(),
-            projectCacheDirectory(pjcode),
-          ),
-        ));
+    const statusChangeCacheResolver = projectCaches.resolver;
     const wiring = createConsoleStatusChangeWiring({
       ...startOptions,
       consoleDataOutputDir: startOptions.consoleDataOutputDir,
@@ -4069,6 +4131,18 @@ export const startWebServer = async (
     stopConsoleStatusLabelSync,
     stopConsoleListItemUpdateSync,
     stopConsoleStatusWatch,
+    flushProjectCacheFolds: async () => {
+      const results = await Promise.allSettled(
+        [...projectCaches.repositories.values()].map((repository) =>
+          repository.flushPendingFolds(),
+        ),
+      );
+      const failed = results.find(
+        (result): result is PromiseRejectedResult =>
+          result.status === 'rejected',
+      );
+      if (failed !== undefined) throw failed.reason;
+    },
     consoleSyncService: server.consoleSyncService,
     consoleWebPushTimer,
   });
@@ -4103,7 +4177,14 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
       ? []
       : [closeServer(resources.httpsServer)]),
   ]);
-  await resources?.consoleSyncService.flush();
+  const flushed = await Promise.allSettled([
+    Promise.resolve().then(() => resources?.consoleSyncService.flush()),
+    Promise.resolve().then(() => resources?.flushProjectCacheFolds()),
+  ]);
+  const failure = flushed.find(
+    (result): result is PromiseRejectedResult => result.status === 'rejected',
+  );
+  if (failure !== undefined) throw failure.reason;
 };
 
 export const drainWebServer = async (
