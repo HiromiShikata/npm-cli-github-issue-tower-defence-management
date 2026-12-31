@@ -2679,6 +2679,7 @@ const handleTokenedRequest = async (
   response: http.ServerResponse,
   requestPath: string,
   searchParams: URLSearchParams,
+  secure: boolean,
 ): Promise<void> => {
   const method = (request.method ?? 'GET').toUpperCase();
 
@@ -2720,9 +2721,9 @@ const handleTokenedRequest = async (
         sendNotFound(response);
         return;
       }
-      const responseClosed = new Promise<void>((resolve) =>
-        response.once('close', resolve),
-      );
+      const responseClosed = secure
+        ? new Promise<void>((resolve) => response.once('close', resolve))
+        : null;
       const pending = handleLiveSessionCreate(
         options,
         options.liveSessionRepository,
@@ -2730,7 +2731,7 @@ const handleTokenedRequest = async (
         response,
       );
       const drainState = drainStates.get(options);
-      if (drainState !== undefined) {
+      if (drainState !== undefined && responseClosed !== null) {
         const done = Promise.all([
           pending.catch(() => undefined),
           responseClosed,
@@ -3127,6 +3128,7 @@ export const handleWebRequest = async (
         response,
         requestPath,
         requestUrl.searchParams,
+        secure,
       );
       return;
     }
@@ -3170,6 +3172,7 @@ export const handleWebRequest = async (
       response,
       requestPath,
       requestUrl.searchParams,
+      secure,
     );
     return;
   }
@@ -3744,20 +3747,6 @@ const secureServerSockets = new WeakMap<
   Set<net.Socket>
 >();
 
-const isConsoleCompatibleRequest = (
-  request: http2.Http2ServerRequest,
-): request is http2.Http2ServerRequest & http.IncomingMessage =>
-  typeof request.on === 'function' &&
-  typeof request.headers === 'object' &&
-  typeof request.socket === 'object';
-
-const isConsoleCompatibleResponse = (
-  response: http2.Http2ServerResponse,
-): response is http2.Http2ServerResponse & http.ServerResponse =>
-  typeof response.setHeader === 'function' &&
-  typeof response.writeHead === 'function' &&
-  typeof response.end === 'function';
-
 const createSecureConsoleServer = (
   credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
   options: WebServerOptions,
@@ -3767,16 +3756,13 @@ const createSecureConsoleServer = (
     allowHTTP1: true,
   });
   const handler = createRequestHandler(options, true);
-  server.on('request', (request, response) => {
-    if (
-      isConsoleCompatibleRequest(request) &&
-      isConsoleCompatibleResponse(response)
-    ) {
-      handler(request, response);
-    } else {
-      response.destroy();
-    }
-  });
+  const invokeHttp2CompatibilityHandler = (
+    request: http2.Http2ServerRequest,
+    response: http2.Http2ServerResponse,
+  ): void => {
+    Reflect.apply(handler, undefined, [request, response]);
+  };
+  server.on('request', invokeHttp2CompatibilityHandler);
   const sockets = new Set<net.Socket>();
   secureServerSockets.set(server, sockets);
   server.on('connection', (socket) => {
