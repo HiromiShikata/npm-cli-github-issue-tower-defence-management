@@ -638,6 +638,82 @@ describe('console HTTPS protocol negotiation', () => {
     }
   });
 
+  it('HTTP/1.1 over HTTPS: stop does not wait for an in-flight live-session create', async () => {
+    holdWrite = true;
+    const options: https.RequestOptions & tls.ConnectionOptions = {
+      host: '127.0.0.1',
+      port: httpsPort,
+      path: '/api/live/sessions',
+      method: 'POST',
+      ca: trustedTestCertificate,
+      servername: 'localhost',
+      ALPNProtocols: ['http/1.1'],
+      headers: { 'x-pv-token': token, 'content-type': 'application/sdp' },
+    };
+    const outgoing = https.request(options);
+    const outcome = new Promise<string>((resolve) => {
+      outgoing.once('error', () => resolve('error'));
+      outgoing.once('close', () => resolve('closed'));
+      outgoing.once('response', (response) => {
+        response.resume();
+        response.once('end', () => resolve('completed'));
+        response.once('aborted', () => resolve('closed'));
+        response.once('error', () => resolve('error'));
+      });
+    });
+    outgoing.end('test-offer');
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      await writeStarted;
+      await Promise.race([
+        stopWebServer(server),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(new Error('stop exceeded timeout')), 2200);
+        }),
+      ]);
+      expect(['error', 'closed']).toContain(await outcome);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+      releaseWrite();
+      outgoing.destroy();
+    }
+  });
+
+  it('restart on the same port serves a stream and a pressed action over HTTP/2 and HTTP/1.1', async () => {
+    await stopWebServer(server);
+    server = await startWebServer({
+      accessToken: token,
+      uiDistDir: path.join(directory, 'ui'),
+      consoleDataOutputDir: path.join(directory, 'data'),
+      inTmuxDataDir: null,
+      dashboardDir: path.join(directory, 'ui'),
+      liveSessionRepository: {
+        createFromSdpOffer: async () => ({
+          type: 'created',
+          sdpAnswer: 'ANSWER-SDP',
+          sessionId: 'test-session',
+        }),
+      },
+      dashboardDataDir: null,
+      dashboardProjectNames: [],
+      port: 0,
+      httpsPort,
+      acmeIpAddress: '127.0.0.1',
+      acmeDataDirectory: path.join(directory, 'acme'),
+      runLegoCommand: async () => ({ exitCode: 0, output: '' }),
+    });
+    for (const protocol of ['h2', 'http/1.1'] as const) {
+      const response = await postChunked(
+        protocol,
+        httpsPort,
+        '/api/live/sessions',
+        { 'x-pv-token': token, 'content-type': 'application/sdp' },
+        [Buffer.from('test-offer')],
+      );
+      expect(response.status).toBe(201);
+    }
+  });
+
   it('closes an HTTP/1.1 keep-alive connection on stop', async () => {
     const agent = new https.Agent({
       keepAlive: true,
