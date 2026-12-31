@@ -604,7 +604,8 @@ describe('predecessor ordering', () => {
         );
       }
       if (url === '/api/actionstatus') {
-        if (releasedStatusResponse) return Promise.resolve(releasedStatusResponse);
+        if (releasedStatusResponse)
+          return Promise.resolve(releasedStatusResponse);
         return new Promise<Response>((resolve) => {
           pendingStatusResponses.push(resolve);
           releaseFailure = () => {

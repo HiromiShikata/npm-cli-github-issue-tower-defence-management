@@ -251,36 +251,37 @@ describe('refused steps in multi-write actions', () => {
         );
       }
       if (url === '/api/actionstatus') {
-        if (releasedStatusResponse) return Promise.resolve(releasedStatusResponse);
+        if (releasedStatusResponse)
+          return Promise.resolve(releasedStatusResponse);
         return new Promise<Response>((resolve) => {
           pendingStatusResponses.push(resolve);
           releaseComment = () => {
             if (scenario === 'close') applied.push('comment');
             releasedStatusResponse = response(
-                scenario === 'close'
-                  ? {
-                      state: 'completed',
-                      statusCode: 200,
-                      result: {
-                        ok: true,
-                        comment: {
-                          id: 1,
-                          author: 'a',
-                          body: 'Keep this draft',
-                          createdAt: '2026-01-01T00:00:00Z',
-                        },
-                      },
-                    }
-                  : {
-                      state: 'failed',
-                      statusCode: 422,
-                      error: 'comment rejected',
-                      result: {
-                        error: 'comment rejected',
-                        commentPosted: false,
+              scenario === 'close'
+                ? {
+                    state: 'completed',
+                    statusCode: 200,
+                    result: {
+                      ok: true,
+                      comment: {
+                        id: 1,
+                        author: 'a',
+                        body: 'Keep this draft',
+                        createdAt: '2026-01-01T00:00:00Z',
                       },
                     },
-              );
+                  }
+                : {
+                    state: 'failed',
+                    statusCode: 422,
+                    error: 'comment rejected',
+                    result: {
+                      error: 'comment rejected',
+                      commentPosted: false,
+                    },
+                  },
+            );
             for (const pending of pendingStatusResponses.splice(0)) {
               pending(releasedStatusResponse);
             }
