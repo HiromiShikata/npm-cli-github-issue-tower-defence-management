@@ -4,6 +4,7 @@ import {
   resolvePreviousConsoleAccessTokens,
 } from './previousConsoleAccessToken';
 import { authorizeConsoleRequest } from './webServer';
+import { sha256Hex } from './consoleAccessTokenReplacementRecord';
 
 describe('resolvePreviousConsoleAccessToken', () => {
   const now = new Date('2026-11-29T00:00:00.000Z');
@@ -63,7 +64,7 @@ describe('resolvePreviousConsoleAccessToken', () => {
     },
   );
 
-  it('rejects an expiry more than seven days after now without exposing either token', () => {
+  it('clamps an expiry more than seven days after startup to seven days', () => {
     const result = resolvePreviousConsoleAccessToken({
       currentToken,
       previousToken,
@@ -73,10 +74,15 @@ describe('resolvePreviousConsoleAccessToken', () => {
       now,
     });
 
-    expect(result.previous).toBeNull();
-    expect(result.warning).toEqual(expect.any(String));
-    expect(result.warning).not.toContain(previousToken);
-    expect(result.warning).not.toContain(currentToken);
+    expect(result.previous).toEqual({
+      token: previousToken,
+      expiresAt: new Date(
+        now.getTime() + MAX_PREVIOUS_CONSOLE_ACCESS_TOKEN_LIFETIME_MS,
+      ),
+    });
+    expect(result.warning).toBe(
+      'previousConsoleAccessTokenExpiresAt is more than 7 days ahead of startup and was shortened to 7 days after startup.',
+    );
   });
 
   it.each([
@@ -192,7 +198,7 @@ describe('resolvePreviousConsoleAccessTokens', () => {
       warningCount: 1,
     },
     {
-      name: 'entry more than seven days after now',
+      name: 'entry more than seven days after now is clamped',
       input: {
         entries: [
           {
@@ -203,7 +209,7 @@ describe('resolvePreviousConsoleAccessTokens', () => {
           },
         ],
       },
-      expectedPrevious: [],
+      expectedPrevious: [firstPreviousToken],
       warningCount: 1,
     },
     {
@@ -314,6 +320,84 @@ describe('authorizeConsoleRequest', () => {
       }),
     ).toEqual({ outcome: 'rejected' });
   });
+
+  it('accepts a replacement-record token over HTTPS without configured previous settings', () => {
+    expect(
+      authorizeConsoleRequest({
+        ...inputFor('query', previousToken),
+        previousAccessToken: null,
+        consoleAccessTokenReplacementRecord: {
+          currentTokenSha256: sha256Hex(currentToken),
+          replacedTokens: [
+            {
+              tokenSha256: sha256Hex(previousToken),
+              replacedAt: new Date(now.getTime() - 1),
+            },
+          ],
+        },
+      }),
+    ).toEqual({ outcome: 'previous', via: 'query' });
+  });
+
+  it('rejects a replacement-record token over plain HTTP', () => {
+    expect(
+      authorizeConsoleRequest({
+        ...inputFor('query', previousToken),
+        previousAccessToken: null,
+        secure: false,
+        consoleAccessTokenReplacementRecord: {
+          currentTokenSha256: sha256Hex(currentToken),
+          replacedTokens: [
+            {
+              tokenSha256: sha256Hex(previousToken),
+              replacedAt: new Date(now.getTime() - 1),
+            },
+          ],
+        },
+      }),
+    ).toEqual({ outcome: 'rejected' });
+  });
+
+  it.each([
+    {
+      name: 'current token',
+      token: currentToken,
+      previousAccessToken,
+      record: undefined,
+    },
+    {
+      name: 'configured previous token',
+      token: previousToken,
+      previousAccessToken,
+      record: undefined,
+    },
+    {
+      name: 'replacement-record token',
+      token: previousToken,
+      previousAccessToken: null,
+      record: {
+        currentTokenSha256: sha256Hex(currentToken),
+        replacedTokens: [
+          {
+            tokenSha256: sha256Hex(previousToken),
+            replacedAt: new Date(now.getTime() - 1),
+          },
+        ],
+      },
+    },
+  ])(
+    'rejects a revoked $name',
+    ({ token, previousAccessToken: configuredPrevious, record }) => {
+      expect(
+        authorizeConsoleRequest({
+          ...inputFor('query', token),
+          previousAccessToken: configuredPrevious,
+          consoleAccessTokenReplacementRecord: record,
+          revokedConsoleAccessTokenSha256: [sha256Hex(token)],
+        }),
+      ).toEqual({ outcome: 'rejected' });
+    },
+  );
 
   it.each([
     new Date('2026-12-01T00:00:00.000Z'),

@@ -5328,16 +5328,22 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         }),
       },
       {
-        name: 'warns and omits a previous token that expires more than 7 days ahead',
+        name: 'warns and clamps a previous token that expires more than 7 days ahead',
         expiresAt: (): string =>
           new Date(Date.now() + 8 * 24 * 60 * 60 * 1000).toISOString(),
         expectedWarning:
-          'previousConsoleAccessTokenExpiresAt must be no more than 7 days ahead of startup.',
-        expectedPreviousAccessToken: () => null,
+          'previousConsoleAccessTokenExpiresAt is more than 7 days ahead of startup and was shortened to 7 days after startup.',
+        expectedPreviousAccessToken: () => ({
+          token: 'previous-config-token',
+          expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000),
+        }),
       },
     ])(
       '$name',
       async ({ expiresAt, expectedWarning, expectedPreviousAccessToken }) => {
+        jest
+          .useFakeTimers()
+          .setSystemTime(new Date('2026-11-29T00:00:00.000Z'));
         const previousExpiresAt = expiresAt();
         const consoleWarnSpy = jest
           .spyOn(console, 'warn')
@@ -5372,6 +5378,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           ).toEqual(expectedPreviousAccessToken(previousExpiresAt));
         } finally {
           consoleWarnSpy.mockRestore();
+          jest.useRealTimers();
         }
       },
     );

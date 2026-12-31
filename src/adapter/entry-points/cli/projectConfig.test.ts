@@ -252,6 +252,41 @@ describe('loadConfigFile consoleAccessToken', () => {
     expect(loadConfigFile(filePath).consoleAccessToken).toBe('token-abc');
   });
 
+  it('parses revoked console access token digests from the config file', () => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(
+      filePath,
+      [
+        "projectName: 'demo'",
+        'revokedConsoleAccessTokenSha256:',
+        '  - 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      ].join('\n'),
+    );
+
+    expect(loadConfigFile(filePath).revokedConsoleAccessTokenSha256).toEqual([
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    ]);
+  });
+
+  it.each([
+    ['a scalar', 'revokedConsoleAccessTokenSha256: invalid'],
+    [
+      'an uppercase digest',
+      'revokedConsoleAccessTokenSha256:\n  - 0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef',
+    ],
+    [
+      'a short digest',
+      'revokedConsoleAccessTokenSha256:\n  - 0123456789abcdef',
+    ],
+  ])('rejects %s with the exact validation error', (_name, content) => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(filePath, content);
+
+    expect(() => loadConfigFile(filePath)).toThrow(
+      'revokedConsoleAccessTokenSha256 must be a list of lowercase SHA-256 hex digests.',
+    );
+  });
+
   it('parses previous console access token settings from the config file', () => {
     const filePath = path.join(dir, 'config.yml');
     fs.writeFileSync(

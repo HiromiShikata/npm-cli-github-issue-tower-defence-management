@@ -96,6 +96,10 @@ import {
   LETS_ENCRYPT_STAGING_DIRECTORY_URL,
 } from './dockerLegoCertificate';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
+import {
+  CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS,
+  sha256Hex,
+} from './consoleAccessTokenReplacementRecord';
 import { injectConsoleBundleVersionMeta } from './ui/src/features/console/lib/consoleBundleVersionMeta';
 import type { WebServerOptions } from './webServer';
 import {
@@ -407,6 +411,110 @@ describe('webServer pure helpers', () => {
             cookieToken,
           }),
         ).toEqual(expected);
+      },
+    );
+
+    it.each([
+      {
+        name: 'at the seven-day boundary',
+        ageMs: CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS,
+        expected: { outcome: 'previous', via: 'query' },
+      },
+      {
+        name: 'one millisecond after the seven-day boundary',
+        ageMs: CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS + 1,
+        expected: { outcome: 'rejected' },
+      },
+    ])(
+      'applies replacement-record grace over HTTPS $name',
+      ({ ageMs, expected }) => {
+        expect(
+          authorizeConsoleRequest({
+            accessToken: currentToken,
+            previousAccessToken: null,
+            secure: true,
+            now,
+            queryToken: previousToken,
+            headerToken: undefined,
+            cookieToken: null,
+            consoleAccessTokenReplacementRecord: {
+              currentTokenSha256: sha256Hex(currentToken),
+              replacedTokens: [
+                {
+                  tokenSha256: sha256Hex(previousToken),
+                  replacedAt: new Date(now.getTime() - ageMs),
+                },
+              ],
+            },
+          }),
+        ).toEqual(expected);
+      },
+    );
+
+    it('rejects a replacement-record token over plain HTTP', () => {
+      expect(
+        authorizeConsoleRequest({
+          accessToken: currentToken,
+          previousAccessToken: null,
+          secure: false,
+          now,
+          queryToken: previousToken,
+          headerToken: undefined,
+          cookieToken: null,
+          consoleAccessTokenReplacementRecord: {
+            currentTokenSha256: sha256Hex(currentToken),
+            replacedTokens: [
+              {
+                tokenSha256: sha256Hex(previousToken),
+                replacedAt: new Date(now.getTime() - 1),
+              },
+            ],
+          },
+        }),
+      ).toEqual({ outcome: 'rejected' });
+    });
+
+    it.each([
+      {
+        name: 'current token',
+        token: currentToken,
+        previousAccessToken: null,
+      },
+      {
+        name: 'configured previous token',
+        token: previousToken,
+        previousAccessToken: validPreviousAccessToken,
+      },
+      {
+        name: 'replacement-record token',
+        token: previousToken,
+        previousAccessToken: null,
+        consoleAccessTokenReplacementRecord: {
+          currentTokenSha256: sha256Hex(currentToken),
+          replacedTokens: [
+            {
+              tokenSha256: sha256Hex(previousToken),
+              replacedAt: new Date(now.getTime() - 1),
+            },
+          ],
+        },
+      },
+    ])(
+      'rejects a revoked $name regardless of its normal authorization',
+      ({ token, previousAccessToken, consoleAccessTokenReplacementRecord }) => {
+        expect(
+          authorizeConsoleRequest({
+            accessToken: currentToken,
+            previousAccessToken,
+            secure: true,
+            now,
+            queryToken: token,
+            headerToken: undefined,
+            cookieToken: null,
+            consoleAccessTokenReplacementRecord,
+            revokedConsoleAccessTokenSha256: [sha256Hex(token)],
+          }),
+        ).toEqual({ outcome: 'rejected' });
       },
     );
 
