@@ -65,7 +65,82 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6]
+        include:
+          - shard: 1
+            files: >-
+              consoleActionPersistence.spec.ts
+              consoleConditionalListRefresh.spec.ts
+              consoleContentSecurityPolicy.spec.ts
+              consoleOfflineFirstListLayout.spec.ts
+              consoleOfflineNeverOpenedTaskDetail.spec.ts
+              consoleOpenedItemFreshComments.spec.ts
+              consoleSavedCopyOffline.spec.ts
+              consoleScenario.spec.ts
+              consoleStoriesSearchBoxLayout.spec.ts
+          - shard: 2
+            files: >-
+              consoleAttachmentVideo.spec.ts
+              consoleCachedVideoRenderLatency.spec.ts
+              consoleCommentOnlySync.spec.ts
+              consoleItemCommentsInstantDisplay.spec.ts
+              consoleOfflineDirectDetailStoredCopy.spec.ts
+              consoleStoredVideoListOpenPriority.spec.ts
+              consoleStoryReorderLatency.spec.ts
+              consoleStoryWrites.spec.ts
+              consoleTimerModeTurnOn.spec.ts
+              consoleUncontrolledItemDetailPrefetch.spec.ts
+          - shard: 3
+            files: >-
+              consoleActionIdempotentReplay.spec.ts
+              consoleAttachmentUpload.spec.ts
+              consoleAttachmentVideoBody.spec.ts
+              consoleCachedProductionMediaFirstFrame.spec.ts
+              consoleDevEnvironment.spec.ts
+              consoleImageCacheRetention.spec.ts
+              consoleOfflineProductionScaleTaskDetail.spec.ts
+              consoleOfflineStartUrlLaunch.spec.ts
+              consoleOpenedItemPriority.spec.ts
+              consoleStoredImagePriority.spec.ts
+          - shard: 4
+            files: >-
+              consoleAttachmentRateLimitWait.spec.ts
+              consoleCachedImageRenderLatency.spec.ts
+              consoleDurableSubmitQueue.spec.ts
+              consoleLocalFirstDetail.spec.ts
+              consoleOfflineStatusSubmit.spec.ts
+              consolePendingSubmitDirectUrl.spec.ts
+              consoleQueuedSubmitAuditReload.spec.ts
+              consoleSendTimeout.spec.ts
+              consoleStoredImageDisplayTime.spec.ts
+              consoleTimerLandingTab.spec.ts
+              consoleVersionSkewReload.spec.ts
+          - shard: 5
+            files: >-
+              consoleActionQueueLatency.spec.ts
+              consoleActionSendFirst.spec.ts
+              consoleMarkdownWideTable.spec.ts
+              consoleOfflineFirstListPaintLatency.spec.ts
+              consoleOfflineNavigation.spec.ts
+              consoleOfflineSubmitBarHeaderPlacement.spec.ts
+              consoleOfflineTaskAttachment.spec.ts
+              consolePrefetchScanLatency.spec.ts
+              consoleStoredVideoFirstFramePriority.spec.ts
+              consoleStoryMoveRevert.spec.ts
+              consoleTabListRender.spec.ts
+          - shard: 6
+            files: >-
+              consoleActionArrivalWhileReadsOpen.spec.ts
+              consoleCommentDiffPhoneWidth.spec.ts
+              consoleHeldIndicatorHeaderPlacement.spec.ts
+              consoleOfflineIssueRelatedPullRequests.spec.ts
+              consoleOfflineMermaidDiagram.spec.ts
+              consoleOfflineProductionScaleImageStore.spec.ts
+              consoleOfflineRelatedPullRequestBodyImage.spec.ts
+              consoleOfflineServerRestartRefetch.spec.ts
+              consolePermanentAttachmentFailure.spec.ts
+              consoleQueuedRowOneLine.spec.ts
+              consoleStoredVideoDisplayTime.spec.ts
+              consoleWebPushListSync.spec.ts
 
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -93,6 +168,12 @@ jobs:
       - name: Verify served console UI bundle matches source
         run: node scripts/verifyConsoleUiDist.mjs
 
+      - name: Check every console UI spec file is assigned to a shard
+        run: |
+          find src/adapter/entry-points/console/ui/e2e -name '*.spec.ts' -exec basename {} \; | while read -r f; do
+            grep -qF "$f" .github/workflows/console-ui.yml || { echo "::error::$f is not assigned to a console UI E2E shard"; exit 1; }
+          done
+
       - name: Ensure Ubuntu apt archive source (console UI E2E)
         run: bash scripts/ensureUbuntuAptArchiveSource.sh
 
@@ -100,7 +181,7 @@ jobs:
         run: npx playwright install --with-deps chromium
 
       - name: Run console UI browser E2E (Playwright, shard ${{ matrix.shard }}/6)
-        run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts --shard=${{ matrix.shard }}/6
+        run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts ${{ matrix.files }}
 
       - name: Upload console UI E2E report
         if: ${{ always() }}
