@@ -48,7 +48,7 @@ describe('pressed operation outcome store', () => {
         .readFileSync(filePath, 'utf8')
         .split('\n')
         .filter(Boolean)
-        .map((line) => JSON.parse(line)),
+        .map((line): unknown => JSON.parse(line)),
     ).toEqual(items);
     expect(createStore().list()).toEqual(items);
   });
