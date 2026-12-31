@@ -617,7 +617,7 @@ export class ProjectIssuesCacheRepository {
       fingerprint: Awaited<
         ReturnType<LocalStorageCacheRepository['getSingleFingerprint']>
       >;
-      raw: unknown;
+      raw?: unknown;
       loaded?: { pendingKey: string; raw: object | null };
     }
   >();
@@ -649,6 +649,7 @@ export class ProjectIssuesCacheRepository {
       fingerprint != null &&
       previous !== undefined &&
       previous.fingerprint != null &&
+      previous.raw !== undefined &&
       previous.fingerprint.inode === fingerprint.inode &&
       previous.fingerprint.size === fingerprint.size &&
       previous.fingerprint.mtimeNs === fingerprint.mtimeNs
@@ -1240,7 +1241,6 @@ export class ProjectIssuesCacheRepository {
       else
         this.bases.set(projectId, {
           fingerprint: result.fingerprint,
-          raw: cached,
         });
     })();
     this.fullWrites.set(projectId, writing);
