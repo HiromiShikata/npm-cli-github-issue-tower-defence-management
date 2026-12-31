@@ -462,6 +462,12 @@ export const createConsolePressedOperationQueue = (params: {
     resend: createNonOverlappingRunner(async () => {
       for (const entry of params.queue.list()) {
         const operation = operationOf(entry);
+        if (
+          operation.failed &&
+          typeof operation.body.actionId === 'string' &&
+          outcomes.get(operation.body.actionId) === 'failed'
+        )
+          continue;
         if (entry.resendAttempts >= RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS)
           recordOutcome(entry, 'failed');
         if (operation.failed || predecessorStateOf(operation) === 'failed') {
