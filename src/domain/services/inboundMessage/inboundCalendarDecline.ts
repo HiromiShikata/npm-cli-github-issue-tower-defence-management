@@ -60,26 +60,11 @@ export const isCalendarDeclineTaskTarget = (
   Date.parse(decline.startDateTimeIso) > Date.parse(nowIso);
 
 type CalendarHeader = { name: string; value: string };
-const calendarHeaderValue = (
-  headers: readonly CalendarHeader[],
-  name: string,
-): string | undefined =>
-  headers.find((header) => header.name.toLowerCase() === name.toLowerCase())
-    ?.value;
-const calendarLines = (text: string): string[] =>
-  text
-    .replace(/\r?\n[ \t]/g, ' ')
-    .split(/\r?\n/)
-    .filter(Boolean);
-const calendarUnescape = (value: string): string =>
-  value.replace(/\\([\\;,Nn])/g, (_match, character: string) =>
-    character.toLowerCase() === 'n' ? '\n' : character,
-  );
-const calendarProperty = (
-  line: string,
-): { name: string; params: Map<string, string>; value: string } => {
-  let separator = -1,
-    quoted = false;
+const calendarHeaderValue = (headers: readonly CalendarHeader[], name: string): string | undefined => headers.find((header) => header.name.toLowerCase() === name.toLowerCase())?.value;
+const calendarLines = (text: string): string[] => text.replace(/\r?\n[ \t]/g, '').split(/\r?\n/).filter(Boolean);
+const calendarUnescape = (value: string): string => value.replace(/\\([\\;,Nn])/g, (_match, character: string) => character.toLowerCase() === 'n' ? '\n' : character);
+const calendarProperty = (line: string): { name: string; params: Map<string, string>; value: string } => {
+  let separator = -1, quoted = false;
   for (let index = 0; index < line.length; index += 1) {
     if (line[index] === '"') quoted = !quoted;
     else if (!quoted && line[index] === ':') {

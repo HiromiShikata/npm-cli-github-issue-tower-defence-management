@@ -303,7 +303,25 @@ export class ServeInboundMessagesUseCase {
             ],
           }));
       } else {
-        const message = await this.gmailInboundMessageOf(raw);
+        let message: InboundMessage;
+        try {
+          message = await this.gmailInboundMessageOf(raw);
+        } catch (error: unknown) {
+          const reason = error instanceof Error ? error.message : String(error);
+          this.d.logWriter.write(
+            `Gmail message preparation failed for ${id}: ${redactInboundReason(reason)}`,
+          );
+          if (!this.d.dryRun)
+            this.namedState.update((current) => ({
+              gmailPendingRetries: [
+                ...(current.gmailPendingRetries ?? []).filter(
+                  (retry) => retry.messageId !== id,
+                ),
+                { messageId: id, firstFailedAtIso: this.d.clock.nowIso() },
+              ],
+            }));
+          continue;
+        }
         const isOtherMessage = otherMessageIds.has(id);
         const isWithinOtherMessageThreshold =
           !isOtherMessage ||
