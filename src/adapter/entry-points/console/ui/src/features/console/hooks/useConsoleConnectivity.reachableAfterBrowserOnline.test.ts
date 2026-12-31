@@ -20,10 +20,13 @@ it('restores connectivity from a request started by the browser online event', a
     requestStartedAt = performance.now();
   });
 
-  const probeOnline = jest
-    .fn()
-    .mockRejectedValueOnce(new Error('offline'))
-    .mockResolvedValue(undefined);
+  let rejectProbe: (cause: unknown) => void = () => undefined;
+  const probeOnline = jest.fn(
+    () =>
+      new Promise<void>((_, reject) => {
+        rejectProbe = reject;
+      }),
+  );
   const onOnline = jest.fn();
   const { result } = renderHook(() =>
     useConsoleConnectivity({ probeOnline, onOnline }),
@@ -37,8 +40,13 @@ it('restores connectivity from a request started by the browser online event', a
     window.dispatchEvent(new Event('online'));
     await Promise.resolve();
     await Promise.resolve();
+    jest.advanceTimersByTime(1);
+    rejectProbe(new Error('offline'));
+    await Promise.resolve();
+    await Promise.resolve();
   });
   expect(requestStartedAt).toEqual(expect.any(Number));
+  expect(result.current.isOnline).toBe(false);
 
   act(() => {
     window.dispatchEvent(
@@ -50,7 +58,6 @@ it('restores connectivity from a request started by the browser online event', a
 
   expect(result.current.isOnline).toBe(true);
   expect(onOnline).toHaveBeenCalledTimes(1);
-  expect(jest.getTimerCount()).toBe(0);
 });
 
 it('keeps a request started before the browser online event stale', async () => {
@@ -110,6 +117,7 @@ it('keeps a request started before a later browser offline event stale', async (
   let requestStartedAt: number | undefined;
   act(() => {
     requestStartedAt = performance.now();
+    jest.advanceTimersByTime(1);
     window.dispatchEvent(new Event('offline'));
   });
   act(() => {

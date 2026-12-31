@@ -23,7 +23,11 @@ test('delivers an offline submit after a failed online connectivity check', asyn
   const page = await context.newPage();
   try {
     await page.addInitScript(() => {
-      const state = { armed: false, consumed: false };
+      const state = {
+        armed: false,
+        consumed: false,
+        firstConnectivityRequestStartedAt: undefined as number | undefined,
+      };
       Object.assign(window, { connectivityFailureState: state });
       const originalFetch = window.fetch.bind(window);
       window.fetch = async (...arguments_: Parameters<typeof fetch>) => {
@@ -40,11 +44,30 @@ test('delivers an offline submit after a failed online connectivity check', asyn
           new URL(requestUrl, window.location.href).pathname ===
             '/api/connectivity'
         ) {
-          state.armed = false;
-          state.consumed = true;
-          throw new TypeError('Injected connectivity failure');
+          const requestStartedAt = performance.now();
+          state.firstConnectivityRequestStartedAt ??= requestStartedAt;
+          if (
+            requestStartedAt - state.firstConnectivityRequestStartedAt <=
+            1_000
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, 50));
+            state.consumed = true;
+            throw new TypeError('Injected connectivity failure');
+          }
         }
-        return originalFetch(...arguments_);
+        const response = await originalFetch(...arguments_);
+        if (
+          state.armed &&
+          navigator.onLine &&
+          state.firstConnectivityRequestStartedAt !== undefined
+        ) {
+          const responseReadyAt = state.firstConnectivityRequestStartedAt + 100;
+          const responseDelay = responseReadyAt - performance.now();
+          if (responseDelay > 0) {
+            await new Promise((resolve) => setTimeout(resolve, responseDelay));
+          }
+        }
+        return response;
       };
     });
     await openFixtureItem(page, harness);
@@ -66,10 +89,29 @@ test('delivers an offline submit after a failed online connectivity check', asyn
     await page.context().setOffline(false);
 
     await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (
+              window as Window & {
+                connectivityFailureState: {
+                  consumed: boolean;
+                };
+              }
+            ).connectivityFailureState.consumed,
+        ),
+      )
+      .toBe(true);
+    expect(
+      harness.commentCalls.filter((call) => call.body.includes(SUBMIT_BODY))
+        .length,
+    ).toBe(0);
+    await expect
       .poll(
         () =>
           harness.commentCalls.filter((call) => call.body.includes(SUBMIT_BODY))
             .length,
+        { timeout: 3_000 },
       )
       .toBe(1);
     await expect
