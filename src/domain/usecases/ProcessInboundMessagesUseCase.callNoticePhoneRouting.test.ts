@@ -61,6 +61,7 @@ type RunOptions = {
     category: 'action' | 'ignore' | 'record';
     candidateIssueUrl?: string | null;
   };
+  gateWorkNeeded?: boolean;
 };
 
 const run = async ({
@@ -70,6 +71,7 @@ const run = async ({
   conversationTasks = [],
   digestTask = null,
   judgement = { category: 'record', candidateIssueUrl: null },
+  gateWorkNeeded,
 }: RunOptions = {}) => {
   const searchOpenTasksMentioning = jest.fn(
     async (
@@ -130,6 +132,28 @@ const run = async ({
     threadIdOfRfcMessageId: jest.fn(async () => null),
     nextActionRepository,
     skippedMessageLog: { append: jest.fn(async () => undefined) },
+    ...(gateWorkNeeded === undefined
+      ? {}
+      : {
+          workNeedGate: {
+            repository: {
+              judge: jest.fn(async () => ({
+                text: JSON.stringify({
+                  workNeeded: gateWorkNeeded,
+                  duty: 'duty',
+                  reason: 'reason',
+                  category: judgement.category,
+                }),
+                inputTokens: 1,
+                outputTokens: 1,
+                latencyMs: 0,
+              })),
+            },
+            config: { model: 'gate-model', skillsDirectoryPath: '/unused' },
+            readDutiesText: () => 'duty: description',
+            decisionLog: { append: jest.fn(async () => undefined) },
+          },
+        }),
   }).execute({
     project,
     triageModel: 'triage-model',
@@ -149,6 +173,21 @@ const run = async ({
 };
 
 describe('ProcessInboundMessagesUseCase call notice phone routing', () => {
+  it('keeps a work-needed call notice on the phone-matched open task without creating a task', async () => {
+    const fakes = await run({
+      mentioningTasks: [task],
+      judgement: { category: 'record', candidateIssueUrl: null },
+      gateWorkNeeded: true,
+    });
+
+    expect(fakes.commentOnTask).toHaveBeenCalledWith(
+      task.issueUrl,
+      expect.any(String),
+    );
+    expect(fakes.clearNextActionIfSet).toHaveBeenCalledWith(task.issueUrl);
+    expect(fakes.createTask).not.toHaveBeenCalled();
+  });
+
   it('records a call notice on the open task found by its phone number in a comment', async () => {
     const fakes = await run({ mentioningTasks: [task] });
 
