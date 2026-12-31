@@ -14,7 +14,6 @@ const isStateFile = (value: unknown): value is StateFile =>
 
 export class NodeFileInboundProcessedStateRepository implements InboundProcessedStateRepository {
   private static readonly writeQueues = new Map<string, Promise<void>>();
-  private processedKeys: Set<string> | null = null;
 
   constructor(private readonly stateFilePath: string) {}
 
@@ -37,7 +36,6 @@ export class NodeFileInboundProcessedStateRepository implements InboundProcessed
       });
       await fs.promises.writeFile(temporaryPath, JSON.stringify(content));
       await fs.promises.rename(temporaryPath, this.stateFilePath);
-      this.processedKeys = keys;
     });
     NodeFileInboundProcessedStateRepository.writeQueues.set(
       this.stateFilePath,
@@ -70,7 +68,6 @@ export class NodeFileInboundProcessedStateRepository implements InboundProcessed
         throw error;
       }
     }
-    this.processedKeys = keys;
     return keys;
   }
 }
