@@ -11014,6 +11014,33 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       }
     });
 
+    it('passes a pull request with one successful check run in the batch when branch rules and branch detail answer HTTP 403', async () => {
+      mockFetchRoutes({
+        slimPullRequestBatch: () => ({
+          data: {
+            pullRequest0: {
+              pullRequest: buildSlimPullRequestNode({
+                url: prUrlOf(31),
+                headRefName: 'feature-31',
+              }),
+            },
+          },
+        }),
+        branchRules: () => new Response('{}', { status: 403 }),
+        branchDetail: () => new Response('{}', { status: 403 }),
+        checkRuns: () => ({
+          total_count: 1,
+          check_runs: [{ id: 1, name: 'ci', conclusion: 'success' }],
+        }),
+      });
+
+      const { repository } = createApiV3CheerioRestIssueRepository();
+      const resolved = await repository.getOpenPullRequests([prUrlOf(31)]);
+
+      expect(resolved.get(prUrlOf(31))?.isCiStateSuccess).toBe(true);
+      expect(resolved.get(prUrlOf(31))?.isPassedAllCiJob).toBe(true);
+    });
+
     it('resolves a pull request the batch reports as not found to an absent pull request', async () => {
       mockFetchRoutes({
         slimPullRequestBatch: () => ({
@@ -12312,7 +12339,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(result?.isPassedAllCiJob).toBe(true);
     });
 
-    it('rejects the pull request when HTTP 403 from branch rules and branch detail makes the required checks unreadable', async () => {
+    it('treats HTTP 403 from branch rules and branch detail as no required checks and keeps evaluating the PR', async () => {
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
       const planLimitationMessage =
         'Upgrade to GitHub Pro or make this repository public to enable this feature.';
@@ -12342,7 +12369,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       expect(result).not.toBeNull();
       expect(result?.missingRequiredCheckNames).toEqual([]);
       expect(result?.isCiStateSuccess).toBe(true);
-      expect(result?.isPassedAllCiJob).toBe(false);
+      expect(result?.isPassedAllCiJob).toBe(true);
       const warnMessages = warnSpy.mock.calls.map((call) => String(call[0]));
       expect(
         warnMessages.some(
@@ -12397,7 +12424,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
       ).toBe(1);
     });
 
-    it('rejects the pull request when HTTP 404 from branch rules makes the required checks unreadable, without warning', async () => {
+    it('treats HTTP 404 from branch rules and branch detail as no required checks without warning', async () => {
       const warnSpy = jest.spyOn(console, 'warn').mockImplementation(() => {});
       mockFetchRoutes({
         slimPullRequest: () => buildSlimPullRequestResponse(),
@@ -12424,7 +12451,7 @@ describe('ApiV3CheerioRestIssueRepository', () => {
 
       expect(result).not.toBeNull();
       expect(result?.missingRequiredCheckNames).toEqual([]);
-      expect(result?.isPassedAllCiJob).toBe(false);
+      expect(result?.isPassedAllCiJob).toBe(true);
       expect(warnSpy).not.toHaveBeenCalled();
     });
 
@@ -22717,6 +22744,47 @@ describe('CI gate for pull requests in repositories without CI', () => {
     expect(second?.isCiStateSuccess).toBe(false);
     expect(second?.isPassedAllCiJob).toBe(false);
   });
+
+  it.each([403, 404])(
+    'passes a pull request with one successful check run when branch rules and branch detail answer HTTP %i',
+    async (statusCode) => {
+      mockGateRest({
+        branchRules: jsonResponse({}, statusCode),
+        branchDetail: jsonResponse({}, statusCode),
+        checkRuns: {
+          total_count: 1,
+          check_runs: [{ id: 1, name: 'ci', conclusion: 'success' }],
+        },
+      });
+      const { repository } = createRepository();
+
+      const status = await repository.getOpenPullRequestCiStatus(prUrl);
+
+      expect(status?.isCiStateSuccess).toBe(true);
+      expect(status?.isPassedAllCiJob).toBe(true);
+    },
+  );
+
+  it.each([
+    {
+      name: 'branch rules',
+      options: { branchRules: jsonResponse({}, 403) },
+    },
+    {
+      name: 'branch detail',
+      options: { branchDetail: jsonResponse({}, 403) },
+    },
+  ])(
+    'rejects a pull request with no check when $name answers HTTP 403 on the single path',
+    async ({ options }) => {
+      mockGateRest(options);
+      const { repository } = createRepository();
+
+      const pullRequest = await repository.getOpenPullRequest(prUrl);
+
+      expect(pullRequest?.isPassedAllCiJob).toBe(false);
+    },
+  );
 
   it('rejects the pull request when a 404 branch detail makes the required checks unreadable', async () => {
     mockGateRest({ branchDetail: jsonResponse({}, 404) });

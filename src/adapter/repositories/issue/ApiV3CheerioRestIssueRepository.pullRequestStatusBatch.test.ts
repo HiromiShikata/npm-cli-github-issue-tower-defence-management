@@ -17,6 +17,7 @@ type FetchRoutes = {
   reviewThreadsBatch?: (variables: Record<string, unknown>) => FetchRoute;
   mergeability?: () => FetchRoute;
   branchRules?: () => FetchRoute;
+  branchDetail?: () => FetchRoute;
   checkRuns?: () => FetchRoute;
   combinedStatus?: () => FetchRoute;
   changedFiles?: () => FetchRoute;
@@ -229,7 +230,8 @@ const mockFetchRoutes = (routes: FetchRoutes) =>
         }
         if (url.includes('/rules/branches/'))
           return toResponse(routes.branchRules?.() ?? []);
-        if (/\/branches\/[^/?]+$/.test(url)) return toResponse({});
+        if (/\/branches\/[^/?]+$/.test(url))
+          return toResponse(routes.branchDetail?.() ?? {});
         if (/\/commits\/[^/]+\/check-runs/.test(url))
           return toResponse(
             routes.checkRuns?.() ?? { total_count: 0, check_runs: [] },
@@ -358,6 +360,50 @@ describe('ApiV3CheerioRestIssueRepository pull request status batch migration', 
     expect(result.some((pullRequest) => pullRequest.isPassedAllCiJob)).toBe(
       false,
     );
+  });
+
+  it('passes a pull request with one successful check run when branch rules and branch detail are forbidden', async () => {
+    mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+      branchRules: () => new Response('{}', { status: 403 }),
+      branchDetail: () => new Response('{}', { status: 403 }),
+      checkRuns: () => ({
+        total_count: 1,
+        check_runs: [{ id: 1, name: 'ci', conclusion: 'success' }],
+      }),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result[0]).toMatchObject({
+      isCiStateSuccess: true,
+      isPassedAllCiJob: true,
+    });
+  });
+
+  it('does not pass a pull request with no checks when the branch detail is forbidden', async () => {
+    mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+      branchDetail: () => new Response('{}', { status: 403 }),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result).toEqual([]);
+  });
+
+  it('does not pass a pull request with no checks when the check runs are unreadable', async () => {
+    mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+      checkRuns: () => new Response('boom', { status: 500 }),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result).toEqual([]);
   });
 
   it('excludes a closed timeline related pull request', async () => {

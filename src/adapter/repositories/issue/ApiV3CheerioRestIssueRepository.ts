@@ -282,7 +282,6 @@ type CiContextNode =
 
 type PrStatusComputationData = {
   isCiAbsentFromRepository?: boolean;
-  ciInputUnreadable?: boolean;
   isDraft?: boolean;
   mergeable?: string;
   reviewDecision?: string | null;
@@ -3152,9 +3151,7 @@ export class ApiV3CheerioRestIssueRepository
       return !hasPending;
     })();
     const isPassedAllCiJob =
-      (!data.ciInputUnreadable &&
-        isCiStateSuccess &&
-        allRequiredChecksPassed) ||
+      (isCiStateSuccess && allRequiredChecksPassed) ||
       data.isCiAbsentFromRepository === true;
     const isCiFailing = hasStatusCheckRollup && hasFailure;
 
@@ -4162,14 +4159,6 @@ export class ApiV3CheerioRestIssueRepository
     applyCiAbsenceGate = false,
     rejectForbidden = applyCiAbsenceGate,
   ): Promise<RelatedPullRequest> => {
-    const requiredCheckResult = slimPullRequest.baseRefName
-      ? await this.getRequiredCheckNames(
-          owner,
-          repo,
-          slimPullRequest.baseRefName,
-          rejectForbidden,
-        )
-      : { names: [], unreadable: false };
     const ciContextResult = slimPullRequest.headRefOid
       ? await this.getCommitCiContexts(
           owner,
@@ -4178,6 +4167,14 @@ export class ApiV3CheerioRestIssueRepository
           rejectForbidden,
         )
       : { contexts: [], unreadable: false };
+    const requiredCheckResult = slimPullRequest.baseRefName
+      ? await this.getRequiredCheckNames(
+          owner,
+          repo,
+          slimPullRequest.baseRefName,
+          rejectForbidden && ciContextResult.contexts.length === 0,
+        )
+      : { names: [], unreadable: false };
     const isCiAbsentFromRepository =
       applyCiAbsenceGate &&
       slimPullRequest.baseRefName &&
@@ -4204,8 +4201,6 @@ export class ApiV3CheerioRestIssueRepository
         ciContexts: ciContextResult.contexts,
         reviewThreads: slimPullRequest.reviewThreads,
         isCiAbsentFromRepository,
-        ciInputUnreadable:
-          requiredCheckResult.unreadable || ciContextResult.unreadable,
       },
     );
   };
@@ -5236,11 +5231,6 @@ export class ApiV3CheerioRestIssueRepository
         ciContexts,
         reviewThreads: [],
         isCiAbsentFromRepository,
-        ciInputUnreadable:
-          !branchRulesReadable ||
-          !checkRunsReadable ||
-          requiredChecksUnreadable ||
-          ciContextsUnreadable,
       },
     );
     return {
