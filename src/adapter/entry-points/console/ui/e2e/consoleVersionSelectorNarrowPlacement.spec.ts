@@ -42,7 +42,9 @@ const readLayout = async (page: Page) => ({
 const expectHeaderStyles = async (page: Page) => {
   const styles = await page.evaluate(() => {
     const top = document.querySelector<HTMLElement>('.console-tabbar-top');
-    const bottom = document.querySelector<HTMLElement>('.console-tabbar-bottom');
+    const bottom = document.querySelector<HTMLElement>(
+      '.console-tabbar-bottom',
+    );
     const status = document.querySelector<HTMLElement>('.console-tab-geninfo');
     if (top === null || bottom === null || status === null) {
       throw new Error('Header style targets are missing');
@@ -140,9 +142,9 @@ const expectSelectorPlacement = async (
     false,
   );
   if (mainRowFits === true) {
-    const topOverflow = await page.locator('.console-tabbar-top').evaluate(
-      (element) => element.scrollWidth > element.clientWidth,
-    );
+    const topOverflow = await page
+      .locator('.console-tabbar-top')
+      .evaluate((element) => element.scrollWidth > element.clientWidth);
     expect(topOverflow).toBe(false);
   }
   await expectTabsRemainReachable(page);
@@ -236,12 +238,10 @@ const runState = async (
     const measurement =
       state === 'plain' ? await readPlainPlacementMeasurement(page) : undefined;
     const expectedRow =
-      state === 'plain' && measurement?.selectorFits === true ? 'top' : 'bottom';
-    await expectSelectorPlacement(
-      page,
-      expectedRow,
-      measurement?.mainRowFits,
-    );
+      state === 'plain' && measurement?.selectorFits === true
+        ? 'top'
+        : 'bottom';
+    await expectSelectorPlacement(page, expectedRow, measurement?.mainRowFits);
     const current = await readLayout(page);
     expect(current.top.height).toBe(baseline.top.height);
     expect(current.bottom.height).toBe(baseline.bottom.height);
