@@ -67,9 +67,16 @@ export const resolvePreviousConsoleAccessToken = (input: {
     parsedExpiresAt - input.now.getTime() >
     MAX_PREVIOUS_CONSOLE_ACCESS_TOKEN_LIFETIME_MS
   ) {
-    return warningFor(
-      'previousConsoleAccessTokenExpiresAt must be no more than 7 days ahead of startup.',
-    );
+    return {
+      previous: {
+        token: previousToken,
+        expiresAt: new Date(
+          input.now.getTime() + MAX_PREVIOUS_CONSOLE_ACCESS_TOKEN_LIFETIME_MS,
+        ),
+      },
+      warning:
+        'previousConsoleAccessTokenExpiresAt is more than 7 days ahead of startup and was shortened to 7 days after startup.',
+    };
   }
 
   return {

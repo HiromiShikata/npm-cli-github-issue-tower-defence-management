@@ -244,6 +244,11 @@ import {
 } from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
+  isConsoleAccessTokenInReplacementGrace,
+  sha256Hex,
+  type ConsoleAccessTokenReplacementRecord,
+} from './consoleAccessTokenReplacementRecord';
+import {
   buildStaticAssetResponseBody,
   isCompressibleStaticAssetPath,
   isContentHashedAssetPath,
@@ -476,8 +481,13 @@ export const authorizeConsoleRequest = (input: {
   queryToken: string | null;
   headerToken: string | string[] | undefined;
   cookieToken: string | null;
+  consoleAccessTokenReplacementRecord?: ConsoleAccessTokenReplacementRecord;
+  revokedConsoleAccessTokenSha256?: readonly string[];
 }): ConsoleRequestAuthorization => {
-  const presentedTokens = getPresentedConsoleTokens(input);
+  const revoked = new Set(input.revokedConsoleAccessTokenSha256 ?? []);
+  const presentedTokens = getPresentedConsoleTokens(input).filter(
+    ({ token }) => !revoked.has(sha256Hex(token)),
+  );
   if (presentedTokens.length === 0) {
     return { outcome: 'rejected' };
   }
@@ -498,6 +508,18 @@ export const authorizeConsoleRequest = (input: {
             input.now.getTime() < previousAccessToken.expiresAt.getTime() &&
             isTokenValid(previousAccessToken.token, presentedToken.token),
         )
+      ) {
+        return { outcome: 'previous', via: presentedToken.via };
+      }
+      if (
+        isConsoleAccessTokenInReplacementGrace({
+          record: input.consoleAccessTokenReplacementRecord ?? {
+            currentTokenSha256: null,
+            replacedTokens: [],
+          },
+          presentedTokenSha256: sha256Hex(presentedToken.token),
+          now: input.now,
+        })
       ) {
         return { outcome: 'previous', via: presentedToken.via };
       }
@@ -714,6 +736,8 @@ export type WebServerOptions = {
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
+  consoleAccessTokenReplacementRecord?: ConsoleAccessTokenReplacementRecord;
+  revokedConsoleAccessTokenSha256?: readonly string[];
   uiDistDir: string;
   v2UiDistDir?: string;
   consoleDataOutputDir: string | null;
@@ -3089,6 +3113,9 @@ export const handleWebRequest = async (
       accessToken: options.accessToken,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
+      consoleAccessTokenReplacementRecord:
+        options.consoleAccessTokenReplacementRecord,
+      revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
       secure,
       now: new Date(),
       queryToken: requestUrl.searchParams.get('k'),
@@ -3141,6 +3168,9 @@ export const handleWebRequest = async (
       accessToken: options.accessToken,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
+      consoleAccessTokenReplacementRecord:
+        options.consoleAccessTokenReplacementRecord,
+      revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
       secure,
       now: new Date(),
       queryToken: requestUrl.searchParams.get('k'),
@@ -3186,6 +3216,9 @@ export const handleWebRequest = async (
       accessToken: options.accessToken,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
+      consoleAccessTokenReplacementRecord:
+        options.consoleAccessTokenReplacementRecord,
+      revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
       secure,
       now: new Date(),
       queryToken: requestUrl.searchParams.get('k'),
@@ -3233,6 +3266,10 @@ export const handleWebRequest = async (
         accessToken: options.accessToken,
         previousAccessToken: options.previousAccessToken ?? null,
         previousAccessTokens: options.previousAccessTokens,
+        consoleAccessTokenReplacementRecord:
+          options.consoleAccessTokenReplacementRecord,
+        revokedConsoleAccessTokenSha256:
+          options.revokedConsoleAccessTokenSha256,
         secure,
         now: new Date(),
         queryToken,

@@ -213,6 +213,12 @@ import {
   resolvePreviousConsoleAccessToken,
   resolvePreviousConsoleAccessTokens,
 } from '../console/previousConsoleAccessToken';
+import {
+  defaultConsoleAccessTokenReplacementRecordFilePath,
+  loadConsoleAccessTokenReplacementRecord,
+  saveConsoleAccessTokenReplacementRecord,
+  updateConsoleAccessTokenReplacementRecord,
+} from '../console/consoleAccessTokenReplacementRecord';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
 import { LiveSessionOauthTokenSelectHandler } from '../handlers/LiveSessionOauthTokenSelectHandler';
@@ -1580,11 +1586,34 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     process.exit(1);
   }
 
+  const startupTime = new Date();
+  const replacementRecordFilePath =
+    defaultConsoleAccessTokenReplacementRecordFilePath({
+      env: process.env,
+      homeDirectory: os.homedir(),
+    });
+  const reportReplacementRecordError = (message: string): void =>
+    console.error(`consoleAccessTokenReplacementRecord: ${message}`);
+  const replacementRecord = updateConsoleAccessTokenReplacementRecord({
+    record: loadConsoleAccessTokenReplacementRecord({
+      filePath: replacementRecordFilePath,
+      now: startupTime,
+      reportError: reportReplacementRecordError,
+    }),
+    currentToken: accessToken,
+    now: startupTime,
+  });
+  saveConsoleAccessTokenReplacementRecord({
+    filePath: replacementRecordFilePath,
+    record: replacementRecord,
+    reportError: reportReplacementRecordError,
+  });
+
   const previousResolution = resolvePreviousConsoleAccessToken({
     currentToken: accessToken,
     previousToken: config.previousConsoleAccessToken,
     previousExpiresAt: config.previousConsoleAccessTokenExpiresAt,
-    now: new Date(),
+    now: startupTime,
   });
   if (previousResolution.warning !== null) {
     console.warn(previousResolution.warning);
@@ -1594,7 +1623,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     previousToken: config.previousConsoleAccessToken,
     previousExpiresAt: config.previousConsoleAccessTokenExpiresAt,
     entries: config.previousConsoleAccessTokens,
-    now: new Date(),
+    now: startupTime,
   });
   for (const warning of previousListResolution.warnings) {
     if (warning === previousResolution.warning) continue;
@@ -2010,6 +2039,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     accessToken,
     previousAccessToken: previousResolution.previous,
     previousAccessTokens: previousListResolution.previous,
+    consoleAccessTokenReplacementRecord: replacementRecord,
+    revokedConsoleAccessTokenSha256: config.revokedConsoleAccessTokenSha256,
     uiDistDir,
     consoleDataOutputDir,
     ...(consoleWebPush === undefined ? {} : { consoleWebPush }),
