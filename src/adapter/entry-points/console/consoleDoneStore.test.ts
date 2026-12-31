@@ -109,6 +109,29 @@ describe('consoleDoneStore', () => {
   });
 
   describe('resetDoneProjectItemIds', () => {
+    it.each(['missing', 'corrupt'])(
+      'logs a %s done file read failure and writes an empty record',
+      (fileState) => {
+        const filePath = doneFilePathForTab(baseDir, 'acme', 'prs');
+        if (fileState === 'corrupt') {
+          fs.mkdirSync(path.dirname(filePath), { recursive: true });
+          fs.writeFileSync(filePath, '{ not json');
+        }
+        const errorLog = jest.spyOn(console, 'error').mockImplementation();
+
+        resetDoneProjectItemIds(baseDir, 'acme', 'prs');
+
+        expect(JSON.parse(fs.readFileSync(filePath, 'utf-8'))).toEqual({
+          projectItemIds: [],
+        });
+        expect(errorLog).toHaveBeenCalled();
+        expect(errorLog.mock.calls[0]?.[0]).toBe(
+          `Failed to read console done record: ${filePath}`,
+        );
+        errorLog.mockRestore();
+      },
+    );
+
     it('clears an accumulated done file to an empty record', () => {
       recordDoneProjectItemId(baseDir, 'acme', 'prs', 'PVTI_1');
       recordDoneProjectItemId(baseDir, 'acme', 'prs', 'PVTI_2');

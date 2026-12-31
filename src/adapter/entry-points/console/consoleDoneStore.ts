@@ -49,7 +49,8 @@ const hasEmptyDoneRecord = (filePath: string): boolean => {
       parseDoneRecord(fs.readFileSync(filePath, 'utf-8')).projectItemIds
         .length === 0
     );
-  } catch {
+  } catch (error) {
+    console.error(`Failed to read console done record: ${filePath}`, error);
     return false;
   }
 };
