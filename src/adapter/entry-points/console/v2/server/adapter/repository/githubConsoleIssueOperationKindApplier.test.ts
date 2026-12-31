@@ -635,6 +635,45 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     expect(repository.createNewIssue).not.toHaveBeenCalled();
   });
 
+  it('creates the task issue once when the same create operation is sent twice', async () => {
+    const repository = createIssueRepositoryFake();
+    const createdIssueUrl = 'https://github.com/example/repository/issues/14';
+    const createdIssues: Array<{
+      url: string;
+      title: string;
+      number: string;
+      body: string;
+    }> = [];
+    repository.listIssuesCreatedSince.mockImplementation(
+      async () => createdIssues,
+    );
+    repository.createNewIssue.mockImplementation(
+      async (_owner, _repo, title, body) => {
+        createdIssues.push({ url: createdIssueUrl, title, number: '14', body });
+        return 14;
+      },
+    );
+    const context = createContext(repository);
+    context.isRepositoryConfigured.mockReturnValue(true);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
+    const applier = createGitHubConsoleIssueOperationKindApplier(context);
+
+    const first = await applier.apply('example', operation);
+    const second = await applier.apply('example', operation);
+
+    expect(first).toEqual({ kind: 'applied', createdIssueUrl });
+    expect(second).toEqual(first);
+    expect(repository.createNewIssue).toHaveBeenCalledTimes(1);
+  });
+
   it('rejects task creation when issue writes are disabled', async () => {
     const repository = createIssueRepositoryFake();
     const context = createContext(repository);
