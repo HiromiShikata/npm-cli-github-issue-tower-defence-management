@@ -5,6 +5,7 @@ import workerThreads from 'node:worker_threads';
 import { ProjectIssuesCacheRepository } from './ProjectIssuesCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
+import * as projectIssuesCacheFoldWorker from './projectIssuesCacheFoldWorker';
 
 type FoldOutcome =
   { status: 'folded'; appliedFileNames: string[] } | { status: 'lock-busy' };
@@ -57,6 +58,9 @@ describe('project cache fold worker integration', () => {
       issues: [{ itemId: 'item', status: 'Todo' }],
     });
     const mainThreadWrites = jest.spyOn(storage, 'setSingle');
+    const inProcessFold = jest
+      .spyOn(projectIssuesCacheFoldWorker, 'shouldRunFoldInProcess')
+      .mockReturnValue(false);
     const RealWorker = workerThreads.Worker;
     const spawnedWorkers = jest
       .spyOn(workerThreads, 'Worker')
@@ -106,6 +110,7 @@ describe('project cache fold worker integration', () => {
     } finally {
       spawnedWorkers.mockRestore();
       mainThreadWrites.mockRestore();
+      inProcessFold.mockRestore();
     }
   });
 
@@ -226,6 +231,25 @@ describe('project cache fold worker integration', () => {
 });
 
 describe('project cache fold worker path', () => {
+  it('runs source modules in process and built modules in a worker', () => {
+    const cases = [
+      {
+        moduleFileName: '/x/src/projectIssuesCache.ts',
+        expected: true,
+      },
+      {
+        moduleFileName: '/x/dist/projectIssuesCache.js',
+        expected: false,
+      },
+    ];
+
+    for (const { moduleFileName, expected } of cases) {
+      expect(
+        projectIssuesCacheFoldWorker.shouldRunFoldInProcess(moduleFileName),
+      ).toBe(expected);
+    }
+  });
+
   it.each([
     {
       moduleFileName: '/x/dist/projectIssuesCache.js',

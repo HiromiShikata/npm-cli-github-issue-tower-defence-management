@@ -3,6 +3,8 @@ import { Worker } from 'node:worker_threads';
 import {
   FoldOutcome,
   resolveFoldWorkerPath,
+  runProjectCacheFold,
+  shouldRunFoldInProcess,
 } from './projectIssuesCacheFoldWorker';
 import { Issue } from '../../domain/entities/Issue';
 import { FieldOption, Project } from '../../domain/entities/Project';
@@ -630,6 +632,8 @@ export class ProjectIssuesCacheRepository {
       return Promise.reject(
         new Error('A fold runner is required for in-memory cache storage'),
       );
+    if (shouldRunFoldInProcess(__filename))
+      return runProjectCacheFold({ cachePath: storage.cachePath, key });
     return new Promise((resolve, reject) => {
       const worker = new Worker(resolveFoldWorkerPath(__filename), {
         workerData: {

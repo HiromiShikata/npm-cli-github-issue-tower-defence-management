@@ -14,6 +14,9 @@ export type FoldOutcome =
 
 type FoldOptions = { cachePath: string; key: string };
 
+export const shouldRunFoldInProcess = (moduleFileName: string): boolean =>
+  path.extname(moduleFileName) === '.ts';
+
 export const resolveFoldWorkerPath = (moduleFileName: string): string =>
   path.join(
     path.dirname(moduleFileName),
