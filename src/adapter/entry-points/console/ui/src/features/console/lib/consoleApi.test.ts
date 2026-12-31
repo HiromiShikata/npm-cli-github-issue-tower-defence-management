@@ -1106,6 +1106,66 @@ describe('fetchProjectReadmeConfig', () => {
 });
 
 describe('postProjectMaxPreparingUpdate', () => {
+  it('includes the project setting seen at press time', async () => {
+    const fetchMock = mockFetchOnce({});
+    const request = {
+      pjcode: 'press-proj',
+      maximumPreparingIssuesCount: 7,
+      seenMaximumPreparingIssuesCount: 5,
+    };
+
+    await postProjectMaxPreparingUpdate(request);
+
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ body: JSON.stringify(request) }),
+    );
+  });
+
+  it('adds the value the settings screen read for that project', async () => {
+    mockFetchOnce({ maximumPreparingIssuesCount: 4 });
+    await fetchProjectReadmeConfig('read-proj');
+    const fetchMock = mockFetchOnce({});
+
+    await postProjectMaxPreparingUpdate({
+      pjcode: 'read-proj',
+      maximumPreparingIssuesCount: 9,
+    });
+
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({
+        body: JSON.stringify({
+          pjcode: 'read-proj',
+          maximumPreparingIssuesCount: 9,
+          seenMaximumPreparingIssuesCount: 4,
+        }),
+      }),
+    );
+  });
+
+  it('treats a saved value as the one seen for the next save', async () => {
+    mockFetchOnce({});
+    await postProjectMaxPreparingUpdate({
+      pjcode: 'saved-proj',
+      maximumPreparingIssuesCount: 6,
+    });
+    const fetchMock = mockFetchOnce({});
+
+    await postProjectMaxPreparingUpdate({
+      pjcode: 'saved-proj',
+      maximumPreparingIssuesCount: 8,
+    });
+
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({
+        body: JSON.stringify({
+          pjcode: 'saved-proj',
+          maximumPreparingIssuesCount: 8,
+          seenMaximumPreparingIssuesCount: 6,
+        }),
+      }),
+    );
+  });
+
   it('POSTs to the project settings endpoint with the count', async () => {
     const fetchMock = mockFetchOnce({});
     await postProjectMaxPreparingUpdate({
@@ -1643,6 +1703,21 @@ describe('fetchProjectList actionableCounts', () => {
 });
 
 describe('postConsoleIssueRename', () => {
+  it('includes the title seen at press time', async () => {
+    const fetchMock = mockFetchOnce({ ok: true });
+    const request = {
+      issueUrl: 'https://github.com/example/repository/issues/42',
+      newTitle: 'New task title',
+      seenTitle: 'Title at press time',
+    };
+
+    await postConsoleIssueRename(request);
+
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ body: JSON.stringify(request) }),
+    );
+  });
+
   it('posts issueUrl and newTitle to the renameissue endpoint', async () => {
     const fetchMock = mockFetchOnce({ ok: true });
     await postConsoleIssueRename({
@@ -1673,6 +1748,21 @@ describe('postConsoleIssueRename', () => {
 });
 
 describe('postConsoleIssueBodyUpdate', () => {
+  it('includes the body seen at press time', async () => {
+    const fetchMock = mockFetchOnce({ ok: true });
+    const request = {
+      issueUrl: 'https://github.com/example/repository/issues/42',
+      body: '- [x] rewritten body',
+      seenBody: 'Body at press time',
+    };
+
+    await postConsoleIssueBodyUpdate(request);
+
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ body: JSON.stringify(request) }),
+    );
+  });
+
   it('posts issueUrl and body to the issuebody endpoint', async () => {
     const fetchMock = mockFetchOnce({ ok: true });
     await postConsoleIssueBodyUpdate({
@@ -1700,6 +1790,22 @@ describe('postConsoleIssueBodyUpdate', () => {
 });
 
 describe('postConsoleIssueCommentBodyUpdate', () => {
+  it('includes the comment body seen at press time', async () => {
+    const fetchMock = mockFetchOnce({ ok: true });
+    const request = {
+      issueUrl: 'https://github.com/example/repository/issues/42',
+      commentId: 4242,
+      body: '- [x] rewritten comment body',
+      seenCommentBody: 'Comment body at press time',
+    };
+
+    await postConsoleIssueCommentBodyUpdate(request);
+
+    expect(fetchMock.mock.calls[0]?.[1]).toEqual(
+      expect.objectContaining({ body: JSON.stringify(request) }),
+    );
+  });
+
   it('posts issueUrl, commentId and body to the issuecommentbody endpoint', async () => {
     const fetchMock = mockFetchOnce({ ok: true });
     await postConsoleIssueCommentBodyUpdate({

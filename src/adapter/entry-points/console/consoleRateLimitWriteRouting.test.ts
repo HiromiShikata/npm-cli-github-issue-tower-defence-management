@@ -273,6 +273,45 @@ describe('createLiveIssueReplayGuard', () => {
     }
   });
 
+  it.each([
+    ['updateIssueTitle', 'title', 'T2', false],
+    ['updateIssueTitle', 'title', null, true],
+    ['updateIssueBody', 'body', 'B2', false],
+    ['updateIssueBody', 'body', null, true],
+  ] as const)(
+    'compares a null owner-seen %s value with the live value %s before replay',
+    async (method, field, live, expected) => {
+      const createCommentByUrl = jest
+        .fn<Promise<unknown>, unknown[]>()
+        .mockResolvedValue(undefined);
+      const readLiveIssue = jest
+        .fn()
+        .mockResolvedValue(liveIssue({ [field]: live }));
+      const guard = createLiveIssueReplayGuardTyped({
+        readLiveIssue,
+        resolveTarget: () => ({ createCommentByUrl }),
+        log: () => undefined,
+      });
+
+      await expect(
+        guard(
+          queuedWrite({
+            method,
+            ownerSeen: { [field]: null },
+            args: [{}, 'intended-value'],
+          }),
+        ),
+      ).resolves.toBe(expected);
+      expect(readLiveIssue).toHaveBeenCalledTimes(1);
+      if (expected === false) {
+        expect(createCommentByUrl).toHaveBeenCalledTimes(1);
+        expect(String(createCommentByUrl.mock.calls[0]?.[1])).toContain(method);
+      } else {
+        expect(createCommentByUrl).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('compares labels as an order-insensitive, case-sensitive set', async () => {
     const readLiveIssue = jest
       .fn()

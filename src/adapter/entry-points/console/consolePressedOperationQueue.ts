@@ -27,11 +27,16 @@ import {
   createFilePressedOperationOutcomeStore,
   PRESSED_OPERATION_OUTCOME_RETENTION_MS,
 } from './pressedOperationOutcomeStore';
+import {
+  ConsoleReplayRecordCommentError,
+  type ConsolePressedOperationComparison,
+} from './consolePressedOperationComparison';
 
 export type ConsoleOperationResponse = {
   statusCode: number;
   body: unknown;
   backgroundTask?: Promise<void>;
+  replayBody?: Record<string, unknown>;
 };
 
 type ConsolePressedOperation = {
@@ -42,6 +47,7 @@ type ConsolePressedOperation = {
   attemptedWrites: ConsoleAttemptedWrite[];
   failed?: boolean;
   predecessorState?: 'completed' | 'failed';
+  seen?: Record<string, unknown>;
 };
 
 type ConsoleOperationDispatch = (
@@ -160,6 +166,7 @@ const operationOf = (item: RateLimitQueuedWrite): ConsolePressedOperation => {
       operation.predecessorState === 'failed'
         ? operation.predecessorState
         : undefined,
+    ...(isRecord(operation.seen) ? { seen: operation.seen } : {}),
   };
 };
 
@@ -172,6 +179,7 @@ export const createConsolePressedOperationQueue = (params: {
   readStoredActionRecord?: (
     actionId: string,
   ) => { body: Record<string, unknown>; recordedAtMs: number } | null;
+  comparison?: ConsolePressedOperationComparison;
 }) => {
   const inFlight = new Set<string>();
   const outcomes = new Map<string, RateLimitQueuedWrite>();
@@ -450,6 +458,30 @@ export const createConsolePressedOperationQueue = (params: {
         );
         params.queue.update(entry);
       };
+      const enqueueFailure = async (
+        error: unknown,
+        rewriteAlreadySent: boolean,
+      ): Promise<void> => {
+        if (!isGitHubRateLimitError(error)) {
+          finishFailure(error);
+          return;
+        }
+        const comparison = params.comparison;
+        const seen =
+          comparison === undefined ||
+          (rewriteAlreadySent &&
+            operation.body.__deleteStoryFollowUp === undefined)
+            ? undefined
+            : await runWithoutRateLimitWait(() =>
+                comparison.captureSeen(operation.requestPath, operation.body),
+              );
+        if (seen !== undefined) {
+          operation.seen = seen;
+          entry.args[0] = operation;
+          params.queue.update(entry);
+        }
+        finishFailure(error);
+      };
       let resolveActive: () => void = () => undefined;
       const activeTask = new Promise<void>((resolve) => {
         resolveActive = resolve;
@@ -490,6 +522,11 @@ export const createConsolePressedOperationQueue = (params: {
           finishActive();
           return response;
         }
+        if (response.replayBody !== undefined) {
+          operation.body = { ...operation.body, ...response.replayBody };
+          entry.args[0] = operation;
+          params.queue.update(entry);
+        }
         const backgroundTask = response.backgroundTask
           .then(() => {
             recordOutcome(
@@ -501,7 +538,7 @@ export const createConsolePressedOperationQueue = (params: {
             );
             params.queue.remove(entry.id);
           })
-          .catch(finishFailure)
+          .catch((error: unknown) => enqueueFailure(error, true))
           .finally(() => {
             inFlight.delete(entry.id);
             finishActive();
@@ -509,7 +546,7 @@ export const createConsolePressedOperationQueue = (params: {
         return { ...response, backgroundTask };
       } catch (error) {
         try {
-          finishFailure(error);
+          await enqueueFailure(error, false);
         } finally {
           inFlight.delete(entry.id);
           finishActive();
@@ -551,11 +588,38 @@ export const createConsolePressedOperationQueue = (params: {
         ...params,
         queue,
         retainFailed: true,
+        continueAfterFailedCheck: (error) =>
+          error instanceof ConsoleReplayRecordCommentError ||
+          (error instanceof Error &&
+            error.message === 'record could not be posted'),
+        shouldSend: async (entry) => {
+          const comparison = params.comparison;
+          const operation = operationOf(entry);
+          return comparison === undefined || operation.seen === undefined
+            ? true
+            : runWithoutRateLimitWait(() => comparison.shouldSend(operation));
+        },
         resolveTarget: (_requestPath, entry) => ({
           dispatch: async () => {
             const operation = operationOf(entry);
             let response: ConsoleOperationResponse;
             try {
+              if (operation.body.__deleteStoryFollowUp !== undefined) {
+                operation.body = {
+                  ...operation.body,
+                  __completedWrites: [
+                    ...(Array.isArray(operation.body.__completedWrites)
+                      ? operation.body.__completedWrites.filter(
+                          (write): write is Record<string, unknown> =>
+                            typeof write === 'object' &&
+                            write !== null &&
+                            !Array.isArray(write),
+                        )
+                      : []),
+                    ...operation.completedWrites,
+                  ],
+                };
+              }
               response = await dispatchWithJournal(
                 operation,
                 params.dispatch,
@@ -584,6 +648,24 @@ export const createConsolePressedOperationQueue = (params: {
               throw new Error(
                 `Pressed operation replay failed (HTTP ${response.statusCode})`,
               );
+            }
+            if (params.comparison?.rebaseSeen !== undefined) {
+              const entries = queue.list();
+              const sentIndex = entries.findIndex(
+                (candidate) => candidate.id === entry.id,
+              );
+              for (const later of entries.slice(sentIndex + 1)) {
+                const laterOperation = operationOf(later);
+                const rebased = await params.comparison.rebaseSeen(
+                  operation,
+                  laterOperation,
+                );
+                if (rebased === undefined) continue;
+                laterOperation.body = rebased.body;
+                laterOperation.seen = rebased.seen;
+                later.args[0] = laterOperation;
+                queue.update(later);
+              }
             }
             recordOutcome(entry, 'completed');
           },
@@ -676,6 +758,7 @@ export const createPressedOperationRuntime = (
   readStoredActionRecord?: (
     actionId: string,
   ) => { body: Record<string, unknown>; recordedAtMs: number } | null,
+  comparison?: ConsolePressedOperationComparison,
 ) => {
   const pressed = createFileRateLimitWriteQueue(
     join(directory, 'pressed-operation-queue.json'),
@@ -688,6 +771,8 @@ export const createPressedOperationRuntime = (
     queue: pressed,
     now: () => new Date(Date.now()),
     log: console.log,
+    readStoredActionRecord,
+    comparison,
   };
   const pressedQueue = createConsolePressedOperationQueue({
     ...queueOptions,
