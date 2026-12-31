@@ -1528,7 +1528,7 @@ describe('ServeInboundMessagesUseCase calendar attachment failures', () => {
         messages: [
           expect.objectContaining({
             messageId: 'decline-1',
-            conversationId: 'calendar-decline:event-id-1@google.com',
+            conversationId: 'calendar-decline:event-id-1',
             origin: 'calendarDecline',
           }),
         ],
@@ -1760,11 +1760,28 @@ describe('ServeInboundMessagesUseCase calendar attachment failures', () => {
           messageIds: ['mail-1'],
           otherMessageIds: [],
         }),
-        getMessage: jest
-          .fn()
-          .mockResolvedValue(
-            calendarAttachmentMessage('mail-1', 'Routine update'),
-          ),
+        getMessage: jest.fn().mockResolvedValue(
+          gmailResource({
+            id: 'mail-1',
+            payload: {
+              headers: [
+                { name: 'From', value: 'guest@example.com' },
+                { name: 'Subject', value: 'Routine update' },
+                {
+                  name: 'Authentication-Results',
+                  value: 'mx.example.com; dkim=pass header.i=@google.com',
+                },
+              ],
+              mimeType: 'multipart/mixed',
+              parts: [
+                {
+                  mimeType: 'text/calendar',
+                  body: { attachmentId: 'attachment-mail-1' },
+                },
+              ],
+            },
+          }),
+        ),
         getAttachment: jest
           .fn()
           .mockRejectedValue(new Error('attachment unavailable')),

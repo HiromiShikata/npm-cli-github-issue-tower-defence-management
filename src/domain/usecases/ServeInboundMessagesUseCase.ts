@@ -156,11 +156,6 @@ export class ServeInboundMessagesUseCase {
     raw: GmailMessageResource,
     messageId: string,
   ): Promise<InboundMessage | null> {
-    const subject = raw.payload?.headers?.find(
-      (header) => header.name.toLowerCase() === 'subject',
-    )?.value;
-    if (subject === undefined || !/^Declined:/i.test(subject))
-      return gmailMessageToInboundMessageWithThreadHeaders(raw);
     let decline: InboundMessage | null;
     try {
       decline = await resolveGmailCalendarDecline({
@@ -190,14 +185,23 @@ export class ServeInboundMessagesUseCase {
         `Gmail calendar decline attachment fetch failed for ${messageId}: ${redactInboundReason(reason)}`,
       );
       if (!this.d.dryRun)
-        this.namedState.update((current) => ({
-          gmailPendingRetries: [
-            ...(current.gmailPendingRetries ?? []).filter(
-              (retry) => retry.messageId !== messageId,
-            ),
-            { messageId, firstFailedAtIso: this.d.clock.nowIso() },
-          ],
-        }));
+        this.namedState.update((current) => {
+          const earlierRetry = (current.gmailPendingRetries ?? []).find(
+            (retry) => retry.messageId === messageId,
+          );
+          return {
+            gmailPendingRetries: [
+              ...(current.gmailPendingRetries ?? []).filter(
+                (retry) => retry.messageId !== messageId,
+              ),
+              {
+                messageId,
+                firstFailedAtIso:
+                  earlierRetry?.firstFailedAtIso ?? this.d.clock.nowIso(),
+              },
+            ],
+          };
+        });
       return null;
     }
     return decline ?? gmailMessageToInboundMessageWithThreadHeaders(raw);
