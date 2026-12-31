@@ -517,10 +517,7 @@ const withMatchedKey = (tasks: CandidateTask[], key: string): CandidateTask[] =>
 
 export class ProcessInboundMessagesUseCase {
   private readonly retryMarkerKeys = new Set<string>();
-  private readonly pendingRetryMarkerKeysByMessageKey = new Map<
-    string,
-    Set<string>
-  >();
+  private readonly pendingRetryMarkerWrites = new Set<Promise<void>>();
 
   private readonly gateWrittenByPersonByKey = new Map<string, boolean>();
 
@@ -553,12 +550,12 @@ export class ProcessInboundMessagesUseCase {
       issueUrl,
       inboundTaskCommentBodyOf(message),
     );
-    const messageKey = inboundMessageKeyOf(message);
-    const markerKeys =
-      this.pendingRetryMarkerKeysByMessageKey.get(messageKey) ??
-      new Set<string>();
-    markerKeys.add(markerKey);
-    this.pendingRetryMarkerKeysByMessageKey.set(messageKey, markerKeys);
+    const markerWrite = this.markRetryMarkers([markerKey]);
+    this.pendingRetryMarkerWrites.add(markerWrite);
+    void markerWrite.then(
+      () => this.pendingRetryMarkerWrites.delete(markerWrite),
+      () => undefined,
+    );
     const statusWake = this.dependencies.inboundStatusWake;
     if (statusWake === undefined) return;
     const gateAnswer = this.gateAnswerByMessage.get(message);
@@ -950,8 +947,7 @@ export class ProcessInboundMessagesUseCase {
                   category: 'record',
                 });
 
-                await this.beforeProcessedMark(
-                  input,
+                await input.onBeforeProcessedMark?.(
                   messageKey,
                   outcomesOfMessage(outcomes, messageKey),
                 );
@@ -984,8 +980,7 @@ export class ProcessInboundMessagesUseCase {
                   continue;
                 }
                 outcomes.push({ messageKey, outcome: 'ignored' });
-                await this.beforeProcessedMark(
-                  input,
+                await input.onBeforeProcessedMark?.(
                   messageKey,
                   outcomesOfMessage(outcomes, messageKey),
                 );
@@ -1044,8 +1039,7 @@ export class ProcessInboundMessagesUseCase {
                   retrySentRecordResult.succeededIssueUrls,
                 ),
               );
-            await this.beforeProcessedMark(
-              input,
+            await input.onBeforeProcessedMark?.(
               messageKey,
               outcomesOfMessage(outcomes, messageKey),
             );
@@ -1154,8 +1148,7 @@ export class ProcessInboundMessagesUseCase {
               outcome: 'skipped',
               reason: skipReason,
             });
-          await this.beforeProcessedMark(
-            input,
+          await input.onBeforeProcessedMark?.(
             messageKey,
             outcomesOfMessage(outcomes, messageKey),
           );
@@ -1168,8 +1161,7 @@ export class ProcessInboundMessagesUseCase {
             messageKey,
             outcome: 'calendarNotificationExcluded',
           });
-          await this.beforeProcessedMark(
-            input,
+          await input.onBeforeProcessedMark?.(
             messageKey,
             outcomesOfMessage(outcomes, messageKey),
           );
@@ -1263,8 +1255,7 @@ export class ProcessInboundMessagesUseCase {
                 message.conversationId,
                 body.issueUrl,
               );
-            await this.beforeProcessedMark(
-              input,
+            await input.onBeforeProcessedMark?.(
               messageKey,
               outcomesOfMessage(outcomes, messageKey),
             );
@@ -1429,8 +1420,7 @@ export class ProcessInboundMessagesUseCase {
           });
         }
         if (trustedCounterpartyOwnerUrlToMark !== undefined) {
-          await this.beforeProcessedMark(
-            input,
+          await input.onBeforeProcessedMark?.(
             messageKey,
             outcomesOfMessage(outcomes, messageKey),
           );
@@ -3176,8 +3166,7 @@ export class ProcessInboundMessagesUseCase {
             issueUrl: threadTaskUrl,
             category: 'record',
           });
-        await this.beforeProcessedMark(
-          input,
+        await input.onBeforeProcessedMark?.(
           messageKey,
           outcomesOfMessage(outcomes, messageKey),
         );
@@ -3199,8 +3188,7 @@ export class ProcessInboundMessagesUseCase {
           issueUrl: threadTaskUrl,
           createdTask: false,
         });
-        await this.beforeProcessedMark(
-          input,
+        await input.onBeforeProcessedMark?.(
           messageKey,
           outcomesOfMessage(outcomes, messageKey),
         );
@@ -3559,8 +3547,7 @@ export class ProcessInboundMessagesUseCase {
         });
       }
       if (completedMessageKey !== null) {
-        await this.beforeProcessedMark(
-          input,
+        await input.onBeforeProcessedMark?.(
           completedMessageKey,
           outcomesOfMessage(outcomes, completedMessageKey),
         );
@@ -3780,20 +3767,13 @@ export class ProcessInboundMessagesUseCase {
     return this.dependencies.processedStateRepository.isProcessed(key);
   }
 
-  private async beforeProcessedMark(
-    input: Pick<ProcessInboundMessagesInput, 'onBeforeProcessedMark'>,
-    messageKey: string,
-    outcomes: readonly InboundMessageOutcome[],
-  ): Promise<void> {
-    await input.onBeforeProcessedMark?.(messageKey, outcomes);
-    const markerKeys = this.pendingRetryMarkerKeysByMessageKey.get(messageKey);
-    if (markerKeys === undefined) return;
-    await this.markRetryMarkers([...markerKeys]);
-    this.pendingRetryMarkerKeysByMessageKey.delete(messageKey);
-  }
-
   private async awaitPendingRetryMarkerWrites(): Promise<void> {
-    return;
+    const writes = [...this.pendingRetryMarkerWrites];
+    try {
+      await Promise.all(writes);
+    } finally {
+      for (const write of writes) this.pendingRetryMarkerWrites.delete(write);
+    }
   }
 
   private async markRetryMarkers(keys: string[]): Promise<void> {

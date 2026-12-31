@@ -587,18 +587,6 @@ describe('runIngestSlackInboundMessages persistence', () => {
     expect(stateFileExists).toBe(true);
     expect(await readJson(paths.stateFilePath)).toEqual({
       processedMessageKeys: [
-        `inbound-body-commented:${inboundMessageKeyOf({
-          messageId: 'C1EXAMPLE/1797175800.000000',
-          channel: 'slack',
-          conversationId: 'C1EXAMPLE/1797175800.000000',
-          senderAddress: 'slack:U1EXAMPLE',
-          sentAtIso: '2026-12-13T15:30:00.000Z',
-          subject: 'Please review this existing matter',
-          body: 'Please review this existing matter',
-          labelIds: [],
-          isSentByMailbox: false,
-          senderDisplayName: null,
-        })}:${issueUrl}`,
         inboundMessageKeyOf({
           messageId: 'C1EXAMPLE/1797175800.000000',
           channel: 'slack',
