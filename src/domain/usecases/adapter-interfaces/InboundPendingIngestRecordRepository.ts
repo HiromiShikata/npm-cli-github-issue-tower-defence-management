@@ -5,6 +5,7 @@ export type PendingIngestRecord = {
   outcomes: InboundMessageOutcome[];
   messages: InboundMessage[];
   nowIso: string;
+  markedMessageKey?: string;
 };
 
 export interface InboundPendingIngestRecordRepository {

@@ -89,6 +89,7 @@ const makeTest = (processResult: {
   const state = new FakeState();
   const logs: string[] = [];
   const processMessages = {
+    isProcessed: jest.fn().mockResolvedValue(false),
     execute: jest.fn().mockResolvedValue({
       outcomes: [
         {
