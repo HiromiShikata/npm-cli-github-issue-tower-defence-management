@@ -1,9 +1,14 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
-import { findConsoleV1V2Violations } from './checkV1V2Isolation';
+import {
+  consoleV1V2TdpmCoreModules,
+  findConsoleV1V2SharedImports,
+  findConsoleV1V2Violations,
+} from './checkV1V2Isolation';
 
 type Violation = ReturnType<typeof findConsoleV1V2Violations>[number];
 type IsolationCase = {
@@ -152,6 +157,21 @@ describe('findConsoleV1V2Violations', () => {
     }
   });
 
+  it('reports a V2 test file that imports a V1 module', () => {
+    const { consoleDir, fixtureRoot } = createFixture({
+      'console/v2/entry.test.ts': `import '../ui/target';\n`,
+      'console/ui/target.ts': 'export const target = true\n',
+    });
+
+    expect(findConsoleV1V2Violations({ consoleDir })).toEqual([
+      {
+        kind: 'v2-imports-v1',
+        from: join(fixtureRoot, 'console/v2/entry.test.ts'),
+        to: join(fixtureRoot, 'console/ui/target.ts'),
+      },
+    ]);
+  });
+
   it('returns absolute paths with the declared violation kinds', () => {
     const { consoleDir, fixtureRoot } = createFixture({
       'console/v2/entry.ts': `import '../ui/target';\n`,
@@ -256,5 +276,131 @@ describe('findConsoleV1V2Violations', () => {
     );
 
     expect(cleanRun).toBe('no console V1/V2 import\n');
+  });
+});
+
+describe('findConsoleV1V2SharedImports', () => {
+  const shared = 'src/adapter/repository/sharedQueue.ts';
+  const createSharedFixture = (files: Record<string, string>) => {
+    const repositoryRoot = mkdtempSync(join(tmpdir(), 'console-v1-v2-shared-'));
+    temporaryDirectories.push(repositoryRoot);
+    for (const [relativePath, contents] of Object.entries({
+      [shared]: 'export const runQueued = () => 1;\n',
+      'src/domain/entity.ts': 'export const entity = 1;\n',
+      ...files,
+    })) {
+      const filePath = join(repositoryRoot, relativePath);
+      mkdirSync(join(filePath, '..'), { recursive: true });
+      writeFileSync(filePath, contents);
+    }
+    return {
+      consoleDir: join(repositoryRoot, 'src/adapter/entry-points/console'),
+      sharedFile: join(repositoryRoot, shared),
+      repositoryRoot,
+    };
+  };
+
+  const sharedImportCases: {
+    name: string;
+    files: Record<string, string>;
+    expectedFromV2: string[];
+  }[] = [
+    {
+      name: 'a V2 file and a V1 file import the same runtime module',
+      files: {
+        'src/adapter/entry-points/console/v1.ts':
+          "import { runQueued } from '../../repository/sharedQueue';\nexport const v1 = runQueued;\n",
+        'src/adapter/entry-points/console/v2/server/v2.ts':
+          "import { runQueued } from '../../../../repository/sharedQueue';\nexport const v2 = runQueued;\n",
+      },
+      expectedFromV2: ['src/adapter/entry-points/console/v2/server/v2.ts'],
+    },
+    {
+      name: 'the V1 side imports the module only as a type',
+      files: {
+        'src/adapter/entry-points/console/v1.ts':
+          "import type { runQueued } from '../../repository/sharedQueue';\nexport const v1 = 1;\n",
+        'src/adapter/entry-points/console/v2/server/v2.ts':
+          "import { runQueued } from '../../../../repository/sharedQueue';\nexport const v2 = runQueued;\n",
+      },
+      expectedFromV2: [],
+    },
+    {
+      name: 'the dispatcher consoleHttpHost.ts passes a module V1 also imports into V2',
+      files: {
+        'src/adapter/entry-points/console/consoleHttpHost.ts':
+          "import { runQueued } from '../../repository/sharedQueue';\nexport const host = runQueued;\n",
+        'src/adapter/entry-points/console/v1.ts':
+          "import { runQueued } from '../../repository/sharedQueue';\nexport const v1 = runQueued;\n",
+      },
+      expectedFromV2: ['src/adapter/entry-points/console/consoleHttpHost.ts'],
+    },
+    {
+      name: 'the dispatcher imports a module that only it uses',
+      files: {
+        'src/adapter/entry-points/console/consoleHttpHost.ts':
+          "import { runQueued } from '../../repository/sharedQueue';\nexport const host = runQueued;\n",
+        'src/adapter/entry-points/console/v2/server/v2.ts':
+          "import { runQueued } from '../../../../repository/sharedQueue';\nexport const v2 = runQueued;\n",
+      },
+      expectedFromV2: [],
+    },
+    {
+      name: 'a V2 file and a V1 file import a TDPM domain module',
+      files: {
+        'src/adapter/entry-points/console/v1.ts':
+          "import { entity } from '../../../domain/entity';\nexport const v1 = entity;\n",
+        'src/adapter/entry-points/console/v2/server/v2.ts':
+          "import { entity } from '../../../../../domain/entity';\nexport const v2 = entity;\n",
+      },
+      expectedFromV2: [],
+    },
+  ];
+
+  it.each(sharedImportCases)('$name', ({ files, expectedFromV2 }) => {
+    const fixture = createSharedFixture(files);
+
+    const found = findConsoleV1V2SharedImports({
+      consoleDir: fixture.consoleDir,
+    });
+
+    expect(found.map((entry) => entry.from)).toEqual(
+      expectedFromV2.map((file) => join(fixture.repositoryRoot, file)),
+    );
+  });
+
+  it('reports nothing for an excepted stateless helper', () => {
+    const fixture = createSharedFixture({
+      'src/adapter/entry-points/console/v1.ts':
+        "import { runQueued } from '../../repository/sharedQueue';\nexport const v1 = runQueued;\n",
+      'src/adapter/entry-points/console/v2/server/v2.ts':
+        "import { runQueued } from '../../../../repository/sharedQueue';\nexport const v2 = runQueued;\n",
+    });
+
+    expect(
+      findConsoleV1V2SharedImports({
+        consoleDir: fixture.consoleDir,
+        sharedImportExceptions: [fixture.sharedFile],
+      }),
+    ).toEqual([]);
+  });
+
+  it('finds no V2 module shared with V1 in the real console directory', () => {
+    const consoleDir = resolve(
+      dirname(fileURLToPath(import.meta.url)),
+      '..',
+      '..',
+      '..',
+    );
+    const repositoryRoot = resolve(consoleDir, '..', '..', '..', '..');
+
+    expect(
+      findConsoleV1V2SharedImports({
+        consoleDir,
+        sharedImportExceptions: consoleV1V2TdpmCoreModules.map((file) =>
+          join(repositoryRoot, file),
+        ),
+      }),
+    ).toEqual([]);
   });
 });

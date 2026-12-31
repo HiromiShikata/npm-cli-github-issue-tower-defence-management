@@ -243,6 +243,7 @@ const createContext = (repository: IssueRepository) => ({
   operationLedgerRepository: createOptionalOperationLedgerRepository(),
   isRepositoryConfigured: jest.fn().mockReturnValue(true),
   writeLogLine: jest.fn(),
+  runStoryWriteExclusively: <T>(task: () => Promise<T>) => task(),
   logError: jest.fn<void, [unknown]>(),
   now: jest.fn().mockReturnValue(now),
 });

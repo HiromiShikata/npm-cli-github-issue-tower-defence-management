@@ -69,6 +69,7 @@ describe('webServer conditional GET of console data', () => {
     writeListJson(dataDir, { items: [{ id: 1, title: 'first' }] });
     server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
       consoleDataOutputDir: dataDir,
       inTmuxDataDir: null,
@@ -285,6 +286,7 @@ describe('webServer conditional GET of read-only detail endpoints', () => {
     });
     server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,

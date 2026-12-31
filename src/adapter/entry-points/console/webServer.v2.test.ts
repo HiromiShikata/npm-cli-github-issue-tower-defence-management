@@ -81,6 +81,7 @@ describe('createWebServer V2 routing', () => {
     fs.writeFileSync(path.join(v2Directory, 'index.html'), 'v2-index');
     const server = createWebServer({
       accessToken: 'test-token',
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: v1Directory,
       v2UiDistDir: v2Directory,
       consoleDataOutputDir: null,
@@ -138,6 +139,7 @@ describe('createWebServer V2 routing', () => {
     });
     const server = createWebServer({
       accessToken: 'test-token',
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: v1Directory,
       v2UiDistDir: v2Directory,
       consoleDataOutputDir: fixtureDirectory,
@@ -314,6 +316,7 @@ describe('createWebServer V2 routing', () => {
     });
     const options = {
       accessToken: 'test-token',
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: v1Directory,
       v2UiDistDir: v2Directory,
       consoleDataOutputDir: fixtureDirectory,
@@ -527,6 +530,7 @@ describe('createWebServer V2 routing', () => {
     > = { read: jest.fn().mockResolvedValue(null) };
     const options = {
       accessToken: 'test-token',
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: v1Directory,
       v2UiDistDir: v2Directory,
       consoleDataOutputDir: fixtureDirectory,
@@ -665,6 +669,7 @@ describe('createWebServer V2 routing', () => {
       }
       const server = createWebServer({
         accessToken: 'test-token',
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: v1Directory,
         v2UiDistDir: v2Directory,
         consoleDataOutputDir: fixtureDirectory,
@@ -800,6 +805,7 @@ describe('createWebServer V2 routing', () => {
     issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
     const server = createWebServer({
       accessToken: 'test-token',
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: v1Directory,
       v2UiDistDir: v2Directory,
       consoleDataOutputDir: fixtureDirectory,
@@ -931,6 +937,7 @@ describe('createWebServer V2 routing', () => {
     issueRepository.findRelatedOpenPRs.mockResolvedValue([]);
     const server = createWebServer({
       accessToken: 'test-token',
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: v1Directory,
       v2UiDistDir: v2Directory,
       consoleDataOutputDir: fixtureDirectory,

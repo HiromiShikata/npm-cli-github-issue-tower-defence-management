@@ -101,6 +101,7 @@ describe('console web push polling', () => {
     }
     const server = await startWebServer({
       accessToken: 'console-token',
+      repositoryNameWithOwner: 'test-owner/test-repo',
       consoleWebPush: {
         vapidPublicKey: 'fake-public-key',
         vapidPrivateKey: 'fake-private-key',

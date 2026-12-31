@@ -3809,6 +3809,7 @@ describe('consoleOperationApi', () => {
       });
       const server = createWebServer({
         accessToken: 'close-contract-test-token',
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(baseDir, 'ui-dist'),
         consoleDataOutputDir: baseDir,
         inTmuxDataDir: null,
@@ -15964,6 +15965,7 @@ describe('consoleOperationApi', () => {
         issueRepository.updateIssueCommentBody.mockResolvedValue(undefined);
         const server = createWebServer({
           accessToken,
+          repositoryNameWithOwner: 'test-owner/test-repo',
           uiDistDir: path.join(baseDir, 'ui-dist'),
           consoleDataOutputDir: baseDir,
           inTmuxDataDir: null,

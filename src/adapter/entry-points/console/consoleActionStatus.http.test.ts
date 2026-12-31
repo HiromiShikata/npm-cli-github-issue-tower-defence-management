@@ -88,6 +88,7 @@ const serverOptions = (
   issueRepository: ReturnType<typeof mock<IssueRepository>>,
 ) => ({
   accessToken: token,
+  repositoryNameWithOwner: 'test-owner/test-repo',
   uiDistDir: path.join(dataDir, 'ui-dist'),
   consoleDataOutputDir: dataDir,
   inTmuxDataDir: null,

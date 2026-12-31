@@ -52,6 +52,7 @@ export const startConsoleDevEnvironment = async (input: {
     port: input.port,
     listenHost: '127.0.0.1',
     accessToken: input.accessToken,
+    repositoryNameWithOwner: `${CONSOLE_DEV_REPOSITORY_OWNER}/${CONSOLE_DEV_REPOSITORY_NAME}`,
     uiDistDir: input.uiDistDir,
     consoleDataOutputDir: input.dataDir,
     inTmuxDataDir: null,

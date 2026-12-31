@@ -109,6 +109,7 @@ const createTestServer = async (
 ): Promise<http.Server> => {
   const server = createWebServer({
     accessToken: testToken,
+    repositoryNameWithOwner: 'test-owner/test-repo',
     uiDistDir: path.join(os.tmpdir(), 'missing-console-ui-dist'),
     consoleDataOutputDir: null,
     inTmuxDataDir: null,

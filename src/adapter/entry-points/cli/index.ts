@@ -154,6 +154,7 @@ import {
   CONSOLE_RATE_LIMIT_WRITE_METHODS,
 } from '../console/consoleRateLimitWriteMethods';
 import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
+import { repositoryNameWithOwnerOf } from './repositoryNameWithOwner';
 import { projectRepositoryScopeLoad } from '../../repositories/projectRepositoryScopeLoad';
 import { buildReadIssueRepositoryResolver } from '../console/readOnlyTokenRotator';
 import {
@@ -1672,6 +1673,14 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   const dashboardProjectNames = parseDashboardProjectNames(
     options.dashboardProjectNames,
   );
+  const projectRepositoriesByPjcode = projectRepositoryListsByPjcodeLoad(
+    config.consoleProjectConfigDirectory ?? null,
+    config.consoleProjects ?? null,
+  );
+  const repositoryNameWithOwner = repositoryNameWithOwnerOf(
+    projectRepositoriesByPjcode,
+    dashboardProjectNames,
+  );
 
   const projectName = config.projectName ?? 'default';
   const localStorageRepository = new LocalStorageRepository();
@@ -1998,6 +2007,9 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
 
   const server = await startWebServer({
     accessToken,
+    v2ProjectOperationWritesEnabled:
+      process.env.TDPM_CONSOLE_V2_PROJECT_WRITES === '1',
+    repositoryNameWithOwner,
     previousAccessToken: previousResolution.previous,
     previousAccessTokens: previousListResolution.previous,
     uiDistDir,

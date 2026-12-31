@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import {
   dirname,
   extname,
@@ -237,7 +237,6 @@ export const findConsoleV1V2Violations = ({
   );
   const importCache: ImportCache = new Map();
   const violations = new Map<string, ConsoleV1V2Violation>();
-
   for (const sourceFile of v2Files) {
     for (const violation of walkImports(
       sourceFile,
@@ -272,17 +271,124 @@ export const findConsoleV1V2Violations = ({
   return [...violations.values()];
 };
 
+export type ConsoleV1V2SharedImport = {
+  from: string;
+  to: string;
+};
+
+const isTestFile = (sourceFile: string): boolean =>
+  /\.test\.[cm]?[jt]sx?$/.test(sourceFile) ||
+  /\.spec\.[cm]?[jt]sx?$/.test(sourceFile);
+
+const stripTypeOnlyImports = (source: string): string =>
+  source
+    .replace(/\bimport\s+type\s+[\s\S]*?\sfrom\s+(['"])[^'"]+\1\s*;?/g, '')
+    .replace(/\bexport\s+type\s+[\s\S]*?\sfrom\s+(['"])[^'"]+\1\s*;?/g, '');
+
+const parseRuntimeImports = (sourceFile: string): string[] =>
+  collectRelativeSpecifiers(
+    stripTypeOnlyImports(readFileSync(sourceFile, 'utf8')),
+  )
+    .map((specifier) => resolveImport(sourceFile, specifier))
+    .filter(
+      (resolvedImport): resolvedImport is string => resolvedImport !== null,
+    );
+
+export const consoleV1V2TdpmCoreModules = [
+  'src/adapter/entry-points/cli/projectConfig.ts',
+  'src/adapter/repositories/githubGraphqlClient.ts',
+  'src/adapter/repositories/GraphqlProjectRepository.ts',
+  'src/adapter/repositories/LocalStorageRepository.ts',
+  'src/adapter/repositories/LocalStorageCacheRepository.ts',
+  'src/adapter/repositories/localStorageCacheDirectory.ts',
+  'src/adapter/repositories/issue/githubRateLimitRetry.ts',
+  'src/adapter/http/boundedRequestBody.ts',
+];
+
+export const findConsoleV1V2SharedImports = ({
+  consoleDir,
+  sharedImportExceptions = [],
+}: {
+  consoleDir: string;
+  sharedImportExceptions?: string[];
+}): ConsoleV1V2SharedImport[] => {
+  const resolvedConsoleDir = resolve(consoleDir);
+  const v2Directory = resolve(resolvedConsoleDir, 'v2');
+  const domainDirectory = resolve(
+    resolvedConsoleDir,
+    '..',
+    '..',
+    '..',
+    'domain',
+  );
+  const dispatcherFile = resolve(resolvedConsoleDir, 'consoleHttpHost.ts');
+  const exceptions = new Set(
+    sharedImportExceptions.map((file) => resolve(file)),
+  );
+  const sourceFiles = collectSourceFiles(resolvedConsoleDir).filter(
+    (sourceFile) => !isTestFile(sourceFile),
+  );
+  const isUnder = (directory: string, file: string): boolean => {
+    const pathFromDirectory = relative(directory, file);
+    return (
+      !pathFromDirectory.startsWith('..') && !isAbsolute(pathFromDirectory)
+    );
+  };
+  const v2Files = sourceFiles.filter((sourceFile) =>
+    isUnder(v2Directory, sourceFile),
+  );
+  const v1Files = sourceFiles.filter(
+    (sourceFile) =>
+      !isUnder(v2Directory, sourceFile) && sourceFile !== dispatcherFile,
+  );
+  const v1ImportedFiles = new Set<string>();
+  for (const v1File of v1Files) {
+    for (const imported of parseRuntimeImports(v1File)) {
+      v1ImportedFiles.add(imported);
+    }
+  }
+  const shared = new Map<string, ConsoleV1V2SharedImport>();
+  const wiredFiles = [
+    ...v2Files,
+    ...(existsSync(dispatcherFile) ? [dispatcherFile] : []),
+  ];
+  for (const v2File of wiredFiles) {
+    for (const imported of parseRuntimeImports(v2File)) {
+      if (
+        !v1ImportedFiles.has(imported) ||
+        isUnder(domainDirectory, imported) ||
+        exceptions.has(imported)
+      )
+        continue;
+      shared.set(`${v2File}:${imported}`, { from: v2File, to: imported });
+    }
+  }
+  return [...shared.values()];
+};
+
 const modulePath = fileURLToPath(import.meta.url);
 if (process.argv[1] && resolve(process.argv[1]) === resolve(modulePath)) {
   const consoleDir =
     process.argv[2] ?? resolve(dirname(modulePath), '..', '..', '..');
   const violations = findConsoleV1V2Violations({ consoleDir });
+  const repositoryRoot = resolve(consoleDir, '..', '..', '..', '..');
+  const sharedImports = findConsoleV1V2SharedImports({
+    consoleDir,
+    sharedImportExceptions: consoleV1V2TdpmCoreModules.map((file) =>
+      join(repositoryRoot, file),
+    ),
+  });
 
-  if (violations.length === 0) {
+  if (violations.length === 0 && sharedImports.length === 0) {
     console.log('no console V1/V2 import');
   } else {
     for (const violation of violations) {
       console.log(`${violation.kind} ${violation.from} -> ${violation.to}`);
+    }
+    for (const sharedImport of sharedImports) {
+      console.log(
+        `v2-shares-v1-module ${sharedImport.from} -> ${sharedImport.to}`,
+      );
     }
     process.exitCode = 1;
   }

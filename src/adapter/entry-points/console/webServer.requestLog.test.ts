@@ -25,6 +25,7 @@ const createServer = async (): Promise<{
   );
   const server = await startWebServer({
     accessToken: testToken,
+    repositoryNameWithOwner: 'test-owner/test-repo',
     uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
     consoleDataOutputDir: null,
     inTmuxDataDir: null,
@@ -145,6 +146,7 @@ describe('web server request access logging', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,

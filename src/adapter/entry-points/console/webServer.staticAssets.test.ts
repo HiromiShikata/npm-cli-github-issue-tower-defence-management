@@ -60,6 +60,7 @@ const startAssetServer = async (
   }
   const server = await startWebServer({
     accessToken: 'static-assets-test-token',
+    repositoryNameWithOwner: 'test-owner/test-repo',
     uiDistDir,
     consoleDataOutputDir: null,
     inTmuxDataDir: null,

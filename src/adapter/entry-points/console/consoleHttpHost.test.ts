@@ -16,21 +16,29 @@ type MockApplierContext = {
   resolveContentRepository: (issueUrl: string) => IssueRepository;
   resolveProjectRepository: unknown;
 };
+type MockOperationApplier = {
+  kinds: string[];
+  apply: jest.Mock;
+  readApplicationState: jest.Mock;
+};
 let mockApplierContext: MockApplierContext | undefined;
 
-const mockApplierFactory = jest.fn((context: MockApplierContext) => {
-  mockApplierContext = context;
-  return {
-    kinds: [],
-    apply: jest.fn(),
-    readApplicationState: jest.fn(),
-  };
-});
+const mockApplierFactory = jest.fn(
+  (context: MockApplierContext): MockOperationApplier => {
+    mockApplierContext = context;
+    return {
+      kinds: [],
+      apply: jest.fn(),
+      readApplicationState: jest.fn(),
+    };
+  },
+);
 
 jest.mock(
   './v2/server/adapter/repository/githubConsoleOperationKindApplierFactories',
   () => ({
-    githubConsoleOperationKindApplierFactories: [mockApplierFactory],
+    githubConsoleProjectOperationKindApplierFactories: [mockApplierFactory],
+    githubConsoleIssueOperationKindApplierFactories: [],
   }),
 );
 
@@ -71,6 +79,40 @@ const request = (
     );
     clientRequest.on('error', reject);
     clientRequest.end();
+  });
+
+const postJson = (
+  port: number,
+  requestPath: string,
+  body: unknown,
+): Promise<{ statusCode: number; body: string }> =>
+  new Promise((resolve, reject) => {
+    const serializedBody = JSON.stringify(body);
+    const clientRequest = http.request(
+      {
+        host: '127.0.0.1',
+        port,
+        path: requestPath,
+        method: 'POST',
+        headers: {
+          'x-pv-token': 'test-token',
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(serializedBody)),
+        },
+      },
+      (response) => {
+        const chunks: Buffer[] = [];
+        response.on('data', (chunk: Buffer) => chunks.push(chunk));
+        response.on('end', () =>
+          resolve({
+            statusCode: response.statusCode ?? 0,
+            body: Buffer.concat(chunks).toString('utf8'),
+          }),
+        );
+      },
+    );
+    clientRequest.on('error', reject);
+    clientRequest.end(serializedBody);
   });
 
 describe('createConsoleHttpRequestListener', () => {
@@ -129,6 +171,7 @@ describe('createConsoleHttpRequestListener', () => {
         changeLogBaseDirectory: fixtureDirectory,
         uiDistDir: fixtureDirectory,
         logError: jest.fn(),
+        repositoryNameWithOwner: 'test-owner/test-repo',
       },
     });
     const cases = [
@@ -158,6 +201,7 @@ describe('createConsoleHttpRequestListener', () => {
         changeLogBaseDirectory: fixtureDirectory,
         uiDistDir: fixtureDirectory,
         logError: jest.fn(),
+        repositoryNameWithOwner: 'test-owner/test-repo',
       },
     });
     await expect(
@@ -177,6 +221,7 @@ describe('createConsoleHttpRequestListener', () => {
         changeLogBaseDirectory: null,
         uiDistDir: fixtureDirectory,
         logError: jest.fn(),
+        repositoryNameWithOwner: 'test-owner/test-repo',
       },
     });
     await expect(
@@ -194,12 +239,42 @@ describe('createConsoleHttpRequestListener', () => {
         changeLogBaseDirectory: fixtureDirectory,
         uiDistDir: fixtureDirectory,
         logError: jest.fn(),
+        repositoryNameWithOwner: 'test-owner/test-repo',
       },
     });
     await expect(request(port, '/v2/', 'POST')).resolves.toMatchObject({
       statusCode: 405,
     });
   });
+
+  it.each([
+    { name: 'missing', value: undefined, expectedToThrow: true },
+    { name: 'empty', value: '', expectedToThrow: true },
+    { name: 'whitespace-only', value: '   ', expectedToThrow: true },
+    { name: 'valid owner/name', value: 'owner/name', expectedToThrow: false },
+  ])(
+    'validates the repository name with owner at host construction for $name',
+    ({ value, expectedToThrow }) => {
+      const input: Parameters<typeof createConsoleHttpRequestListener>[0] = {
+        v2: {
+          accessToken: 'test-token',
+          changeLogBaseDirectory: fixtureDirectory,
+          uiDistDir: fixtureDirectory,
+          logError: jest.fn(),
+          repositoryNameWithOwner: value,
+          v2ProjectOperationWritesEnabled: true,
+        },
+      };
+
+      const construction = () => createConsoleHttpRequestListener(input);
+
+      if (expectedToThrow) {
+        expect(construction).toThrow(/repository name/i);
+      } else {
+        expect(construction).not.toThrow();
+      }
+    },
+  );
 });
 
 describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
@@ -326,6 +401,7 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
           changeLogBaseDirectory: fixtureDirectory,
           uiDistDir: fixtureDirectory,
           logError: jest.fn(),
+          repositoryNameWithOwner: 'test-owner/test-repo',
           resolveProjectId: async (projectCode) =>
             projectCode === 'side-project' ? 'side-project' : null,
           resolveGithubToken: jest.fn().mockReturnValue('github-token'),
@@ -373,6 +449,7 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
       changeLogBaseDirectory: fixtureDirectory,
       uiDistDir: fixtureDirectory,
       logError: jest.fn(),
+      repositoryNameWithOwner: 'test-owner/test-repo',
       projectIssuesCacheRepository,
       resolveProject: async () => null,
       resolveProjectRepository: null,
@@ -433,18 +510,118 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
     });
   });
 
+  it('routes a supported StoryAdd POST through the V2 GitHub applier', async () => {
+    const apply = jest.fn().mockResolvedValue({ kind: 'applied' });
+    mockApplierFactory.mockImplementationOnce((): MockOperationApplier => ({
+      kinds: ['StoryAdd'],
+      apply,
+      readApplicationState: jest.fn(),
+    }));
+    server = http.createServer(
+      createConsoleHttpRequestListener({
+        v2: {
+          accessToken: 'test-token',
+          changeLogBaseDirectory: fixtureDirectory,
+          uiDistDir: fixtureDirectory,
+          logError: jest.fn(),
+          repositoryNameWithOwner: 'test-owner/test-repo',
+          v2ProjectOperationWritesEnabled: true,
+          projectIssuesCacheRepository: {
+            read: jest.fn().mockResolvedValue(null),
+          },
+          resolveProject: jest.fn().mockResolvedValue(null),
+          resolveProjectRepository: jest.fn(),
+          resolveUnqueuedContentRepository: jest.fn(),
+          writeLogLine: jest.fn(),
+          now: () => new Date(),
+        },
+      }),
+    );
+    await new Promise<void>((resolve) =>
+      server?.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+
+    const response = await postJson(
+      address.port,
+      '/v2/api/projects/example/operations',
+      {
+        operationId: 'operation-story-add',
+        kind: 'StoryAdd',
+        projectItemId: null,
+        value: { kind: 'StoryAdd', storyName: 'New', color: 'BLUE' },
+      },
+    );
+
+    expect(response).toEqual({ statusCode: 200, body: '{"kind":"applied"}' });
+    expect(apply).toHaveBeenCalledWith(
+      'example',
+      expect.objectContaining({ kind: 'StoryAdd', projectItemId: null }),
+    );
+  });
+
+  it('does not register the GitHub applier when V2 project writes are disabled', async () => {
+    const apply = jest.fn().mockResolvedValue({ kind: 'applied' });
+    server = http.createServer(
+      createConsoleHttpRequestListener({
+        v2: {
+          accessToken: 'test-token',
+          changeLogBaseDirectory: fixtureDirectory,
+          uiDistDir: fixtureDirectory,
+          logError: jest.fn(),
+          repositoryNameWithOwner: 'test-owner/test-repo',
+          projectIssuesCacheRepository: {
+            read: jest.fn().mockResolvedValue(null),
+          },
+          resolveProject: jest.fn().mockResolvedValue(null),
+          resolveProjectRepository: jest.fn(),
+          resolveUnqueuedContentRepository: jest.fn(),
+          writeLogLine: jest.fn(),
+          now: () => new Date(),
+        },
+      }),
+    );
+    await new Promise<void>((resolve) =>
+      server?.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+
+    const response = await postJson(
+      address.port,
+      '/v2/api/projects/example/operations',
+      {
+        operationId: 'operation-story-add-disabled',
+        kind: 'StoryAdd',
+        projectItemId: null,
+        value: { kind: 'StoryAdd', storyName: 'New', color: 'BLUE' },
+      },
+    );
+
+    expect(response).toEqual({
+      statusCode: 501,
+      body: '{"kind":"unsupportedKind","operationKind":"StoryAdd"}',
+    });
+    expect(apply).not.toHaveBeenCalled();
+  });
+
   it('passes unqueued repositories to each operation applier factory', () => {
     const queuedContentRepository = mock<IssueRepository>();
     const unqueuedContentRepository = mock<IssueRepository>();
     const queuedProjectRepository = jest.fn();
     const unqueuedProjectRepository = jest.fn();
 
-    createConsoleHttpRequestListener({
+    const input = {
       v2: {
         accessToken: 'test-token',
         changeLogBaseDirectory: fixtureDirectory,
         uiDistDir: fixtureDirectory,
         logError: jest.fn(),
+        repositoryNameWithOwner: 'test-owner/test-repo',
+        v2ProjectOperationWritesEnabled: true,
         projectIssuesCacheRepository: {
           read: jest.fn().mockResolvedValue(null),
         },
@@ -458,7 +635,8 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
         writeLogLine: jest.fn(),
         now: () => new Date(),
       },
-    });
+    };
+    createConsoleHttpRequestListener(input);
 
     expect(mockApplierFactory).toHaveBeenCalledTimes(1);
     if (mockApplierContext === undefined)
@@ -481,6 +659,34 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
     );
   });
 
+  it('passes the caller repository name with owner to the V2 applier factory', () => {
+    const input = {
+      v2: {
+        accessToken: 'test-token',
+        changeLogBaseDirectory: fixtureDirectory,
+        uiDistDir: fixtureDirectory,
+        logError: jest.fn(),
+        repositoryNameWithOwner: 'owner/name',
+        v2ProjectOperationWritesEnabled: true,
+        projectIssuesCacheRepository: {
+          read: jest.fn().mockResolvedValue(null),
+        },
+        resolveProject: jest.fn().mockResolvedValue(null),
+        resolveContentRepository: jest.fn(),
+        resolveProjectRepository: jest.fn(),
+        resolveUnqueuedContentRepository: jest.fn(),
+        resolveUnqueuedProjectRepository: jest.fn(),
+        writeLogLine: jest.fn(),
+        now: () => new Date(),
+      },
+    };
+    createConsoleHttpRequestListener(input);
+
+    expect(mockApplierContext).toMatchObject({
+      repositoryNameWithOwner: 'owner/name',
+    });
+  });
+
   it('keeps operation POST unavailable without the unqueued content resolver', async () => {
     const projectIssuesCacheRepository = {
       read: jest.fn().mockResolvedValue(null),
@@ -490,6 +696,7 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
       changeLogBaseDirectory: fixtureDirectory,
       uiDistDir: fixtureDirectory,
       logError: jest.fn(),
+      repositoryNameWithOwner: 'test-owner/test-repo',
       projectIssuesCacheRepository,
       resolveProject: async () => null,
       resolveContentRepository: jest.fn(),
@@ -563,6 +770,7 @@ describe('createConsoleHttpRequestListenerWithProjectIssuesCache', () => {
           changeLogBaseDirectory: fixtureDirectory,
           uiDistDir: fixtureDirectory,
           logError: jest.fn(),
+          repositoryNameWithOwner: 'test-owner/test-repo',
           resolveProjectId: async () => null,
         },
       }),
@@ -662,6 +870,7 @@ describe('createConsoleHttpRequestListener projects route wiring', () => {
       accessToken: 'test-token',
       changeLogBaseDirectory: null,
       uiDistDir: fixtureDirectory,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       logError: jest.fn(),
       listProjectCodes: async () => ['UMINO-1'],
       resolveProject: async (pjcode) => {
@@ -688,6 +897,7 @@ describe('createConsoleHttpRequestListener projects route wiring', () => {
       accessToken: 'test-token',
       changeLogBaseDirectory: null,
       uiDistDir: fixtureDirectory,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       logError: jest.fn(),
       projectIssuesCacheRepository: { read: jest.fn().mockResolvedValue(null) },
     });

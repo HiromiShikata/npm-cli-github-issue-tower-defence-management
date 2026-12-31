@@ -54,10 +54,12 @@ export const consoleOperationApply = (
             return { kind: 'conflict' as const };
           return { kind: 'existing' as const, ledger, entry: existingEntry };
         }
-        const sourceResult =
-          await dependencies.projectItemSource.readCurrent(projectCode);
-        if (sourceResult.kind === 'unknownProject')
-          return { kind: 'unknownProject' as const };
+        if (operation.projectItemId !== null) {
+          const sourceResult =
+            await dependencies.projectItemSource.readCurrent(projectCode);
+          if (sourceResult.kind === 'unknownProject')
+            return { kind: 'unknownProject' as const };
+        }
         const applyingLedger: ConsoleOperationLedger =
           consoleOperationLedgerRecord(ledger, operation, {
             kind: 'applying',

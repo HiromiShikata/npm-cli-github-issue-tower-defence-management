@@ -1,0 +1,425 @@
+import type * as http from 'node:http';
+import { mock } from 'jest-mock-extended';
+import {
+  createConsoleHttpRequestListenerCore,
+  createConsoleV2StoryWriteTurn,
+} from './consoleHttpHost';
+
+type CoreInput = Parameters<typeof createConsoleHttpRequestListenerCore>[0];
+
+const v1StoryPaths = [
+  '/api/addstory',
+  '/api/deletestory',
+  '/api/renamestory',
+  '/api/reorderstory',
+  '/api/sortstoriesbycolor',
+  '/api/storycolor',
+  '/api/storydescription',
+];
+
+type Deferred = {
+  promise: Promise<void>;
+  resolve: () => void;
+};
+
+const deferred = (): Deferred => {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((res) => {
+    resolve = res;
+  });
+  return { promise, resolve };
+};
+
+const settle = (): Promise<void> =>
+  new Promise<void>((resolve) => setImmediate(resolve));
+
+const createHarness = (input: {
+  storyWritesEnabled: boolean;
+  v1AnswerLimitMilliseconds?: number;
+  readV1ActionState?: (actionId: string) => Promise<string | null>;
+  handleV1?: CoreInput['handleV1'];
+}) => {
+  const events: string[] = [];
+  const v1Calls: { path: string; response: http.ServerResponse }[] = [];
+  const finishListeners = new Map<http.ServerResponse, () => void>();
+  const logged: unknown[] = [];
+  const turn = createConsoleV2StoryWriteTurn({
+    v1AnswerLimitMilliseconds: input.v1AnswerLimitMilliseconds ?? 60_000,
+    logError: (error) => logged.push(error),
+  });
+  const listener = createConsoleHttpRequestListenerCore({
+    handleV1:
+      input.handleV1 ??
+      ((request, response) => {
+        const path = request.url ?? '';
+        events.push(`v1:start:${path}`);
+        v1Calls.push({ path, response });
+      }),
+    accessToken: 'test-token',
+    v2Handler: mock<CoreInput['v2Handler']>(),
+    v2UiListener: jest.fn(),
+    logError: (error) => logged.push(error),
+    storyWriteTurn: input.storyWritesEnabled ? turn : null,
+    readV1ActionState: input.readV1ActionState,
+  });
+  const request = (url: string): http.IncomingMessage =>
+    mock<http.IncomingMessage>({ url });
+  const response = (): http.ServerResponse => {
+    const created = mock<http.ServerResponse>();
+    created.once.mockImplementation((event, onFinish) => {
+      if (event === 'finish') finishListeners.set(created, () => onFinish());
+      return created;
+    });
+    created.emit.mockImplementation((event) => {
+      if (event === 'finish') finishListeners.get(created)?.();
+      return true;
+    });
+    return created;
+  };
+  const answerV1 = (index: number): void => {
+    const call = v1Calls[index];
+    events.push(`v1:end:${call.path}`);
+    call.response.end();
+    finishListeners.get(call.response)?.();
+  };
+  return {
+    events,
+    v1Calls,
+    logged,
+    turn,
+    listener,
+    request,
+    response,
+    answerV1,
+  };
+};
+
+describe('consoleHttpHost story write turn', () => {
+  describe('V1 story request and V2 story write', () => {
+    it('keeps V2 story writes behind an accepted V1 action until its action is no longer in progress', async () => {
+      let actionState = 'in_progress';
+      const harness = createHarness({
+        storyWritesEnabled: true,
+        readV1ActionState: async (actionId) => {
+          expect(actionId).toBe('v1-action');
+          return actionState;
+        },
+      });
+      const request = harness.request('/api/addstory');
+      const response = harness.response();
+      Object.defineProperty(response, 'end', {
+        value: jest.fn(() => {
+          harness.events.push('v1:accepted');
+          response.emit('finish');
+          return response;
+        }),
+        configurable: true,
+        writable: true,
+      });
+      harness.listener = createConsoleHttpRequestListenerCore({
+        handleV1: (_request, v1Response) => {
+          v1Response.end(
+            JSON.stringify({
+              ok: true,
+              state: 'in_progress',
+              actionId: 'v1-action',
+            }),
+          );
+        },
+        accessToken: 'test-token',
+        v2Handler: mock<CoreInput['v2Handler']>(),
+        v2UiListener: jest.fn(),
+        logError: (error) => harness.logged.push(error),
+        storyWriteTurn: harness.turn,
+        readV1ActionState: async (actionId) => {
+          expect(actionId).toBe('v1-action');
+          return actionState;
+        },
+      });
+
+      harness.listener(request, response);
+      const started = jest.fn();
+      const v2Write = harness.turn.runV2StoryWrite(async () => {
+        started();
+      });
+      await settle();
+      expect(started).not.toHaveBeenCalled();
+
+      actionState = 'completed';
+      await v2Write;
+      expect(started).toHaveBeenCalledTimes(1);
+    });
+
+    it('logs a failed V1 action-state read and releases the turn', async () => {
+      const harness = createHarness({
+        storyWritesEnabled: true,
+        readV1ActionState: async () => {
+          throw new Error('action status unavailable');
+        },
+        handleV1: (_request, response) => {
+          response.end(
+            JSON.stringify({
+              ok: true,
+              state: 'in_progress',
+              actionId: 'v1-action',
+            }),
+          );
+          response.emit('finish');
+        },
+      });
+      harness.listener(harness.request('/api/addstory'), harness.response());
+      const started = jest.fn();
+      await harness.turn.runV2StoryWrite(async () => {
+        started();
+      });
+      expect(started).toHaveBeenCalledTimes(1);
+      expect(harness.logged).toEqual([
+        expect.objectContaining({ message: 'action status unavailable' }),
+      ]);
+    });
+
+    it('keeps a V1 story change made after V2 has read the options', async () => {
+      const harness = createHarness({ storyWritesEnabled: true });
+      let stories = ['A'];
+      const gate = deferred();
+      const v2Write = harness.turn.runV2StoryWrite(async () => {
+        const read = [...stories];
+        harness.events.push('v2:read');
+        await gate.promise;
+        stories = [...read, 'B'];
+        harness.events.push('v2:write');
+      });
+
+      harness.listener(harness.request('/api/addstory'), harness.response());
+      await settle();
+      expect(harness.v1Calls).toEqual([]);
+
+      gate.resolve();
+      await v2Write;
+      await settle();
+      expect(harness.v1Calls.map((call) => call.path)).toEqual([
+        '/api/addstory',
+      ]);
+
+      const seenByV1 = [...stories];
+      stories = [...seenByV1, 'C'];
+      harness.answerV1(0);
+
+      expect(seenByV1).toEqual(['A', 'B']);
+      expect(stories).toEqual(['A', 'B', 'C']);
+    });
+
+    it('waits only for the V2 write in progress and runs before the next V2 write', async () => {
+      const harness = createHarness({ storyWritesEnabled: true });
+      const gate = deferred();
+      const firstWrite = harness.turn.runV2StoryWrite(async () => {
+        harness.events.push('v2-1:start');
+        await gate.promise;
+        harness.events.push('v2-1:end');
+      });
+      harness.listener(harness.request('/api/storycolor'), harness.response());
+      const secondWrite = harness.turn.runV2StoryWrite(async () => {
+        harness.events.push('v2-2:start');
+      });
+
+      gate.resolve();
+      await firstWrite;
+      await settle();
+      expect(harness.events).toEqual([
+        'v2-1:start',
+        'v2-1:end',
+        'v1:start:/api/storycolor',
+      ]);
+
+      harness.answerV1(0);
+      await secondWrite;
+      expect(harness.events).toEqual([
+        'v2-1:start',
+        'v2-1:end',
+        'v1:start:/api/storycolor',
+        'v1:end:/api/storycolor',
+        'v2-2:start',
+      ]);
+    });
+
+    it('lets a V1 story request go ahead of a V2 write that is queued but not started', async () => {
+      const harness = createHarness({ storyWritesEnabled: true });
+      const gate = deferred();
+      const firstWrite = harness.turn.runV2StoryWrite(async () => {
+        harness.events.push('v2-1:start');
+        await gate.promise;
+      });
+      const queuedWrite = harness.turn.runV2StoryWrite(async () => {
+        harness.events.push('v2-2:start');
+      });
+      harness.listener(harness.request('/api/addstory'), harness.response());
+      await settle();
+      expect(harness.events).toEqual(['v2-1:start']);
+
+      gate.resolve();
+      await firstWrite;
+      await settle();
+      expect(harness.events).toEqual(['v2-1:start', 'v1:start:/api/addstory']);
+
+      harness.answerV1(0);
+      await queuedWrite;
+    });
+
+    it('does not serialise two V1 story requests in the host', () => {
+      const harness = createHarness({ storyWritesEnabled: true });
+      harness.listener(harness.request('/api/addstory'), harness.response());
+      harness.listener(harness.request('/api/renamestory'), harness.response());
+
+      expect(harness.events).toEqual([
+        'v1:start:/api/addstory',
+        'v1:start:/api/renamestory',
+      ]);
+    });
+
+    it('releases two V1 story requests that waited together without making them wait for each other', async () => {
+      const harness = createHarness({ storyWritesEnabled: true });
+      const gate = deferred();
+      const v2Write = harness.turn.runV2StoryWrite(async () => {
+        await gate.promise;
+      });
+      harness.listener(harness.request('/api/addstory'), harness.response());
+      harness.listener(harness.request('/api/deletestory'), harness.response());
+
+      gate.resolve();
+      await v2Write;
+      await settle();
+      expect(harness.events).toEqual([
+        'v1:start:/api/addstory',
+        'v1:start:/api/deletestory',
+      ]);
+    });
+
+    it.each(v1StoryPaths)(
+      'routes %s through the turn and answers it only when V1 calls response.end',
+      async (path) => {
+        const harness = createHarness({ storyWritesEnabled: true });
+        harness.listener(harness.request(path), harness.response());
+        expect(harness.events).toEqual([`v1:start:${path}`]);
+        harness.answerV1(0);
+        const v2Write = harness.turn.runV2StoryWrite(async () => {
+          harness.events.push('v2:start');
+        });
+        await v2Write;
+        expect(harness.events).toEqual([
+          `v1:start:${path}`,
+          `v1:end:${path}`,
+          'v2:start',
+        ]);
+      },
+    );
+
+    it('calls the other V1 paths synchronously while a V2 story write is in progress', async () => {
+      const harness = createHarness({ storyWritesEnabled: true });
+      const gate = deferred();
+      const v2Write = harness.turn.runV2StoryWrite(async () => {
+        await gate.promise;
+      });
+      harness.listener(harness.request('/api/comment'), harness.response());
+      expect(harness.events).toEqual(['v1:start:/api/comment']);
+
+      gate.resolve();
+      await v2Write;
+    });
+
+    it('does not let a closed connection release the V2 write', async () => {
+      const harness = createHarness({ storyWritesEnabled: true });
+      const request = harness.request('/api/addstory');
+      const response = harness.response();
+      harness.listener(request, response);
+      const v2Started = jest.fn();
+      const v2Write = harness.turn.runV2StoryWrite(async () => {
+        v2Started();
+      });
+
+      request.emit('close');
+      response.emit('close');
+      await settle();
+      expect(v2Started).not.toHaveBeenCalled();
+
+      harness.answerV1(0);
+      await v2Write;
+      expect(v2Started).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases a V1 story request that never answers after the answer limit and logs it', async () => {
+      const harness = createHarness({
+        storyWritesEnabled: true,
+        v1AnswerLimitMilliseconds: 20,
+      });
+      harness.listener(harness.request('/api/addstory'), harness.response());
+      const v2Started = jest.fn();
+      const v2Write = harness.turn.runV2StoryWrite(async () => {
+        v2Started();
+      });
+
+      await v2Write;
+      expect(v2Started).toHaveBeenCalledTimes(1);
+      expect(harness.logged).toHaveLength(1);
+
+      harness.answerV1(0);
+      const laterWrite = jest.fn();
+      await harness.turn.runV2StoryWrite(async () => {
+        laterWrite();
+      });
+      expect(laterWrite).toHaveBeenCalledTimes(1);
+    });
+
+    it('releases the waiting V1 story request when the V2 write settles with an error', async () => {
+      const harness = createHarness({ storyWritesEnabled: true });
+      const gate = deferred();
+      const v2Write = harness.turn.runV2StoryWrite(async () => {
+        await gate.promise;
+        throw new Error('GitHub request timed out');
+      });
+      harness.listener(harness.request('/api/addstory'), harness.response());
+
+      gate.resolve();
+      await expect(v2Write).rejects.toThrow('GitHub request timed out');
+      await settle();
+      expect(harness.events).toEqual(['v1:start:/api/addstory']);
+    });
+
+    it('releases the V1 story request turn when the V1 handler throws', async () => {
+      const harness = createHarness({ storyWritesEnabled: true });
+      const throwingListener = createConsoleHttpRequestListenerCore({
+        handleV1: () => {
+          throw new Error('V1 handler failed');
+        },
+        accessToken: 'test-token',
+        v2Handler: mock<CoreInput['v2Handler']>(),
+        v2UiListener: jest.fn(),
+        logError: (error) => harness.logged.push(error),
+        storyWriteTurn: harness.turn,
+      });
+      throwingListener(harness.request('/api/addstory'), harness.response());
+
+      const v2Started = jest.fn();
+      await harness.turn.runV2StoryWrite(async () => {
+        v2Started();
+      });
+      expect(v2Started).toHaveBeenCalledTimes(1);
+      expect(harness.logged).toHaveLength(1);
+    });
+  });
+
+  describe('with V2 project writes disabled', () => {
+    it.each(v1StoryPaths)(
+      'calls %s synchronously and concurrently with no wait',
+      (path) => {
+        const harness = createHarness({ storyWritesEnabled: false });
+        harness.listener(harness.request(path), harness.response());
+        harness.listener(harness.request(path), harness.response());
+
+        expect(harness.events).toEqual([
+          `v1:start:${path}`,
+          `v1:start:${path}`,
+        ]);
+      },
+    );
+  });
+});

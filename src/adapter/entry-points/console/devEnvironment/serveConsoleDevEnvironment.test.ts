@@ -407,7 +407,9 @@ describe('served console development environment', () => {
 
   test('rejects a development server without a TCP address', async () => {
     const server = new http.Server();
-    jest.spyOn(webServerModule, 'startWebServer').mockResolvedValue(server);
+    const startWebServer = jest
+      .spyOn(webServerModule, 'startWebServer')
+      .mockResolvedValue(server);
     jest.spyOn(webServerModule, 'stopWebServer').mockResolvedValue();
 
     await expect(
@@ -419,6 +421,9 @@ describe('served console development environment', () => {
       }),
     ).rejects.toThrow(
       'console development server is not listening on a TCP port',
+    );
+    expect(startWebServer).toHaveBeenCalledWith(
+      expect.objectContaining({ repositoryNameWithOwner: 'acme/tasks' }),
     );
   });
 

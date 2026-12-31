@@ -8,6 +8,7 @@ import type { ConsoleOperationLedgerRepository } from '../../usecase/adapter-int
 
 export type GitHubConsoleOperationApplierContext = {
   resolveProject: (projectCode: string) => Promise<Project | null>;
+  repositoryNameWithOwner?: string;
   resolveContentRepository: (url: string) => IssueRepository;
   resolveProjectRepository:
     | ((
@@ -21,6 +22,32 @@ export type GitHubConsoleOperationApplierContext = {
   writeLogLine: (line: string) => void;
   logError: (error: unknown) => void;
   now: () => Date;
+  isProjectCodeConfigured?: (projectCode: string) => boolean;
+  projectReadmeGateway?: ConsoleProjectOperationReadmeGateway;
+  timerSettingsStore?: ConsoleProjectOperationTimerSettingsStore;
+  runStoryWriteExclusively: ConsoleStoryWriteExclusively;
+  onProjectStoriesChanged?: (
+    projectCode: string,
+    project: Project,
+  ) => Promise<void>;
+};
+
+export type ConsoleStoryWriteExclusively = <T>(
+  task: () => Promise<T>,
+) => Promise<T>;
+
+export type ConsoleProjectOperationReadmeGateway = {
+  fetchReadme: (project: Project) => Promise<string | null>;
+  updateReadme: (project: Project, readme: string) => Promise<void>;
+};
+
+export type ConsoleProjectOperationTimerSettingsStore = {
+  read: () =>
+    | import('../../../../../../../domain/usecases/ConsoleTimeTrackingSelectionApplyUseCase').ConsoleTimeTrackingSettings
+    | null;
+  write: (
+    settings: import('../../../../../../../domain/usecases/ConsoleTimeTrackingSelectionApplyUseCase').ConsoleTimeTrackingSettings,
+  ) => void;
 };
 
 export type ConsoleOperationKindApplierFactory = (
