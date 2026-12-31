@@ -2636,6 +2636,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
       projectUrl: 'https://github.com/user/repo',
       preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
       thresholdForAutoReject: 3,
+      allowedIssueAuthors: ['bot', 'umino-bot'],
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
@@ -2651,7 +2652,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
     );
   });
 
-  it('should return a signal-terminated dispatch to Awaiting Workspace without counting an orphan rejection', async () => {
+  it('counts a signal-terminated dispatch as a failure and moves to Failed Preparation when it reaches the threshold (issue 39440 spec)', async () => {
     const interruptedIssue = createMockIssue({
       url: 'https://github.com/user/repo/issues/10',
       status: 'Preparation',
@@ -2701,15 +2702,19 @@ describe('RevertOrphanedPreparationUseCase', () => {
       projectUrl: 'https://github.com/user/repo',
       preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
       thresholdForAutoReject: 3,
+      allowedIssueAuthors: ['bot', 'umino-bot'],
       awLogDirectoryPath: '/home/user/logs-aw',
     });
 
     expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
       mockProject,
       interruptedIssue,
-      '1',
+      '5',
     );
-    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledTimes(1);
+    expect(mockIssueCommentRepository.createComment.mock.calls[0][1]).toContain(
+      'Moved to Failed Preparation.',
+    );
   });
 
   it('should not escalate to Failed Preparation when the pre-existing REJECTED-comment count meets the rejection threshold but dependedIssueUrls is set, and should post an informational comment naming the dependency URL instead', async () => {
@@ -3289,6 +3294,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         projectUrl: 'https://github.com/user/repo',
         preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
         thresholdForAutoReject: 3,
+        allowedIssueAuthors: ['bot', 'umino-bot'],
       });
 
       expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
@@ -5277,6 +5283,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         thresholdForAutoReject,
         awLogDirectoryPath: logDirectory,
         awLogStaleThresholdMinutes: 30,
+        allowedIssueAuthors: ['bot', 'umino-bot'],
       });
     };
 

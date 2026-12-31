@@ -99,13 +99,25 @@ export class LiveSessionOauthTokenSelectHandler {
     let preferredToken: string | null = null;
     let preferredFingerprint: string | null = null;
     let previousRecordDiagnostic: string | null = null;
+    let runCandidates = candidates;
     if (sessionName !== null) {
       const recordPath = previousDispatchRecordPathOf(cacheDirectory);
       const record = readPreviousDispatchRecord(recordPath, sessionName);
       previousRecordDiagnostic = record.diagnostic;
       if (record.diagnostic !== null) diagnostics.push(record.diagnostic);
+      const apiErrorTokenFingerprint = record.apiErrorTokenFingerprint ?? null;
+      if (apiErrorTokenFingerprint !== null) {
+        runCandidates = candidates.filter(
+          (candidate) =>
+            tokenFingerprintOf(candidate.token) !== apiErrorTokenFingerprint,
+        );
+        diagnostics.push(
+          `Token ${apiErrorTokenFingerprint} ended the previous dispatch of session ${sessionName} with an API error and is not reused.`,
+        );
+      }
       if (
         record.tokenFingerprint !== null &&
+        apiErrorTokenFingerprint !== record.tokenFingerprint &&
         record.lastDispatchEndedAtEpochSeconds !== null &&
         input.nowEpochSeconds - record.lastDispatchEndedAtEpochSeconds <=
           PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS
@@ -126,7 +138,7 @@ export class LiveSessionOauthTokenSelectHandler {
     }
 
     const result = this.runWithSevenDayFallback(
-      candidates,
+      runCandidates,
       liveSessions,
       input.nowEpochSeconds,
       input.selectionSettings,

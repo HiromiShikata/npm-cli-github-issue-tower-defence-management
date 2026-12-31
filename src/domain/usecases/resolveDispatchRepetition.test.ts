@@ -1497,7 +1497,7 @@ describe('sessionEndedWithoutCompletingTurn (issue 3325)', () => {
     expect(result.type).toBe('escalateDispatchLoop');
   });
 
-  it('does not trigger escalateDispatchLoop when every non-advancing report since the last human comment is preceded by its own session-interrupted marker (criteria 9 and 10)', () => {
+  it('still triggers escalateDispatchLoop when every non-advancing report is preceded by its own session-interrupted marker, because the marker does not reset the ceilings (issue 39440 spec)', () => {
     const comments: TestComment[] = [];
     for (let pairIndex = 0; pairIndex < 6; pairIndex += 1) {
       comments.push(sessionInterruptedMarkerComment());
@@ -1515,7 +1515,7 @@ describe('sessionEndedWithoutCompletingTurn (issue 3325)', () => {
       sessionEndedWithoutCompletingTurn: false,
     });
 
-    expect(result.type).toBe('notRepeated');
+    expect(result.type).toBe('escalateDispatchLoop');
   });
 
   it('escalates to escalateDispatchLoop for the same 6 non-advancing reports when no session-interrupted marker resets the boundary (regression sanity check, not one of the 10 numbered criteria)', () => {

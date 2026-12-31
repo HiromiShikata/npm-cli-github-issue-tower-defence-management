@@ -896,6 +896,55 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     },
   );
 
+  it.each([
+    {
+      description: 'and falls back to the other token',
+      fallbackUsable: true,
+      expected: 'fallback',
+    },
+    {
+      description: 'and selects nothing when no other token is usable',
+      fallbackUsable: false,
+      expected: null,
+    },
+  ])(
+    'does not reuse the token that ended the previous dispatch with an API error $description',
+    ({ fallbackUsable, expected }) => {
+      writeTokenList([
+        { name: 'previous', token: 'fake-previous' },
+        { name: 'fallback', token: 'fake-fallback' },
+      ]);
+      writeCache('fake-previous', eligibleHeaders(NOW + 6 * DAY));
+      if (fallbackUsable) {
+        writeCache('fake-fallback', eligibleHeaders(NOW + DAY));
+      } else {
+        writeSubscriptionDisabledCache('fake-fallback');
+      }
+      writeRecord({
+        session: {
+          tokenFingerprint: tokenFingerprintOf('fake-previous'),
+          selectedAtEpochSeconds: NOW - 60,
+          lastDispatchEndedAtEpochSeconds: NOW - 30,
+          apiErrorTokenFingerprint: tokenFingerprintOf('fake-previous'),
+        },
+      });
+
+      const output = buildHandler([]).handle({
+        tokenListJsonPath: tokenListPath,
+        cacheDirectory,
+        logsDirectory,
+        nowEpochSeconds: NOW,
+        selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+        sessionName: 'session',
+      });
+
+      expect(output.selectedName).toBe(expected);
+      expect(output.diagnostics.join('\n')).toContain(
+        `${tokenFingerprintOf('fake-previous')} ended the previous dispatch`,
+      );
+    },
+  );
+
   it('AC3 does not read or write a record when sessionName is null', () => {
     writeTokenList([{ name: 'free', token: 'fake-free' }]);
     writeCache('fake-free', eligibleHeaders(NOW + DAY));
