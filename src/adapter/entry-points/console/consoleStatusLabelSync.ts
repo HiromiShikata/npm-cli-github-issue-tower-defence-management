@@ -162,22 +162,40 @@ export const startConsoleStatusLabelSync = (input: {
 export const startConsoleStatusLabelSyncBatch = (input: {
   intervalMs: number;
   listTargets: () => Promise<readonly string[]>;
-  runForTargets: (targets: readonly string[]) => Promise<void>;
+  runForTargets: (
+    targets: readonly string[],
+    settle: (target: string) => void,
+  ) => Promise<void>;
   onError: (target: string, error: unknown) => void;
 }): (() => void) => {
   let stopped = false;
-  let inFlight = false;
-  const tick = async (): Promise<void> => {
-    if (stopped || inFlight) return;
-    inFlight = true;
+  const targetsInFlight = new Set<string>();
+
+  const runBatch = async (batch: readonly string[]): Promise<void> => {
     try {
-      const targets = await input.listTargets();
-      if (!stopped) await input.runForTargets(targets);
+      await input.runForTargets(batch, (target) => {
+        targetsInFlight.delete(target);
+      });
     } catch (error) {
       input.onError('', error);
     } finally {
-      inFlight = false;
+      for (const target of batch) targetsInFlight.delete(target);
     }
+  };
+
+  const tick = async (): Promise<void> => {
+    let targets: readonly string[];
+    try {
+      targets = await input.listTargets();
+    } catch (error) {
+      input.onError('', error);
+      return;
+    }
+    if (stopped) return;
+    const batch = targets.filter((target) => !targetsInFlight.has(target));
+    if (batch.length === 0) return;
+    for (const target of batch) targetsInFlight.add(target);
+    void runBatch(batch);
   };
   const timer = setInterval(() => {
     void tick();

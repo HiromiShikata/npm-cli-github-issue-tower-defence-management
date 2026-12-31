@@ -354,9 +354,11 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
     };
     let changed = false;
     for (const [repositoryNameWithOwner, watermark] of watermarks) {
-      const value = watermark.toISOString();
-      if (next[repositoryNameWithOwner] === value) continue;
-      next[repositoryNameWithOwner] = value;
+      const stored = next[repositoryNameWithOwner];
+      if (stored !== undefined && Date.parse(stored) >= watermark.getTime()) {
+        continue;
+      }
+      next[repositoryNameWithOwner] = watermark.toISOString();
       changed = true;
     }
     if (!changed) return;

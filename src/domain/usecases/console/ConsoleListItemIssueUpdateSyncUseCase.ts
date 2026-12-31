@@ -43,6 +43,7 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
 
   syncRepositories = async (
     repositoryNamesWithOwner: string[],
+    settle: (repositoryNameWithOwner: string) => void = () => undefined,
   ): Promise<void> => {
     const repositories = this.listConsoleTabsRepositories();
     const advancedWatermarks = new Map<string, Date>();
@@ -60,6 +61,8 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
             }
           } catch {
             failedRepositories.push(repositoryNameWithOwner);
+          } finally {
+            settle(repositoryNameWithOwner);
           }
         }),
       );

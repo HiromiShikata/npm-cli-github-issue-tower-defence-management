@@ -3936,7 +3936,8 @@ const startConsoleListItemUpdateSyncForWebServer = (
   return startConsoleStatusLabelSyncBatch({
     intervalMs: CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS,
     listTargets: async () => useCase.listRepositoryNamesWithOwner(),
-    runForTargets: (targets) => useCase.syncRepositories([...targets]),
+    runForTargets: (targets, settle) =>
+      useCase.syncRepositories([...targets], settle),
     onError: (target, error) => {
       console.error(
         `Console issue update sync failed${target === '' ? '' : ` for repository ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
