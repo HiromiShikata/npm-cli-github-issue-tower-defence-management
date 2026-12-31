@@ -13,24 +13,24 @@ export const CONSOLE_WEB_PUSH_POLL_INTERVAL_MS = 5_000;
 
 export const notifyConsoleWebPushSubscriptions = async (input: {
   store: ConsoleWebPushSubscriptionStore;
-  currentRevision: number;
+  currentFingerprint: string;
   send: ConsoleWebPushSend;
   now: () => number;
 }): Promise<void> => {
   const failures: unknown[] = [];
   const now = input.now();
   for (const record of await input.store.list()) {
-    if (record.lastSentRevision >= input.currentRevision) continue;
+    if (record.lastSentFingerprint === input.currentFingerprint) continue;
     if (
       record.lastSentAt !== null &&
       now - record.lastSentAt < CONSOLE_WEB_PUSH_MIN_INTERVAL_MS
     )
       continue;
     try {
-      await input.send(record, String(input.currentRevision));
+      await input.send(record, input.currentFingerprint);
       await input.store.save({
         ...record,
-        lastSentRevision: input.currentRevision,
+        lastSentFingerprint: input.currentFingerprint,
         lastSentAt: input.now(),
       });
     } catch (error) {

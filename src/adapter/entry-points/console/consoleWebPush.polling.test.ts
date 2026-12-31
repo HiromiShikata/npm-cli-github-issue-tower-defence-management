@@ -26,7 +26,7 @@ describe('console web push polling', () => {
     const record = {
       endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
       keys: { p256dh: 'key', auth: 'auth' },
-      lastSentRevision: 0,
+      lastSentFingerprint: null,
       lastSentAt: null,
     };
     const store = {
@@ -64,7 +64,7 @@ describe('console web push polling', () => {
     }
   });
 
-  it('sends the current list revision to a stored subscription after a list change', async () => {
+  it('sends the owner-acted content fingerprint to a stored subscription after a list change', async () => {
     jest.useFakeTimers();
     webPush.sendNotification.mockClear();
     const dataDirectory = fs.mkdtempSync(
@@ -78,7 +78,7 @@ describe('console web push polling', () => {
         {
           endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
           keys: { p256dh: 'key', auth: 'auth' },
-          lastSentRevision: 0,
+          lastSentFingerprint: null,
           lastSentAt: null,
         },
       ]),
@@ -134,7 +134,7 @@ describe('console web push polling', () => {
         expect.objectContaining({
           endpoint: 'https://fcm.googleapis.com/fcm/send/subscription',
         }),
-        expect.stringMatching(/^\d+$/),
+        expect.stringMatching(/^[0-9a-f]{64}$/),
         expect.anything(),
       );
     } finally {

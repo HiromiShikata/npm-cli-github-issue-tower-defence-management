@@ -1,7 +1,7 @@
 import type * as http from 'node:http';
 import { finished, type Readable } from 'node:stream';
 import type { ConsoleWebPushSubscriptionStore } from './consoleWebPushSubscriptionStore';
-import { readConsoleWebPushCurrentRevision } from './consoleWebPushRevision';
+import { readConsoleWebPushOwnerActedFingerprint } from './consoleWebPushFingerprint';
 import {
   isClientDisconnect,
   logClientDisconnect,
@@ -157,7 +157,7 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
     await input.store.save({
       endpoint: parsed.endpoint,
       keys: { p256dh: parsed.keys.p256dh, auth: parsed.keys.auth },
-      lastSentRevision: readConsoleWebPushCurrentRevision({
+      lastSentFingerprint: readConsoleWebPushOwnerActedFingerprint({
         reader: { readLists: input.readLists },
         dataDirectory: input.dataDirectory,
         projectCodes: input.projectCodes,

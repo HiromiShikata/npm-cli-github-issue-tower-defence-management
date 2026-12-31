@@ -10,7 +10,7 @@ import type {
 const subscription = (endpoint: string): ConsoleWebPushSubscriptionRecord => ({
   endpoint,
   keys: { p256dh: 'p256dh', auth: 'auth' },
-  lastSentRevision: 1,
+  lastSentFingerprint: 'previously-sent',
   lastSentAt: null,
 });
 
@@ -33,67 +33,44 @@ const storeFor = (records: ConsoleWebPushSubscriptionRecord[]) => {
   return { store, current };
 };
 
+const endpointOne = 'https://fcm.googleapis.com/fcm/send/one';
+
 describe('notifyConsoleWebPushSubscriptions', () => {
-  it('sends the decimal revision and records the successful send time', async () => {
-    const { store } = storeFor([
-      subscription('https://fcm.googleapis.com/fcm/send/one'),
-    ]);
+  it('sends the owner-acted fingerprint and records it with the successful send time', async () => {
+    const { store } = storeFor([subscription(endpointOne)]);
     const send = jest.fn(async () => undefined);
 
     await notifyConsoleWebPushSubscriptions({
       store,
-      currentRevision: 2,
+      currentFingerprint: 'changed',
       send,
       now: () => 100_000,
     });
 
     expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        endpoint: 'https://fcm.googleapis.com/fcm/send/one',
-      }),
-      '2',
+      expect.objectContaining({ endpoint: endpointOne }),
+      'changed',
     );
     expect(store.save).toHaveBeenCalledWith({
-      ...subscription('https://fcm.googleapis.com/fcm/send/one'),
-      lastSentRevision: 2,
+      ...subscription(endpointOne),
+      lastSentFingerprint: 'changed',
       lastSentAt: 100_000,
     });
-  });
-
-  it('sends when another project advanced after the last push, even though the newest project did not change', async () => {
-    const record = {
-      ...subscription('https://fcm.googleapis.com/fcm/send/one'),
-      lastSentRevision: 12,
-      lastSentAt: null,
-    };
-    const { store } = storeFor([record]);
-    const send = jest.fn(async () => undefined);
-
-    await notifyConsoleWebPushSubscriptions({
-      store,
-      currentRevision: 13,
-      send,
-      now: () => 100_000,
-    });
-
-    expect(send).toHaveBeenCalledWith(
-      expect.objectContaining({
-        endpoint: 'https://fcm.googleapis.com/fcm/send/one',
-      }),
-      '13',
-    );
   });
 
   it.each([
-    { name: 'same revision', revision: 1, lastSentAt: null },
     {
-      name: 'inside the interval',
-      revision: 2,
-      lastSentAt: 100_000,
+      name: 'the same fingerprint as the last push',
+      lastSentAt: null,
     },
-  ])('does not send for $name', async ({ revision, lastSentAt }) => {
+    {
+      name: 'the same fingerprint after a server restart with an old send time',
+      lastSentAt: 0,
+    },
+  ])('does not send again for $name', async ({ lastSentAt }) => {
     const record = {
-      ...subscription('https://fcm.googleapis.com/fcm/send/one'),
+      ...subscription(endpointOne),
+      lastSentFingerprint: 'unchanged',
       lastSentAt,
     };
     const { store } = storeFor([record]);
@@ -101,44 +78,71 @@ describe('notifyConsoleWebPushSubscriptions', () => {
 
     await notifyConsoleWebPushSubscriptions({
       store,
-      currentRevision: revision,
+      currentFingerprint: 'unchanged',
       send,
-      now: () => 100_000 + CONSOLE_WEB_PUSH_MIN_INTERVAL_MS - 1,
+      now: () => 100_000 + CONSOLE_WEB_PUSH_MIN_INTERVAL_MS * 10,
     });
 
     expect(send).not.toHaveBeenCalled();
+    expect(store.save).not.toHaveBeenCalled();
   });
 
-  it('defers a changed revision until the interval elapses', async () => {
+  it('sends once for a subscription saved by the previous version, which has no fingerprint', async () => {
     const record = {
-      ...subscription('https://fcm.googleapis.com/fcm/send/one'),
-      lastSentRevision: 1,
-      lastSentAt: 100_000,
+      ...subscription(endpointOne),
+      lastSentFingerprint: null,
     };
     const { store } = storeFor([record]);
     const send = jest.fn(async () => undefined);
 
     await notifyConsoleWebPushSubscriptions({
       store,
-      currentRevision: 2,
+      currentFingerprint: 'current',
+      send,
+      now: () => 100_000,
+    });
+
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.anything(), 'current');
+  });
+
+  it('holds a change made inside the interval and sends it once the interval elapses', async () => {
+    const { store } = storeFor([
+      {
+        ...subscription(endpointOne),
+        lastSentFingerprint: 'first',
+        lastSentAt: 100_000,
+      },
+    ]);
+    const send = jest.fn(async () => undefined);
+
+    await notifyConsoleWebPushSubscriptions({
+      store,
+      currentFingerprint: 'second',
+      send,
+      now: () => 100_000 + CONSOLE_WEB_PUSH_MIN_INTERVAL_MS - 1,
+    });
+    expect(send).not.toHaveBeenCalled();
+
+    await notifyConsoleWebPushSubscriptions({
+      store,
+      currentFingerprint: 'second',
       send,
       now: () => 100_000 + CONSOLE_WEB_PUSH_MIN_INTERVAL_MS,
     });
-
-    expect(send).toHaveBeenCalledWith(expect.anything(), '2');
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith(expect.anything(), 'second');
   });
 
   it.each([404, 410])(
     'deletes a subscription rejected with %i',
     async (statusCode) => {
-      const { store, current } = storeFor([
-        subscription('https://fcm.googleapis.com/fcm/send/one'),
-      ]);
+      const { store, current } = storeFor([subscription(endpointOne)]);
       const error = Object.assign(new Error('push rejected'), { statusCode });
 
       await notifyConsoleWebPushSubscriptions({
         store,
-        currentRevision: 2,
+        currentFingerprint: 'changed',
         send: jest.fn(async () => {
           throw error;
         }),
@@ -146,15 +150,13 @@ describe('notifyConsoleWebPushSubscriptions', () => {
       });
 
       expect(current).toHaveLength(0);
-      expect(store.delete).toHaveBeenCalledWith(
-        'https://fcm.googleapis.com/fcm/send/one',
-      );
+      expect(store.delete).toHaveBeenCalledWith(endpointOne);
     },
   );
 
-  it('keeps other failures, records the attempt, continues, and rejects with an aggregate error', async () => {
+  it('keeps other failures unsent, records the attempt, continues, and rejects with an aggregate error', async () => {
     const { store, current } = storeFor([
-      subscription('https://fcm.googleapis.com/fcm/send/one'),
+      subscription(endpointOne),
       subscription('https://fcm.googleapis.com/fcm/send/two'),
     ]);
     const send = jest
@@ -165,7 +167,7 @@ describe('notifyConsoleWebPushSubscriptions', () => {
     await expect(
       notifyConsoleWebPushSubscriptions({
         store,
-        currentRevision: 2,
+        currentFingerprint: 'changed',
         send,
         now: () => 100_000,
       }),
@@ -175,8 +177,8 @@ describe('notifyConsoleWebPushSubscriptions', () => {
     expect(current).toHaveLength(2);
     expect(store.save).toHaveBeenCalledWith(
       expect.objectContaining({
-        endpoint: 'https://fcm.googleapis.com/fcm/send/one',
-        lastSentRevision: 1,
+        endpoint: endpointOne,
+        lastSentFingerprint: 'previously-sent',
         lastSentAt: 100_000,
       }),
     );

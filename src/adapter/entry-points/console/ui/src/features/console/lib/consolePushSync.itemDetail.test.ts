@@ -186,6 +186,78 @@ describe('handleConsolePush updated item detail copies', () => {
     );
   });
 
+  it('fetches the body and comments only for items changed in a tab the owner acts on', async () => {
+    const projectCode = 'push-item-detail-owner-tabs-only';
+    const ownerActedItem: Item = {
+      id: 301,
+      itemUrl: 'https://github.com/example/repo/issues/301',
+      title: 'Owner acted item',
+      body: 'Body 301',
+      commentBody: 'Comment 301',
+    };
+    const otherTabItem: Item = {
+      id: 302,
+      itemUrl: 'https://github.com/example/repo/issues/302',
+      title: 'Agent queued item',
+      body: 'Body 302',
+      commentBody: 'Comment 302',
+    };
+    await writeStoredConsoleLists(storedLists(projectCode, 3, []));
+    const itemUrlsRequested: string[] = [];
+    const fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const requestUrl = String(input);
+      if (requestUrl.startsWith(`/projects/${projectCode}/lists?since=`)) {
+        return new Response(
+          JSON.stringify({
+            revision: 4,
+            mode: 'delta',
+            tabs: {
+              prs: {
+                document: {},
+                order: [String(ownerActedItem.id)],
+                upserts: [
+                  {
+                    id: ownerActedItem.id,
+                    row: { url: ownerActedItem.itemUrl },
+                  },
+                ],
+              },
+              queued: {
+                document: {},
+                order: [String(otherTabItem.id)],
+                upserts: [
+                  {
+                    id: otherTabItem.id,
+                    row: { url: otherTabItem.itemUrl },
+                  },
+                ],
+              },
+            },
+            removedTabs: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      const item = [ownerActedItem, otherTabItem].find((candidate) =>
+        requestUrl.endsWith(encodeURIComponent(candidate.itemUrl)),
+      );
+      if (item === undefined)
+        throw new Error(`unexpected request: ${requestUrl}`);
+      itemUrlsRequested.push(item.itemUrl);
+      return itemResponse(item, requestUrl);
+    });
+    const showNotification = jest.fn(async () => undefined);
+    installFakeCaches();
+
+    await handleConsolePush({ indexedDb: indexedDB, fetch, showNotification });
+
+    expect(itemUrlsRequested).toContain(ownerActedItem.itemUrl);
+    expect(itemUrlsRequested).not.toContain(otherTabItem.itemUrl);
+    await expect(
+      readLocalItemDetailCopies(otherTabItem.itemUrl),
+    ).resolves.toBeNull();
+  });
+
   it('stores no failed item copy, stores other items, shows the notification, and rejects', async () => {
     const projectCode = 'push-item-detail-failure';
     const items: Item[] = [

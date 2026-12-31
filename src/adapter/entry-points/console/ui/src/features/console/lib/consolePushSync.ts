@@ -1,3 +1,4 @@
+import { isConsoleOwnerActedOnTab } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import { parseComments, storeLocalItemDetailCopies } from './consoleApi';
 import {
   listStoredConsoleProjectCodes,
@@ -106,7 +107,8 @@ export const handleConsolePush = async (input: {
               throw new Error(`HTTP ${response.status}`);
             const body = await response.json();
             if (body && typeof body === 'object' && body.tabs) {
-              for (const change of Object.values(body.tabs)) {
+              for (const [tabName, change] of Object.entries(body.tabs)) {
+                if (!isConsoleOwnerActedOnTab(tabName)) continue;
                 if (!change || typeof change !== 'object') continue;
                 const rows = (change as { upserts?: unknown[] }).upserts
                   ?.map((entry) =>

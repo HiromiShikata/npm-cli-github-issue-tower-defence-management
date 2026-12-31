@@ -5,7 +5,7 @@ import {
 import { createConsoleWebPushSend } from './consoleWebPushSend';
 import type { ConsoleWebPushOptions } from './consoleWebPushOptions';
 import type { ConsoleWebPushSubscriptionStore } from './consoleWebPushSubscriptionStore';
-import { readConsoleWebPushCurrentRevision } from './consoleWebPushRevision';
+import { readConsoleWebPushOwnerActedFingerprint } from './consoleWebPushFingerprint';
 
 export const startConsoleWebPushPolling = (input: {
   options: ConsoleWebPushOptions;
@@ -30,9 +30,9 @@ export const startConsoleWebPushPolling = (input: {
         const records = await input.store.list();
         if (records.length === 0) return;
         send ??= createConsoleWebPushSend(input.options);
-        let currentRevision: number;
+        let currentFingerprint: string;
         try {
-          currentRevision = readConsoleWebPushCurrentRevision({
+          currentFingerprint = readConsoleWebPushOwnerActedFingerprint({
             reader: { readLists: input.readLists },
             dataDirectory: input.dataDirectory,
             projectCodes: input.projectCodes,
@@ -43,7 +43,7 @@ export const startConsoleWebPushPolling = (input: {
         }
         await notifyConsoleWebPushSubscriptions({
           store: input.store,
-          currentRevision,
+          currentFingerprint,
           send,
           now: input.now,
         });
