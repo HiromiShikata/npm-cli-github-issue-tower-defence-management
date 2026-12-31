@@ -46,6 +46,16 @@ jest.mock('../../../domain/usecases/InboundMessageStatusWakeUseCase', () => ({
 
 const issueUrl = 'https://github.com/example-org/example-tasks/issues/7';
 
+type CommandRunnerMock = jest.MockedFunction<LocalCommandRunner['runCommand']>;
+
+const postedCommentCallsOf = (runCommand: CommandRunnerMock) =>
+  runCommand.mock.calls.filter(
+    ([, args]) =>
+      args.includes('-X') &&
+      args.includes('POST') &&
+      args.some((argument) => argument.endsWith('/comments')),
+  );
+
 type TestPaths = {
   root: string;
   configFilePath: string;
@@ -214,7 +224,6 @@ const createCommandRunner = (
             argument === 'repos/example-org/example-tasks/issues/7/comments',
         )
       ) {
-        runCommand.mock.calls.pop();
         return { stdout: '[]', stderr: '', exitCode: 0 };
       }
       if (isBoardRecentItemsCall(args)) return boardEmptyResult;
@@ -395,11 +404,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
         'slack:C1EXAMPLE/1797175800.000000',
       ],
     });
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(1);
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(1);
   });
 
   test('does not duplicate triage or wake records when processed-key flush fails', async () => {
@@ -481,11 +486,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
       triageRecordsForMessage: 1,
       wakeEntriesForMessage: 1,
     });
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(1);
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(1);
   });
 
   test('recovers processed keys after persistence succeeds but cursor writing fails', async () => {
@@ -537,11 +538,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
     );
 
     expect(secondRun.outcomes).toEqual([]);
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(1);
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(1);
   });
 
   test.each([
@@ -586,11 +583,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
         env: { CLAUDE_CODE_OAUTH_TOKEN: 'TRIAGE-OAUTH-TOKEN' },
       }),
     );
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(dryRun ? 0 : 1);
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(dryRun ? 0 : 1);
 
     const stateFileExists = fs.existsSync(paths.stateFilePath);
     const triageLogPath = path.join(
@@ -672,11 +665,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
     expect(
       runCommand.mock.calls.filter(([program]) => program === 'claude'),
     ).toHaveLength(1);
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(1);
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(1);
   });
 });
 
