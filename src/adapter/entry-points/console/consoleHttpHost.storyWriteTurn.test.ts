@@ -138,6 +138,7 @@ describe('consoleHttpHost story write turn', () => {
       });
 
       harness.listener(request, response);
+      expect(harness.events).toEqual(['v1:accepted']);
       const started = jest.fn();
       const v2Write = harness.turn.runV2StoryWrite(async () => {
         started();
@@ -178,35 +179,36 @@ describe('consoleHttpHost story write turn', () => {
       ]);
     });
 
-    it('keeps a V1 story change made after V2 has read the options', async () => {
+    it('calls a V1 story handler synchronously while a V2 story write is in progress', async () => {
       const harness = createHarness({ storyWritesEnabled: true });
-      let stories = ['A'];
       const gate = deferred();
       const v2Write = harness.turn.runV2StoryWrite(async () => {
-        const read = [...stories];
         harness.events.push('v2:read');
         await gate.promise;
-        stories = [...read, 'B'];
         harness.events.push('v2:write');
       });
 
-      harness.listener(harness.request('/api/addstory'), harness.response());
-      await settle();
-      expect(harness.v1Calls).toEqual([]);
+      const v1Handler = jest.fn((request, response) => {
+        harness.v1Calls.push({ path: request.url ?? '', response });
+        harness.events.push('v1:called');
+      });
+      const listener = createConsoleHttpRequestListenerCore({
+        handleV1: v1Handler,
+        accessToken: 'test-token',
+        v2Handler: mock<CoreInput['v2Handler']>(),
+        v2UiListener: jest.fn(),
+        logError: (error) => harness.logged.push(error),
+        storyWriteTurn: harness.turn,
+      });
+
+      listener(harness.request('/api/addstory'), harness.response());
+      expect(v1Handler).toHaveBeenCalledTimes(1);
+      expect(harness.events).toEqual(['v1:called']);
 
       gate.resolve();
       await v2Write;
-      await settle();
-      expect(harness.v1Calls.map((call) => call.path)).toEqual([
-        '/api/addstory',
-      ]);
-
-      const seenByV1 = [...stories];
-      stories = [...seenByV1, 'C'];
+      expect(harness.events).toEqual(['v1:called', 'v2:read', 'v2:write']);
       harness.answerV1(0);
-
-      expect(seenByV1).toEqual(['A', 'B']);
-      expect(stories).toEqual(['A', 'B', 'C']);
     });
 
     it('waits only for the V2 write in progress and runs before the next V2 write', async () => {
@@ -226,19 +228,21 @@ describe('consoleHttpHost story write turn', () => {
       await firstWrite;
       await settle();
       expect(harness.events).toEqual([
+        'v1:start:/api/storycolor',
         'v2-1:start',
         'v2-1:end',
-        'v1:start:/api/storycolor',
       ]);
-
       harness.answerV1(0);
       await secondWrite;
       expect(harness.events).toEqual([
+        'v1:start:/api/storycolor',
         'v2-1:start',
         'v2-1:end',
-        'v1:start:/api/storycolor',
         'v1:end:/api/storycolor',
         'v2-2:start',
+      ]);
+      expect(harness.v1Calls.map((call) => call.path)).toEqual([
+        '/api/storycolor',
       ]);
     });
 
@@ -253,14 +257,15 @@ describe('consoleHttpHost story write turn', () => {
         harness.events.push('v2-2:start');
       });
       harness.listener(harness.request('/api/addstory'), harness.response());
-      await settle();
-      expect(harness.events).toEqual(['v2-1:start']);
+      expect(harness.events).toEqual(['v1:start:/api/addstory']);
 
       gate.resolve();
       await firstWrite;
       await settle();
-      expect(harness.events).toEqual(['v2-1:start', 'v1:start:/api/addstory']);
-
+      expect(harness.events).toEqual([
+        'v1:start:/api/addstory',
+        'v2-1:start',
+      ]);
       harness.answerV1(0);
       await queuedWrite;
     });
@@ -274,9 +279,11 @@ describe('consoleHttpHost story write turn', () => {
         'v1:start:/api/addstory',
         'v1:start:/api/renamestory',
       ]);
+      harness.answerV1(0);
+      harness.answerV1(1);
     });
 
-    it('releases two V1 story requests that waited together without making them wait for each other', async () => {
+    it('admits two V1 story requests together without making them wait for each other', async () => {
       const harness = createHarness({ storyWritesEnabled: true });
       const gate = deferred();
       const v2Write = harness.turn.runV2StoryWrite(async () => {
@@ -285,13 +292,18 @@ describe('consoleHttpHost story write turn', () => {
       harness.listener(harness.request('/api/addstory'), harness.response());
       harness.listener(harness.request('/api/deletestory'), harness.response());
 
-      gate.resolve();
-      await v2Write;
-      await settle();
       expect(harness.events).toEqual([
         'v1:start:/api/addstory',
         'v1:start:/api/deletestory',
       ]);
+      gate.resolve();
+      await v2Write;
+      expect(harness.events).toEqual([
+        'v1:start:/api/addstory',
+        'v1:start:/api/deletestory',
+      ]);
+      harness.answerV1(0);
+      harness.answerV1(1);
     });
 
     it.each(v1StoryPaths)(
@@ -369,7 +381,7 @@ describe('consoleHttpHost story write turn', () => {
       expect(laterWrite).toHaveBeenCalledTimes(1);
     });
 
-    it('releases the waiting V1 story request when the V2 write settles with an error', async () => {
+    it('keeps an admitted V1 story request independent when the V2 write settles with an error', async () => {
       const harness = createHarness({ storyWritesEnabled: true });
       const gate = deferred();
       const v2Write = harness.turn.runV2StoryWrite(async () => {
@@ -377,14 +389,15 @@ describe('consoleHttpHost story write turn', () => {
         throw new Error('GitHub request timed out');
       });
       harness.listener(harness.request('/api/addstory'), harness.response());
+      expect(harness.events).toEqual(['v1:start:/api/addstory']);
 
       gate.resolve();
       await expect(v2Write).rejects.toThrow('GitHub request timed out');
-      await settle();
       expect(harness.events).toEqual(['v1:start:/api/addstory']);
+      harness.answerV1(0);
     });
 
-    it('releases the V1 story request turn when the V1 handler throws', async () => {
+    it('propagates a synchronous V1 handler exception and releases the story request turn', async () => {
       const harness = createHarness({ storyWritesEnabled: true });
       const throwingListener = createConsoleHttpRequestListenerCore({
         handleV1: () => {
@@ -396,14 +409,16 @@ describe('consoleHttpHost story write turn', () => {
         logError: (error) => harness.logged.push(error),
         storyWriteTurn: harness.turn,
       });
-      throwingListener(harness.request('/api/addstory'), harness.response());
+      expect(() =>
+        throwingListener(harness.request('/api/addstory'), harness.response()),
+      ).toThrow('V1 handler failed');
 
       const v2Started = jest.fn();
       await harness.turn.runV2StoryWrite(async () => {
         v2Started();
       });
       expect(v2Started).toHaveBeenCalledTimes(1);
-      expect(harness.logged).toHaveLength(1);
+      expect(harness.logged).toHaveLength(0);
     });
   });
 
