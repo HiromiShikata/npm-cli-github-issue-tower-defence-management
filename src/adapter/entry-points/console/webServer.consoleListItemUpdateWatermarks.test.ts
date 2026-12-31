@@ -175,6 +175,27 @@ describe('web server list item update watermarks', () => {
     expect(watermark('one', 'acme/a')).toEqual(old);
   });
 
+  it('persists a finished repository by the next tick while another repository of its batch is still pending', async () => {
+    const issues = mock<IssueRepository>();
+    issues.listRecentlyUpdatedIssues.mockImplementation((repo) =>
+      repo === 'acme/b'
+        ? new Promise<never>(() => undefined)
+        : Promise.resolve(updates(repo)),
+    );
+    const { writes, watermark } = await setup(issues);
+    await jest.advanceTimersByTimeAsync(0);
+    await jest.advanceTimersByTimeAsync(10_000);
+    const readsOfA = issues.listRecentlyUpdatedIssues.mock.calls.filter(
+      ([repo]) => repo === 'acme/a',
+    );
+    expect(readsOfA).toHaveLength(2);
+    expect(readsOfA[1][1]).toEqual(advanced);
+    expect(watermark('one', 'acme/a')).toEqual(advanced);
+    expect(watermark('two', 'acme/c')).toEqual(advanced);
+    expect(watermark('one', 'acme/b')).toEqual(old);
+    expect(writes()).toHaveLength(2);
+  });
+
   it('starts no tick after stop and does not advance a repository whose read failed during the stop', async () => {
     const issues = mock<IssueRepository>();
     let failListing: (error: Error) => void = () => undefined;
