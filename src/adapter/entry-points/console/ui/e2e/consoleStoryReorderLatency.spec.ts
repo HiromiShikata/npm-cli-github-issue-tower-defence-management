@@ -25,6 +25,7 @@ test('presses during held writes stay under 100 ms without CPU throttling', asyn
   page,
   context,
 }) => {
+  test.setTimeout(120_000);
   await runHeldWritePressScenario({ page, context }, false);
 });
 

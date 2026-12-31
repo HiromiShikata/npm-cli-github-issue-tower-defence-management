@@ -7,6 +7,7 @@ type TestEntry = PersistentSubmitEntry & {
   projectItemId?: string;
   apiPath?: string;
   url?: string;
+  requestBody?: unknown;
 };
 
 const flushMicrotasks = async (): Promise<void> => {
@@ -194,6 +195,40 @@ describe('persistent submit queue concurrency', () => {
     releaseFirst();
     await expect(flushing).resolves.toBe('drained');
     expect(started).toEqual(['story-first', 'story-second']);
+  });
+
+  it('delivers a story colour change while a story reorder is pending, and keeps reorders in press order', async () => {
+    const store = createStore();
+    const started: string[] = [];
+    const release = new Map<string, () => void>();
+    const queue = createPersistentSubmitQueue<TestEntry>({
+      store,
+      deliver: async (next) => {
+        started.push(next.id);
+        await new Promise<void>((resolve) => release.set(next.id, resolve));
+      },
+      isNetworkFailure: () => false,
+      describeFailure: (cause) => String(cause),
+    });
+    const storyOperationEntry = (id: string, apiPath: string): TestEntry => ({
+      id,
+      apiPath,
+      requestBody: { pjcode: 'acme' },
+    });
+
+    queue.enqueue(storyOperationEntry('reorder-first', '/api/reorderstory'));
+    queue.enqueue(storyOperationEntry('reorder-second', '/api/reorderstory'));
+    queue.enqueue(storyOperationEntry('colour', '/api/storycolor'));
+    const flushing = queue.flush();
+    await flushMicrotasks();
+
+    expect(started).toEqual(['reorder-first', 'colour']);
+    release.get('colour')?.();
+    release.get('reorder-first')?.();
+    await flushMicrotasks();
+    expect(started).toEqual(['reorder-first', 'colour', 'reorder-second']);
+    release.get('reorder-second')?.();
+    await expect(flushing).resolves.toBe('drained');
   });
 
   it('resolves offline after a network failure and delivers the pending entry on a later flush', async () => {

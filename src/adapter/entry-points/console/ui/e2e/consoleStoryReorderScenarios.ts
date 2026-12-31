@@ -1,6 +1,11 @@
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { type BrowserContext, expect, type Page } from '@playwright/test';
+import {
+  type BrowserContext,
+  expect,
+  type Page,
+  type Response,
+} from '@playwright/test';
 import {
   type ConsoleE2eProductionScaleTaskDetailOptions,
   getConsoleE2eProductionScaleTaskSignatures,
@@ -23,6 +28,7 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
   };
 
 const IN_FLIGHT_PRESS_COUNT = 20;
+const UNDO_WINDOW_MS = 5_000;
 
 const seedProject = (
   consoleDataOutputDir: string,
@@ -577,19 +583,28 @@ export const runHeldWritePressScenario = async (
     });
     await storyRow.getByRole('button', { name: 'More options' }).click();
     await storyRow.getByRole('menuitem', { name: 'Change color' }).click();
-    const storyColorResponsePromise = page.waitForResponse(
-      (response) =>
-        response.url().endsWith('/api/storycolor') && response.status() === 200,
-    );
+    const storyColorResponses: Response[] = [];
+    const recordStoryColorResponse = (response: Response): void => {
+      if (response.url().endsWith('/api/storycolor')) {
+        storyColorResponses.push(response);
+      }
+    };
+    page.on('response', recordStoryColorResponse);
     await page
       .getByRole('dialog', {
         name: 'Change color for Production scale story 1',
       })
       .getByRole('button', { name: 'RED' })
       .click();
-    const storyColorResponse = await storyColorResponsePromise;
-    expect(storyColorResponse.status()).toBe(200);
-    expect(storyColorResponse.ok()).toBe(true);
+    await page.waitForTimeout(UNDO_WINDOW_MS + 1_000);
+    await expect.poll(() => storyColorResponses.length).toBe(1);
+    page.off('response', recordStoryColorResponse);
+    expect(storyColorResponses.map((response) => response.status())).toEqual([
+      200,
+    ]);
+    expect(storyColorResponses.map((response) => response.ok())).toEqual([
+      true,
+    ]);
     expect(harness.storyColorCalls).toHaveLength(1);
     expect(harness.reorderStoryWritesCompleted).toBe(0);
     harness.releaseHeldReorderStoryWrites();
