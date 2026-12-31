@@ -14,10 +14,6 @@ export type PendingOperationSendQueueDependencies = {
   serverGateway: ServerGateway;
   clock: Clock;
 };
-type PendingOperationSendQueueDependenciesWithoutClock = Omit<
-  PendingOperationSendQueueDependencies,
-  'clock'
->;
 export type PendingOperationSendQueueResult = {
   kind: 'sent';
   appliedOperationIds: string[];
@@ -32,20 +28,10 @@ const requireTransitioned = (
   throw new Error('Pending operation transition invariant violated');
 };
 
-export const pendingOperationSendQueue: {
-  (
-    dependencies: PendingOperationSendQueueDependencies,
-  ): (pjcode: string) => Promise<PendingOperationSendQueueResult>;
-  (
-    dependencies: PendingOperationSendQueueDependenciesWithoutClock,
-  ): (pjcode: string) => Promise<PendingOperationSendQueueResult>;
-} = (
-  dependencies:
-    | PendingOperationSendQueueDependencies
-    | PendingOperationSendQueueDependenciesWithoutClock,
-) => {
-  const { localStore, serverGateway } = dependencies;
-  const clock = 'clock' in dependencies ? dependencies.clock : undefined;
+export const pendingOperationSendQueue = (
+  dependencies: PendingOperationSendQueueDependencies,
+): ((pjcode: string) => Promise<PendingOperationSendQueueResult>) => {
+  const { localStore, serverGateway, clock } = dependencies;
   return async (pjcode: string): Promise<PendingOperationSendQueueResult> => {
     const operations =
       await localStore.pendingOperationRepository.listByProject(pjcode);
@@ -110,7 +96,7 @@ export const pendingOperationSendQueue: {
             transitionPendingOperation(sending, {
               type: 'ServerRejected',
               reason: 'unsupportedKind',
-              at: clock?.now() ?? sending.createdAt,
+              at: clock.now(),
             }),
           );
           await localStore.pendingOperationRepository.save(pjcode, rejected);
@@ -142,7 +128,7 @@ export const pendingOperationSendQueue: {
           transitionPendingOperation(sending, {
             type: 'ServerRejected',
             reason: result.reason,
-            at: clock?.now() ?? sending.createdAt,
+            at: clock.now(),
           }),
         );
         await localStore.pendingOperationRepository.save(pjcode, rejected);
