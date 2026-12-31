@@ -161,13 +161,13 @@
     "yaml": "^2.9.1"
   },
   "overrides": {
-    "minimatch": "11.0.22",
+    "minimatch": "11.0.26",
     "buffer-equal-constant-time": "file:./lib/buffer-equal-constant-time-compat",
     "@actions/http-client": {
       "undici": "6.29.2"
     },
     "undici": "8.14.1",
-    "glob": "15.0.10",
+    "glob": "15.0.14",
     "ws": "8.23.4",
     "fast-uri": "4.2.4",
     "jsdom": {
@@ -197,13 +197,13 @@
       "binary-extensions": "3.2.0",
       "cacache": "21.0.2",
       "ci-info": "4.5.0",
-      "glob": "15.0.10",
+      "glob": "15.0.14",
       "graceful-fs": "4.2.12",
       "init-package-json": "9.0.1",
       "is-cidr": "7.0.3",
       "lru-cache": "11.6.6",
       "make-fetch-happen": "16.0.2",
-      "minimatch": "11.0.22",
+      "minimatch": "11.0.26",
       "minipass-fetch": "6.0.1",
       "minipass-flush": "2.0.1",
       "negotiator": "1.1.0",
