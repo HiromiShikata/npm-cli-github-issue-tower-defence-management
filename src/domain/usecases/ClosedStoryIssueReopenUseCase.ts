@@ -2,7 +2,6 @@ import { Issue } from '../entities/Issue';
 import { IssueSummary } from '../entities/IssueSummary';
 import {
   findStoryIssueForOption,
-  isStoryOptionOwnedByIssueTitle,
   StoryObjectMap,
 } from '../entities/StoryObjectMap';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
@@ -50,35 +49,19 @@ export class ClosedStoryIssueReopenUseCase {
         candidateIssues: await loadOpenStoryIssueSummaries(),
       });
       if (openStoryIssue) {
-        const closedBoardStoryIssue = params.issues.find(
-          (issue) =>
-            isStoryOptionOwnedByIssueTitle({
-              optionName: storyObject.story.name,
-              issueTitle: issue.title,
-              allOptionNames,
-            }) &&
-            issue.isClosed &&
-            issue.labels.includes('story'),
-        );
-        if (closedBoardStoryIssue) {
-          storyObject.storyIssue = closedBoardStoryIssue;
-        }
         continue;
       }
+      const closedBoardStoryIssue = findStoryIssueForOption({
+        optionName: storyObject.story.name,
+        allOptionNames,
+        candidateIssues: params.issues.filter(
+          (issue) => issue.isClosed && issue.labels.includes('story'),
+        ),
+      });
       const closedStoryIssue =
-        params.issues.find(
-          (issue) =>
-            isStoryOptionOwnedByIssueTitle({
-              optionName: storyObject.story.name,
-              issueTitle: issue.title,
-              allOptionNames,
-            }) &&
-            issue.isClosed &&
-            issue.labels.includes('story'),
-        ) ??
+        closedBoardStoryIssue ??
         (await this.findArchivedClosedStoryIssue(
           storyObject.story.name,
-          loadOpenStoryIssueSummaries,
           loadClosedStoryIssueSummaries,
         ));
       if (!closedStoryIssue) {
@@ -127,17 +110,8 @@ export class ClosedStoryIssueReopenUseCase {
 
   private readonly findArchivedClosedStoryIssue = async (
     storyName: string,
-    loadOpenStoryIssueSummaries: () => Promise<IssueSummary[]>,
     loadClosedStoryIssueSummaries: () => Promise<IssueSummary[]>,
   ): Promise<Issue | null> => {
-    const openStoryIssueSummaries = await loadOpenStoryIssueSummaries();
-    if (
-      openStoryIssueSummaries.some(
-        (storyIssueSummary) => storyIssueSummary.title === storyName,
-      )
-    ) {
-      return null;
-    }
     const closedStoryIssueSummary = (
       await loadClosedStoryIssueSummaries()
     ).find((storyIssueSummary) => storyIssueSummary.title === storyName);

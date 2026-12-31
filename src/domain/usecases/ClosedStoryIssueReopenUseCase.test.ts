@@ -363,6 +363,27 @@ describe('ClosedStoryIssueReopenUseCase', () => {
     },
   );
 
+  describe('closed board issue judgment order', () => {
+    it('reopens the closed board issue titled exactly as the story, not an earlier closed issue whose title is only a prefix of the story name', async () => {
+      serveStoryIssueLists({ open: [], closed: [] });
+      const prefixTitledClosedIssue = buildClosedStoryIssue({
+        title: 'feature',
+        url: 'https://github.com/owner/repo/issues/77',
+        number: 77,
+      });
+
+      await runWithStories(
+        ['feature / X'],
+        [prefixTitledClosedIssue, buildClosedStoryIssue()],
+      );
+
+      expect(mockRepository.reopenIssueByUrl).toHaveBeenCalledTimes(1);
+      expect(mockRepository.reopenIssueByUrl).toHaveBeenCalledWith(
+        closedStoryIssueUrl,
+      );
+    });
+  });
+
   describe('archived issue fallback via the closed story list', () => {
     it('reopens archived closed story issue found in the closed story list when not found in params.issues', async () => {
       serveStoryIssueLists({
@@ -575,9 +596,13 @@ describe('ClosedStoryIssueReopenUseCase', () => {
         expect(mockRepository.reopenIssueByUrl).toHaveBeenCalledTimes(
           expectedReopenCallCount,
         );
-        expect(storyIssueOf(storyObjectMap, 'feature / X')?.isClosed).toBe(
-          expectedReopenCallCount === 1 ? false : true,
-        );
+        if (expectedReopenCallCount === 1) {
+          expect(storyIssueOf(storyObjectMap, 'feature / X')?.isClosed).toBe(
+            false,
+          );
+        } else {
+          expect(storyIssueOf(storyObjectMap, 'feature / X')).toBeNull();
+        }
       },
     );
 

@@ -6,7 +6,6 @@ import { Project } from '../entities/Project';
 import {
   buildStoryObjectMap,
   findStoryIssueForOption,
-  isStoryOptionOwnedByIssueTitle,
   StoryObjectMap,
 } from '../entities/StoryObjectMap';
 import { ProjectRepository } from './adapter-interfaces/ProjectRepository';
@@ -456,16 +455,13 @@ export class HandleScheduledEventUseCase {
         candidateIssues: openStoryIssueSummaries,
       });
       if (matchedOpenStoryIssue) {
-        const closedBoardStoryIssue = issues.find(
-          (issue) =>
-            isStoryOptionOwnedByIssueTitle({
-              optionName: storyObject.story.name,
-              issueTitle: issue.title,
-              allOptionNames,
-            }) &&
-            issue.isClosed &&
-            issue.labels.includes('story'),
-        );
+        const closedBoardStoryIssue = findStoryIssueForOption({
+          optionName: storyObject.story.name,
+          allOptionNames,
+          candidateIssues: issues.filter(
+            (issue) => issue.isClosed && issue.labels.includes('story'),
+          ),
+        });
         const matchedIssueState: Issue | null =
           closedBoardStoryIssue === undefined
             ? await this.issueRepository.getIssueByUrl(
@@ -518,16 +514,14 @@ export class HandleScheduledEventUseCase {
         }
         continue;
       }
-      const hasClosedStoryIssue = issues.some(
-        (issue) =>
-          isStoryOptionOwnedByIssueTitle({
-            optionName: storyObject.story.name,
-            issueTitle: issue.title,
-            allOptionNames,
-          }) &&
-          issue.isClosed &&
-          issue.labels.includes('story'),
-      );
+      const hasClosedStoryIssue =
+        findStoryIssueForOption({
+          optionName: storyObject.story.name,
+          allOptionNames,
+          candidateIssues: issues.filter(
+            (issue) => issue.isClosed && issue.labels.includes('story'),
+          ),
+        }) !== undefined;
       if (hasClosedStoryIssue) {
         continue;
       }
