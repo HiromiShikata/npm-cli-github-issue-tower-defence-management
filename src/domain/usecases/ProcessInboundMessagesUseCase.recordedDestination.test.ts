@@ -8,6 +8,7 @@ import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepo
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
 import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
 import { inboundOwnerReplyMarkerOf } from '../services/inboundMessage/inboundOwnerReplyTask';
+import { inboundTaskCommentBodyOf } from '../services/inboundMessage/inboundTaskComment';
 
 const project = {
   projectCode: 'example',
@@ -337,6 +338,151 @@ describe('ProcessInboundMessagesUseCase recorded destinations', () => {
     );
 
     await useCase.execute(input);
+
+    expect(commentOnTask).toHaveBeenCalledTimes(1);
+    expect(commentOnTask).toHaveBeenCalledWith(
+      destination.issueUrl,
+      expect.any(String),
+    );
+  });
+
+  it('wakes a destination again when its persisted marker skips the comment', async () => {
+    const messageKey = `gmail:${phoneMessage.messageId}`;
+    const markerKey = `inbound-body-commented:${messageKey}:${phoneTasks[0].issueUrl}`;
+    const processedKeys = new Set<string>();
+    let rejectMessageKey = true;
+    const commentOnTask = jest.fn(async () => undefined);
+    const inboundStatusWake = { run: jest.fn(async () => undefined) };
+    const markProcessed = jest.fn(async (keys: string[]) => {
+      if (rejectMessageKey && keys.includes(messageKey)) {
+        for (const key of keys) {
+          if (key !== messageKey) processedKeys.add(key);
+        }
+        rejectMessageKey = false;
+        throw new Error('cycle interrupted after comment');
+      }
+      for (const key of keys) processedKeys.add(key);
+    });
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => [phoneTasks[0]]),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      commentOnTask,
+      createTask: jest.fn(async () => phoneTasks[0]),
+    };
+    const buildUseCase = () =>
+      new ProcessInboundMessagesUseCase({
+        taskRepository,
+        triageRepository: {
+          runTriage: jest.fn(async () => ({
+            rawText: JSON.stringify({
+              judgements: [
+                {
+                  messageId: phoneMessage.messageId,
+                  category: 'record',
+                  candidateIssueUrl: null,
+                },
+              ],
+            }),
+            inputTokens: 1,
+            outputTokens: 1,
+          })),
+        },
+        processedStateRepository: {
+          isProcessed: jest.fn(async (key: string) => processedKeys.has(key)),
+          markProcessed,
+        },
+        threadIdOfRfcMessageId: jest.fn(async () => null),
+        inboundStatusWake,
+      });
+    const input = {
+      project,
+      triageModel: 'triage-model',
+      criteriaText: 'criteria',
+      messages: [phoneMessage],
+      reserveNewTask: () => true,
+    };
+
+    await expect(buildUseCase().execute(input)).rejects.toThrow(
+      'cycle interrupted after comment',
+    );
+    inboundStatusWake.run.mockClear();
+
+    await buildUseCase().execute(input);
+
+    expect(commentOnTask).toHaveBeenCalledTimes(1);
+    expect(inboundStatusWake.run).toHaveBeenCalledWith(
+      expect.objectContaining({ issueUrl: phoneTasks[0].issueUrl }),
+    );
+    expect(processedKeys).toContain(markerKey);
+  });
+
+  it('does not repeat a comment after restarting with a rejected marker write', async () => {
+    const destination = phoneTasks[0];
+    const postedComments: { issueUrl: string; body: string }[] = [];
+    let hasCommented = false;
+    let markerWriteFailed = false;
+    const commentOnTask = jest.fn(async (issueUrl: string, body: string) => {
+      postedComments.push({ issueUrl, body });
+      hasCommented = true;
+    });
+    const markProcessed = jest.fn(async () => {
+      if (hasCommented && !markerWriteFailed) {
+        markerWriteFailed = true;
+        throw new Error('destination marker write failed');
+      }
+    });
+    const taskRepository: InboundTaskRepository = {
+      searchOpenTasksMentioning: jest.fn(async () => [destination]),
+      searchOpenTasksRecordingConversation: jest.fn(async () => []),
+      findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+      inboundMessageRecordedOn: jest.fn(async (issueUrl, message) =>
+        postedComments.some(
+          (comment) =>
+            comment.issueUrl === issueUrl &&
+            comment.body === inboundTaskCommentBodyOf(message),
+        ),
+      ),
+      commentOnTask,
+      createTask: jest.fn(async () => destination),
+    };
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: jest.fn(async () => false),
+      markProcessed,
+    };
+    const buildUseCase = () =>
+      new ProcessInboundMessagesUseCase({
+        taskRepository,
+        triageRepository: {
+          runTriage: jest.fn(async () => ({
+            rawText: JSON.stringify({
+              judgements: [
+                {
+                  messageId: phoneMessage.messageId,
+                  category: 'record',
+                  candidateIssueUrl: null,
+                },
+              ],
+            }),
+            inputTokens: 1,
+            outputTokens: 1,
+          })),
+        },
+        processedStateRepository,
+        threadIdOfRfcMessageId: jest.fn(async () => null),
+      });
+    const input = {
+      project,
+      triageModel: 'triage-model',
+      criteriaText: 'criteria',
+      messages: [phoneMessage],
+      reserveNewTask: () => true,
+    };
+
+    await expect(buildUseCase().execute(input)).rejects.toThrow(
+      'destination marker write failed',
+    );
+    await buildUseCase().execute(input);
 
     expect(commentOnTask).toHaveBeenCalledTimes(1);
     expect(commentOnTask).toHaveBeenCalledWith(
