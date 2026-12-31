@@ -310,7 +310,19 @@ export class ProcHostMetricsRepository {
       return parseCgroupUserUsec(
         fs.readFileSync(this.workerCgroupCpuStatPath, 'utf8'),
       );
-    } catch {
+    } catch (error) {
+      if (!(
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'ENOENT'
+      )) {
+        console.error(
+          `Could not read worker cgroup CPU stat ${this.workerCgroupCpuStatPath}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
       return null;
     }
   };

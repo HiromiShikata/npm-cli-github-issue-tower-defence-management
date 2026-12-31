@@ -105,16 +105,22 @@ export const writeMachineStatus = async (
   const hostname = hostMetricsRepository.readHostname();
   const capturedAt = params.now ?? new Date();
   const previousWorkerMeasurement = (() => {
+    const machineStatusPath = path.join(
+      dashboardDataDir,
+      'machine-status.json',
+    );
     try {
       return parseWorkerCpuMeasurement(
-        JSON.parse(
-          fs.readFileSync(
-            path.join(dashboardDataDir, 'machine-status.json'),
-            'utf8',
-          ),
-        ),
+        JSON.parse(fs.readFileSync(machineStatusPath, 'utf8')),
       );
-    } catch {
+    } catch (error) {
+      if (!(isRecord(error) && error.code === 'ENOENT')) {
+        (params.reportError ?? ((message: string) => console.error(message)))(
+          `Could not read or parse previous worker measurement ${machineStatusPath}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
       return { percent: null, sample: null };
     }
   })();

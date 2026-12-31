@@ -39,7 +39,15 @@ export const withExclusiveFileLock = async <T>(
   }
   const refreshInterval = setInterval(() => {
     const now = new Date();
-    void utimes(lockPath, now, now).catch(() => undefined);
+    void utimes(lockPath, now, now).catch((error: unknown) => {
+      if (errorCode(error) !== 'ENOENT') {
+        console.error(
+          `Could not refresh lock ${lockPath}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+    });
   }, staleMs / 4);
   try {
     return await action();

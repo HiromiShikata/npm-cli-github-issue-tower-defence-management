@@ -510,7 +510,8 @@ const isRemoteMachineStatusEntry = (
 const readRemoteMachineStatusFile = (
   outputPath: string,
   capturedAt: string,
-): RemoteMachineStatusFile => {
+  reportError: (message: string) => void,
+): RemoteMachineStatusFile | null => {
   try {
     const parsed: unknown = JSON.parse(fs.readFileSync(outputPath, 'utf8'));
     if (isRecord(parsed) && Array.isArray(parsed.machines)) {
@@ -522,8 +523,19 @@ const readRemoteMachineStatusFile = (
         machines: parsed.machines.filter(isRemoteMachineStatusEntry),
       };
     }
-  } catch {}
-  return { capturedAt, machines: [] };
+    reportError(`Could not parse remote machine status file ${outputPath}`);
+    return null;
+  } catch (error) {
+    if (isRecord(error) && error.code === 'ENOENT') {
+      return { capturedAt, machines: [] };
+    }
+    reportError(
+      `Could not read remote machine status file ${outputPath}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return null;
+  }
 };
 
 const markRemoteMachineFailed = (
@@ -576,7 +588,12 @@ export const writeRemoteMachineStatus = async (params: {
     await withExclusiveFileLock(
       path.join(params.dashboardDataDir, 'remote-machine-status.lock'),
       async () => {
-        const previous = readRemoteMachineStatusFile(outputPath, capturedAt);
+        const previous = readRemoteMachineStatusFile(
+          outputPath,
+          capturedAt,
+          reportError,
+        );
+        if (previous === null) return;
         writeJsonAtomically(
           outputPath,
           JSON.stringify({
@@ -714,7 +731,12 @@ export const writeRemoteMachineStatus = async (params: {
   await withExclusiveFileLock(
     path.join(params.dashboardDataDir, 'remote-machine-status.lock'),
     async () => {
-      const previous = readRemoteMachineStatusFile(outputPath, capturedAt);
+      const previous = readRemoteMachineStatusFile(
+        outputPath,
+        capturedAt,
+        reportError,
+      );
+      if (previous === null) return;
       const merged: RemoteMachineStatusEntry[] = machines.map((measured) => {
         const old = previous.machines.find(
           (entry) => entry.name === measured.entry.name,

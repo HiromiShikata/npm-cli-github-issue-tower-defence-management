@@ -65,18 +65,23 @@ const errorCode = (error: unknown): unknown =>
     ? error.code
     : undefined;
 
-const parseToolResultTime = (line: string): number | null => {
+type ToolResultParseResult = {
+  time: number | null;
+  malformed: boolean;
+};
+
+const parseToolResultTime = (line: string): ToolResultParseResult => {
   if (!line.includes('"tool_result"')) {
-    return null;
+    return { time: null, malformed: false };
   }
   let value: unknown;
   try {
     value = JSON.parse(line);
   } catch {
-    return null;
+    return { time: null, malformed: true };
   }
   if (!isRecord(value)) {
-    return null;
+    return { time: null, malformed: false };
   }
   const rawTime =
     typeof value.written_at === 'string'
@@ -85,10 +90,10 @@ const parseToolResultTime = (line: string): number | null => {
         ? value.timestamp
         : null;
   if (rawTime === null) {
-    return null;
+    return { time: null, malformed: false };
   }
   const time = Date.parse(rawTime);
-  return Number.isNaN(time) ? null : time;
+  return { time: Number.isNaN(time) ? null : time, malformed: false };
 };
 
 export class FileSystemWorkerToolCallRepository {
@@ -193,17 +198,12 @@ export class FileSystemWorkerToolCallRepository {
       if (parsed !== null) {
         return parsed;
       }
-    } catch {
-      try {
-        await stat(this.params.stateFilePath);
-      } catch (error) {
-        if (errorCode(error) === 'ENOENT') {
-          return {};
-        }
-        throw error;
-      }
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') return {};
       this.params.reportError?.(
-        `Could not parse worker tool call state ${this.params.stateFilePath}`,
+        `Could not read or parse worker tool call state ${this.params.stateFilePath}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
       );
       return {};
     }
@@ -218,9 +218,18 @@ export class FileSystemWorkerToolCallRepository {
       const parsed = parseState(
         JSON.parse(await readFile(this.params.stateFilePath, 'utf8')),
       );
-      return parsed ?? {};
+      if (parsed !== null) return parsed;
+      this.params.reportError?.(
+        `Could not parse worker tool call state ${this.params.stateFilePath}`,
+      );
+      return {};
     } catch (error) {
       if (errorCode(error) === 'ENOENT') return null;
+      this.params.reportError?.(
+        `Could not read or parse worker tool call state ${this.params.stateFilePath}: ${
+          error instanceof Error ? error.message : String(error)
+        }`,
+      );
       return {};
     }
   };
@@ -247,7 +256,15 @@ export class FileSystemWorkerToolCallRepository {
       await writeFile(temporaryPath, JSON.stringify(state));
       await rename(temporaryPath, this.params.stateFilePath);
     } finally {
-      await unlink(temporaryPath).catch(() => undefined);
+      await unlink(temporaryPath).catch((error: unknown) => {
+        if (errorCode(error) !== 'ENOENT') {
+          this.params.reportError?.(
+            `Could not remove temporary worker tool call state file ${temporaryPath}: ${
+              error instanceof Error ? error.message : String(error)
+            }`,
+          );
+        }
+      });
     }
   };
 
@@ -262,6 +279,7 @@ export class FileSystemWorkerToolCallRepository {
     const handle = await open(filePath, 'r');
     let lineLength = 0;
     let oversize = false;
+    let malformedToolResultReported = false;
     let consumedOffset = state.offset;
     let position = state.offset;
     let lineStart = state.offset;
@@ -312,7 +330,14 @@ export class FileSystemWorkerToolCallRepository {
               .replace(/\r$/, '');
             const machineMatch = /^aw phase log-opened \S+ (\S+)$/.exec(line);
             if (machineMatch !== null) state.machine = machineMatch[1];
-            const time = parseToolResultTime(line);
+            const parsedToolResult = parseToolResultTime(line);
+            if (parsedToolResult.malformed && !malformedToolResultReported) {
+              this.params.reportError?.(
+                `Could not parse tool result line in worker log ${fileName}`,
+              );
+              malformedToolResultReported = true;
+            }
+            const time = parsedToolResult.time;
             if (time !== null && time > nowMs) {
               state.offset = lineStart;
               return;
