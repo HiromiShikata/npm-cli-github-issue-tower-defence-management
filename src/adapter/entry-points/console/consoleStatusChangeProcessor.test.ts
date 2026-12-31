@@ -42,6 +42,9 @@ const createDeps = (
     resolvePjcodeOfUrl: jest.fn(async (url: string) =>
       url.includes('unknown') ? null : 'acme',
     ),
+    resolveUrlOfItemId: jest.fn(async (itemId: string) =>
+      itemId === 'item-1' ? 'https://github.com/acme/repo/issues/1' : null,
+    ),
     readIssue: jest.fn(async () => issue('Todo by human')),
     writeIssue: jest.fn(async () => undefined),
     rewriteLists: jest.fn(async () => 'wrote'),
@@ -208,5 +211,35 @@ describe('createConsoleStatusChangeProcessor', () => {
     ).resolves.toBe(false);
     expect(deps.writeIssue).not.toHaveBeenCalled();
     expect(deps.rewriteLists).not.toHaveBeenCalled();
+  });
+
+  it('dispatches resolved itemIds through URL processing and logs unresolved ids', async () => {
+    const deps = createDeps();
+    await expect(
+      createConsoleStatusChangeProcessor(deps).submitItemIds(
+        ['item-1', 'missing-item'],
+        'api',
+      ),
+    ).resolves.toBe(true);
+    expect(deps.resolveUrlOfItemId).toHaveBeenCalledTimes(2);
+    expect(deps.readIssue).toHaveBeenCalledTimes(1);
+    expect(deps.writeIssue).toHaveBeenCalledWith(
+      'acme',
+      'https://github.com/acme/repo/issues/1',
+      expect.anything(),
+    );
+    expect(deps.log).toHaveBeenCalledWith(expect.stringContaining('missing-item'));
+  });
+
+  it('catches and logs itemId resolver rejection and resolves false', async () => {
+    const deps = createDeps({
+      resolveUrlOfItemId: jest.fn(async () => {
+        throw new Error('itemId lookup failed');
+      }),
+    });
+    await expect(
+      createConsoleStatusChangeProcessor(deps).submitItemIds(['item-1'], 'api'),
+    ).resolves.toBe(false);
+    expect(deps.log).toHaveBeenCalledWith(expect.stringContaining('item-1'));
   });
 });
