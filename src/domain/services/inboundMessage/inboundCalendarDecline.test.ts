@@ -169,22 +169,30 @@ describe('calendarDeclineFromGoogleReply', () => {
     ).toBeNull();
   });
 
-  it('unfolds lines and unescapes summary and comment while respecting quoted parameters', () => {
+  it.each([
+    ['CRLF and a space', '\r\n '],
+    ['LF and a space', '\n '],
+    ['CRLF and a tab', '\r\n\t'],
+  ])('unfolds RFC 5545 folded lines without inserting whitespace for %s', (_name, fold) => {
     const folded = ics([
-      'ATTENDEE;PARTSTAT=DECLINED;CN="Guest; Example";X-RESPONSE-COMMENT="a: b; c":mailto:guest@example.com',
-    ]).replace(
-      'SUMMARY:Sample meeting',
-      'SUMMARY:Planning\r\n review\\, review\\;phase 1',
-    );
+      `ATTENDEE;PARTSTAT=DECLINED;CN="Guest; Example";X-RESPONSE-COMMENT="a: b; c":mailto:guest@exa${fold}mple.com`,
+    ]);
+    const decline = calendarDeclineFromGoogleReply({ headers: headers(), icsText: folded });
+    expect(decline).toMatchObject({ attendeeEmail: 'guest@example.com', attendeeDisplayName: 'Guest; Example', attendeeComment: 'a: b; c' });
+  });
+
+  it('reads a folded internal attendee address before applying the task target filter', () => {
     const decline = calendarDeclineFromGoogleReply({
       headers: headers(),
-      icsText: folded,
+      icsText: ics(['ATTENDEE;PARTSTAT=DECLINED:mailto:guest@internal.\r\n example.com']),
     });
-    expect(decline).toMatchObject({
-      eventSummary: 'Planning review, review;phase 1',
-      attendeeDisplayName: 'Guest; Example',
-      attendeeComment: 'a: b; c',
-    });
+    expect(decline).toMatchObject({ attendeeEmail: 'guest@internal.example.com' });
+    if (decline === null) return;
+    expect(isCalendarDeclineTaskTarget(
+      decline,
+      { ownerAddress: 'owner@example.com', internalDomains: ['internal.example.com'] },
+      '2027-01-01T00:00:00Z',
+    )).toBe(false);
   });
 });
 
