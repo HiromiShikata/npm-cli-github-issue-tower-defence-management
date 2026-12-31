@@ -474,6 +474,39 @@ describe('webServer pure helpers', () => {
       ).toEqual({ outcome: 'rejected' });
     });
 
+    it.each([{ source: 'header' as const }, { source: 'cookie' as const }])(
+      'accepts a replacement-record token from $source over HTTPS and rejects it over plain HTTP',
+      ({ source }) => {
+        const replacementRecord = {
+          currentTokenSha256: sha256Hex(currentToken),
+          replacedTokens: [
+            {
+              tokenSha256: sha256Hex(previousToken),
+              replacedAt: new Date(now.getTime() - 1),
+            },
+          ],
+        };
+        const tokenInput = {
+          accessToken: currentToken,
+          previousAccessToken: null,
+          secure: true,
+          now,
+          queryToken: null,
+          headerToken: source === 'header' ? previousToken : undefined,
+          cookieToken: source === 'cookie' ? previousToken : null,
+          consoleAccessTokenReplacementRecord: replacementRecord,
+        };
+
+        expect(authorizeConsoleRequest(tokenInput)).toEqual({
+          outcome: 'previous',
+          via: source,
+        });
+        expect(
+          authorizeConsoleRequest({ ...tokenInput, secure: false }),
+        ).toEqual({ outcome: 'rejected' });
+      },
+    );
+
     it.each([
       {
         name: 'current token',

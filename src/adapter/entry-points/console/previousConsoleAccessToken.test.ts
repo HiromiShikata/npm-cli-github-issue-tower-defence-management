@@ -83,6 +83,9 @@ describe('resolvePreviousConsoleAccessToken', () => {
     expect(result.warning).toBe(
       'previousConsoleAccessTokenExpiresAt is more than 7 days ahead of startup and was shortened to 7 days after startup.',
     );
+    expect(result.warning).toEqual(expect.any(String));
+    expect(result.warning).not.toContain(previousToken);
+    expect(result.warning).not.toContain(currentToken);
   });
 
   it.each([

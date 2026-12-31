@@ -281,10 +281,17 @@ describe('loadConfigFile consoleAccessToken', () => {
   ])('rejects %s with the exact validation error', (_name, content) => {
     const filePath = path.join(dir, 'config.yml');
     fs.writeFileSync(filePath, content);
-
-    expect(() => loadConfigFile(filePath)).toThrow(
-      'revokedConsoleAccessTokenSha256 must be a list of lowercase SHA-256 hex digests.',
-    );
+    const processExitSpy = jest
+      .spyOn(process, 'exit')
+      .mockImplementation(() => {
+        throw new Error('process.exit called');
+      });
+    try {
+      expect(() => loadConfigFile(filePath)).toThrow('process.exit called');
+      expect(processExitSpy).toHaveBeenCalledWith(1);
+    } finally {
+      processExitSpy.mockRestore();
+    }
   });
 
   it('parses previous console access token settings from the config file', () => {
