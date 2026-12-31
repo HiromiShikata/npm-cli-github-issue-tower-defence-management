@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { dexieOpenLocalStore } from '../../../../adapter/repository/dexieLocalStore';
 import { createHttpServerProjectItemDetailGateway } from '../../../../adapter/repository/httpServerProjectItemDetailGateway';
+import { screenSnapshotSaveSubscribe } from '../../../../adapter/repository/screenSnapshotSaveEvents';
 import type { ProjectItem } from '../../../../domain/ProjectItem';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
 import { buildProjectItemActionChanges } from '../../../../domain/ProjectItemAction';
@@ -200,6 +201,15 @@ export const useProjectItemDetailScreen = (
     () => () => {
       mountedRef.current = false;
     },
+    [],
+  );
+
+  useEffect(
+    () =>
+      screenSnapshotSaveSubscribe((saved) => {
+        if (mountedRef.current && saved.snapshot.screenUrl === screenUrl())
+          setScreen(saved);
+      }),
     [],
   );
 

@@ -270,3 +270,55 @@ test('resends from the dialog on an item detail page', async ({ page }) => {
   await expect(dialog.getByRole('alert')).toHaveCount(0);
   await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
 });
+
+test('shows an alert when the operation is already gone from the device', async ({
+  page,
+}) => {
+  await seedLocalDatabase(page);
+  await page.goto(projectPath);
+  await page.getByRole('button', { name: /Rejected operations.*4/ }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(
+    dialog.getByRole('heading', { name: 'Rejected operations (4)' }),
+  ).toBeVisible();
+  await page.evaluate(
+    async ({ seededProjectCode }) => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('tdpm-console-v2');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(
+            ['pendingOperations'],
+            'readwrite',
+          );
+          const store = transaction.objectStore('pendingOperations');
+          const all = store.getAll();
+          all.onsuccess = () => {
+            all.result
+              .filter((row) => row.pjcode === seededProjectCode)
+              .forEach((row) => {
+                store.delete([row.pjcode, row.operationId]);
+              });
+          };
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
+      });
+    },
+    { seededProjectCode: projectCode },
+  );
+  await dialog
+    .getByRole('button', { name: 'Resend', exact: true })
+    .first()
+    .click();
+  await expect(dialog.getByRole('alert')).toHaveText(
+    'Could not change the operation.',
+  );
+  await expect(
+    dialog.getByRole('heading', { name: 'Rejected operations (0)' }),
+  ).toBeVisible();
+});
