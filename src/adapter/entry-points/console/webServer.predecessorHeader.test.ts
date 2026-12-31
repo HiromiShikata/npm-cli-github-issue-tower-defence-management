@@ -8,6 +8,8 @@ import type { Project } from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { startWebServer, stopWebServer } from './webServer';
+import * as pressedOperations from './consolePressedOperationQueue';
+import * as operationApi from './consoleOperationApi';
 
 const token = 'test-token';
 const project = (): Project => ({
@@ -74,8 +76,15 @@ const triageBody = {
 describe('predecessor action HTTP header', () => {
   let dir: string;
   let server: http.Server;
+  let pressedStatus: jest.Mock;
+  const createRuntime = pressedOperations.createPressedOperationRuntime;
   let issues: ReturnType<typeof mock<IssueRepository>>;
   beforeEach(async () => {
+    jest.spyOn(pressedOperations, 'createPressedOperationRuntime').mockImplementation((...args) => {
+      const runtime = createRuntime(...args);
+      pressedStatus = jest.fn(runtime.status);
+      return { ...runtime, status: pressedStatus };
+    });
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-predecessor-'));
     issues = mock<IssueRepository>();
     const projects = mock<ProjectRepository>();
@@ -119,7 +128,17 @@ describe('predecessor action HTTP header', () => {
   });
   afterEach(async () => {
     await stopWebServer(server);
+    jest.restoreAllMocks();
     fs.rmSync(dir, { recursive: true, force: true });
+  });
+
+  it('uses only the legacy action status handler for a plain action id', async () => {
+    const legacy = jest.spyOn(operationApi, 'handleActionStatus');
+    const response = await request(server, '/api/actionstatus', { actionId: 'never-pressed' });
+    expect(legacy).toHaveBeenCalledWith(expect.anything(), { actionId: 'never-pressed' });
+    expect(response.statusCode).toBe((await legacy.mock.results[0].value).statusCode);
+    expect(JSON.parse(response.body)).toEqual((await legacy.mock.results[0].value).body);
+    expect(pressedStatus).not.toHaveBeenCalled();
   });
 
   it('S6 holds the header-dependent close until the accepted comment succeeds', async () => {
