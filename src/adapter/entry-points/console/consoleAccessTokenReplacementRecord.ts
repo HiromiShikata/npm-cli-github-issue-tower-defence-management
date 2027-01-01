@@ -248,10 +248,22 @@ export const createConsoleAccessTokenReplacementStore = (input: {
 }): ConsoleAccessTokenReplacementStore => {
   let record = input.record;
   const lastWriteAttemptAtByTokenSha256 = new Map<string, Date>();
+  const dropEntriesUnusedForGracePeriod = (now: Date): void => {
+    record = {
+      ...record,
+      replacedTokens: record.replacedTokens.filter((entry) =>
+        isWithinGrace(entry, now),
+      ),
+    };
+  };
   return {
-    snapshot: () => record,
+    snapshot: () => {
+      dropEntriesUnusedForGracePeriod(input.now());
+      return record;
+    },
     recordAcceptance: (tokenSha256) => {
       const now = input.now();
+      dropEntriesUnusedForGracePeriod(now);
       const existing = record.replacedTokens.some(
         (entry) => entry.tokenSha256 === tokenSha256,
       );
