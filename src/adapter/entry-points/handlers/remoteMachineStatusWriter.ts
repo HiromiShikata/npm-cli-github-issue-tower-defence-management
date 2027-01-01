@@ -30,6 +30,10 @@ import {
   type WorkerCpuSample,
   parseCgroupUserUsec,
 } from '../../repositories/workerCpuUsage';
+import {
+  SshControlSocket,
+  type SshInvocation,
+} from '../../repositories/sshControlSocket';
 
 export type WorkerHost = {
   name: string;
@@ -380,13 +384,28 @@ export const parseRemoteSubagentFactsOutput = (
 export const buildSshInvocation = (
   host: WorkerHost,
   command: string,
-): { file: string; args: string[] } => ({
+  controlSocketPath: string | null = null,
+): SshInvocation => ({
   file: 'ssh',
   args: [
     '-o',
     'BatchMode=yes',
     '-o',
     'ConnectTimeout=5',
+    ...(controlSocketPath === null
+      ? []
+      : [
+          '-o',
+          'ControlMaster=auto',
+          '-o',
+          'ControlPersist=600',
+          '-o',
+          `ControlPath=${controlSocketPath}`,
+          '-o',
+          'ServerAliveInterval=4',
+          '-o',
+          'ServerAliveCountMax=2',
+        ]),
     '-p',
     String(host.port),
     `${host.user}@${host.address}`,
@@ -395,7 +414,7 @@ export const buildSshInvocation = (
 });
 
 export type RemoteCommandRunner = (
-  invocation: { file: string; args: string[] },
+  invocation: SshInvocation,
   timeoutMs: number,
 ) => Promise<string>;
 
@@ -562,6 +581,7 @@ export const writeRemoteMachineStatus = async (params: {
   now?: Date;
   reportError?: (message: string) => void;
   workerLogDirectory?: string;
+  sshControlSocketDirectory?: string;
 }): Promise<void> => {
   if (!params.dashboardDataDir) return;
   const dashboardDataDir = params.dashboardDataDir;
@@ -615,6 +635,13 @@ export const writeRemoteMachineStatus = async (params: {
   }
   const runRemoteCommand =
     params.runRemoteCommand ?? defaultRemoteCommandRunner;
+  const sshControlSocket = new SshControlSocket(
+    params.sshControlSocketDirectory ??
+      path.join(os.tmpdir(), `tdpm-ssh-${process.getuid?.() ?? 0}`),
+    runRemoteCommand,
+    buildSshInvocation,
+    reportError,
+  );
   const workerToolCallCounts = await readWorkerToolCallCounts({
     logDirectory:
       params.workerLogDirectory ?? path.join(os.homedir(), 'logs-aw'),
@@ -629,13 +656,17 @@ export const writeRemoteMachineStatus = async (params: {
   const machines: MeasuredRemoteMachine[] = [];
   for (const host of hosts) {
     const attemptStartedAtMs = (params.now ?? new Date()).getTime();
+    let controlSocketPath = sshControlSocket.controlSocketPathForHost(host);
     let metrics: RemoteMachineMetrics;
     try {
-      const metricsOutput = await runRemoteCommand(
-        buildSshInvocation(host, REMOTE_METRICS_COMMAND),
+      const metricsResult = await sshControlSocket.run(
+        host,
+        REMOTE_METRICS_COMMAND,
         REMOTE_COMMAND_TIMEOUT_MS,
+        controlSocketPath,
       );
-      metrics = parseRemoteMetricsOutput(metricsOutput);
+      controlSocketPath = metricsResult.controlSocketPath;
+      metrics = parseRemoteMetricsOutput(metricsResult.output);
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       reportError(
@@ -682,12 +713,14 @@ export const writeRemoteMachineStatus = async (params: {
     let subagentCounts: RemoteSubagentCounts | null = null;
     let unmeasuredClaudeIssueUrls: string[] = [];
     try {
-      const measured = parseRemoteSubagentFactsOutput(
-        await runRemoteCommand(
-          buildSshInvocation(host, REMOTE_SUBAGENT_FACTS_COMMAND),
-          REMOTE_SUBAGENT_FACTS_TIMEOUT_MS,
-        ),
+      const factsResult = await sshControlSocket.run(
+        host,
+        REMOTE_SUBAGENT_FACTS_COMMAND,
+        REMOTE_SUBAGENT_FACTS_TIMEOUT_MS,
+        controlSocketPath,
       );
+      controlSocketPath = factsResult.controlSocketPath;
+      const measured = parseRemoteSubagentFactsOutput(factsResult.output);
       for (const pid of measured.unreadableWorkerPids) {
         reportError(
           `remote machine ${host.name} has unreadable Claude worker subagent count for pid ${pid}`,
