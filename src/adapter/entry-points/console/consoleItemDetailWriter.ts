@@ -5,6 +5,14 @@ import { CONSOLE_LIST_TAB_NAMES, isRecord } from './consoleTabNames';
 
 export const CONSOLE_ITEM_DETAIL_FORMAT_VERSION = 1;
 
+/**
+ * Core REST quota that a detail pass leaves untouched for the rest of the
+ * fleet. GitHub grants 5,000 core requests per hour; one item costs roughly
+ * 4 to 12 of them, so 1,000 (20%) keeps room for the fleet's own calls. The
+ * pass stops below it and resumes on a later pass after the hourly reset.
+ */
+export const CONSOLE_ITEM_DETAIL_CORE_RATE_LIMIT_RESERVE = 1000;
+
 export const CONSOLE_ITEM_DETAIL_ENDPOINTS = {
   itemBody: '/api/itembody',
   comments: '/api/comments',
@@ -25,6 +33,14 @@ export type ConsoleItemDetailReader = (
   endpointPath: string,
   url: string,
 ) => Promise<ConsoleItemDetailEndpointResult>;
+
+/**
+ * Returns the core REST quota left for the token that serves `url`, or null
+ * when it is unknown. A null budget stops the pass.
+ */
+export type ConsoleItemDetailBudgetReader = (
+  url: string,
+) => Promise<number | null>;
 
 /**
  * Key under which one endpoint payload is stored inside a detail file.
@@ -68,30 +84,42 @@ export const consoleItemDetailFilePath = (
     `${projectItemId}.json`,
   );
 
-const readJsonFileOrNull = (filePath: string): unknown => {
+const readJsonFileOrNull = async (filePath: string): Promise<unknown> => {
   try {
-    const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    const parsed: unknown = JSON.parse(
+      await fs.promises.readFile(filePath, 'utf8'),
+    );
     return parsed;
   } catch {
     return null;
   }
 };
 
-const isRateLimitResult = (result: {
-  statusCode: number;
-  body: unknown;
-}): boolean => result.statusCode === 429;
+const yieldToEventLoop = (): Promise<void> =>
+  new Promise((resolve) => setImmediate(resolve));
 
 /**
  * Lists every board item once, across all tabs and stories. An item that
  * appears in several tabs keeps its first occurrence.
  */
-export const collectConsoleItemDetailTargets = (
+export const collectConsoleItemDetailTargets = async (
   dataDirectory: string,
   pjcode: string,
-): ConsoleItemDetailTarget[] => {
+): Promise<ConsoleItemDetailTarget[]> =>
+  (await readConsoleItemDetailBoard(dataDirectory, pjcode)).targets;
+
+type ConsoleItemDetailBoard = {
+  targets: ConsoleItemDetailTarget[];
+  readableTabs: number;
+};
+
+const readConsoleItemDetailBoard = async (
+  dataDirectory: string,
+  pjcode: string,
+): Promise<ConsoleItemDetailBoard> => {
   const seen = new Set<string>();
   const targets: ConsoleItemDetailTarget[] = [];
+  let readableTabs = 0;
   const addItem = (tab: string, item: unknown): void => {
     if (!isRecord(item)) return;
     const projectItemId = item.projectItemId;
@@ -108,10 +136,11 @@ export const collectConsoleItemDetailTargets = (
     });
   };
   for (const tab of CONSOLE_LIST_TAB_NAMES) {
-    const list = readJsonFileOrNull(
+    const list = await readJsonFileOrNull(
       path.join(dataDirectory, pjcode, tab, 'list.json'),
     );
     if (!isRecord(list)) continue;
+    readableTabs += 1;
     if (Array.isArray(list.items)) {
       for (const item of list.items) addItem(tab, item);
     }
@@ -123,32 +152,7 @@ export const collectConsoleItemDetailTargets = (
       }
     }
   }
-  return targets;
-};
-
-/**
- * A stored detail is current when it was built from the item's current
- * `updatedAt`. An item without `updatedAt` is never considered current.
- */
-export const isConsoleItemDetailCurrent = (
-  dataDirectory: string,
-  pjcode: string,
-  target: ConsoleItemDetailTarget,
-): boolean => {
-  if (target.updatedAt === null) return false;
-  const stored = readJsonFileOrNull(
-    consoleItemDetailFilePath(
-      dataDirectory,
-      pjcode,
-      target.tab,
-      target.projectItemId,
-    ),
-  );
-  return (
-    isRecord(stored) &&
-    stored.formatVersion === CONSOLE_ITEM_DETAIL_FORMAT_VERSION &&
-    stored.sourceUpdatedAt === target.updatedAt
-  );
+  return { targets, readableTabs };
 };
 
 const readEndpoint = async (
@@ -161,7 +165,7 @@ const readEndpoint = async (
   if (result === null) {
     throw new Error(`endpoint unavailable: ${endpointPath}`);
   }
-  if (isRateLimitResult(result)) {
+  if (result.statusCode === 429) {
     throw new ConsoleItemDetailRateLimitedError(
       `rate limited while reading ${endpointPath} for ${url}`,
     );
@@ -233,11 +237,14 @@ export const buildConsoleItemDetailPayloads = async (
   return payloads;
 };
 
-const writeFileAtomically = (filePath: string, content: string): void => {
-  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+const writeFileAtomically = async (
+  filePath: string,
+  content: string,
+): Promise<void> => {
+  await fs.promises.mkdir(path.dirname(filePath), { recursive: true });
   const temporaryPath = `${filePath}.tmp.${process.pid}`;
-  fs.writeFileSync(temporaryPath, content);
-  fs.renameSync(temporaryPath, filePath);
+  await fs.promises.writeFile(temporaryPath, content);
+  await fs.promises.rename(temporaryPath, filePath);
 };
 
 export type ConsoleItemDetailPassResult = {
@@ -247,25 +254,213 @@ export type ConsoleItemDetailPassResult = {
   stoppedByRateLimit: boolean;
 };
 
-const yieldToEventLoop = (): Promise<void> =>
-  new Promise((resolve) => setImmediate(resolve));
+/**
+ * One stored copy of an item's detail: the tab folder that holds it and the
+ * `sourceUpdatedAt` it was built from (null when the file is not usable).
+ */
+type DetailCopy = { tab: string; sourceUpdatedAt: string | null };
+
+type DetailCopyIndex = Map<string, DetailCopy[]>;
+
+const storedCopyOf = (tab: string, stored: unknown): DetailCopy => {
+  const usable =
+    isRecord(stored) && stored.formatVersion === CONSOLE_ITEM_DETAIL_FORMAT_VERSION;
+  return {
+    tab,
+    sourceUpdatedAt:
+      usable && typeof stored.sourceUpdatedAt === 'string'
+        ? stored.sourceUpdatedAt
+        : null,
+  };
+};
+
+/**
+ * Reads every stored detail file once, asynchronously, yielding between
+ * files. The result is kept in memory for the life of the process, so later
+ * passes do not read the detail files again.
+ */
+const buildDetailCopyIndex = async (
+  dataDirectory: string,
+  pjcode: string,
+): Promise<DetailCopyIndex> => {
+  const index: DetailCopyIndex = new Map();
+  for (const tab of CONSOLE_LIST_TAB_NAMES) {
+    const directory = detailDirectoryOf(dataDirectory, pjcode, tab);
+    let names: string[];
+    try {
+      names = await fs.promises.readdir(directory);
+    } catch {
+      continue;
+    }
+    for (const name of names) {
+      if (!name.endsWith('.json')) continue;
+      await yieldToEventLoop();
+      const projectItemId = name.slice(0, -'.json'.length);
+      const stored = await readJsonFileOrNull(path.join(directory, name));
+      const copies = index.get(projectItemId) ?? [];
+      copies.push(storedCopyOf(tab, stored));
+      index.set(projectItemId, copies);
+    }
+  }
+  return index;
+};
+
+const detailCopyIndexCache = new Map<string, Promise<DetailCopyIndex>>();
+
+const detailCopyIndexOf = (
+  dataDirectory: string,
+  pjcode: string,
+): Promise<DetailCopyIndex> => {
+  const key = `${dataDirectory}\u0000${pjcode}`;
+  const cached = detailCopyIndexCache.get(key);
+  if (cached !== undefined) return cached;
+  const built = buildDetailCopyIndex(dataDirectory, pjcode);
+  detailCopyIndexCache.set(key, built);
+  built.catch(() => detailCopyIndexCache.delete(key));
+  return built;
+};
+
+const removeDetailFile = async (
+  dataDirectory: string,
+  pjcode: string,
+  projectItemId: string,
+  tab: string,
+): Promise<void> => {
+  await fs.promises.rm(
+    consoleItemDetailFilePath(dataDirectory, pjcode, tab, projectItemId),
+    { force: true },
+  );
+};
+
+const hasCoreBudget = async (
+  budget: ConsoleItemDetailBudgetReader | undefined,
+  url: string,
+): Promise<boolean> => {
+  if (budget === undefined) return true;
+  let remaining: number | null;
+  try {
+    remaining = await budget(url);
+  } catch {
+    remaining = null;
+  }
+  return (
+    remaining !== null &&
+    remaining >= CONSOLE_ITEM_DETAIL_CORE_RATE_LIMIT_RESERVE
+  );
+};
+
+const findCurrentCopy = (
+  copies: DetailCopy[],
+  target: ConsoleItemDetailTarget,
+): DetailCopy | null => {
+  if (target.updatedAt === null) return null;
+  const matching = copies.filter(
+    (copy) => copy.sourceUpdatedAt === target.updatedAt,
+  );
+  return (
+    matching.find((copy) => copy.tab === target.tab) ?? matching[0] ?? null
+  );
+};
+
+/**
+ * Keeps exactly one stored copy of a current item, in the tab it is on now.
+ * A copy in another tab is moved instead of being fetched again.
+ */
+const adoptCurrentCopy = async (
+  dataDirectory: string,
+  pjcode: string,
+  copies: DetailCopyIndex,
+  target: ConsoleItemDetailTarget,
+): Promise<boolean> => {
+  const entries = copies.get(target.projectItemId) ?? [];
+  const current = findCurrentCopy(entries, target);
+  if (current === null) return false;
+  if (current.tab !== target.tab) {
+    try {
+      await fs.promises.mkdir(
+        detailDirectoryOf(dataDirectory, pjcode, target.tab),
+        { recursive: true },
+      );
+      await fs.promises.rename(
+        consoleItemDetailFilePath(
+          dataDirectory,
+          pjcode,
+          current.tab,
+          target.projectItemId,
+        ),
+        consoleItemDetailFilePath(
+          dataDirectory,
+          pjcode,
+          target.tab,
+          target.projectItemId,
+        ),
+      );
+    } catch {
+      return false;
+    }
+  }
+  for (const copy of entries) {
+    if (copy.tab === target.tab) continue;
+    await removeDetailFile(dataDirectory, pjcode, target.projectItemId, copy.tab);
+  }
+  copies.set(target.projectItemId, [
+    { tab: target.tab, sourceUpdatedAt: target.updatedAt },
+  ]);
+  return true;
+};
+
+/**
+ * Deletes the stored detail of every item that is no longer on the board.
+ * Skipped when no list file could be read, so that a broken board read does
+ * not delete the whole cache.
+ */
+const pruneDetailsOffBoard = async (
+  dataDirectory: string,
+  pjcode: string,
+  copies: DetailCopyIndex,
+  board: ConsoleItemDetailBoard,
+): Promise<void> => {
+  if (board.readableTabs === 0) return;
+  const onBoard = new Set(board.targets.map((target) => target.projectItemId));
+  for (const [projectItemId, entries] of copies) {
+    if (onBoard.has(projectItemId)) continue;
+    for (const copy of entries) {
+      await removeDetailFile(dataDirectory, pjcode, projectItemId, copy.tab);
+    }
+    copies.delete(projectItemId);
+  }
+};
+
+const logItemFailure = (target: ConsoleItemDetailTarget, error: unknown): void => {
+  const message = error instanceof Error ? error.message : String(error);
+  console.error(
+    `Console item detail write failed for ${target.url}: ${message}`,
+  );
+};
 
 /**
  * Writes the detail file of every board item whose stored detail is not
- * current. Items are fetched one at a time, most recently updated first, and
- * the event loop is yielded between items. The board is re-read after each
- * round, so an item updated during a fetch is fetched again. A rate limit
- * stops the pass; the files already written are kept and the next pass
- * resumes from the remaining items.
+ * current. A pass re-reads the board after each round, so an item updated
+ * during a fetch is fetched again; it ends when no item needs a fetch. Each
+ * item is fetched at most once per (projectItemId, updatedAt) in a pass, and a
+ * failed item is not retried in the same pass. Items are fetched one at a
+ * time, most recently updated first, and the event loop is yielded between
+ * them. A rate limit, or a core budget below the reserve, stops the pass; the
+ * files already written are kept and the next pass resumes.
  */
 export const writeConsoleItemDetailFiles = async (params: {
   dataDirectory: string;
   pjcode: string;
   read: ConsoleItemDetailReader;
   now?: () => number;
+  budget?: ConsoleItemDetailBudgetReader;
+  onItemFailed?: (target: ConsoleItemDetailTarget, error: unknown) => void;
 }): Promise<ConsoleItemDetailPassResult> => {
   const now = params.now ?? (() => Date.now());
+  const onItemFailed = params.onItemFailed ?? logItemFailure;
+  const copies = await detailCopyIndexOf(params.dataDirectory, params.pjcode);
   const failedIds = new Set<string>();
+  const attempted = new Map<string, string | null>();
   const result: ConsoleItemDetailPassResult = {
     written: 0,
     current: 0,
@@ -273,29 +468,41 @@ export const writeConsoleItemDetailFiles = async (params: {
     stoppedByRateLimit: false,
   };
   for (;;) {
-    const targets = collectConsoleItemDetailTargets(
+    const board = await readConsoleItemDetailBoard(
       params.dataDirectory,
       params.pjcode,
     );
+    await pruneDetailsOffBoard(params.dataDirectory, params.pjcode, copies, board);
     const pending: ConsoleItemDetailTarget[] = [];
     let currentInRound = 0;
-    for (const target of targets) {
+    for (const target of board.targets) {
       if (
-        isConsoleItemDetailCurrent(params.dataDirectory, params.pjcode, target)
+        await adoptCurrentCopy(params.dataDirectory, params.pjcode, copies, target)
       ) {
         currentInRound += 1;
-      } else if (!failedIds.has(target.projectItemId)) {
-        pending.push(target);
+        continue;
       }
+      if (failedIds.has(target.projectItemId)) continue;
+      if (
+        attempted.has(target.projectItemId) &&
+        attempted.get(target.projectItemId) === target.updatedAt
+      ) {
+        continue;
+      }
+      pending.push(target);
     }
     result.current = currentInRound;
     if (pending.length === 0) return result;
     pending.sort((left, right) =>
       (right.updatedAt ?? '').localeCompare(left.updatedAt ?? ''),
     );
-    let writtenThisRound = 0;
     for (const target of pending) {
+      if (!(await hasCoreBudget(params.budget, target.url))) {
+        result.stoppedByRateLimit = true;
+        return result;
+      }
       await yieldToEventLoop();
+      attempted.set(target.projectItemId, target.updatedAt);
       try {
         const payloads = await buildConsoleItemDetailPayloads(
           params.read,
@@ -310,7 +517,7 @@ export const writeConsoleItemDetailFiles = async (params: {
           revision: now(),
           payloads,
         };
-        writeFileAtomically(
+        await writeFileAtomically(
           consoleItemDetailFilePath(
             params.dataDirectory,
             params.pjcode,
@@ -319,8 +526,20 @@ export const writeConsoleItemDetailFiles = async (params: {
           ),
           JSON.stringify(detail),
         );
+        const previous = copies.get(target.projectItemId) ?? [];
+        for (const copy of previous) {
+          if (copy.tab === target.tab) continue;
+          await removeDetailFile(
+            params.dataDirectory,
+            params.pjcode,
+            target.projectItemId,
+            copy.tab,
+          );
+        }
+        copies.set(target.projectItemId, [
+          { tab: target.tab, sourceUpdatedAt: target.updatedAt },
+        ]);
         result.written += 1;
-        writtenThisRound += 1;
       } catch (error: unknown) {
         if (error instanceof ConsoleItemDetailRateLimitedError) {
           result.stoppedByRateLimit = true;
@@ -328,8 +547,8 @@ export const writeConsoleItemDetailFiles = async (params: {
         }
         result.failed += 1;
         failedIds.add(target.projectItemId);
+        onItemFailed(target, error);
       }
     }
-    if (writtenThisRound === 0) return result;
   }
 };

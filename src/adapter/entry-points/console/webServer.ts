@@ -216,6 +216,10 @@ import {
   startConsoleStatusLabelSyncBatch,
 } from './consoleStatusLabelSync';
 import { writeConsoleItemDetailFiles } from './consoleItemDetailWriter';
+import {
+  fetchGithubRateLimitJson,
+  readGithubRateLimitQuota,
+} from '../../repositories/githubRateLimitQuota';
 import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
 import { readProjectRowWithFreshness } from './dashboardComposeService';
@@ -4251,6 +4255,20 @@ const startConsoleItemDetailWriterForWebServer = (
           pjcode,
           read: async (endpointPath, url) =>
             handleReadApi(options, endpointPath, new URLSearchParams({ url })),
+          budget: async (url) => {
+            const token = resolveGithubTokenForItem(options, url);
+            if (token === null || token.length === 0) return null;
+            const quota = await readGithubRateLimitQuota(
+              token,
+              fetchGithubRateLimitJson,
+            );
+            return quota?.core ?? null;
+          },
+          onItemFailed: (target, error) => {
+            console.error(
+              `Console item detail write failed for ${target.url}: ${safeStatusLabelSyncMessage(error)}`,
+            );
+          },
         });
       }
     },
