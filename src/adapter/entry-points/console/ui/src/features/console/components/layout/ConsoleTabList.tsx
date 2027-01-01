@@ -84,9 +84,8 @@ export const ConsoleTabList = ({
         return;
       }
       const topBar = topBarRef.current;
-      const selector = (isVersionSelectorInBottomRow
-        ? bottomBarRef.current
-        : topBar
+      const selector = (
+        isVersionSelectorInBottomRow ? bottomBarRef.current : topBar
       )?.querySelector<HTMLElement>('.console-tab-version-selector');
       if (selector === null || selector === undefined) return;
       const topStyle = getComputedStyle(topBar);
@@ -99,7 +98,9 @@ export const ConsoleTabList = ({
           !child.classList.contains('console-tab-version-selector') &&
           !child.classList.contains('console-tab-held-slot'),
       ) as HTMLElement[];
-      const originalStyles = children.map((child) => child.getAttribute('style'));
+      const originalStyles = children.map((child) =>
+        child.getAttribute('style'),
+      );
       children.forEach((child) => {
         child.style.flex = '0 0 auto';
         child.style.minWidth = 'max-content';
