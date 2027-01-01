@@ -6,7 +6,7 @@ import { NodeFileInboundWakeStateRepository } from '../../repositories/NodeFileI
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 
-const issueUrl = 'https://github.com/example-org/example-tasks/issues/39722';
+const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
 
 const message: InboundMessage = {
   messageId: 'msg-1',
@@ -42,7 +42,6 @@ describe('persistInboundRecords and an immediate move of the same message', () =
   });
 
   it('does not write a wake reservation for a message the issue was already moved for', async () => {
-    // The immediate move at 21:17:30 UTC is already recorded; the reservation is written at 21:19:43 UTC.
     await persistInboundRecords({
       stateDirectoryPath,
       messages: [message],

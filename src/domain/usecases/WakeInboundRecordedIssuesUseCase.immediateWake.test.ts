@@ -1,7 +1,7 @@
 import { WakeInboundRecordedIssuesUseCase } from './WakeInboundRecordedIssuesUseCase';
 import type { InboundWakePending } from '../entities/inboundMessage/InboundTriageRecord';
 
-const issueUrl = 'https://github.com/example-org/example-tasks/issues/39722';
+const issueUrl = 'https://github.com/example-org/example-tasks/issues/1';
 const projectUrl = 'https://github.com/orgs/example/projects/1';
 
 const useCaseWith = (input: {
@@ -30,7 +30,6 @@ const useCaseWith = (input: {
     updateStatus: jest.fn(async () => undefined),
     clearProjectField: jest.fn(async () => undefined),
   };
-  // Held as a variable so the extra dependency is not an object-literal excess property.
   const dependencies = {
     wakeStateRepository: wakeState,
     projectRepository: {
@@ -57,10 +56,6 @@ const useCaseWith = (input: {
   };
 };
 
-// The times below are the ones of the incident on 2026-12-31 (UTC), with fictional
-// identifiers. The immediate move (21:17:30) is recorded in the wake claim log, the
-// reservation is written at 21:19:43, the agent's report at 21:49:40 does not quote
-// the sent time, and the hourly run at 22:01:54 finds the reservation due.
 const incidentPending = (messageId: string): InboundWakePending => ({
   issueUrl,
   recordedAtIso: '2026-12-31T21:19:43.430Z',
