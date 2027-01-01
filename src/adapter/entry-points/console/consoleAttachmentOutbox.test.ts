@@ -1887,7 +1887,7 @@ describe('console attachment outbox', () => {
       });
       const placeholder = markdownFromUploadResponse(uploadResponse);
       await waitForAttachmentRecordRenames(1);
-      const placeholderMatch = placeholder.match(/server-attachment:([^)]+)/);
+      const placeholderMatch = placeholder.match(/server-attachment:([0-9a-f-]+)/);
       if (placeholderMatch === null) throw new Error('missing placeholder id');
       await waitForAttachmentRecordRenames(2);
       await handleComment(context, {
