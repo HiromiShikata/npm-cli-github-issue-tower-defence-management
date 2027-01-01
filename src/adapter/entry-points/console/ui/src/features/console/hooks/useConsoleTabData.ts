@@ -325,13 +325,24 @@ const acquireListRequestSlot = (
     }, 'visible');
   });
 
+let consoleListSaveQueue: Promise<void> = Promise.resolve();
+const enqueueConsoleListsSave = (stored: ConsoleStoredLists): Promise<void> => {
+  const save = consoleListSaveQueue
+    .catch(() => undefined)
+    .then(() => writeStoredConsoleLists(stored));
+  consoleListSaveQueue = save;
+  return save;
+};
+export const forgetConsoleListSaveQueue = (): void => {
+  consoleListSaveQueue = Promise.resolve();
+};
+
 /** One list sync per project at a time; every caller shares its result. */
 const refreshProjectListsOnce = (
   pjcode: string,
   options: {
     afterWrite: boolean;
     full?: boolean;
-    saveStored?: (stored: ConsoleStoredLists) => Promise<void>;
   } = { afterWrite: false },
 ): Promise<ConsoleListsApplyResult> => {
   const existing = listSyncInFlight.get(pjcode);
@@ -353,7 +364,7 @@ const refreshProjectListsOnce = (
           knownStored: options.full ? null : newestStoredConsoleLists(pjcode),
           writeStored: async (stored) => {
             if (isStaleRefresh(stored)) return;
-            await (options.saveStored ?? writeStoredConsoleLists)(stored);
+            await enqueueConsoleListsSave(stored);
           },
           fetchLists: fetchListsResponse,
           signal: new AbortController().signal,
@@ -674,16 +685,6 @@ export const useConsoleTabData = (
     };
 
     let streamOpenTimer: ReturnType<typeof setTimeout> | null = null;
-    let consoleListSaveQueue = Promise.resolve();
-    const enqueueConsoleListsSave = (
-      stored: ConsoleStoredLists,
-    ): Promise<void> => {
-      const save = consoleListSaveQueue
-        .catch(() => undefined)
-        .then(() => writeStoredConsoleLists(stored));
-      consoleListSaveQueue = save;
-      return save;
-    };
     const streamController = new AbortController();
     const openListStream = (): void => {
       const applyStreamPatch = async (body: unknown): Promise<void> => {
@@ -788,7 +789,6 @@ export const useConsoleTabData = (
         const applied = await refreshProjectListsOnce(activeProjectCode, {
           afterWrite: forceRefresh,
           full,
-          saveStored: enqueueConsoleListsSave,
         });
         if (cancelled) return;
         scheduleListStream();

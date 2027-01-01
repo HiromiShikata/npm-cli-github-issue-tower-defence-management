@@ -5,6 +5,7 @@ import * as consoleDeviceStore from '../lib/consoleDeviceStore';
 import type { ConsoleListsResponse } from '../lib/consoleListSync';
 import { forgetStoredConsoleListsMemory } from '../lib/consoleStoredListsMemory';
 import {
+  forgetConsoleListSaveQueue,
   forgetInFlightConsoleListRequests,
   useConsoleTabData,
 } from './useConsoleTabData';
@@ -118,6 +119,7 @@ describe('useConsoleTabData stream save ordering', () => {
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory();
     forgetInFlightConsoleListRequests();
+    forgetConsoleListSaveQueue();
     forgetStoredConsoleListsMemory();
     (globalThis as Record<string, unknown>).__consoleRawFetchForTest = true;
     streams = createStreamServer();
