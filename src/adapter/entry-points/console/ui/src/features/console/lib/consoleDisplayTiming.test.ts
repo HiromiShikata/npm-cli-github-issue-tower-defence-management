@@ -145,6 +145,46 @@ describe('createConsoleDisplayTimingRecorder', () => {
       ] satisfies ConsoleDisplayTiming[],
     },
     {
+      name: 'detail body and comments left on an error view are never recorded as shown',
+      steps: [
+        {
+          atMs: 0,
+          kind: 'started',
+          surface: 'detail_body',
+          origin: 'row_press',
+          startedAtMs: 0,
+        },
+        {
+          atMs: 0,
+          kind: 'started',
+          surface: 'detail_comments',
+          origin: 'row_press',
+          startedAtMs: 0,
+        },
+        { atMs: 80, kind: 'left' },
+        { atMs: 100, kind: 'shown', surface: 'detail_body' },
+        { atMs: 100, kind: 'shown', surface: 'detail_comments' },
+      ] satisfies RecorderStep[],
+      expected: [
+        {
+          surface: 'detail_body',
+          origin: 'row_press',
+          outcome: 'left_before_shown',
+          elapsedMs: 80,
+          hiddenMs: 0,
+          online: true,
+        },
+        {
+          surface: 'detail_comments',
+          origin: 'row_press',
+          outcome: 'left_before_shown',
+          elapsedMs: 80,
+          hiddenMs: 0,
+          online: true,
+        },
+      ] satisfies ConsoleDisplayTiming[],
+    },
+    {
       name: 'left records each start not yet shown and skips the shown one',
       steps: [
         {

@@ -789,26 +789,24 @@ it('serves the fresh network response for GET / and updates the shell cache on s
   expect(shellCacheEntry.put.mock.calls[0][0]).toBe(request);
 });
 
-it('resolves to the exact cached match for GET / when offline, ignoring the root fallback', async () => {
+it('serves the saved / screen immediately and does not wait for the network', async () => {
   const harness = createSwHarness();
   const request: FakeFetchRequest = {
     method: 'GET',
     url: `${ORIGIN}/`,
     mode: 'navigate',
   };
-  harness.mockFetch.mockImplementation(() =>
-    Promise.reject(new Error('offline')),
-  );
-  const exactMatchResponse = new UndiciResponse('exact-match-body');
-  const rootFallbackResponse = new UndiciResponse('root-fallback-body');
-  harness.seedCacheEntry(SHELL_CACHE_NAME, request, exactMatchResponse);
-  harness.seedCacheEntry(SHELL_CACHE_NAME, '/', rootFallbackResponse);
+  const savedScreen = new UndiciResponse('saved-screen-body');
+  harness.seedCacheEntry(SHELL_CACHE_NAME, '/', savedScreen);
+  harness.mockFetch.mockReturnValue(new Promise(() => undefined));
 
   const event = dispatchFetchEvent(harness, request);
 
   expect(event.respondWith).toHaveBeenCalledTimes(1);
   const resolvedResponse = await event.respondWith.mock.calls[0][0];
-  expect(resolvedResponse).toBe(exactMatchResponse);
+  expect(resolvedResponse).toBe(savedScreen);
+  await flushMicrotasks();
+  expect(harness.mockFetch).toHaveBeenCalledTimes(1);
 });
 
 it('falls back to the cached root response for GET / when offline with no exact match cached', async () => {
@@ -1201,22 +1199,40 @@ describe('direct navigation to a /projects/ app route (bug fix acceptance criter
   );
 });
 
-it('clones the network response synchronously, before caches.open(SHELL_CACHE) has any chance to resolve', async () => {
+it('clones a first-visit network response before its body is read', async () => {
   const harness = createSwHarness();
   const request: FakeFetchRequest = {
     method: 'GET',
     url: `${ORIGIN}/`,
     mode: 'navigate',
   };
-  const mockResponse = { ok: true, clone: jest.fn() };
+  const operationOrder: string[] = [];
+  const mockResponse = {
+    ok: true,
+    clone: jest.fn(() => {
+      operationOrder.push('clone');
+      return { text: jest.fn(() => operationOrder.push('body-read')) };
+    }),
+  };
   harness.mockFetch.mockImplementation(() => Promise.resolve(mockResponse));
-  harness.mockCacheStorage.open.mockImplementation(() => new Promise(() => {}));
+  harness.mockCacheStorage.open.mockImplementation(() => {
+    operationOrder.push('cache-open');
+    return Promise.resolve(harness.getCacheEntry(SHELL_CACHE_NAME));
+  });
 
-  const event = dispatchFetchEvent(harness, request);
+  const event = createFetchEvent(request, []);
+  harness.listeners.fetch?.(event);
   const resolvedResponse = await event.respondWith.mock.calls[0][0];
 
   expect(resolvedResponse).toBe(mockResponse);
   expect(mockResponse.clone).toHaveBeenCalled();
+  expect(operationOrder.slice(0, 4)).toEqual([
+    'cache-open',
+    'clone',
+    'clone',
+    'clone',
+  ]);
+  expect(operationOrder).not.toContain('body-read');
 });
 
 describe('sw.js activate listener cache preservation', () => {
@@ -2407,7 +2423,7 @@ describe('sw.js keeps a reload possible after the bundle hash changes', () => {
     expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
   });
 
-  it('serves the cached shell document when a project route navigation gets no answer from a flaky connection', async () => {
+  it('serves the saved screen while a never-answering connection refresh remains pending', async () => {
     const harness = createSwHarness();
     harness.seedCacheEntry(
       SHELL_CACHE_NAME,
@@ -2416,17 +2432,21 @@ describe('sw.js keeps a reload possible after the bundle hash changes', () => {
     );
     harness.mockFetch.mockReturnValue(new Promise(() => undefined));
 
-    const event = dispatchFetchEvent(harness, {
-      method: 'GET',
-      url: `${ORIGIN}/projects/umino/queued`,
-      mode: 'navigate',
-    });
-    const startedAt = Date.now();
+    const event = createFetchEvent(
+      {
+        method: 'GET',
+        url: `${ORIGIN}/projects/umino/queued`,
+        mode: 'navigate',
+      },
+      [],
+    );
+    harness.listeners.fetch?.(event);
     const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
-    const answeredAfterMs = Date.now() - startedAt;
+    await flushMicrotasks();
 
     expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
-    expect(answeredAfterMs).toBeLessThan(2000);
+    expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+    expect(event.waitUntil).toHaveBeenCalledTimes(1);
   });
 
   it.each([
