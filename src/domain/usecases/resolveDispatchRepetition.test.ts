@@ -143,6 +143,18 @@ Report body.`,
   createdAt: TEST_COMMENT_CREATED_AT,
 });
 
+const advancingProgressReport = (index: number): TestComment => ({
+  author: 'bot',
+  content: `From: :robot: developer (model)\n\n\`\`\`json\n{}\n\`\`\`\n\nProgress step ${index} at https://example.com/progress/${index}`,
+  createdAt: TEST_COMMENT_CREATED_AT,
+});
+
+const interruptedProgressCycles = (cycleCount: number): TestComment[] =>
+  Array.from({ length: cycleCount }, (_, index) => [
+    advancingProgressReport(index),
+    sessionInterruptedMarkerComment(),
+  ]).flat();
+
 describe('resolveDispatchRepetition', () => {
   describe('silent agent bound', () => {
     it('returns notRepeated when the agent field holds no value', () => {
@@ -606,6 +618,40 @@ describe('resolveDispatchRepetition', () => {
   });
 
   describe('dispatch loop bound', () => {
+    it.each([
+      {
+        name: 'six interrupted progress cycles stop at the 6-cap',
+        cycleCount: 6,
+        thresholdForDispatchLoop: 6,
+        expected: {
+          type: 'escalateDispatchLoop' as const,
+          comment: `${AUTO_STATUS_CHECK_MESSAGE_HEAD} DISPATCH_LOOP_ESCALATED (no next-step agent)\n\nThis no-next-step-agent task has been dispatched 6 times since the last human comment without advancing, so ${DISPATCH_LOOP_ESCALATION_PHRASE} instead of being dispatched again.`,
+        },
+      },
+      {
+        name: 'regression guard: 54 interrupted progress cycles stop at the 54-cap',
+        cycleCount: 54,
+        thresholdForDispatchLoop: 99,
+        expected: {
+          type: 'escalateDispatchLoop' as const,
+          comment: `${AUTO_STATUS_CHECK_MESSAGE_HEAD} DISPATCH_LOOP_ESCALATED (no next-step agent)\n\nThis task has been dispatched 54 times since the last human comment, so ${DISPATCH_LOOP_ESCALATION_PHRASE} instead of being dispatched again.`,
+        },
+      },
+    ])('$name', ({ cycleCount, thresholdForDispatchLoop, expected }) => {
+      expect(
+        resolveDispatchRepetition({
+          dependedIssueUrls: [],
+          agentFieldValue: null,
+          comments: interruptedProgressCycles(cycleCount),
+          isTrustedAuthor: trustAll,
+          thresholdForAutoReject: 3,
+          thresholdForDispatchLoop,
+          currentDispatchHasNoReportRejection: false,
+          sessionEndedWithoutCompletingTurn: true,
+        }),
+      ).toEqual(expected);
+    });
+
     it('dispatches again for assigned-agent continuation when same agent is named every round', () => {
       const result = resolveDispatchRepetition({
         dependedIssueUrls: [],

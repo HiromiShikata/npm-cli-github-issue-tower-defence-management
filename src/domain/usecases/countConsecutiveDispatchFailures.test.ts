@@ -110,6 +110,18 @@ describe('countConsecutiveDispatchFailures', () => {
       expected: 1,
     },
     {
+      name: 'regression guard: repeated accepted progress reports keep interrupted failures at one',
+      comments: [
+        progressReport(1),
+        interrupted(2),
+        progressReport(3),
+        interrupted(4),
+        progressReport(5),
+        interrupted(6),
+      ],
+      expected: 1,
+    },
+    {
       name: 'a rejected progress report does not reset the count',
       comments: [noReportAgain(1, 1), progressReport(2), rejected(3)],
       expected: 2,
