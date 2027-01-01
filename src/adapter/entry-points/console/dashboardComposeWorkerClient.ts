@@ -11,26 +11,42 @@ export type { DashboardComposeWorkerRequest } from './dashboardComposeWorker';
 export const createCoalescedRunner = <TRequest, TResult>(
   run: (request: TRequest) => Promise<TResult>,
 ): ((request: TRequest) => Promise<TResult>) => {
-  let inFlight: Promise<TResult> | null = null;
-  return (request) => {
-    if (inFlight !== null) return inFlight;
+  let running = false;
+  let pending: {
+    request: TRequest;
+    promise: Promise<TResult>;
+    resolve: (result: TResult) => void;
+    reject: (error: unknown) => void;
+  } | null = null;
+
+  const start = async (request: TRequest): Promise<TResult> => {
+    running = true;
     try {
-      inFlight = Promise.resolve(run(request)).then(
-        (result) => {
-          inFlight = null;
-          return result;
-        },
-        (error: unknown) => {
-          inFlight = null;
-          throw error;
-        },
-      );
-    } catch (error) {
-      return Promise.resolve().then(() => {
-        throw error;
-      });
+      return await run(request);
+    } finally {
+      running = false;
+      const next = pending;
+      pending = null;
+      if (next !== null) {
+        start(next.request).then(next.resolve, next.reject);
+      }
     }
-    return inFlight;
+  };
+
+  return (request) => {
+    if (!running) return start(request);
+    if (pending !== null) {
+      pending.request = request;
+      return pending.promise;
+    }
+    let resolve!: (result: TResult) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<TResult>((resolvePromise, rejectPromise) => {
+      resolve = resolvePromise;
+      reject = rejectPromise;
+    });
+    pending = { request, promise, resolve, reject };
+    return promise;
   };
 };
 
