@@ -1,6 +1,5 @@
 import type { CandidateTask } from '../../domain/entities/inboundMessage/InboundMessage';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
-import type { InboundTaskText } from '../../domain/entities/inboundMessage/InboundTaskText';
 import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
 
 const issueUrl = (issueNumber: number): string =>
@@ -77,11 +76,7 @@ describe('GhCliInboundTaskRepository batch lookups', () => {
       },
     };
     const urls = Array.from({ length: 41 }, (_, index) => issueUrl(index + 1));
-    const repository = repositoryWith(runner) as unknown as {
-      findTaskTextsByIssueUrls(
-        urls: string[],
-      ): Promise<(InboundTaskText | null)[]>;
-    };
+    const repository = repositoryWith(runner);
 
     const result = await repository.findTaskTextsByIssueUrls(urls);
 
@@ -140,12 +135,7 @@ describe('GhCliInboundTaskRepository batch lookups', () => {
         index % 4 === 0 ? 'Conversation id: spaces/AAA' : undefined,
       ),
     );
-    const repository = repositoryWith(runner) as unknown as {
-      filterTasksRecordingConversation(
-        candidates: CandidateTask[],
-        conversationKey: string,
-      ): Promise<CandidateTask[]>;
-    };
+    const repository = repositoryWith(runner);
 
     const result = await repository.filterTasksRecordingConversation(
       tasks,
@@ -174,11 +164,7 @@ describe('GhCliInboundTaskRepository batch lookups', () => {
         exitCode: 1,
       }),
     };
-    const repository = repositoryWith(runner) as unknown as {
-      findTaskTextsByIssueUrls(
-        urls: string[],
-      ): Promise<(InboundTaskText | null)[]>;
-    };
+    const repository = repositoryWith(runner);
 
     await expect(
       repository.findTaskTextsByIssueUrls([issueUrl(1)]),
@@ -194,12 +180,7 @@ describe('GhCliInboundTaskRepository batch lookups', () => {
         exitCode: 1,
       }),
     };
-    const repository = repositoryWith(runner) as unknown as {
-      filterTasksRecordingConversation(
-        candidates: CandidateTask[],
-        conversationKey: string,
-      ): Promise<CandidateTask[]>;
-    };
+    const repository = repositoryWith(runner);
 
     await expect(
       repository.filterTasksRecordingConversation([candidate(1)], 'spaces/AAA'),

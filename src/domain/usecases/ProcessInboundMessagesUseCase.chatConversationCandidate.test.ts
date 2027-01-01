@@ -44,7 +44,7 @@ const task: CandidateTask = {
 };
 
 type Fakes = {
-  triage: jest.Mock;
+  triage: jest.MockedFunction<InboundTriageRepository['runTriage']>;
   search: jest.Mock;
   recordingSearch: jest.Mock;
   taskRecordsConversation: jest.Mock;
@@ -58,13 +58,16 @@ type Fakes = {
 const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
   const processed = new Set<string>();
   return {
-    triage: jest.fn(async (input: { prompt: string }) => ({
+    triage: jest.fn<
+      ReturnType<InboundTriageRepository['runTriage']>,
+      Parameters<InboundTriageRepository['runTriage']>
+    >(async ({ prompt }) => ({
       rawText: JSON.stringify({
         judgements: [
           {
             messageId: 'm1',
             category: 'action',
-            candidateIssueUrl: input.prompt.includes(task.issueUrl)
+            candidateIssueUrl: prompt.includes(task.issueUrl)
               ? task.issueUrl
               : 'new',
           },
