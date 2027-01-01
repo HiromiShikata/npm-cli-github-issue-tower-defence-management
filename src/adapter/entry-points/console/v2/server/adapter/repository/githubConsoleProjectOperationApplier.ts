@@ -100,10 +100,7 @@ export type ConsoleProjectOperationApplierDependencies = {
 const withStoryGithubRequestLimit = <T>(request: Promise<T>): Promise<T> =>
   new Promise<T>((resolve, reject) => {
     const timer = setTimeout(
-      () =>
-        reject(
-          new StoryGithubRequestTimedOutError(),
-        ),
+      () => reject(new StoryGithubRequestTimedOutError()),
       storyGithubRequestLimitMilliseconds,
     );
     request.then(

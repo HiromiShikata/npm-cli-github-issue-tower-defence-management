@@ -3,9 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import {
-  findConsoleV1V2Violations,
-} from './checkV1V2Isolation';
+import { findConsoleV1V2Violations } from './checkV1V2Isolation';
 
 type Violation = ReturnType<typeof findConsoleV1V2Violations>[number];
 type IsolationCase = {

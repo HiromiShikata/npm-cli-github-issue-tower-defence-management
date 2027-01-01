@@ -188,10 +188,12 @@ describe('consoleHttpHost story write turn', () => {
         harness.events.push('v2:write');
       });
 
-      const v1Handler = jest.fn((request, response) => {
-        harness.v1Calls.push({ path: request.url ?? '', response });
-        harness.events.push('v1:called');
-      });
+      const v1Handler = jest.fn(
+        (request: http.IncomingMessage, response: http.ServerResponse) => {
+          harness.v1Calls.push({ path: request.url ?? '', response });
+          harness.events.push('v1:called');
+        },
+      );
       const listener = createConsoleHttpRequestListenerCore({
         handleV1: v1Handler,
         accessToken: 'test-token',
@@ -262,10 +264,7 @@ describe('consoleHttpHost story write turn', () => {
       gate.resolve();
       await firstWrite;
       await settle();
-      expect(harness.events).toEqual([
-        'v1:start:/api/addstory',
-        'v2-1:start',
-      ]);
+      expect(harness.events).toEqual(['v1:start:/api/addstory', 'v2-1:start']);
       harness.answerV1(0);
       await queuedWrite;
     });

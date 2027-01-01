@@ -7,6 +7,7 @@ import {
   relative,
   resolve,
 } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export type ConsoleV1V2Violation = {
   kind: 'v2-imports-v1' | 'v1-imports-v2';
@@ -236,6 +237,7 @@ export const findConsoleV1V2Violations = ({
   );
   const importCache: ImportCache = new Map();
   const violations = new Map<string, ConsoleV1V2Violation>();
+
   for (const sourceFile of v2Files) {
     for (const violation of walkImports(
       sourceFile,
@@ -270,11 +272,12 @@ export const findConsoleV1V2Violations = ({
   return [...violations.values()];
 };
 
-const modulePath = resolve(process.argv[1] ?? '');
+const modulePath = fileURLToPath(import.meta.url);
 if (process.argv[1] && resolve(process.argv[1]) === resolve(modulePath)) {
   const consoleDir =
     process.argv[2] ?? resolve(dirname(modulePath), '..', '..', '..');
   const violations = findConsoleV1V2Violations({ consoleDir });
+
   if (violations.length === 0) {
     console.log('no console V1/V2 import');
   } else {

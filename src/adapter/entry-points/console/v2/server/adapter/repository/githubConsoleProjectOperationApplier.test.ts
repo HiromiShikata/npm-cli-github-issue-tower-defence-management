@@ -1427,16 +1427,17 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     try {
       const dependencies = makeDependencies();
       const repository = dependencies.resolveProjectRepository('project-url');
+      const writeGitHub = repository.updateStoryList.getMockImplementation();
+      if (writeGitHub === undefined) throw new Error('no GitHub write fake');
       repository.updateStoryList.mockImplementationOnce(
         () => new Promise<never>(() => undefined),
       );
-      repository.updateStoryList.mockImplementationOnce(async () => {
-        expect(repository.getProject).toHaveBeenCalledTimes(3);
-        return stories;
-      });
-      repository.getProject.mockImplementation(async () => ({
-        ...projectWithStories(stories),
-      }));
+      repository.updateStoryList.mockImplementationOnce(
+        async (project, written) => {
+          expect(repository.getProject).toHaveBeenCalledTimes(3);
+          return writeGitHub(project, written);
+        },
+      );
       const applier = createGithubConsoleProjectOperationApplier(dependencies);
       const first = applier.apply(
         'acme',
@@ -1446,6 +1447,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
           description: 'first',
         }),
       );
+      await jest.advanceTimersByTimeAsync(10_000);
       const second = applier.apply(
         'acme',
         operation('StoryDescription', {
@@ -1455,8 +1457,8 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
         }),
       );
 
-      await jest.advanceTimersByTimeAsync(15_000);
       expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
+      await jest.advanceTimersByTimeAsync(5_000);
 
       await expect(first).resolves.toEqual({
         kind: 'retryable',
