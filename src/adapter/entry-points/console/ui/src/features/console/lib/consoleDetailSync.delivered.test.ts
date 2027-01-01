@@ -1,7 +1,7 @@
 import {
+  type ConsoleDetailsSyncInput,
   syncConsoleProjectDetails,
   takeConsoleDetailDelivered,
-  type ConsoleDetailsSyncInput,
 } from './consoleDetailSync';
 
 const createInput = (

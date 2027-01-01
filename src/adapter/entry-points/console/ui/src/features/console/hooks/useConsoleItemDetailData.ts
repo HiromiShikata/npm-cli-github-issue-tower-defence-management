@@ -102,6 +102,13 @@ export const useConsoleItemDetailData = (
   const [storedDetailReady, setStoredDetailReady] = useState(
     item === null || typeof item.projectItemId !== 'string',
   );
+  /** Set once the device store read of this item has finished, whether or not it held a copy. */
+  const [storedDetailSettled, setStoredDetailSettled] = useState(
+    item === null ||
+      typeof item.projectItemId !== 'string' ||
+      pjcode === null ||
+      pjcode === undefined,
+  );
   const hasInMemoryDetail =
     key !== null &&
     (caches.body.peek(key) !== undefined ||
@@ -122,13 +129,21 @@ export const useConsoleItemDetailData = (
     if (
       key !== null &&
       caches.body.peek(key) !== undefined &&
-      caches.comments.peek(key) !== undefined
+      caches.comments.peek(key) !== undefined &&
+      caches.state.peek(key) !== undefined &&
+      caches.crossReferences.peek(key) !== undefined &&
+      (!isPr ||
+        (caches.files.peek(key) !== undefined &&
+          caches.commits.peek(key) !== undefined &&
+          caches.prStatus.peek(key) !== undefined))
     ) {
+      setStoredDetailSettled(true);
       return () => {
         active = false;
       };
     }
     setStoredDetailReady(false);
+    setStoredDetailSettled(false);
     void readLocalItemBodyCopy(item.url)
       .then((body) => {
         if (!active || body === null) return;
@@ -197,12 +212,14 @@ export const useConsoleItemDetailData = (
         console.error('Failed to read stored detail', error),
       )
       .finally(() => {
-        if (active) setStoredDetailReady(true);
+        if (!active) return;
+        setStoredDetailReady(true);
+        setStoredDetailSettled(true);
       });
     return () => {
       active = false;
     };
-  }, [caches, item, key, pjcode]);
+  }, [caches, isPr, item, key, pjcode]);
 
   const body = useConsoleResource(
     caches.body,
@@ -334,6 +351,9 @@ export const useConsoleItemDetailData = (
         };
       });
     setRelatedViews(initial);
+    if (!storedDetailSettled) {
+      return;
+    }
 
     const updateView = (
       prUrl: string,
@@ -440,7 +460,7 @@ export const useConsoleItemDetailData = (
         stopLoad();
       }
     };
-  }, [caches, isPr, stableRelatedPullRequests]);
+  }, [caches, isPr, stableRelatedPullRequests, storedDetailSettled]);
 
   const unconfirmedSections = [
     { section: 'item state', isUnconfirmed: state.isUnconfirmedCopy },
