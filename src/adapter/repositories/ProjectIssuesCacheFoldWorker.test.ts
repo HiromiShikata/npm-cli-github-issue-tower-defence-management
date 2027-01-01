@@ -266,3 +266,113 @@ describe('project cache fold worker path', () => {
     },
   );
 });
+
+describe('project cache full-board write management key', () => {
+  let cachePath: string;
+  let storage: LocalStorageCacheRepository;
+  const key = 'allIssues-project';
+
+  beforeEach(() => {
+    cachePath = fs.mkdtempSync(path.join(os.tmpdir(), 'project-cache-write-'));
+    storage = new LocalStorageCacheRepository(
+      new LocalStorageRepository(),
+      cachePath,
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(cachePath, { recursive: true, force: true });
+  });
+
+  it('returns takenInPendingFileNames equal to the value written into the cache file', async () => {
+    await storage.appendPendingPatch(key, {
+      kind: 'issueFields',
+      itemId: 'item',
+      patch: { status: 'Done' },
+    });
+
+    const result = await projectIssuesCacheFoldWorker.runFullBoardWrite(
+      storage,
+      key,
+      {
+        cached: {
+          lastFetchedAt: '2027-01-01T00:00:00.000Z',
+          lastFullFetchAt: '2027-01-01T00:00:00.000Z',
+          project: {
+            id: 'PVT_fold_worker',
+            url: 'https://github.com/users/example/projects/1',
+            databaseId: 1,
+            name: 'Fold worker board',
+            status: { name: 'Status', fieldId: 'status', statuses: [] },
+            nextActionDate: null,
+            nextActionHour: null,
+            story: {
+              name: 'Story',
+              fieldId: 'story',
+              databaseId: 2,
+              stories: [],
+              workflowManagementStory: {
+                id: 'workflow-story',
+                name: 'Workflow story',
+              },
+            },
+            remainingEstimationMinutes: null,
+            dependedIssueUrlSeparatedByComma: null,
+            completionDate50PercentConfidence: null,
+            agent: null,
+          },
+          issues: [
+            {
+              nameWithOwner: 'example/repo',
+              number: 1,
+              title: 'Fold worker issue',
+              state: 'OPEN',
+              status: 'Todo',
+              story: null,
+              nextActionDate: null,
+              nextActionHour: null,
+              estimationMinutes: null,
+              dependedIssueUrls: [],
+              completionDate50PercentConfidence: null,
+              url: 'https://github.com/example/repo/issues/1',
+              assignees: [],
+              labels: [],
+              org: 'example',
+              repo: 'repo',
+              body: 'body',
+              itemId: 'item',
+              isPr: false,
+              isInProgress: false,
+              isClosed: false,
+              createdAt: new Date('2027-01-01T00:00:00.000Z'),
+              author: 'author',
+              closingIssueReferenceUrls: [],
+              plainCrossRepoIssueReferenceUrls: [],
+              agent: null,
+              stateReason: null,
+            },
+          ],
+          storyIssueUrlByOptionName: {},
+          storyOptions: [],
+          itemUpdatedAtByItemId: {},
+        },
+        pendingFileNamesBeforeFetch: [],
+        knownPendingFileNames: [],
+        expectedFingerprint: null,
+      },
+    );
+
+    const fileRaw: unknown = JSON.parse(
+      fs.readFileSync(path.join(cachePath, key, 'latest.json'), 'utf8'),
+    );
+    const fileTakenInPendingFileNames =
+      typeof fileRaw === 'object' &&
+      fileRaw !== null &&
+      'takenInPendingFileNames' in fileRaw
+        ? fileRaw.takenInPendingFileNames
+        : undefined;
+    expect(result.takenInPendingFileNames).toStrictEqual(
+      fileTakenInPendingFileNames,
+    );
+  });
+});

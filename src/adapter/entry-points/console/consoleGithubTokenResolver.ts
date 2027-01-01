@@ -88,6 +88,43 @@ export const createConsoleProjectRepositoryResolver = <ProjectRepositoryType>(
   };
 };
 
+export const createConsoleProjectRepositoryByUrlResolver = <
+  ProjectRepositoryType extends object,
+>({
+  resolveCacheKeyForProjectUrl,
+  resolveGithubToken,
+  resolveGithubTokenByProjectUrl,
+  resolveTokenCandidates,
+  buildProjectRepositoryForTokenAndCacheKey,
+}: {
+  resolveCacheKeyForProjectUrl: (projectUrl: string) => string;
+  resolveGithubToken: ConsoleGithubTokenResolver;
+  resolveGithubTokenByProjectUrl: ConsoleGithubTokenByProjectUrlResolver;
+  resolveTokenCandidates: (owner: string) => string[];
+  buildProjectRepositoryForTokenAndCacheKey: (
+    githubToken: string,
+    cacheKey: string,
+  ) => ProjectRepositoryType;
+}): ((projectUrl: string) => ProjectRepositoryType) => {
+  return (projectUrl: string): ProjectRepositoryType => {
+    const cacheKey = resolveCacheKeyForProjectUrl(projectUrl);
+    const buildForToken = (githubToken: string): ProjectRepositoryType =>
+      buildProjectRepositoryForTokenAndCacheKey(githubToken, cacheKey);
+    const primary = createConsoleProjectRepositoryResolver(
+      resolveGithubToken,
+      buildForToken,
+      resolveGithubTokenByProjectUrl,
+    )(projectUrl);
+    return withConsoleGithubTokenFallback(
+      primary,
+      () => resolveGithubTokenByProjectUrl(projectUrl),
+      extractProjectOwner(projectUrl),
+      resolveTokenCandidates,
+      buildForToken,
+    );
+  };
+};
+
 export const createConsoleGithubTokenResolverByItemUrl = (
   resolveGithubToken: ConsoleGithubTokenResolver,
   resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver,

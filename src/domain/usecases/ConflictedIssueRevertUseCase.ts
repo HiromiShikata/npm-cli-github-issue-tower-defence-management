@@ -8,7 +8,10 @@ import {
   AWAITING_WORKSPACE_STATUS_NAME,
   FAILED_PREPARATION_STATUS_NAME,
 } from '../entities/WorkflowStatus';
-import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
+import {
+  isAuthorAuthorizedForAutoStatusCheck,
+  isAuthorWithinAutoStatusScope,
+} from './isAuthorAuthorizedForAutoStatusCheck';
 import { issueHasUnansweredOwnerConfirmationRequest } from './issueHasUnansweredOwnerConfirmationRequest';
 import {
   AUTO_STATUS_CHECK_CI_FAILURE_MESSAGE,
@@ -75,7 +78,10 @@ export class ConflictedIssueRevertUseCase {
     const { issues } = await this.issueRepository.getAllIssues(projectId);
 
     const targetIssues = issues.filter(
-      (issue) => !issue.isPr && issue.status === AWAITING_OWNER_STATUS_NAME,
+      (issue) =>
+        !issue.isPr &&
+        issue.status === AWAITING_OWNER_STATUS_NAME &&
+        isAuthorWithinAutoStatusScope(issue.author, params.allowedIssueAuthors),
     );
 
     const relatedOpenPrUrlsByIssueUrl =
