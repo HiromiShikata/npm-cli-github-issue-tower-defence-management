@@ -189,16 +189,13 @@ export const ConsoleProjectSettingsModalScreen = ({
         )}
         {!isLoading && (
           <div className="console-settings-modal-actions">
-            <label htmlFor="console-settings-save" hidden>
-              Save settings
-            </label>
             <button
               type="button"
               id="console-settings-save"
               className="console-settings-modal-save"
               onClick={onSave}
               disabled={isSaveDisabled}
-              aria-label="Save"
+              aria-label="Save settings"
             >
               {isSaving ? 'Saving…' : 'Save'}
             </button>

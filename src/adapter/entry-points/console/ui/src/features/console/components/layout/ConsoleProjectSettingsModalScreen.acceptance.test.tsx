@@ -64,7 +64,7 @@ describe('ConsoleProjectSettingsModalScreen acceptance', () => {
         target: { value: '7' },
       },
     );
-    fireEvent.click(screen.getByRole('button', { name: 'Save' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save settings' }));
 
     expect(onChangeInput).toHaveBeenCalledWith('acme', '7');
     expect(onSave).toHaveBeenCalledTimes(1);
