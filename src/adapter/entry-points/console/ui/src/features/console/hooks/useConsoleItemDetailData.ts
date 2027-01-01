@@ -100,6 +100,14 @@ const rememberAppliedStoredRevision = (
   }
 };
 
+/** The `sourceUpdatedAt` a stored detail file was built from, as epoch ms; null when the file has none. */
+const storedSourceTime = (detail: object): number | null => {
+  const value = (detail as { sourceUpdatedAt?: unknown }).sourceUpdatedAt;
+  if (typeof value !== 'string') return null;
+  const time = Date.parse(value);
+  return Number.isNaN(time) ? null : time;
+};
+
 /** Replaces the cached value even when an older copy is already there; ResourceCache.seed alone would keep the older one. */
 const replaceCachedValue = <T>(
   cache: ResourceCache<T>,
@@ -169,11 +177,23 @@ export const useConsoleItemDetailData = (
       const detail = (record as { detail?: unknown }).detail;
       if (typeof detail !== 'object' || detail === null) return;
       const revision = (record as { revision?: unknown }).revision;
+      const applied = appliedStoredRevisions.get(
+        storedRevisionKey(pjcode, projectItemId),
+      );
       if (typeof revision === 'number') {
-        const applied = appliedStoredRevisions.get(
-          storedRevisionKey(pjcode, projectItemId),
-        );
         if (applied !== undefined && revision <= applied) return;
+      }
+      const cachedFromLive =
+        applied === undefined &&
+        (caches.body.peek(storedKey) !== undefined ||
+          caches.comments.peek(storedKey) !== undefined);
+      if (cachedFromLive) {
+        const storedAt = storedSourceTime(detail);
+        const liveAt = item.updatedAt ? Date.parse(item.updatedAt) : Number.NaN;
+        if (storedAt !== null && !Number.isNaN(liveAt) && storedAt < liveAt)
+          return;
+      }
+      if (typeof revision === 'number') {
         rememberAppliedStoredRevision(pjcode, projectItemId, revision);
       }
       const values = readStoredItemDetailValues(detail, item.url);
