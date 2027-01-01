@@ -2,7 +2,6 @@ import { timingSafeEqual } from 'node:crypto';
 import { sha256Hex } from './consoleV2Sha256';
 import type { ConsoleV2HttpRequest } from './consoleV2HttpRequest';
 
-// Every non-empty token a request presents, in query, header, cookie order.
 export const consoleV2AccessTokensPresented = (
   request: ConsoleV2HttpRequest,
 ): string[] => {
@@ -27,8 +26,6 @@ export const consoleV2AccessTokensPresented = (
   return presentedTokens;
 };
 
-// The first presented token that is not revoked. A revoked token counts as
-// absent, so a request that also carries a live token is judged by that token.
 export const consoleV2AccessTokenPresented = (
   request: ConsoleV2HttpRequest,
   revokedSha256s: readonly string[] = [],

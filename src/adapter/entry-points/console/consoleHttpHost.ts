@@ -364,9 +364,6 @@ export const rejectRevokedConsoleV2Requests =
       const headers: Record<string, string | undefined> = {};
       for (const [name, value] of Object.entries(request.headers))
         headers[name] = Array.isArray(value) ? value.join(', ') : value;
-      // A request is rejected here only when every token it presents is
-      // revoked. Otherwise the v2 token check, which skips revoked tokens,
-      // decides, so a live token beside a revoked one is still accepted.
       const presentedTokens = consoleV2AccessTokensPresented({
         method: request.method ?? 'GET',
         url,
