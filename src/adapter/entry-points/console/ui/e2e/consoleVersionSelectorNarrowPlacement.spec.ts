@@ -133,6 +133,7 @@ const expectSelector = async (
       const selectorBox = selectorElement.getBoundingClientRect();
       const row = selectorElement.closest('.console-tabbar-top') ?? tabrow;
       const rowBox = row.getBoundingClientRect();
+      const tabrowBox = tabrow.getBoundingClientRect();
       const others = [
         ...document.querySelectorAll<HTMLElement>(
           '.console-tabbar-top > *, .console-tab, .console-detail-title',
@@ -140,7 +141,20 @@ const expectSelector = async (
       ]
         .filter((element) => !element.closest('.console-tab-version-selector'))
         .filter((element) => !element.closest('.console-tab-version-slot'))
-        .map((element) => element.getBoundingClientRect())
+        .map((element) => {
+          const box = element.getBoundingClientRect();
+          if (!element.classList.contains('console-tab')) return box;
+          return {
+            left: Math.max(box.left, tabrowBox.left),
+            right: Math.min(box.right, tabrowBox.right),
+            top: Math.max(box.top, tabrowBox.top),
+            bottom: Math.min(box.bottom, tabrowBox.bottom),
+            width: Math.min(box.right, tabrowBox.right) -
+              Math.max(box.left, tabrowBox.left),
+            height: Math.min(box.bottom, tabrowBox.bottom) -
+              Math.max(box.top, tabrowBox.top),
+          };
+        })
         .filter((box) => box.width > 0 && box.height > 0);
       const overlaps = others.some(
         (box) =>
@@ -152,14 +166,20 @@ const expectSelector = async (
       const topStyle = getComputedStyle(top);
       const gap = Number.parseFloat(topStyle.columnGap);
       const topBox = top.getBoundingClientRect();
+      const heldSlot = document.querySelector<HTMLElement>(
+        '.console-tab-held-slot',
+      );
       const rightLimit = held
-        ? document
-            .querySelector<HTMLElement>('.console-tab-held-slot')!
-            .getBoundingClientRect().left - gap
+        ? (() => {
+            if (heldSlot === null) {
+              throw new Error('Held indicator slot is missing');
+            }
+            return heldSlot.getBoundingClientRect().left - gap;
+          })()
         : topBox.right - Number.parseFloat(topStyle.paddingRight);
       return {
         rightEdge: selectorBox.right,
-        expectedRight: row === top ? topBox.right - rightLimit : rowBox.right,
+        expectedRight: row === top ? rightLimit : rowBox.right,
         top: selectorBox.top,
         expectedTop:
           row === top
