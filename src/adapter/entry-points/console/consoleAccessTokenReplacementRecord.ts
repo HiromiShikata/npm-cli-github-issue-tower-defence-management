@@ -329,6 +329,29 @@ export const applyConsoleAccessTokenReplacementRecordAtStartup = (input: {
   return record;
 };
 
+export const createConsoleAccessTokenReplacementStoreAtStartup = (input: {
+  filePath: string;
+  currentToken: string;
+  now: Date;
+  clock: () => Date;
+  reportError: (message: string) => void;
+  revokedTokenSha256s?: readonly string[];
+}): ConsoleAccessTokenReplacementStore => {
+  const record = applyConsoleAccessTokenReplacementRecordAtStartup({
+    filePath: input.filePath,
+    currentToken: input.currentToken,
+    now: input.now,
+    reportError: input.reportError,
+    revokedTokenSha256s: input.revokedTokenSha256s,
+  });
+  return createConsoleAccessTokenReplacementStore({
+    filePath: input.filePath,
+    record,
+    now: input.clock,
+    reportError: input.reportError,
+  });
+};
+
 export const defaultConsoleAccessTokenReplacementRecordFilePath = (input: {
   env: Record<string, string | undefined>;
   homeDirectory: string;
