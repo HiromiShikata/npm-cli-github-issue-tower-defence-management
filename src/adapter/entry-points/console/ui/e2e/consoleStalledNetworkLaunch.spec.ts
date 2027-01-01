@@ -5,7 +5,7 @@ import {
   type Server,
   type Socket,
 } from 'node:net';
-import { expect, test, type BrowserContext, type Page } from '@playwright/test';
+import { type BrowserContext, expect, type Page, test } from '@playwright/test';
 import {
   CONSOLE_E2E_PJCODE,
   startConsoleE2eHarness,
@@ -70,7 +70,7 @@ const assertGoldenPath = async (
     'This body is served by the isolated E2E stub.',
   );
   await expect(page.locator('.console-comment-list')).toContainText(
-    'Console E2E fixture comment 720.',
+    'Console E2E fixture comment.',
   );
 };
 

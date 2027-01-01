@@ -70,14 +70,14 @@ const installStoredVideoMeasurement = async (
         lastImageLoadedTime !== null
       ) {
         const clickTime = measurement.clickTime;
-        const lastMediaTime = measurement.lastMediaTime;
-        if (clickTime === null || lastMediaTime === null) {
-          throw new Error('Stored video measurement times are unavailable');
+        if (clickTime === null) {
+          throw new Error('Stored video measurement click time is unavailable');
         }
-        measurement.lastMediaTime = Math.max(
+        const lastMediaTime = Math.max(
           ...Object.values(measurement.frameTimes),
           lastImageLoadedTime,
         );
+        measurement.lastMediaTime = lastMediaTime;
         measurement.backgroundRequests = performance
           .getEntriesByType('resource')
           .map((entry) => entry as PerformanceResourceTiming)
