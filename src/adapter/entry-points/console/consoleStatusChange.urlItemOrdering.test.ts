@@ -191,17 +191,26 @@ const cachedStatus = async (
     (item) => item.url === state.changedUrl,
   )?.status;
 
+type ListItemShape = { url: string; status?: string | null };
+type ListFileShape = {
+  items?: ListItemShape[];
+  stories?: Array<{ items: ListItemShape[] }>;
+};
+
+const itemsOfListFile = (file: ListFileShape): ListItemShape[] => [
+  ...(file.items ?? []),
+  ...(file.stories ?? []).flatMap((story) => story.items),
+];
+
 const listStatuses = (state: State): string[] =>
   fs
     .readdirSync(path.join(state.dataDir, 'acme'))
     .flatMap((tab) => {
       const listPath = path.join(state.dataDir, 'acme', tab, 'list.json');
       if (!fs.existsSync(listPath)) return [];
-      return (
-        JSON.parse(fs.readFileSync(listPath, 'utf8')) as {
-          items: Array<{ url: string; status?: string }>;
-        }
-      ).items
+      return itemsOfListFile(
+        JSON.parse(fs.readFileSync(listPath, 'utf8')) as ListFileShape,
+      )
         .filter((item) => item.url === state.changedUrl)
         .map((item) => item.status ?? 'missing status');
     });
