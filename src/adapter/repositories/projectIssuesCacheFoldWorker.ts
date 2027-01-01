@@ -7,6 +7,8 @@ import {
 import { LocalStorageRepository } from './LocalStorageRepository';
 import {
   CachedProjectIssues,
+  foldCachedWithPendingChanges,
+  PendingPatchEntry,
   ProjectIssuesCacheDependencies,
   ProjectIssuesCacheRepository,
 } from './ProjectIssuesCacheRepository';
@@ -23,6 +25,9 @@ export type FullBoardWriteRequest = {
 export type FullBoardWriteResult = {
   fingerprint: CacheFingerprint;
   mergedUnknownChanges: boolean;
+  takenInPendingFileNames: string[] | undefined;
+  storedValues: Record<string, unknown>;
+  changesMadeSinceFetchStarted: PendingPatchEntry[];
 };
 
 export const runFullBoardWrite = async (
@@ -47,16 +52,25 @@ export const runFullBoardWrite = async (
           'Cache changed before full-board write; next sync must retry',
         );
       const pendingFileNames = await session.readPendingFileNames();
-      const merged = session.reapplyChangesMadeSince(
-        request.cached,
+      const changesMadeSinceFetchStarted = session.changesMadeSinceFetchStarted(
         new Set(request.pendingFileNamesBeforeFetch),
       );
-      await session.write(merged);
+      const merged = foldCachedWithPendingChanges(
+        request.cached,
+        changesMadeSinceFetchStarted,
+      );
+      const takenInPendingFileNames = await session.write(merged);
+      const storedValues: Record<string, unknown> = {};
+      for (const [name, value] of Object.entries(merged))
+        if (name !== 'issues') storedValues[name] = value;
       return {
         fingerprint: await storage.getSingleFingerprint(key),
         mergedUnknownChanges: [...pendingFileNames].some(
           (name) => !request.knownPendingFileNames.includes(name),
         ),
+        takenInPendingFileNames,
+        storedValues,
+        changesMadeSinceFetchStarted,
       };
     }),
   );

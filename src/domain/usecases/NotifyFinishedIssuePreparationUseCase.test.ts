@@ -557,6 +557,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     const issue = createMockIssue({
       url: 'https://github.com/user/repo/issues/1',
       status: 'Awaiting Owner',
+      author: 'test-user',
     });
 
     mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
@@ -597,10 +598,45 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
   });
 
+  it('should not move an Awaiting Owner issue of a non-allowed author back to Awaiting Workspace on a trusted owner reply', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Awaiting Owner',
+      author: 'not-allowed-user',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createMockComment({
+        content:
+          'From: :robot: developer (model)\n```json\n{"needOwnerConfirmationOrApproval": true}\n```',
+        createdAt: new Date('2026-09-23T23:32:00Z'),
+      }),
+      createMockComment({
+        author: 'test-user',
+        content: 'Please investigate the alternative approach instead',
+        createdAt: new Date('2026-09-23T23:37:00Z'),
+      }),
+    ]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+    });
+
+    expect(mockIssueRepository.update).not.toHaveBeenCalled();
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
   it('should move issue from Awaiting Owner to Awaiting Workspace when a trusted bulk approval record follows agent completion', async () => {
     const issue = createMockIssue({
       url: 'https://github.com/user/repo/issues/1',
       status: 'Awaiting Owner',
+      author: 'test-user',
     });
 
     mockProjectRepository.getByUrl.mockResolvedValue(mockProject);

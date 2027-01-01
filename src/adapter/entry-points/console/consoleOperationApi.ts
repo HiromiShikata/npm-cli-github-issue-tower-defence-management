@@ -140,6 +140,8 @@ export type ConsoleProjectRepositoryResolver = (
 
 export type ConsoleOperationContext = {
   resolveIssueRepository: ConsoleIssueRepositoryResolver;
+  resolveIssueRepositoryForProjectUrl?:
+    ((projectUrl: string) => IssueRepository) | null;
   resolveProject: ConsoleProjectResolver;
   isPjcodeConfigured: ConsolePjcodeValidator;
   isRepositoryConfigured:
@@ -4566,13 +4568,14 @@ const handleStoryColorUnlocked = async (
   const { freshStories, projectWithFreshStoryFieldId } = resolved;
 
   const proxyUrl = `https://github.com/${nameWithOwner}/issues/0`;
-  await context
-    .resolveIssueRepository(proxyUrl)
-    .updateStoryOptionColor(
-      projectWithFreshStoryFieldId,
-      storyOptionId,
-      newColor,
-    );
+  const issueRepositoryForColor = context.resolveIssueRepositoryForProjectUrl
+    ? context.resolveIssueRepositoryForProjectUrl(project.url)
+    : context.resolveIssueRepository(proxyUrl);
+  await issueRepositoryForColor.updateStoryOptionColor(
+    projectWithFreshStoryFieldId,
+    storyOptionId,
+    newColor,
+  );
 
   const updatedStories = freshStories.map((s) =>
     s.id === storyOptionId ? { ...s, color: newColor } : s,

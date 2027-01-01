@@ -741,6 +741,8 @@ export type WebServerOptions = {
   liveSessionSideband?: LiveSessionSidebandConnector | null;
   liveSessionCloser?: LiveSessionCloser | null;
   resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
+  resolveIssueRepositoryForProjectUrl?:
+    ((projectUrl: string) => IssueRepository) | null;
   resolveUnqueuedIssueRepository?: ConsoleIssueRepositoryResolver | null;
   resolveProject?: ConsoleProjectResolver | null;
   isPjcodeConfigured?: ConsolePjcodeValidator | null;
@@ -2078,6 +2080,15 @@ const operationContextOf = (
     options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
   const resolveIssueRepository = (url: string): IssueRepository =>
     withConsoleOperationMarkers(resolveRawIssueRepository(url));
+  const resolveRawIssueRepositoryForProjectUrl =
+    options.resolveIssueRepositoryForProjectUrl ?? null;
+  const resolveIssueRepositoryForProjectUrl =
+    resolveRawIssueRepositoryForProjectUrl === null
+      ? null
+      : (projectUrl: string): IssueRepository =>
+          withConsoleOperationMarkers(
+            resolveRawIssueRepositoryForProjectUrl(projectUrl),
+          );
   const consoleDataOutputDir = options.consoleDataOutputDir;
   const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
   const workflowOwningPjcode = resolveWorkflowOwningPjcode(
@@ -2098,6 +2109,7 @@ const operationContextOf = (
   return {
     rebuildConsoleLists,
     resolveIssueRepository,
+    resolveIssueRepositoryForProjectUrl,
     resolveProject,
     isPjcodeConfigured,
     resolveGithubTokenCandidates: options.resolveGithubTokenCandidates,

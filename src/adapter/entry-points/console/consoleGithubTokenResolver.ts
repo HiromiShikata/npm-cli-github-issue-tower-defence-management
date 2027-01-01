@@ -7,7 +7,6 @@ import {
   projectConfigForRepositoryResolve,
   projectUrlKeyOf,
 } from '../../../domain/services/projectRepositoryScope';
-import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
 
 export type ConsoleGithubTokenResolver = (repositoryOwner: string) => string;
 
@@ -86,6 +85,43 @@ export const createConsoleProjectRepositoryResolver = <ProjectRepositoryType>(
         ? resolveGithubToken(projectOwner)
         : resolveGithubTokenByProjectUrl(projectUrl);
     return buildProjectRepositoryForToken(githubToken);
+  };
+};
+
+export const createConsoleProjectRepositoryByUrlResolver = <
+  ProjectRepositoryType extends object,
+>({
+  resolveCacheKeyForProjectUrl,
+  resolveGithubToken,
+  resolveGithubTokenByProjectUrl,
+  resolveTokenCandidates,
+  buildProjectRepositoryForTokenAndCacheKey,
+}: {
+  resolveCacheKeyForProjectUrl: (projectUrl: string) => string;
+  resolveGithubToken: ConsoleGithubTokenResolver;
+  resolveGithubTokenByProjectUrl: ConsoleGithubTokenByProjectUrlResolver;
+  resolveTokenCandidates: (owner: string) => string[];
+  buildProjectRepositoryForTokenAndCacheKey: (
+    githubToken: string,
+    cacheKey: string,
+  ) => ProjectRepositoryType;
+}): ((projectUrl: string) => ProjectRepositoryType) => {
+  return (projectUrl: string): ProjectRepositoryType => {
+    const cacheKey = resolveCacheKeyForProjectUrl(projectUrl);
+    const buildForToken = (githubToken: string): ProjectRepositoryType =>
+      buildProjectRepositoryForTokenAndCacheKey(githubToken, cacheKey);
+    const primary = createConsoleProjectRepositoryResolver(
+      resolveGithubToken,
+      buildForToken,
+      resolveGithubTokenByProjectUrl,
+    )(projectUrl);
+    return withConsoleGithubTokenFallback(
+      primary,
+      () => resolveGithubTokenByProjectUrl(projectUrl),
+      extractProjectOwner(projectUrl),
+      resolveTokenCandidates,
+      buildForToken,
+    );
   };
 };
 
@@ -350,67 +386,3 @@ export const withConsoleGithubTokenFallback = <T extends object>(
       };
     },
   });
-
-export const createConsoleProjectItemRepositoryResolver = <
-  IssueRepositoryType extends object,
->(
-  resolveGithubToken: ConsoleGithubTokenResolver,
-  buildIssueRepositoryForToken: (githubToken: string) => IssueRepositoryType,
-  resolveGithubTokenByProjectUrl: ConsoleGithubTokenByProjectUrlResolver,
-  resolveTokenCandidates: (owner: string) => string[],
-): ((projectUrl: string) => IssueRepositoryType) => {
-  const resolvePrimaryItemRepository =
-    createConsoleProjectRepositoryResolver<IssueRepositoryType>(
-      resolveGithubToken,
-      buildIssueRepositoryForToken,
-      resolveGithubTokenByProjectUrl,
-    );
-  return (projectUrl: string): IssueRepositoryType =>
-    withConsoleGithubTokenFallback(
-      resolvePrimaryItemRepository(projectUrl),
-      () => resolveGithubTokenByProjectUrl(projectUrl),
-      extractProjectOwner(projectUrl),
-      resolveTokenCandidates,
-      buildIssueRepositoryForToken,
-    );
-};
-
-export type ConsoleProjectItemTokenConfig = {
-  consoleProjects?: Record<string, string> | null;
-  consoleGithubTokens?: Record<string, string> | null;
-  consoleProjectConfigDirectory?: string | null;
-};
-
-export const createConsoleProjectItemRepositoryResolverByConsoleConfig = <
-  IssueRepositoryType extends object,
->(
-  defaultToken: string,
-  config: ConsoleProjectItemTokenConfig,
-  buildIssueRepositoryForToken: (githubToken: string) => IssueRepositoryType,
-): ((projectUrl: string) => IssueRepositoryType) => {
-  const consoleProjects = config.consoleProjects ?? null;
-  const consoleGithubTokens = config.consoleGithubTokens ?? null;
-  const consoleProjectRepositories = projectRepositoryListsByPjcodeLoad(
-    config.consoleProjectConfigDirectory ?? null,
-    consoleProjects,
-  );
-  return createConsoleProjectItemRepositoryResolver(
-    createConsoleGithubTokenResolver(
-      defaultToken,
-      consoleProjects,
-      consoleGithubTokens,
-      consoleProjectRepositories,
-    ),
-    buildIssueRepositoryForToken,
-    createConsoleGithubTokenResolverByProjectUrl(
-      defaultToken,
-      consoleProjects,
-      consoleGithubTokens,
-    ),
-    createConsoleGithubTokenCandidatesResolver(
-      defaultToken,
-      consoleProjects,
-      consoleGithubTokens,
-    ),
-  );
-};
