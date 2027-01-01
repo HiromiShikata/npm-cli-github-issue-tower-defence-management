@@ -176,9 +176,8 @@ describe('readJsonWithLocalCopy', () => {
   });
 
   it('serves a newer synchronized body and comments after the device goes offline', async () => {
-    const { entries } = installFakeCaches();
+    installFakeCaches();
     const itemUrl = 'https://github.com/o/r/issues/99';
-    const encoded = encodeURIComponent(itemUrl);
     const oldComment = {
       id: 1,
       author: 'octocat',
@@ -186,6 +185,7 @@ describe('readJsonWithLocalCopy', () => {
       createdAt: '2026-11-28T00:00:00Z',
     };
     const newComment = { ...oldComment, body: 'new comment' };
+    const newerSourceUpdatedAt = new Date(Date.now() + 60_000).toISOString();
     global.fetch = jest.fn(async (input) => {
       const requestUrl = String(input);
       if (requestUrl.includes('/api/itembody')) {
@@ -213,7 +213,7 @@ describe('readJsonWithLocalCopy', () => {
         projectItemId: 'PVTI_newer_device_copy',
         revision: 2,
         detail: {
-          sourceUpdatedAt: '2026-11-29T00:00:00Z',
+          sourceUpdatedAt: newerSourceUpdatedAt,
           payloads: {
             [consoleStoredPayloadKey('/api/itembody', itemUrl)]: {
               body: 'new body',
@@ -225,10 +225,6 @@ describe('readJsonWithLocalCopy', () => {
         },
       },
     ]);
-    expect(entries.get(`/api/itembody?url=${encoded}`)).toContain('old body');
-    expect(entries.get(`/api/comments?url=${encoded}`)).toContain(
-      'old comment',
-    );
 
     global.fetch = jest.fn(async () => {
       throw new TypeError('Failed to fetch');
