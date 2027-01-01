@@ -1,7 +1,9 @@
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { monitorEventLoopDelay } from 'node:perf_hooks';
 
+import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
 import {
   CONSOLE_ITEM_DETAIL_ENDPOINTS,
   collectConsoleItemDetailTargets,
@@ -9,14 +11,22 @@ import {
   consoleItemDetailPayloadKey,
   writeConsoleItemDetailFiles,
   type ConsoleItemDetailReader,
+  type ConsoleItemDetailTarget,
 } from './consoleItemDetailWriter';
 
 type ListItem = {
   projectItemId: string;
   url: string;
   isPr: boolean;
-  updatedAt: string;
+  updatedAt: string | null;
 };
+
+type PassOptions = Parameters<typeof writeConsoleItemDetailFiles>[0] & {
+  budget?: (url: string) => Promise<number | null>;
+  onItemFailed?: (target: ConsoleItemDetailTarget, error: unknown) => void;
+};
+
+const pass = (options: PassOptions) => writeConsoleItemDetailFiles(options);
 
 const writeList = (
   dataDirectory: string,
@@ -51,6 +61,14 @@ const readDetail = (
   if (typeof parsed !== 'object' || parsed === null) return null;
   return Object.fromEntries(Object.entries(parsed));
 };
+
+const detailFilesOf = (dataDirectory: string, pjcode: string): string[] =>
+  CONSOLE_LIST_TAB_NAMES.flatMap((tab) => {
+    const directory = path.join(dataDirectory, pjcode, tab, 'detail');
+    return fs.existsSync(directory)
+      ? fs.readdirSync(directory).map((name) => `${tab}/${name}`)
+      : [];
+  });
 
 const okReader = (
   calls: Array<{ endpointPath: string; url: string }>,
@@ -106,7 +124,7 @@ describe('writeConsoleItemDetailFiles', () => {
     ]);
     const calls: Array<{ endpointPath: string; url: string }> = [];
 
-    const result = await writeConsoleItemDetailFiles({
+    const result = await pass({
       dataDirectory,
       pjcode,
       read: okReader(calls),
@@ -140,7 +158,7 @@ describe('writeConsoleItemDetailFiles', () => {
     ]);
     const calls: Array<{ endpointPath: string; url: string }> = [];
 
-    await writeConsoleItemDetailFiles({
+    await pass({
       dataDirectory,
       pjcode,
       read: okReader(calls),
@@ -173,7 +191,7 @@ describe('writeConsoleItemDetailFiles', () => {
     ]);
     const calls: Array<{ endpointPath: string; url: string }> = [];
 
-    await writeConsoleItemDetailFiles({
+    await pass({
       dataDirectory,
       pjcode,
       read: okReader(calls, {
@@ -202,14 +220,14 @@ describe('writeConsoleItemDetailFiles', () => {
         updatedAt: '2026-01-01T00:00:00Z',
       },
     ]);
-    await writeConsoleItemDetailFiles({
+    await pass({
       dataDirectory,
       pjcode,
       read: okReader([]),
     });
     const calls: Array<{ endpointPath: string; url: string }> = [];
 
-    const second = await writeConsoleItemDetailFiles({
+    const second = await pass({
       dataDirectory,
       pjcode,
       read: okReader(calls),
@@ -228,7 +246,7 @@ describe('writeConsoleItemDetailFiles', () => {
         updatedAt: '2026-01-01T00:00:00Z',
       },
     ]);
-    await writeConsoleItemDetailFiles({
+    await pass({
       dataDirectory,
       pjcode,
       read: okReader([]),
@@ -242,7 +260,7 @@ describe('writeConsoleItemDetailFiles', () => {
       },
     ]);
 
-    const result = await writeConsoleItemDetailFiles({
+    const result = await pass({
       dataDirectory,
       pjcode,
       read: okReader([]),
@@ -280,7 +298,7 @@ describe('writeConsoleItemDetailFiles', () => {
       return baseReader(endpointPath, url);
     };
 
-    const result = await writeConsoleItemDetailFiles({
+    const result = await pass({
       dataDirectory,
       pjcode,
       read: reader,
@@ -315,7 +333,7 @@ describe('writeConsoleItemDetailFiles', () => {
       return okReader([])(endpointPath, url);
     };
 
-    const first = await writeConsoleItemDetailFiles({
+    const first = await pass({
       dataDirectory,
       pjcode,
       read: reader,
@@ -329,7 +347,7 @@ describe('writeConsoleItemDetailFiles', () => {
     expect(readDetail(dataDirectory, pjcode, 'todo-by-human', 'b')).toBeNull();
 
     limited = false;
-    const second = await writeConsoleItemDetailFiles({
+    const second = await pass({
       dataDirectory,
       pjcode,
       read: reader,
@@ -362,7 +380,7 @@ describe('writeConsoleItemDetailFiles', () => {
     ]);
     const calls: Array<{ endpointPath: string; url: string }> = [];
 
-    await writeConsoleItemDetailFiles({
+    await pass({
       dataDirectory,
       pjcode,
       read: okReader(calls),
@@ -396,10 +414,11 @@ describe('writeConsoleItemDetailFiles', () => {
       return okReader([])(endpointPath, url);
     };
 
-    const result = await writeConsoleItemDetailFiles({
+    const result = await pass({
       dataDirectory,
       pjcode,
       read: reader,
+      onItemFailed: () => undefined,
     });
 
     expect(result).toMatchObject({
@@ -412,10 +431,241 @@ describe('writeConsoleItemDetailFiles', () => {
       readDetail(dataDirectory, pjcode, 'todo-by-human', 'b'),
     ).not.toBeNull();
   });
+
+  it.each([
+    [1, 'one item'],
+    [3, 'three items'],
+  ])(
+    'finishes the pass when %i item(s) have no updatedAt, fetching each once (%s)',
+    async (itemCount) => {
+      const items: ListItem[] = Array.from({ length: itemCount }, (_, index) => ({
+        projectItemId: `n${index}`,
+        url: `https://github.com/o/r/issues/${index + 1}`,
+        isPr: false,
+        updatedAt: null,
+      }));
+      writeList(dataDirectory, pjcode, 'todo-by-human', items);
+      const bodyCalls = new Map<string, number>();
+      const base = okReader([]);
+      const reader: ConsoleItemDetailReader = async (endpointPath, url) => {
+        if (endpointPath === CONSOLE_ITEM_DETAIL_ENDPOINTS.itemBody) {
+          const count = (bodyCalls.get(url) ?? 0) + 1;
+          bodyCalls.set(url, count);
+          // Bounds a runaway loop so that a regression fails instead of hanging.
+          if (count > 20) return { statusCode: 500, body: {} };
+        }
+        return base(endpointPath, url);
+      };
+
+      const result = await pass({
+        dataDirectory,
+        pjcode,
+        read: reader,
+      });
+
+      expect(result).toMatchObject({ written: itemCount, failed: 0 });
+      expect([...bodyCalls.values()]).toEqual(
+        Array.from({ length: itemCount }, () => 1),
+      );
+    },
+  );
+
+  it.each([
+    ['queued', 'todo-by-human'],
+    ['prs', 'workflow-blocker'],
+  ])(
+    'moves the stored detail from tab %s to tab %s without fetching it again',
+    async (fromTab, toTab) => {
+      const item: ListItem = {
+        projectItemId: 'a',
+        url: 'https://github.com/o/r/issues/1',
+        isPr: false,
+        updatedAt: '2026-01-01T00:00:00Z',
+      };
+      writeList(dataDirectory, pjcode, fromTab, [item]);
+      await pass({ dataDirectory, pjcode, read: okReader([]) });
+      writeList(dataDirectory, pjcode, fromTab, []);
+      writeList(dataDirectory, pjcode, toTab, [item]);
+      const calls: Array<{ endpointPath: string; url: string }> = [];
+
+      const result = await pass({
+        dataDirectory,
+        pjcode,
+        read: okReader(calls),
+      });
+
+      expect(calls).toHaveLength(0);
+      expect(result).toMatchObject({ written: 0, current: 1 });
+      expect(detailFilesOf(dataDirectory, pjcode)).toEqual([`${toTab}/a.json`]);
+      expect(readDetail(dataDirectory, pjcode, toTab, 'a')).not.toBeNull();
+    },
+  );
+
+  it('deletes the stored detail of an item that left the board', async () => {
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      {
+        projectItemId: 'a',
+        url: 'https://github.com/o/r/issues/1',
+        isPr: false,
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+      {
+        projectItemId: 'gone',
+        url: 'https://github.com/o/r/issues/2',
+        isPr: false,
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    await pass({ dataDirectory, pjcode, read: okReader([]) });
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      {
+        projectItemId: 'a',
+        url: 'https://github.com/o/r/issues/1',
+        isPr: false,
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ]);
+
+    await pass({ dataDirectory, pjcode, read: okReader([]) });
+
+    expect(detailFilesOf(dataDirectory, pjcode)).toEqual([
+      'todo-by-human/a.json',
+    ]);
+  });
+
+  it('decides which items are current without reading the stored details again', async () => {
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      {
+        projectItemId: 'a',
+        url: 'https://github.com/o/r/issues/1',
+        isPr: false,
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    await pass({ dataDirectory, pjcode, read: okReader([]) });
+    fs.writeFileSync(
+      consoleItemDetailFilePath(dataDirectory, pjcode, 'todo-by-human', 'a'),
+      'not json',
+    );
+    const calls: Array<{ endpointPath: string; url: string }> = [];
+
+    const result = await pass({
+      dataDirectory,
+      pjcode,
+      read: okReader(calls),
+    });
+
+    expect(calls).toHaveLength(0);
+    expect(result).toMatchObject({ written: 0, current: 1, failed: 0 });
+  });
+
+  it.each([
+    [999, true, 0],
+    [null, true, 0],
+    [1000, false, 1],
+  ])(
+    'stops before a fetch when the core budget is %p (stoppedByRateLimit %p, written %p)',
+    async (remaining, stopped, written) => {
+      writeList(dataDirectory, pjcode, 'todo-by-human', [
+        {
+          projectItemId: 'a',
+          url: 'https://github.com/o/r/issues/1',
+          isPr: false,
+          updatedAt: '2026-01-01T00:00:00Z',
+        },
+      ]);
+      const budgetUrls: string[] = [];
+      const calls: Array<{ endpointPath: string; url: string }> = [];
+
+      const result = await pass({
+        dataDirectory,
+        pjcode,
+        read: okReader(calls),
+        budget: async (url) => {
+          budgetUrls.push(url);
+          return remaining;
+        },
+      });
+
+      expect(result).toMatchObject({
+        written,
+        stoppedByRateLimit: stopped,
+      });
+      expect(budgetUrls).toEqual(['https://github.com/o/r/issues/1']);
+      expect(calls.length > 0).toBe(written > 0);
+    },
+  );
+
+  it('resumes the pass on the next run once the core budget recovers', async () => {
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      {
+        projectItemId: 'a',
+        url: 'https://github.com/o/r/issues/1',
+        isPr: false,
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ]);
+
+    const limited = await pass({
+      dataDirectory,
+      pjcode,
+      read: okReader([]),
+      budget: async () => 0,
+    });
+    const recovered = await pass({
+      dataDirectory,
+      pjcode,
+      read: okReader([]),
+      budget: async () => 5000,
+    });
+
+    expect(limited).toMatchObject({ written: 0, stoppedByRateLimit: true });
+    expect(recovered).toMatchObject({ written: 1, stoppedByRateLimit: false });
+  });
+
+  it('reports each failed item with its URL and the reason', async () => {
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      {
+        projectItemId: 'a',
+        url: 'https://github.com/o/r/issues/1',
+        isPr: false,
+        updatedAt: '2026-01-02T00:00:00Z',
+      },
+      {
+        projectItemId: 'b',
+        url: 'https://github.com/o/r/issues/2',
+        isPr: false,
+        updatedAt: '2026-01-01T00:00:00Z',
+      },
+    ]);
+    const reader: ConsoleItemDetailReader = async (endpointPath, url) => {
+      if (url.endsWith('/issues/1')) {
+        return { statusCode: 500, body: {} };
+      }
+      return okReader([])(endpointPath, url);
+    };
+    const failures: Array<{ url: string; message: string }> = [];
+
+    await pass({
+      dataDirectory,
+      pjcode,
+      read: reader,
+      onItemFailed: (target, error) => {
+        failures.push({
+          url: target.url,
+          message: error instanceof Error ? error.message : String(error),
+        });
+      },
+    });
+
+    expect(failures).toHaveLength(1);
+    expect(failures[0]?.url).toBe('https://github.com/o/r/issues/1');
+    expect(failures[0]?.message).toContain('returned 500');
+  });
 });
 
 describe('collectConsoleItemDetailTargets', () => {
-  it('returns an item appearing in several tabs once', () => {
+  it('returns an item appearing in several tabs once', async () => {
     const dataDirectory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'detail-targets-'),
     );
@@ -429,9 +679,104 @@ describe('collectConsoleItemDetailTargets', () => {
       writeList(dataDirectory, 'acme', 'todo-by-human', [item]);
       writeList(dataDirectory, 'acme', 'queued', [item]);
 
-      const targets = collectConsoleItemDetailTargets(dataDirectory, 'acme');
+      const targets = await collectConsoleItemDetailTargets(
+        dataDirectory,
+        'acme',
+      );
 
       expect(targets.map((target) => target.projectItemId)).toEqual(['same']);
+    } finally {
+      fs.rmSync(dataDirectory, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('writeConsoleItemDetailFiles at board scale', () => {
+  it('writes 1,409 items of about 3.21 million characters and prints the event-loop stall and heap use', async () => {
+    const dataDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'detail-scale-'),
+    );
+    const pjcode = 'acme';
+    const itemCount = 1409;
+    const bodyLength = 2278;
+    const tabs = ['todo-by-human', 'workflow-blocker', 'prs', 'queued'];
+    try {
+      const itemsByTab = new Map<string, ListItem[]>(
+        tabs.map((tab) => [tab, []]),
+      );
+      for (let index = 0; index < itemCount; index += 1) {
+        const tab = tabs[index % tabs.length] ?? tabs[0] ?? 'todo-by-human';
+        itemsByTab.get(tab)?.push({
+          projectItemId: `item-${index}`,
+          url: `https://github.com/o/r/issues/${index + 1}`,
+          isPr: false,
+          updatedAt: `2026-01-01T00:${String(index % 60).padStart(2, '0')}:00Z`,
+        });
+      }
+      for (const [tab, items] of itemsByTab) {
+        writeList(dataDirectory, pjcode, tab, items);
+      }
+      const filler = 'x'.repeat(bodyLength);
+      let peakHeapUsed = process.memoryUsage().heapUsed;
+      const base = okReader([]);
+      const fetchReader: ConsoleItemDetailReader = async (endpointPath, url) => {
+        peakHeapUsed = Math.max(peakHeapUsed, process.memoryUsage().heapUsed);
+        if (endpointPath === CONSOLE_ITEM_DETAIL_ENDPOINTS.itemBody) {
+          return { statusCode: 200, body: { body: `${url}\n${filler}` } };
+        }
+        return base(endpointPath, url);
+      };
+      const histogram = monitorEventLoopDelay({ resolution: 1 });
+      histogram.enable();
+      const setImmediateSpy = jest.spyOn(global, 'setImmediate');
+
+      const writeStartedAt = performance.now();
+      const written = await pass({
+        dataDirectory,
+        pjcode,
+        read: fetchReader,
+      });
+      const writeMs = performance.now() - writeStartedAt;
+      const writeStallMs = histogram.max / 1e6;
+      const yieldCount = setImmediateSpy.mock.calls.length;
+      setImmediateSpy.mockRestore();
+      histogram.reset();
+
+      const listingStartedAt = performance.now();
+      const listed = await collectConsoleItemDetailTargets(
+        dataDirectory,
+        pjcode,
+      );
+      const listingMs = performance.now() - listingStartedAt;
+      const listingStallMs = histogram.max / 1e6;
+      histogram.reset();
+
+      const readOnlyCalls: Array<{ endpointPath: string; url: string }> = [];
+      const readOnlyStartedAt = performance.now();
+      const readOnly = await pass({
+        dataDirectory,
+        pjcode,
+        read: okReader(readOnlyCalls),
+      });
+      const readOnlyMs = performance.now() - readOnlyStartedAt;
+      const readOnlyStallMs = histogram.max / 1e6;
+      histogram.disable();
+
+      console.log(
+        [
+          `board items=${listed.length} bodyChars=${itemCount * bodyLength}`,
+          `write pass: written=${written.written} ms=${writeMs.toFixed(0)} maxStallMs=${writeStallMs.toFixed(2)} setImmediateYields=${yieldCount}`,
+          `listing: ms=${listingMs.toFixed(1)} maxStallMs=${listingStallMs.toFixed(2)}`,
+          `read-only pass: current=${readOnly.current} fetches=${readOnlyCalls.length} ms=${readOnlyMs.toFixed(1)} maxStallMs=${readOnlyStallMs.toFixed(2)}`,
+          `peakHeapUsedMB=${(peakHeapUsed / 1024 / 1024).toFixed(1)}`,
+        ].join('\n'),
+      );
+
+      expect(written.written).toBe(itemCount);
+      expect(listed).toHaveLength(itemCount);
+      expect(yieldCount).toBeGreaterThanOrEqual(itemCount);
+      expect(readOnly.current).toBe(itemCount);
+      expect(readOnlyCalls).toHaveLength(0);
     } finally {
       fs.rmSync(dataDirectory, { recursive: true, force: true });
     }
