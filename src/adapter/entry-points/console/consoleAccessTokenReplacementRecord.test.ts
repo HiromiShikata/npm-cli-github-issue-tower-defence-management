@@ -947,3 +947,52 @@ describe('createConsoleAccessTokenReplacementStoreAtStartup', () => {
     expect(fs.readFileSync(filePath, 'utf8')).not.toContain('startup-current');
   });
 });
+
+describe('saveConsoleAccessTokenReplacementRecord keeps a valid previous generation', () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-backup-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('does not copy an unreadable main file over a valid backup', () => {
+    const filePath = path.join(directory, 'record.json');
+    const reportError = jest.fn();
+    const firstRecord = {
+      currentTokenSha256: sha256Hex('backup-first'),
+      replacedTokens: [],
+    };
+    saveConsoleAccessTokenReplacementRecord({
+      filePath,
+      record: firstRecord,
+      reportError,
+    });
+    saveConsoleAccessTokenReplacementRecord({
+      filePath,
+      record: {
+        currentTokenSha256: sha256Hex('backup-second'),
+        replacedTokens: [],
+      },
+      reportError,
+    });
+    fs.writeFileSync(filePath, 'corrupt main file');
+    saveConsoleAccessTokenReplacementRecord({
+      filePath,
+      record: {
+        currentTokenSha256: sha256Hex('backup-third'),
+        replacedTokens: [],
+      },
+      reportError,
+    });
+    expect(readSavedRecord(`${filePath}.bak`).replacedTokens).toEqual([]);
+    expect(
+      JSON.parse(fs.readFileSync(`${filePath}.bak`, 'utf8')).currentTokenSha256,
+    ).toBe(sha256Hex('backup-second'));
+  });
+});
