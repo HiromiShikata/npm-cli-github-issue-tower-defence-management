@@ -220,8 +220,6 @@ describe('a move to Failed Preparation consumes the stored streak', () => {
       moves.push((await runOnce()).moveToFailedPreparation);
     }
     expect(moves[moves.length - 1]).toBe(true);
-    // Failed Preparation is set with no comment, and the task is returned to
-    // Awaiting Workspace with no comment. The boundary is unchanged.
     const afterResumption = await runOnce();
     expect(afterResumption.moveToFailedPreparation).toBe(false);
     expect(streaks.get(issueUrl)?.consecutiveFailureCount).toBe(1);

@@ -378,8 +378,6 @@ export class WorkerSessionEndClassifyUseCase {
     ) {
       return failureStreakOutcomeWithoutMoveOf(countedStreakLines);
     }
-    // The move consumes the count. A resumption that leaves no comment then
-    // starts a new count at 1, instead of adding to the failures before it.
     const consumedStreakLines = await this.failureStreakReset(input.issueUrl);
     return {
       moveToFailedPreparation: true,
