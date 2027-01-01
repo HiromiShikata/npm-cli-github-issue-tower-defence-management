@@ -15,7 +15,7 @@ const UNDO_TOAST_CLEAR_TIMEOUT_MS =
 const MISSING_FILES_NOTICE = /no longer stored in this browser/;
 const HELD_MARKER = /held-attachment:/;
 const UPLOADED_IMAGE_MARKDOWN =
-  /!\[held-shot\.png\]\(https:\/\/github\.com\/user-attachments\/assets\/[^)]+\)/;
+  /!\[held-shot\.png\]\(https:\/\/example\.com\/held-shot\.png\)/;
 
 const tabByLabel = (page: Page, label: string) =>
   page.locator('.console-tab', { hasText: label });
