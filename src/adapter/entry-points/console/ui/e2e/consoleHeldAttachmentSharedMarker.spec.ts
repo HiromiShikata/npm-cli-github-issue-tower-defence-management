@@ -10,7 +10,8 @@ const ITEM_TITLE =
 const HELD_FILE_NAME = 'held-shot.png';
 const COMMENT_TEXT = 'comment written while offline';
 const TRANSITION_TIMEOUT_MS = 3_000;
-const UNDO_TOAST_CLEAR_TIMEOUT_MS = ACTION_TOAST_DELAY_MS + TRANSITION_TIMEOUT_MS;
+const UNDO_TOAST_CLEAR_TIMEOUT_MS =
+  ACTION_TOAST_DELAY_MS + TRANSITION_TIMEOUT_MS;
 const MISSING_FILES_NOTICE = /no longer stored in this browser/;
 const HELD_MARKER = /held-attachment:/;
 const UPLOADED_IMAGE_MARKDOWN =
