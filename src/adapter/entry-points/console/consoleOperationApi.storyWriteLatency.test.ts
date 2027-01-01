@@ -10,6 +10,8 @@ import type { ConsoleOperationContext } from './consoleOperationApi';
 import {
   createConsoleListsRebuilder,
   handleReorderStory,
+  handleStoryRename,
+  handleDeleteStory,
   handleSortStoriesByColor,
   handleStoryAdd,
   handleStoryColor,
@@ -51,6 +53,21 @@ const fourStories = (): FieldOption[] =>
 
 const delay = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
+
+const isStoriesList = (
+  value: unknown,
+): value is { stories: { storyName: string }[] } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'stories' in value &&
+  Array.isArray(value.stories) &&
+  value.stories.every(
+    (story: unknown) =>
+      typeof story === 'object' &&
+      story !== null &&
+      'storyName' in story &&
+      typeof story.storyName === 'string',
+  );
 
 describe('a story write answers without a full issue refetch', () => {
   let dataDir: string;
@@ -118,6 +135,18 @@ describe('a story write answers without a full issue refetch', () => {
     );
   };
 
+  const readStories = (): { storyName: string }[] => {
+    const parsed: unknown = JSON.parse(
+      fs.readFileSync(
+        path.join(dataDir, 'acme', 'stories', 'list.json'),
+        'utf8',
+      ),
+    );
+    if (!isStoriesList(parsed))
+      throw new Error('unexpected stories list shape');
+    return parsed.stories;
+  };
+
   it('color change responds without refetching every issue', async () => {
     projectRepository.getProject.mockResolvedValue(
       projectWithStories(fourStories()),
@@ -148,6 +177,65 @@ describe('a story write answers without a full issue refetch', () => {
     expect(response.statusCode).toBe(200);
     expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
     expectNoFullRefetch();
+  });
+
+  it('move response is followed by a list containing the accepted order', async () => {
+    const stories = fourStories();
+    const accepted = [stories[1], stories[0], stories[2], stories[3]];
+    projectRepository.getProject.mockResolvedValue(projectWithStories(stories));
+    projectRepository.updateStoryList.mockResolvedValue(accepted);
+
+    const response = await handleReorderStory(contextWith(stories), {
+      pjcode: 'acme',
+      storyOptionId: 'opt-b',
+      direction: 'up',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(readStories().map(({ storyName }) => storyName)).toEqual(
+      accepted.map(({ name }) => name),
+    );
+  });
+
+  it('rename response is followed by a list containing the accepted name', async () => {
+    const stories = fourStories();
+    const accepted = [
+      { ...stories[0], name: 'Alpha renamed' },
+      ...stories.slice(1),
+    ];
+    projectRepository.getProject.mockResolvedValue(projectWithStories(stories));
+    projectRepository.updateStoryList.mockResolvedValue(accepted);
+
+    const response = await handleStoryRename(contextWith(stories), {
+      pjcode: 'acme',
+      storyOptionId: 'opt-a',
+      newName: 'Alpha renamed',
+      nameWithOwner: 'acme/portal',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(readStories().map(({ storyName }) => storyName)).toEqual(
+      accepted.map(({ name }) => name),
+    );
+  });
+
+  it('delete response is followed by a list without the deleted story', async () => {
+    const stories = fourStories();
+    const accepted = stories.slice(1);
+    issueRepository.getStoryObjectMap.mockResolvedValue(new Map());
+    projectRepository.getProject.mockResolvedValue(projectWithStories(stories));
+    projectRepository.updateStoryList.mockResolvedValue(accepted);
+
+    const response = await handleDeleteStory(contextWith(stories), {
+      pjcode: 'acme',
+      storyOptionId: 'opt-a',
+      nameWithOwner: 'acme/portal',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(readStories().map(({ storyName }) => storyName)).toEqual(
+      accepted.map(({ name }) => name),
+    );
   });
 
   it('sort by colour responds without refetching every issue', async () => {

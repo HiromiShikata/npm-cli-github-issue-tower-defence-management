@@ -145,7 +145,7 @@ describe('console list rebuild', () => {
     }
   });
 
-  it('returns without error or cache update when a non-cached rebuild write is discarded', async () => {
+  it('reports failure when a non-cached rebuild write is discarded', async () => {
     const issueRepository = mock<IssueRepository>();
     issueRepository.getAllIssues.mockResolvedValue({
       issues: [issue('changed-item')],
@@ -171,7 +171,7 @@ describe('console list rebuild', () => {
           resolveIssueRepository: () => issueRepository,
           updateProjectCacheEntry,
         })('acme', project, { refreshIssues: true }),
-      ).resolves.toBeUndefined();
+      ).rejects.toThrow();
       expect(updateProjectCacheEntry).not.toHaveBeenCalled();
     } finally {
       writer.mockRestore();

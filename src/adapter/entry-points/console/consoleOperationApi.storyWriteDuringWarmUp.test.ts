@@ -178,6 +178,7 @@ describe('story writes during issue cache warm-up', () => {
     expectedStories: FieldOption[],
     warmUp: Promise<void>,
     releaseWarmUp: () => void,
+    assertListBeforeWarmUpRelease = false,
   ): Promise<void> => {
     try {
       const result = await Promise.race([
@@ -192,6 +193,18 @@ describe('story writes during issue cache warm-up', () => {
       expect(result.response.body).toEqual(
         expect.objectContaining({ ok: true, stories: expectedStories }),
       );
+      if (assertListBeforeWarmUpRelease) {
+        const listPath = path.join(dataDir, 'acme', 'stories', 'list.json');
+        expect(fs.existsSync(listPath)).toBe(true);
+        if (!fs.existsSync(listPath)) return;
+        const parsed: unknown = JSON.parse(fs.readFileSync(listPath, 'utf8'));
+        if (!isStoriesListFile(parsed)) {
+          throw new Error('unexpected stories list file shape');
+        }
+        expect(parsed.stories.map((story) => story.storyOptionId)).toEqual(
+          expectedStories.map((story) => story.id),
+        );
+      }
     } finally {
       releaseWarmUp();
       await warmUp;
@@ -313,6 +326,7 @@ describe('story writes during issue cache warm-up', () => {
       expectedStories,
       warmUpState.warmUp,
       warmUpState.releaseWarmUp,
+      true,
     );
   });
 
