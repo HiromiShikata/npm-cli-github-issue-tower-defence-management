@@ -3,9 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import * as consoleDeviceStore from '../lib/consoleDeviceStore';
 import type { ConsoleListsResponse } from '../lib/consoleListSync';
-import {
-  forgetStoredConsoleListsMemory,
-} from '../lib/consoleStoredListsMemory';
+import { forgetStoredConsoleListsMemory } from '../lib/consoleStoredListsMemory';
 import {
   forgetInFlightConsoleListRequests,
   useConsoleTabData,
@@ -78,7 +76,10 @@ const createStreamServer = () => {
   return { opened, respond };
 };
 
-const listsResponse = (revision: number, title: string): ConsoleListsResponse => ({
+const listsResponse = (
+  revision: number,
+  title: string,
+): ConsoleListsResponse => ({
   revision,
   mode: 'full',
   removedTabs: [],
@@ -99,8 +100,9 @@ const listsResponse = (revision: number, title: string): ConsoleListsResponse =>
 const streamFrame = (body: ConsoleListsResponse): string =>
   `id: ${body.revision}\nevent: patch\ndata: ${JSON.stringify(body)}\n\n`;
 
-const itemTitle = (result: { snapshots: { prs: { items: unknown[] } | null } }) =>
-  (result.snapshots.prs?.items[0] as { title: string } | undefined)?.title;
+const itemTitle = (result: {
+  snapshots: { prs: { items: unknown[] } | null };
+}) => (result.snapshots.prs?.items[0] as { title: string } | undefined)?.title;
 
 describe('useConsoleTabData stream save ordering', () => {
   const actualWrite = consoleDeviceStore.writeStoredConsoleLists;
@@ -120,8 +122,9 @@ describe('useConsoleTabData stream save ordering', () => {
     streams = createStreamServer();
     serverRevision = 1;
     pendingWrites = [];
-    jest.spyOn(consoleDeviceStore, 'writeStoredConsoleLists').mockImplementation(
-      async (stored) => {
+    jest
+      .spyOn(consoleDeviceStore, 'writeStoredConsoleLists')
+      .mockImplementation(async (stored) => {
         if (stored.revision === 1) {
           await actualWrite(stored);
           return;
@@ -130,15 +133,15 @@ describe('useConsoleTabData stream save ordering', () => {
           pendingWrites.push({ revision: stored.revision, resolve, reject });
         });
         await actualWrite(stored);
-      },
-    );
+      });
     global.fetch = jest.fn((url: string, init?: { signal?: AbortSignal }) => {
       if (url.includes('/lists/stream')) return streams.respond(url, init);
       if (!url.includes('/lists')) return new Promise(() => undefined);
       return Promise.resolve({
         ok: true,
         status: 200,
-        json: async () => listsResponse(serverRevision, `Server ${serverRevision}`),
+        json: async () =>
+          listsResponse(serverRevision, `Server ${serverRevision}`),
       });
     }) as unknown as typeof fetch;
   });
@@ -151,7 +154,9 @@ describe('useConsoleTabData stream save ordering', () => {
 
   const openWithInitialLists = async () => {
     const hook = renderHook(() => useConsoleTabData('acme'));
-    await waitFor(() => expect(itemTitle(hook.result.current)).toBe('Server 1'));
+    await waitFor(() =>
+      expect(itemTitle(hook.result.current)).toBe('Server 1'),
+    );
     await waitFor(() => expect(streams.opened).toHaveLength(1));
     return hook;
   };
@@ -172,7 +177,11 @@ describe('useConsoleTabData stream save ordering', () => {
     expect(pendingWrites.map(({ revision }) => revision)).toEqual([2]);
 
     pendingWrites[0]?.resolve();
-    await waitFor(() => expect(consoleDeviceStore.writeStoredConsoleLists).toHaveBeenCalledTimes(2));
+    await waitFor(() =>
+      expect(consoleDeviceStore.writeStoredConsoleLists).toHaveBeenCalledTimes(
+        2,
+      ),
+    );
   });
 
   it('publishes consecutive stream changes in order and persists the newest list last', async () => {
@@ -189,15 +198,19 @@ describe('useConsoleTabData stream save ordering', () => {
     expect(pendingWrites.map(({ revision }) => revision)).toEqual([2]);
 
     pendingWrites[0]?.resolve();
-    await waitFor(() => expect(itemTitle(hook.result.current)).toBe('Stream 3'));
+    await waitFor(() =>
+      expect(itemTitle(hook.result.current)).toBe('Stream 3'),
+    );
     expect(pendingWrites.map(({ revision }) => revision)).toEqual([2, 3]);
     pendingWrites[1]?.resolve();
     await waitFor(async () =>
-      expect((await consoleDeviceStore.readStoredConsoleLists('acme'))?.revision).toBe(3),
+      expect(
+        (await consoleDeviceStore.readStoredConsoleLists('acme'))?.revision,
+      ).toBe(3),
     );
   });
 
-  it('displays the next stream change without waiting for the previous change\'s save', async () => {
+  it("displays the next stream change without waiting for the previous change's save", async () => {
     const hook = await openWithInitialLists();
     act(() => {
       streams.opened[0]?.push(streamFrame(listsResponse(2, 'Stream 2')));
@@ -216,27 +229,39 @@ describe('useConsoleTabData stream save ordering', () => {
     for (const { resolve } of pendingWrites) {
       resolve();
     }
-    await waitFor(() => expect(consoleDeviceStore.writeStoredConsoleLists).toHaveBeenCalledTimes(3));
+    await waitFor(() =>
+      expect(consoleDeviceStore.writeStoredConsoleLists).toHaveBeenCalledTimes(
+        3,
+      ),
+    );
   });
 
   it('continues displaying stream changes after a save failure and records the failure', async () => {
     const hook = await openWithInitialLists();
-    const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
     act(() => {
       streams.opened[0]?.push(streamFrame(listsResponse(2, 'Stream 2')));
     });
-    await waitFor(() => expect(itemTitle(hook.result.current)).toBe('Server 1'));
+    await waitFor(() =>
+      expect(itemTitle(hook.result.current)).toBe('Server 1'),
+    );
     await waitFor(() => expect(pendingWrites).toHaveLength(1));
     pendingWrites[0]?.reject(new Error('save failed'));
-    await waitFor(() => expect(consoleError).toHaveBeenCalledWith(
-      'Failed to apply a console list stream patch:',
-      expect.any(Error),
-    ));
+    await waitFor(() =>
+      expect(consoleError).toHaveBeenCalledWith(
+        'Failed to apply a console list stream patch:',
+        expect.any(Error),
+      ),
+    );
 
     act(() => {
       streams.opened[0]?.push(streamFrame(listsResponse(3, 'Stream 3')));
     });
-    await waitFor(() => expect(itemTitle(hook.result.current)).toBe('Stream 3'));
+    await waitFor(() =>
+      expect(itemTitle(hook.result.current)).toBe('Stream 3'),
+    );
   });
 
   it('catches up after closing during a pending save', async () => {
@@ -247,7 +272,9 @@ describe('useConsoleTabData stream save ordering', () => {
     await waitFor(() => expect(pendingWrites).toHaveLength(1));
     hook.unmount();
     const reopened = renderHook(() => useConsoleTabData('acme'));
-    await waitFor(() => expect(itemTitle(reopened.result.current)).toBe('Stream 2'));
+    await waitFor(() =>
+      expect(itemTitle(reopened.result.current)).toBe('Stream 2'),
+    );
     reopened.unmount();
   });
 });
