@@ -1,7 +1,10 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import { ProcRunningSubagentFactsRepository } from './ProcRunningSubagentFactsRepository';
+import {
+  ACTIVE_SUBAGENT_WINDOW_MS,
+  ProcRunningSubagentFactsRepository,
+} from './ProcRunningSubagentFactsRepository';
 
 const WORKING_DIRECTORY = '/demo';
 const PROJECT_DIRECTORY_NAME = '-demo';
@@ -40,6 +43,7 @@ const writeSession = (
   configDirectory: string,
   session: string,
   metadata: Record<string, unknown>[],
+  transcriptModifiedMs = Date.now(),
 ): string => {
   const projectDirectory = path.join(
     configDirectory,
@@ -48,13 +52,25 @@ const writeSession = (
   );
   const subagentsDirectory = path.join(projectDirectory, session, 'subagents');
   fs.mkdirSync(subagentsDirectory, { recursive: true });
-  fs.writeFileSync(path.join(projectDirectory, `${session}.jsonl`), '{}\n');
-  metadata.forEach((entry, index) =>
+  const sessionTranscript = path.join(projectDirectory, `${session}.jsonl`);
+  fs.writeFileSync(sessionTranscript, '{}\n');
+  fs.utimesSync(sessionTranscript, transcriptModifiedMs / 1000, transcriptModifiedMs / 1000);
+  metadata.forEach((entry, index) => {
     fs.writeFileSync(
       path.join(subagentsDirectory, `subagent-${index}.meta.json`),
       JSON.stringify(entry),
-    ),
-  );
+    );
+    const subagentTranscript = path.join(
+      subagentsDirectory,
+      `agent-${index}.jsonl`,
+    );
+    fs.writeFileSync(subagentTranscript, '{}\n');
+    fs.utimesSync(
+      subagentTranscript,
+      transcriptModifiedMs / 1000,
+      transcriptModifiedMs / 1000,
+    );
+  });
   return subagentsDirectory;
 };
 
@@ -153,6 +169,138 @@ describe('ProcRunningSubagentFactsRepository', () => {
         new ProcRunningSubagentFactsRepository(procDirectory).listFacts()[0]
           .unfinishedClaudeSubagentCount,
       ).toBeNull();
+    } finally {
+      fs.rmSync(procDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('does not count a subagent whose transcript has not been written within the active window', () => {
+    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
+    try {
+      const configDirectory = path.join(procDirectory, 'config');
+      writeProcess(
+        procDirectory,
+        10,
+        1,
+        ['claude', '-p', 'Take ownership of issue'],
+        {
+          CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+          CLAUDE_CONFIG_DIR: configDirectory,
+        },
+      );
+      writeSession(configDirectory, 'session', [{ requestShape: 'foreground' }], 1_000_000);
+      const facts = new ProcRunningSubagentFactsRepository(
+        procDirectory,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => 2_000_000,
+      ).listFacts();
+      expect(facts[0].unfinishedClaudeSubagentCount).toBe(0);
+    } finally {
+      fs.rmSync(procDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('counts a background subagent whose transcript is still being written', () => {
+    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
+    try {
+      const configDirectory = path.join(procDirectory, 'config');
+      writeProcess(procDirectory, 10, 1, ['claude', '-p', 'Take ownership of issue'], {
+        CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+        CLAUDE_CONFIG_DIR: configDirectory,
+      });
+      writeSession(configDirectory, 'session', [{ requestShape: 'background' }], 1_500_000);
+      const facts = new ProcRunningSubagentFactsRepository(
+        procDirectory,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => 2_000_000,
+      ).listFacts();
+      expect(facts[0].unfinishedClaudeSubagentCount).toBe(1);
+    } finally {
+      fs.rmSync(procDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('does not count a subagent that belonged to an earlier life of a resumed session', () => {
+    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
+    try {
+      const configDirectory = path.join(procDirectory, 'config');
+      writeProcess(procDirectory, 10, 1, ['claude', '-p', 'Take ownership of issue'], {
+        CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+        CLAUDE_CONFIG_DIR: configDirectory,
+      });
+      const subagentsDirectory = writeSession(configDirectory, 'session', [{ finished: false }], 1_500_000);
+      fs.utimesSync(path.join(subagentsDirectory, 'agent-0.jsonl'), 900, 900);
+      const facts = new ProcRunningSubagentFactsRepository(
+        procDirectory,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => 2_000_000,
+      ).listFacts();
+      expect(facts[0].unfinishedClaudeSubagentCount).toBe(0);
+    } finally {
+      fs.rmSync(procDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('does not count a subagent whose metadata says finished', () => {
+    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
+    try {
+      const configDirectory = path.join(procDirectory, 'config');
+      writeProcess(procDirectory, 10, 1, ['claude', '-p', 'Take ownership of issue'], {
+        CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+        CLAUDE_CONFIG_DIR: configDirectory,
+      });
+      writeSession(configDirectory, 'session', [{ finished: true }]);
+      const facts = new ProcRunningSubagentFactsRepository(procDirectory).listFacts();
+      expect(facts[0].unfinishedClaudeSubagentCount).toBe(0);
+    } finally {
+      fs.rmSync(procDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('reports the session ids of a worker from its transcripts modified since its start', () => {
+    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
+    try {
+      const configDirectory = path.join(procDirectory, 'config');
+      writeProcess(procDirectory, 10, 1, ['claude', '-p', 'Take ownership of issue'], {
+        CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+        CLAUDE_CONFIG_DIR: configDirectory,
+      });
+      writeSession(configDirectory, 'at-start', [], 1_000_000);
+      writeSession(configDirectory, 'new-session', [], 1_500_000);
+      writeSession(configDirectory, 'old-session', [], 900_000);
+      const fact = new ProcRunningSubagentFactsRepository(
+        procDirectory,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        () => 2_000_000,
+      ).listFacts()[0];
+      expect(fact.sessionIds).toEqual(['at-start', 'new-session']);
+    } finally {
+      fs.rmSync(procDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('reports the session id of a codex process from CLAUDE_CODE_SESSION_ID', () => {
+    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
+    try {
+      writeProcess(procDirectory, 10, 1, ['node', '/opt/codex', 'exec'], {
+        CLAUDE_CODE_SESSION_ID: 'codex-session',
+      });
+      writeProcess(procDirectory, 11, 1, ['node', '/opt/codex', 'exec'], {});
+      const facts = new ProcRunningSubagentFactsRepository(procDirectory).listFacts();
+      expect(facts.find((fact) => fact.pid === 10)?.sessionIds).toEqual(['codex-session']);
+      expect(facts.find((fact) => fact.pid === 11)?.sessionIds).toEqual([]);
     } finally {
       fs.rmSync(procDirectory, { recursive: true, force: true });
     }
