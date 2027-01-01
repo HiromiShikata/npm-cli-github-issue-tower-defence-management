@@ -8245,6 +8245,88 @@ describe('StartPreparationUseCase', () => {
       });
     };
 
+    it.each([
+      { name: 'null', allowedIssueAuthors: null },
+      { name: 'empty', allowedIssueAuthors: [] },
+    ])(
+      'posts no notice and moves nothing when the allowed author list is $name',
+      async ({ allowedIssueAuthors }) => {
+        const issue = notAllowedIssue(notAllowedIssueUrl, 100);
+        mockIssueRepository.getStoryObjectMap.mockResolvedValue(
+          createMockStoryObjectMap([issue]),
+        );
+
+        await runPreparation(projectWithAwaitingOwner(), allowedIssueAuthors);
+
+        expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+        expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      },
+    );
+
+    it('still moves an author-not-allowed issue to Awaiting Owner when no preparing capacity is left', async () => {
+      const issue = notAllowedIssue(notAllowedIssueUrl, 100);
+      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
+        createMockStoryObjectMap([issue]),
+      );
+      mockProjectRepository.getByUrl.mockResolvedValue(
+        projectWithAwaitingOwner(),
+      );
+
+      await useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        defaultAgentName: 'agent1',
+        defaultLlmModelName: 'claude-opus',
+        defaultLlmAgentName: null,
+        configFilePath: '/path/to/config.yml',
+        maximumPreparingIssuesCount: 0,
+        allowedIssueAuthors: ['testuser'],
+        manager: 'manager-user',
+        codexHomeCandidates: null,
+        labelsAsLlmAgentName: null,
+        normalConcurrentLimit: 6,
+      });
+
+      expect(mockIssueRepository.createCommentByUrl.mock.calls).toEqual([
+        [notAllowedIssueUrl, notAllowedNotice],
+      ]);
+      expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
+      expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe(
+        awaitingOwnerOptionId,
+      );
+    });
+
+    it('leaves an allowed-author Awaiting Workspace issue without the notice or a move to Awaiting Owner', async () => {
+      const issue = buildMockIssue({
+        url: notAllowedIssueUrl,
+        number: 100,
+        title: 'Allowed Author Issue',
+        status: 'Awaiting Workspace',
+        author: 'testuser',
+        dependedIssueUrls: [],
+      });
+      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
+        createMockStoryObjectMap([issue]),
+      );
+
+      mockLocalCommandRunner.runCommand.mockResolvedValue({
+        stdout: '',
+        stderr: '',
+        exitCode: 0,
+      });
+
+      await runPreparation(projectWithAwaitingOwner(), ['testuser']);
+
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalledWith(
+        notAllowedIssueUrl,
+        notAllowedNotice,
+      );
+      expect(
+        mockIssueRepository.updateStatus.mock.calls.some(
+          (call) => call[2] === awaitingOwnerOptionId,
+        ),
+      ).toBe(false);
+    });
+
     it('posts the notice and then moves the issue to Awaiting Owner, never to Todo by human', async () => {
       const issue = notAllowedIssue(notAllowedIssueUrl, 100);
       mockIssueRepository.getStoryObjectMap.mockResolvedValue(
@@ -8279,9 +8361,7 @@ describe('StartPreparationUseCase', () => {
 
       await runPreparation(projectWithAwaitingOwner(), ['testuser']);
 
-      expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(
-        0,
-      );
+      expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(0);
       expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
       expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe(
         awaitingOwnerOptionId,
@@ -8330,9 +8410,7 @@ describe('StartPreparationUseCase', () => {
 
       await runPreparation(createMockProject(), ['testuser']);
 
-      expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(
-        1,
-      );
+      expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(1);
       expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
     });
 
@@ -8471,9 +8549,7 @@ describe('StartPreparationUseCase', () => {
           ([, , optionId]) => optionId === awaitingWorkspaceOptionId,
         ),
       ).toHaveLength(0);
-      expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(
-        1,
-      );
+      expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(1);
       expect(commentRepository.createComment.mock.calls).toHaveLength(0);
     });
   });

@@ -7,7 +7,10 @@ import {
 import { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { isAgentComment, TrustedAuthorCheck } from './isAgentComment';
-import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
+import {
+  isAuthorAuthorizedForAutoStatusCheck,
+  isAuthorBlockedFromAutomaticReturn,
+} from './isAuthorAuthorizedForAutoStatusCheck';
 import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
@@ -48,7 +51,7 @@ export class ClosedAwaitingOwnerIssueRevertUseCase {
         !issue.isPr &&
         issue.status === AWAITING_OWNER_STATUS_NAME &&
         (issue.isClosed === true || issue.stateReason === 'REOPENED') &&
-        isAuthorAuthorizedForAutoStatusCheck(issue.author, allowedIssueAuthors),
+        !isAuthorBlockedFromAutomaticReturn(issue.author, allowedIssueAuthors),
     );
 
     let revertedCount = 0;

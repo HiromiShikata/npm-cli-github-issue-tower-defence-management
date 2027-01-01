@@ -1675,6 +1675,13 @@ describe('ConflictedIssueRevertUseCase', () => {
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
     });
 
+    it('still returns an Awaiting Owner issue whose author is outside the list to Awaiting Workspace when allowedIssueAuthors is unset, as main does', async () => {
+      const issue = buildConflictedIssueWithLinkedPr();
+      issue.author = 'stranger';
+      await useCase.run({ projectUrl, allowedIssueAuthors: null });
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalled();
+    });
+
     it('does not escalate to Failed Preparation for an escalateDispatchLoop-shaped comment history when dependedIssueUrls is set, posting the normal conflict comment instead', async () => {
       const issue = buildConflictedIssueWithLinkedPr(
         projectWithEscalationStatuses,

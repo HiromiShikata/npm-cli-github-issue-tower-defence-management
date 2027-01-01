@@ -4,7 +4,7 @@ import {
   AWAITING_OWNER_STATUS_NAME,
   AWAITING_WORKSPACE_STATUS_NAME,
 } from '../entities/WorkflowStatus';
-import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
+import { isAuthorBlockedFromAutomaticReturn } from './isAuthorAuthorizedForAutoStatusCheck';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { createErrorAggregate } from './isTransientApiError';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
@@ -68,7 +68,7 @@ export class UpdateIssueStatusByLabelUseCase {
       const returnsAwaitingOwnerIssueForNotAllowedAuthor =
         issue.status === AWAITING_OWNER_STATUS_NAME &&
         targetStatus.name === AWAITING_WORKSPACE_STATUS_NAME &&
-        !isAuthorAuthorizedForAutoStatusCheck(
+        isAuthorBlockedFromAutomaticReturn(
           issue.author,
           input.allowedIssueAuthors,
         );

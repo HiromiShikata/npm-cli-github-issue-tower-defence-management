@@ -555,10 +555,10 @@ describe('UpdateIssueStatusByLabelUseCase', () => {
         expectedWrites: 0,
       },
       {
-        name: 'does not return an issue when the allowed author list is unset',
+        name: 'returns an issue as before when the allowed author list is unset',
         author: 'testuser',
         allowedIssueAuthors: null,
-        expectedWrites: 0,
+        expectedWrites: 1,
       },
       {
         name: 'returns an allowed-author issue as before',

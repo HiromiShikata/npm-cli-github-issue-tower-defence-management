@@ -167,6 +167,24 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
   });
 
+  it('still reopens and reverts a closed Awaiting Owner issue whose author is outside the list when allowedIssueAuthors is unset, as main does', async () => {
+    const issue = createMockIssue({
+      isClosed: true,
+      state: 'CLOSED',
+      author: 'not-allowed-user',
+    });
+    const project = createMockProject();
+
+    const revertedCount = await useCase.run({
+      project,
+      issues: [issue],
+      allowedIssueAuthors: null,
+    });
+
+    expect(revertedCount).toBe(1);
+    expect(mockIssueRepository.reopenIssueByUrl).toHaveBeenCalled();
+  });
+
   it('reopens and reverts a closed Awaiting Owner issue to Awaiting Workspace, returning the reverted count', async () => {
     const issue = createMockIssue({ isClosed: true, state: 'CLOSED' });
     const project = createMockProject();

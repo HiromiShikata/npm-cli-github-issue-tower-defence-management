@@ -8,7 +8,10 @@ import {
   AWAITING_WORKSPACE_STATUS_NAME,
   FAILED_PREPARATION_STATUS_NAME,
 } from '../entities/WorkflowStatus';
-import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
+import {
+  isAuthorAuthorizedForAutoStatusCheck,
+  isAuthorBlockedFromAutomaticReturn,
+} from './isAuthorAuthorizedForAutoStatusCheck';
 import { issueHasUnansweredOwnerConfirmationRequest } from './issueHasUnansweredOwnerConfirmationRequest';
 import {
   AUTO_STATUS_CHECK_CI_FAILURE_MESSAGE,
@@ -78,7 +81,7 @@ export class ConflictedIssueRevertUseCase {
       (issue) =>
         !issue.isPr &&
         issue.status === AWAITING_OWNER_STATUS_NAME &&
-        isAuthorAuthorizedForAutoStatusCheck(
+        !isAuthorBlockedFromAutomaticReturn(
           issue.author,
           params.allowedIssueAuthors,
         ),
