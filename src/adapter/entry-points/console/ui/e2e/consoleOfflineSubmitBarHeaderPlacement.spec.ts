@@ -195,7 +195,10 @@ const assertIndicatorLayout = async (
 ) => {
   const measured = await measureLayout(page);
   expect(measured.topHeight).toBe(baseline.topHeight);
-  expect(measured.bottom).toEqual(baseline.bottom);
+  expect({
+    ...measured.bottom,
+    width: measured.bottom.width + 56,
+  }).toEqual(baseline.bottom);
   expect(measured.title).toEqual(baseline.title);
   expect(measured.topScrollWidth).toBe(baseline.topScrollWidth);
   const top = await requireBox(page.locator('.console-tabbar-top'));

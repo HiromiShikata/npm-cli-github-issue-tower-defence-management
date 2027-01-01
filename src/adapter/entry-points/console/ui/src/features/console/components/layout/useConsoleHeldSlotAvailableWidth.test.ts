@@ -27,6 +27,7 @@ const buildBar = (input: {
   barWidth: number;
   controls: Box[];
   heldSlotButton?: Box;
+  versionSelectorButton?: Box;
   nonClickable?: Box;
 }): HTMLElement => {
   const bar = document.createElement('div');
@@ -50,6 +51,14 @@ const buildBar = (input: {
     const button = document.createElement('button');
     slot.appendChild(button);
     stubBox(button, input.heldSlotButton);
+  }
+  if (input.versionSelectorButton !== undefined) {
+    const selector = document.createElement('div');
+    selector.className = 'console-tab-version-selector';
+    bar.appendChild(selector);
+    const button = document.createElement('button');
+    selector.appendChild(button);
+    stubBox(button, input.versionSelectorButton);
   }
   return bar;
 };
@@ -105,6 +114,15 @@ describe('useConsoleHeldSlotAvailableWidth', () => {
           heldSlotButton: { left: 300, top: 4, width: 56, height: 37 },
         },
         expected: 41.5,
+      },
+      {
+        name: 'the version selector button is ignored',
+        input: {
+          barWidth: 360,
+          controls: [{ left: 80, top: 23, width: 40, height: 24 }],
+          versionSelectorButton: { left: 300, top: 23, width: 48, height: 24 },
+        },
+        expected: 232,
       },
       {
         name: 'a non-clickable element does not set the bound',

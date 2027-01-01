@@ -26,7 +26,19 @@ const baseProps = {
   now: NOW_30S_LATER,
 };
 
-const mockVersionSelectorLayout = (topWidth: number) => {
+const mockVersionSelectorLayout = (input: {
+  topWidth: number;
+  topLeft?: number;
+  topTop?: number;
+  topHeight?: number;
+  selectorWidth?: number;
+  heldSlotLeft?: number;
+  scrollWidth?: number;
+}) => {
+  const topLeft = input.topLeft ?? 10;
+  const topTop = input.topTop ?? 20;
+  const topHeight = input.topHeight ?? 70;
+  const selectorWidth = input.selectorWidth ?? 40;
   jest.spyOn(window, 'getComputedStyle').mockImplementation((element) => {
     if (
       element instanceof HTMLElement &&
@@ -43,16 +55,66 @@ const mockVersionSelectorLayout = (topWidth: number) => {
   jest
     .spyOn(HTMLElement.prototype, 'clientWidth', 'get')
     .mockImplementation(function (this: HTMLElement) {
-      return this.classList.contains('console-tabbar-top') ? topWidth : 0;
+      return this.classList.contains('console-tabbar-top') ? input.topWidth : 0;
+    });
+  jest
+    .spyOn(HTMLElement.prototype, 'scrollWidth', 'get')
+    .mockImplementation(function (this: HTMLElement) {
+      if (!this.classList.contains('console-tabbar-top')) return 0;
+      return input.scrollWidth ?? input.topWidth;
     });
   jest
     .spyOn(HTMLElement.prototype, 'getBoundingClientRect')
     .mockImplementation(function (this: HTMLElement) {
+      if (this.classList.contains('console-tabbar-top')) {
+        return {
+          left: topLeft,
+          top: topTop,
+          right: topLeft + input.topWidth,
+          bottom: topTop + topHeight,
+          width: input.topWidth,
+          height: topHeight,
+        } as DOMRect;
+      }
+      if (this.classList.contains('console-tab-version-selector')) {
+        return {
+          left: 0,
+          top: 0,
+          right: selectorWidth,
+          bottom: 40,
+          width: selectorWidth,
+          height: 40,
+        } as DOMRect;
+      }
+      if (this.classList.contains('console-tab-held-slot')) {
+        const left = input.heldSlotLeft ?? topLeft + input.topWidth - 60;
+        return {
+          left,
+          top: topTop,
+          right: left + 56,
+          bottom: topTop + 40,
+          width: 56,
+          height: 40,
+        } as DOMRect;
+      }
       return {
-        width: this.classList.contains('console-tab-version-selector')
-          ? 40
-          : 100,
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 40,
+        width: 100,
+        height: 40,
       } as DOMRect;
+    });
+  jest
+    .spyOn(HTMLElement.prototype, 'offsetTop', 'get')
+    .mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('console-tabbar-top') ? topTop : 0;
+    });
+  jest
+    .spyOn(HTMLElement.prototype, 'offsetHeight', 'get')
+    .mockImplementation(function (this: HTMLElement) {
+      return this.classList.contains('console-tabbar-top') ? topHeight : 0;
     });
 };
 
@@ -863,8 +925,8 @@ describe('ConsoleTabList held indicator placement', () => {
     ).not.toBeNull();
   });
 
-  it('renders the version selector as the last top-row child when provided', () => {
-    mockVersionSelectorLayout(280);
+  it('places the selector in the upper row with inline right and top when it fits', () => {
+    mockVersionSelectorLayout({ topWidth: 280 });
     const { container, getByTestId } = render(
       <ConsoleTabList
         {...baseProps}
@@ -875,50 +937,14 @@ describe('ConsoleTabList held indicator placement', () => {
     );
     const topRow = container.querySelector('.console-tabbar-top');
     const tabRow = container.querySelector('.console-tabbar-tabrow');
-    const bottomRow = tabRow?.querySelector('.console-tabbar-bottom');
-    const slot = tabRow?.querySelector('.console-tab-version-slot');
-    expect(topRow?.lastElementChild).toHaveClass(
-      'console-tab-version-selector',
-    );
-    expect(slot).toBeNull();
-    expect(bottomRow?.nextElementSibling).toBeNull();
-    expect(topRow?.lastElementChild).toContainElement(
-      getByTestId('version-selector'),
-    );
+    const selector = topRow?.querySelector('.console-tab-version-selector');
+    expect(selector?.getAttribute('style')).toBe('right: 8px; top: 35px;');
+    expect(selector).toContainElement(getByTestId('version-selector'));
+    expect(tabRow?.querySelector('.console-tab-version-slot')).toBeNull();
   });
 
-  it('renders the version selector in the tab row when it does not fit in the top row', () => {
-    mockVersionSelectorLayout(279);
-    const { container } = render(
-      <ConsoleTabList
-        {...baseProps}
-        activeTab="prs"
-        counts={counts}
-        versionSelector={<span data-testid="version-selector" />}
-      />,
-    );
-    const tabRow = container.querySelector('.console-tabbar-tabrow');
-    const bottomRow = container.querySelector('.console-tabbar-bottom');
-    const slot = tabRow?.querySelector('.console-tab-version-slot');
-    const selector = container.querySelector('.console-tab-version-selector');
-    expect(tabRow).not.toBeNull();
-    expect(bottomRow).not.toBeNull();
-    expect(slot).not.toBeNull();
-    expect(selector?.closest('.console-tab-version-slot')).toBe(slot);
-    expect(selector?.closest('.console-tabbar-top')).toBeNull();
-    expect(
-      bottomRow?.querySelectorAll(':scope > .console-tab').length,
-    ).toBeGreaterThan(0);
-    expect(
-      [...(bottomRow?.children ?? [])].every((child) =>
-        child.classList.contains('console-tab'),
-      ),
-    ).toBe(true);
-    expect(bottomRow?.nextElementSibling).toBe(slot);
-  });
-
-  it('renders the version selector in the tab row when the held indicator is provided', () => {
-    mockVersionSelectorLayout(280);
+  it('places the selector one gap left of the held indicator in the upper row when both fit', () => {
+    mockVersionSelectorLayout({ topWidth: 400, heldSlotLeft: 350 });
     const { container } = render(
       <ConsoleTabList
         {...baseProps}
@@ -928,32 +954,17 @@ describe('ConsoleTabList held indicator placement', () => {
         versionSelector={<span data-testid="version-selector" />}
       />,
     );
-    const tabRow = container.querySelector('.console-tabbar-tabrow');
-    const bottomRow = container.querySelector('.console-tabbar-bottom');
-    const slot = tabRow?.querySelector('.console-tab-version-slot');
+    const topRow = container.querySelector('.console-tabbar-top');
     const selector = container.querySelector('.console-tab-version-selector');
-    expect(tabRow).not.toBeNull();
-    expect(bottomRow).not.toBeNull();
-    expect(slot).not.toBeNull();
-    expect(selector?.closest('.console-tab-version-slot')).toBe(slot);
-    expect(selector?.closest('.console-tabbar-top')).toBeNull();
-    expect(
-      bottomRow?.querySelectorAll(':scope > .console-tab').length,
-    ).toBeGreaterThan(0);
-    expect(
-      [...(bottomRow?.children ?? [])].every((child) =>
-        child.classList.contains('console-tab'),
-      ),
-    ).toBe(true);
-    expect(bottomRow?.nextElementSibling).toBe(slot);
+    expect(selector?.closest('.console-tabbar-top')).toBe(topRow);
+    expect(selector?.getAttribute('style')).toBe('right: 60px; top: 35px;');
+    expect(topRow?.querySelector('.console-tab-held-slot')).not.toBeNull();
+    expect(container.querySelector('.console-tab-version-slot')).toBeNull();
   });
 
-  it('does not set a style attribute while measuring version selector placement', () => {
-    mockVersionSelectorLayout(280);
-    const setAttributeSpy = jest.spyOn(Element.prototype, 'setAttribute');
-    const removeAttributeSpy = jest.spyOn(Element.prototype, 'removeAttribute');
-
-    render(
+  it('places the selector in the tab row when it does not fit in the upper row', () => {
+    mockVersionSelectorLayout({ topWidth: 279 });
+    const { container } = render(
       <ConsoleTabList
         {...baseProps}
         activeTab="prs"
@@ -961,13 +972,28 @@ describe('ConsoleTabList held indicator placement', () => {
         versionSelector={<span data-testid="version-selector" />}
       />,
     );
+    const tabRow = container.querySelector('.console-tabbar-tabrow');
+    const bottomRow = container.querySelector('.console-tabbar-bottom');
+    const slot = tabRow?.querySelector('.console-tab-version-slot');
+    const selector = container.querySelector('.console-tab-version-selector');
+    expect(selector?.closest('.console-tab-version-slot')).toBe(slot);
+    expect(selector?.closest('.console-tabbar-top')).toBeNull();
+    expect(bottomRow?.nextElementSibling).toBe(slot);
+  });
 
-    expect(setAttributeSpy.mock.calls.some(([name]) => name === 'style')).toBe(
-      false,
+  it('places the selector in the tab row when the upper row overflows', () => {
+    mockVersionSelectorLayout({ topWidth: 400, scrollWidth: 401 });
+    const { container } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        versionSelector={<span data-testid="version-selector" />}
+      />,
     );
-    expect(
-      removeAttributeSpy.mock.calls.some(([name]) => name === 'style'),
-    ).toBe(false);
+    const selector = container.querySelector('.console-tab-version-selector');
+    expect(selector?.closest('.console-tab-version-slot')).not.toBeNull();
+    expect(selector?.closest('.console-tabbar-top')).toBeNull();
   });
 
   it('does not render a version selector slot when it is absent', () => {

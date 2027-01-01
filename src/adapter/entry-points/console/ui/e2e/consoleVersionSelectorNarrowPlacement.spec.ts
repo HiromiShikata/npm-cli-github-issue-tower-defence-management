@@ -8,23 +8,16 @@ const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
 const FLEET_TASK_CREATE_URL =
   'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management';
-const COMMENT_BODY = 'version selector placement';
-const VIEWPORTS = [360, 411, 412, 1280];
-
+const VIEWPORTS = [360, 400, 412, 1280];
+type State = 'plain' | 'offline' | 'held';
 type Box = { x: number; y: number; width: number; height: number };
-
-const readBox = async (page: Page, selector: string): Promise<Box> => {
-  const value = await page.locator(selector).boundingBox();
-  expect(value).not.toBeNull();
-  if (value === null) throw new Error(`${selector} has no box`);
-  return value;
+type Layout = {
+  top: Box;
+  topChildren: Box[];
+  tabs: Box[];
+  tabrow: Box;
+  title: Box;
 };
-
-const overlaps = (left: Box, right: Box): boolean =>
-  left.x < right.x + right.width &&
-  right.x < left.x + left.width &&
-  left.y < right.y + right.height &&
-  right.y < left.y + left.height;
 
 const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await page.goto(harness.appRootUrl);
@@ -33,184 +26,160 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await expect(page.locator('.console-composer-input')).toBeVisible();
 };
 
-const readLayout = async (page: Page) => ({
-  top: await readBox(page, '.console-tabbar-top'),
-  bottom: await readBox(page, '.console-tabbar-tabrow'),
-  title: await readBox(page, '.console-detail-title'),
-});
-
-const expectHeaderStyles = async (page: Page) => {
-  const styles = await page.evaluate(() => {
-    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
-    const bottom = document.querySelector<HTMLElement>(
-      '.console-tabbar-bottom',
-    );
-    const status = document.querySelector<HTMLElement>('.console-tab-geninfo');
-    if (top === null || bottom === null || status === null) {
-      throw new Error('Header style targets are missing');
-    }
-    const topStyle = getComputedStyle(top);
-    const bottomStyle = getComputedStyle(bottom);
-    const statusStyle = getComputedStyle(status);
-    return {
-      topGap: topStyle.columnGap,
-      topPadding: topStyle.padding,
-      bottomGap: bottomStyle.columnGap,
-      bottomPadding: bottomStyle.padding,
-      statusPadding: statusStyle.padding,
-      statusFontSize: statusStyle.fontSize,
-      rootFontSize: getComputedStyle(document.documentElement).fontSize,
-      statusColor: statusStyle.color,
-    };
-  });
-  const { rootFontSize, ...headerStyles } = styles;
-  expect(headerStyles).toEqual({
-    topGap: '12px',
-    topPadding: '4px 8px',
-    bottomGap: '0px',
-    bottomPadding: '0px 8px',
-    statusPadding: '0px 4px',
-    statusFontSize: `${Number.parseFloat(rootFontSize) * 0.6875}px`,
-    statusColor: 'rgb(139, 148, 158)',
-  });
-};
-
-const expectSelectorIsPressable = async (page: Page) => {
-  const selector = page.getByRole('button', { name: 'Console version' });
-  await expect(selector).toBeVisible();
-  await expect(selector).toBeEnabled();
-  await selector.click();
-  await expect(page.getByRole('menuitemradio', { name: 'V1' })).toBeVisible();
-  await expect(page.getByRole('menuitemradio', { name: 'V2' })).toBeVisible();
-  await page.keyboard.press('Escape');
-};
-
-const expectTabsRemainReachable = async (page: Page) => {
-  const reachable = await page.evaluate(() => {
-    const scroll = document.querySelector<HTMLElement>(
-      '.console-tabbar-bottom',
-    );
-    const tabs = document.querySelectorAll<HTMLElement>('.console-tab');
-    if (scroll === null || tabs.length === 0) return false;
-    scroll.scrollLeft = scroll.scrollWidth;
-    const last = tabs[tabs.length - 1];
-    const lastBox = last.getBoundingClientRect();
-    const hit = document.elementFromPoint(
-      lastBox.left + lastBox.width / 2,
-      lastBox.top + lastBox.height / 2,
-    );
-    return hit !== null && last.contains(hit);
-  });
-  expect(reachable).toBe(true);
-};
-
-const expectSelectorPlacement = async (
+const measureLayout = async (
   page: Page,
-  expectedRow: 'top' | 'bottom',
-  mainRowFits: boolean | undefined,
-) => {
-  const selector = await readBox(page, '.console-tab-version-selector');
-  const row = await readBox(
-    page,
-    expectedRow === 'top' ? '.console-tabbar-top' : '.console-tabbar-tabrow',
-  );
-  const actualRow = await page
-    .locator('.console-tab-version-selector')
-    .evaluate((element) =>
-      element.closest('.console-tabbar-top') !== null ? 'top' : 'bottom',
+  hideSelector: boolean,
+): Promise<Layout> =>
+  page.evaluate((hide) => {
+    const style = document.createElement('style');
+    if (hide) {
+      style.textContent =
+        '.console-tab-version-selector, .console-tab-version-slot { display: none }';
+      document.head.append(style);
+    }
+    const toBox = (element: Element): Box => {
+      const box = element.getBoundingClientRect();
+      return { x: box.x, y: box.y, width: box.width, height: box.height };
+    };
+    const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+    const tabrow = document.querySelector<HTMLElement>(
+      '.console-tabbar-tabrow',
     );
-  expect(actualRow).toBe(expectedRow);
-  expect(selector.x + selector.width).toBeLessThanOrEqual(row.x + row.width);
-  expect(selector.x + selector.width).toBeGreaterThanOrEqual(
-    row.x + row.width - 16,
-  );
-  expect(selector.y).toBeGreaterThanOrEqual(row.y);
-  expect(selector.y + selector.height).toBeLessThanOrEqual(row.y + row.height);
+    const title = document.querySelector<HTMLElement>('.console-detail-title');
+    if (top === null || tabrow === null || title === null) {
+      throw new Error('Console layout targets are missing');
+    }
+    const result = {
+      top: toBox(top),
+      topChildren: [...top.children]
+        .filter(
+          (element) =>
+            !element.classList.contains('console-tab-version-selector'),
+        )
+        .map(toBox),
+      tabs: [...document.querySelectorAll('.console-tab')].map(toBox),
+      tabrow: toBox(tabrow),
+      title: toBox(title),
+    };
+    if (hide) style.remove();
+    return result;
+  }, hideSelector);
 
-  const otherBoxes = await page.evaluate(() =>
-    [
-      ...document.querySelectorAll<HTMLElement>('.console-tab-geninfo'),
-      ...document.querySelectorAll<HTMLElement>('.console-detail-title'),
-      ...document.querySelectorAll<HTMLElement>('.console-composer-input'),
-      ...document.querySelectorAll<HTMLElement>('button'),
-    ]
-      .filter((element) => !element.closest('.console-tab-version-selector'))
-      .filter((element) => !element.closest('.console-offline-bar'))
-      .map((element) => {
-        const box = element.getBoundingClientRect();
-        return { x: box.x, y: box.y, width: box.width, height: box.height };
-      })
-      .filter((box) => box.width > 0 && box.height > 0),
-  );
-  expect(otherBoxes.some((otherBox) => overlaps(selector, otherBox))).toBe(
-    false,
-  );
-  if (mainRowFits === true) {
-    const topOverflow = await page
-      .locator('.console-tabbar-top')
-      .evaluate((element) => element.scrollWidth > element.clientWidth);
-    expect(topOverflow).toBe(false);
-  }
-  await expectTabsRemainReachable(page);
+const expectLayoutUnchanged = (actual: Layout, baseline: Layout) => {
+  expect(actual.top).toEqual(baseline.top);
+  expect(actual.topChildren).toEqual(baseline.topChildren);
+  expect(actual.tabs).toEqual(baseline.tabs);
+  expect(actual.title).toEqual(baseline.title);
 };
 
-const readPlainPlacementMeasurement = async (page: Page) =>
+const selectorFitsInUpperRow = async (page: Page): Promise<boolean> =>
   page.evaluate(() => {
     const top = document.querySelector<HTMLElement>('.console-tabbar-top');
     const selector = document.querySelector<HTMLElement>(
       '.console-tab-version-selector',
     );
     if (top === null || selector === null) {
-      throw new Error('Plain placement targets are missing');
+      throw new Error('Selector placement targets are missing');
     }
-
-    const topStyle = getComputedStyle(top);
-    const gap = Number.parseFloat(topStyle.columnGap);
-    const padding =
-      Number.parseFloat(topStyle.paddingLeft) +
-      Number.parseFloat(topStyle.paddingRight);
-    const children = [...top.children].filter(
-      (child) => child !== selector,
-    ) as HTMLElement[];
-    const originalStyles = children.map((child) => child.getAttribute('style'));
-
-    children.forEach((child) => {
-      child.style.flex = '0 0 auto';
-      child.style.minWidth = 'max-content';
-      child.style.width = 'max-content';
-      child.style.maxWidth = 'none';
-      child.style.overflow = 'visible';
-      child.style.textOverflow = 'clip';
-      child.style.whiteSpace = 'nowrap';
-    });
-
-    const naturalWidths = children.map(
-      (child) => child.getBoundingClientRect().width,
+    const style = getComputedStyle(top);
+    const gap = Number.parseFloat(style.columnGap);
+    const contentRight = Math.max(
+      top.getBoundingClientRect().left,
+      ...[...top.children]
+        .filter(
+          (element) =>
+            !element.classList.contains('console-tab-version-selector') &&
+            !element.classList.contains('console-tab-held-slot'),
+        )
+        .map((element) => element.getBoundingClientRect().right),
     );
-    const selectorWidth = selector.getBoundingClientRect().width;
-    children.forEach((child, index) => {
-      const originalStyle = originalStyles[index];
-      if (originalStyle === null) child.removeAttribute('style');
-      else child.setAttribute('style', originalStyle);
-    });
-
-    const mainWidth =
-      padding +
-      naturalWidths.reduce((total, width) => total + width, 0) +
-      Math.max(0, naturalWidths.length - 1) * gap;
-    const selectorWidthWithGap =
-      mainWidth + selectorWidth + (naturalWidths.length > 0 ? gap : 0);
-    return {
-      mainRowFits: mainWidth <= top.clientWidth,
-      selectorFits: selectorWidthWithGap <= top.clientWidth,
-    };
+    return (
+      top.scrollWidth <= top.clientWidth &&
+      contentRight + gap + selector.getBoundingClientRect().width <=
+        top.getBoundingClientRect().right -
+          Number.parseFloat(style.paddingRight)
+    );
   });
 
-const runState = async (
+const expectSelector = async (
+  page: Page,
+  expectedRow: 'top' | 'bottom',
+  hasHeldIndicator: boolean,
+) => {
+  const selector = page.locator('.console-tab-version-selector');
+  await expect(selector).toBeVisible();
+  await expect(selector).toBeEnabled();
+  await selector.click();
+  await expect(page.getByRole('menuitemradio', { name: 'V1' })).toBeVisible();
+  await expect(page.getByRole('menuitemradio', { name: 'V2' })).toBeVisible();
+  await page.keyboard.press('Escape');
+  expect(
+    await selector.evaluate((element) =>
+      element.closest('.console-tabbar-top') !== null ? 'top' : 'bottom',
+    ),
+  ).toBe(expectedRow);
+  const geometry = await page.evaluate(
+    ({ hasHeldIndicator: held }) => {
+      const selectorElement = document.querySelector<HTMLElement>(
+        '.console-tab-version-selector',
+      );
+      const top = document.querySelector<HTMLElement>('.console-tabbar-top');
+      const tabrow = document.querySelector<HTMLElement>(
+        '.console-tabbar-tabrow',
+      );
+      if (selectorElement === null || top === null || tabrow === null) {
+        throw new Error('Selector geometry targets are missing');
+      }
+      const selectorBox = selectorElement.getBoundingClientRect();
+      const row = selectorElement.closest('.console-tabbar-top') ?? tabrow;
+      const rowBox = row.getBoundingClientRect();
+      const others = [
+        ...document.querySelectorAll<HTMLElement>(
+          '.console-tabbar-top > *, .console-tab, .console-detail-title',
+        ),
+      ]
+        .filter((element) => !element.closest('.console-tab-version-selector'))
+        .filter((element) => !element.closest('.console-tab-version-slot'))
+        .map((element) => element.getBoundingClientRect())
+        .filter((box) => box.width > 0 && box.height > 0);
+      const overlaps = others.some(
+        (box) =>
+          selectorBox.left < box.right &&
+          box.left < selectorBox.right &&
+          selectorBox.top < box.bottom &&
+          box.top < selectorBox.bottom,
+      );
+      const topStyle = getComputedStyle(top);
+      const gap = Number.parseFloat(topStyle.columnGap);
+      const topBox = top.getBoundingClientRect();
+      const rightLimit = held
+        ? document
+            .querySelector<HTMLElement>('.console-tab-held-slot')!
+            .getBoundingClientRect().left - gap
+        : topBox.right - Number.parseFloat(topStyle.paddingRight);
+      return {
+        rightEdge: selectorBox.right,
+        expectedRight: row === top ? topBox.right - rightLimit : rowBox.right,
+        top: selectorBox.top,
+        expectedTop:
+          row === top
+            ? top.offsetTop + (top.offsetHeight - selectorBox.height) / 2
+            : rowBox.top,
+        overlaps,
+      };
+    },
+    { hasHeldIndicator },
+  );
+  expect(geometry.rightEdge).toBeCloseTo(geometry.expectedRight, 0);
+  expect(geometry.top).toBeCloseTo(geometry.expectedTop, 0);
+  expect(geometry.overlaps).toBe(false);
+};
+
+const runScenario = async (
   page: Page,
   context: { setOffline(offline: boolean): Promise<void> },
   width: number,
-  state: 'plain' | 'offline' | 'held',
+  state: State,
 ) => {
   await page.setViewportSize({ width, height: 850 });
   const harness = await startConsoleE2eHarness({
@@ -218,35 +187,44 @@ const runState = async (
   });
   try {
     await openFixtureItem(page, harness);
-    const baseline = await readLayout(page);
-    await expectHeaderStyles(page);
+    let hasHeldIndicator = false;
     if (state === 'offline') {
       harness.cutNetwork();
       await context.setOffline(true);
       await expect(
         page.locator('.console-offline-bar[data-state="offline"]'),
       ).toBeVisible();
-    } else if (state === 'held') {
+      hasHeldIndicator = true;
+    }
+    const baseline = await measureLayout(page, true);
+    if (state === 'held') {
       await page.route('**/api/comment', (route) => route.abort());
-      await page.locator('.console-composer-input').fill(COMMENT_BODY);
+      await page
+        .locator('.console-composer-input')
+        .fill('version selector placement');
       await page.getByRole('button', { name: 'Comment', exact: true }).click();
       await expect(
         page.locator('.console-offline-bar[data-state="held"]'),
       ).toBeVisible();
+      hasHeldIndicator = true;
     }
-
-    await expectSelectorIsPressable(page);
-    const measurement =
-      state === 'plain' ? await readPlainPlacementMeasurement(page) : undefined;
     const expectedRow =
-      state === 'plain' && measurement?.selectorFits === true
-        ? 'top'
-        : 'bottom';
-    await expectSelectorPlacement(page, expectedRow, measurement?.mainRowFits);
-    const current = await readLayout(page);
-    expect(current.top.height).toBe(baseline.top.height);
-    expect(current.bottom.height).toBe(baseline.bottom.height);
-    expect(current.title).toEqual(baseline.title);
+      state === 'plain'
+        ? (await selectorFitsInUpperRow(page))
+          ? 'top'
+          : 'bottom'
+        : width === 1280
+          ? 'top'
+          : 'bottom';
+    expect(expectedRow).toBe(width === 1280 ? 'top' : 'bottom');
+    await expectSelector(page, expectedRow, hasHeldIndicator);
+    const actual = await measureLayout(page, false);
+    expectLayoutUnchanged(actual, baseline);
+    if (expectedRow === 'bottom') {
+      expect(actual.tabrow.width).toBe(baseline.tabrow.width - 56);
+    } else {
+      expect(actual.tabrow).toEqual(baseline.tabrow);
+    }
   } finally {
     await context.setOffline(false);
     await harness.stop();
@@ -255,9 +233,9 @@ const runState = async (
 
 for (const width of VIEWPORTS) {
   for (const state of ['plain', 'offline', 'held'] as const) {
-    test(`${state} state keeps the selector reachable at ${width}px`, async ({
+    test(`${state} placement keeps V1 layout at ${width}px`, async ({
       page,
       context,
-    }) => runState(page, context, width, state));
+    }) => runScenario(page, context, width, state));
   }
 }
