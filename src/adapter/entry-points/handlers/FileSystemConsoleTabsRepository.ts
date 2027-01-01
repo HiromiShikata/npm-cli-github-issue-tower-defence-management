@@ -181,8 +181,11 @@ const applyWhenConsoleWriteLockIsFree = (
   try {
     apply();
   } finally {
-    fs.unlinkSync(lockPath);
-    onComplete();
+    try {
+      fs.unlinkSync(lockPath);
+    } finally {
+      onComplete();
+    }
   }
 };
 
