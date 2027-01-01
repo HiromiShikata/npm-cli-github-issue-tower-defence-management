@@ -83,8 +83,7 @@ const installStoredVideoMeasurement = async (
           .map((entry) => entry as PerformanceResourceTiming)
           .filter(
             (entry) =>
-              entry.startTime >= clickTime &&
-              entry.startTime <= lastMediaTime,
+              entry.startTime >= clickTime && entry.startTime <= lastMediaTime,
           )
           .filter((entry) => {
             const url = new URL(entry.name);
@@ -305,7 +304,8 @@ test('opens every stored list video within 200 ms before background work resumes
       throw new Error('Stored video measurement click time is unavailable');
     }
     const elapsed =
-      Math.max(...Object.values(measurement.frameTimes)) - measurement.clickTime;
+      Math.max(...Object.values(measurement.frameTimes)) -
+      measurement.clickTime;
     console.log(`stored-list-video-first-frame-ms: ${elapsed}`);
     expect(Object.keys(measurement.frameTimes)).toHaveLength(8);
     expect(elapsed).toBeLessThanOrEqual(200);
