@@ -43,8 +43,7 @@ const errorCodeOf = (error: unknown): string | undefined =>
 const backoffMs = (attempt: number): number =>
   Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 3_600_000);
 const PROCESS_DUE_UPLOAD_WAIT_MS = 1_000;
-const placeholderPattern =
-  /server-attachment:([0-9a-f-]+?)(?=\s*-->|[^0-9a-f-]|$)/g;
+const placeholderPattern = /server-attachment:([0-9a-f-]+)/g;
 const pendingLinePattern =
   /\(attachment upload pending: ([^\n]+?); image will be attached later\)<!-- server-attachment:([0-9a-f-]+) -->/g;
 const legacyPendingLinePattern =
@@ -88,7 +87,7 @@ const isReviewNotFound = (response: ConsoleOperationResponse): boolean =>
   isNotFound(response) &&
   isRecord(response.body) &&
   response.body.error === 'review not found';
-const pendingNotice = (fileName: string): string =>
+const failedAttachmentNotice = (fileName: string): string =>
   `(attachment upload failed: ${fileName})`;
 
 export class ConsoleAttachmentOutbox {
@@ -389,7 +388,7 @@ export class ConsoleAttachmentOutbox {
         .replace(pendingLinePattern, (match, fileName: string, id: string) => {
           const attachment = byId.get(id);
           return attachment === undefined
-            ? pendingNotice(fileName)
+            ? failedAttachmentNotice(fileName)
             : (attachment.markdown ?? match);
         })
         .replace(
@@ -397,30 +396,29 @@ export class ConsoleAttachmentOutbox {
           (match, fileName: string, id: string) => {
             const attachment = byId.get(id);
             return attachment === undefined
-              ? pendingNotice(fileName)
+              ? failedAttachmentNotice(fileName)
               : (attachment.markdown ?? match);
           },
         )
         .replace(
-          /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+?)(?:\s*-->)?\)/g,
+          /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+) -->\)/g,
+          (match, id: string) => byId.get(id)?.markdown ?? match,
+        )
+        .replace(
+          /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+)\)/g,
           (match, id: string) => {
             const markdown = byId.get(id)?.markdown;
-            if (
-              match.includes('-->') &&
-              markdown !== undefined &&
-              markdown !== null
-            )
-              return markdown.match(/\]\(([^)]+)\)/)?.[1] ?? markdown;
-            if (markdown?.startsWith('(attachment upload failed:'))
-              return markdown;
-            return match;
+            return markdown ?? match;
           },
         )
-        .replace(placeholderPattern, (match, id: string) => {
-          const markdown = byId.get(id)?.markdown;
-          const url = markdown?.match(/\]\(([^)]+)\)/)?.[1] ?? markdown;
-          return url === undefined || url === null ? match : url;
-        });
+        .replace(
+          placeholderPattern,
+          (match, id: string, offset: number, whole: string) => {
+            if (offset > 0 && whole[offset - 1] === '(') return match;
+            const markdown = byId.get(id)?.markdown;
+            return markdown ?? match;
+          },
+        );
     if (Array.isArray(value))
       return value.map((entry) => this.replacePlaceholders(entry, byId));
     if (isRecord(value))
