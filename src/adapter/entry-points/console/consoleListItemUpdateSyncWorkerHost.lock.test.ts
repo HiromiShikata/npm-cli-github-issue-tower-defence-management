@@ -53,8 +53,12 @@ describe('console update sync worker lifecycle and locking', () => {
         const sourcePath =
           fileName instanceof URL ? fileName.pathname : fileName;
         return new RealWorker(
-          `${loader} require(${JSON.stringify(sourcePath)});`,
-          { ...options, eval: true },
+          `${loader} require(process.env.TEST_WORKER_PATH);`,
+          {
+            ...options,
+            eval: true,
+            env: { ...process.env, TEST_WORKER_PATH: String(sourcePath) },
+          },
         );
       });
     const host = createConsoleListItemUpdateSyncWorkerHost({
@@ -96,8 +100,12 @@ describe('console update sync worker lifecycle and locking', () => {
         const sourcePath =
           fileName instanceof URL ? fileName.pathname : fileName;
         const instance = new RealWorker(
-          `${loader} const originalWrite = fs.writeFileSync; fs.writeFileSync = function (...args) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000); return originalWrite.apply(this, args); }; require(${JSON.stringify(sourcePath)});`,
-          { ...options, eval: true },
+          `${loader} const originalWrite = fs.writeFileSync; fs.writeFileSync = function (...args) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000); return originalWrite.apply(this, args); }; require(process.env.TEST_WORKER_PATH);`,
+          {
+            ...options,
+            eval: true,
+            env: { ...process.env, TEST_WORKER_PATH: String(sourcePath) },
+          },
         );
         spawnedWorkers.push(instance);
         exits.push(new Promise((resolve) => instance.once('exit', resolve)));
@@ -175,8 +183,12 @@ describe('console update sync worker lifecycle and locking', () => {
           Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 3000);
           return originalRename.apply(this, args);
         };
-        require(${JSON.stringify(sourcePath)});`,
-          { ...options, eval: true },
+        require(process.env.TEST_WORKER_PATH);`,
+          {
+            ...options,
+            eval: true,
+            env: { ...process.env, TEST_WORKER_PATH: String(sourcePath) },
+          },
         );
         instance.on('message', (message: unknown) => {
           if (isRecord(message) && message.testLockHeld === true) signalLock();

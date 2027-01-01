@@ -2,35 +2,7 @@ const fs = require('node:fs');
 const workerThreads = require('node:worker_threads');
 const typescript = require('typescript');
 
-const installTypeScriptLoader = () => {
-  const originalRead = fs.readFileSync;
-  require.extensions['.ts'] = (loadedModule, sourceFileName) => {
-    const source = originalRead(sourceFileName, 'utf8');
-    const output = typescript.transpileModule(source, {
-      compilerOptions: {
-        module: typescript.ModuleKind.CommonJS,
-        target: typescript.ScriptTarget.ES2022,
-        esModuleInterop: true,
-      },
-    }).outputText;
-    loadedModule._compile(output, sourceFileName);
-  };
-};
-
-const workerBootstrap = (workerFilePath) => {
-  const delayedMethods = [
-    'readFileSync',
-    'writeFileSync',
-    'renameSync',
-    'unlinkSync',
-    'openSync',
-    'existsSync',
-    'statSync',
-    'mkdirSync',
-    'readdirSync',
-  ];
-  const fsModule = require('node:fs');
-  const typescriptModule = require('typescript');
+function installTypeScriptLoader(fsModule, typescriptModule) {
   const originalRead = fsModule.readFileSync;
   require.extensions['.ts'] = (loadedModule, sourceFileName) => {
     const source = originalRead(sourceFileName, 'utf8');
@@ -43,27 +15,53 @@ const workerBootstrap = (workerFilePath) => {
     }).outputText;
     loadedModule._compile(output, sourceFileName);
   };
-  for (const name of delayedMethods) {
+}
+
+function delayFsMethods(fsModule) {
+  const names = [
+    'readFileSync',
+    'writeFileSync',
+    'renameSync',
+    'unlinkSync',
+    'openSync',
+    'existsSync',
+    'statSync',
+    'mkdirSync',
+    'readdirSync',
+  ];
+  const originals = new Map();
+  for (const name of names) {
     const original = fsModule[name];
+    originals.set(name, original);
     fsModule[name] = function (...args) {
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
       return original.apply(this, args);
     };
   }
-  require(workerFilePath);
-};
+  return () => {
+    for (const [name, original] of originals) fsModule[name] = original;
+  };
+}
+
+const workerSource = `
+${installTypeScriptLoader.toString()}
+${delayFsMethods.toString()}
+const fsModule = require('node:fs');
+installTypeScriptLoader(fsModule, require('typescript'));
+delayFsMethods(fsModule);
+require(process.env.CONSOLE_SYNC_PROBE_WORKER_PATH);
+`;
 
 const RealWorker = workerThreads.Worker;
 workerThreads.Worker = class extends RealWorker {
   constructor(fileName, options) {
-    super(
-      `(${workerBootstrap.toString()})(${JSON.stringify(String(fileName))});`,
-      { ...options, eval: true },
-    );
+    super(workerSource, {
+      ...options,
+      eval: true,
+      env: { ...process.env, CONSOLE_SYNC_PROBE_WORKER_PATH: String(fileName) },
+    });
   }
 };
-
-installTypeScriptLoader();
 
 const probe = async (operation) => {
   let last = performance.now();
@@ -85,21 +83,38 @@ const probe = async (operation) => {
 
 const main = async () => {
   const input = JSON.parse(process.env.CONSOLE_SYNC_PROBE_INPUT);
+  installTypeScriptLoader(fs, typescript);
   const { createConsoleListItemUpdateSyncWorkerHost } = require(
     input.hostModulePath,
   );
+  const runInProcess = input.mode === 'mainThread';
   const host = createConsoleListItemUpdateSyncWorkerHost({
     consoleDataOutputDir: input.consoleDataOutputDir,
     workerFilePath: input.workerFilePath,
+    runInProcess,
   });
   const repository = host.repositoryForPjcode('board');
   const updatedAt = new Date(input.updatedAt);
   const updates = [{ url: input.url, updatedAt, commentCount: 2 }];
   const watermarks = new Map([['example/project', updatedAt]]);
-  await repository.readIssueUpdateWatermark('example/project');
-  const largestGapMs = await probe(async () => {
+  const operation = async () => {
     await repository.patchIssueUpdates(updates);
     await repository.writeIssueUpdateWatermarks(watermarks);
+  };
+  if (!runInProcess) {
+    await repository.readIssueUpdateWatermark('example/project');
+  }
+  const largestGapMs = await probe(async () => {
+    if (!runInProcess) {
+      await operation();
+      return;
+    }
+    const restore = delayFsMethods(fs);
+    try {
+      await operation();
+    } finally {
+      restore();
+    }
   });
   await host.terminate();
   process.stdout.write(`${JSON.stringify({ largestGapMs })}\n`);

@@ -33,52 +33,46 @@ const setup = () => {
   return directory;
 };
 
-const probe = async (operation: () => Promise<void>): Promise<number> => {
-  let last = performance.now();
-  let largest = 0;
-  const timer = setInterval(() => {
-    const now = performance.now();
-    largest = Math.max(largest, now - last);
-    last = now;
-  }, 20);
-  try {
-    await new Promise<void>((resolve) => setTimeout(resolve, 40));
-    await operation();
-    await new Promise<void>((resolve) => setTimeout(resolve, 40));
-    return largest;
-  } finally {
-    clearInterval(timer);
+const measureLargestGapInProbe = (
+  directory: string,
+  mode: 'worker' | 'mainThread',
+  timeoutMs: number,
+): number => {
+  const result = spawnSync(process.execPath, [mainThreadProbePath], {
+    cwd: process.cwd(),
+    encoding: 'utf8',
+    timeout: timeoutMs,
+    env: {
+      ...process.env,
+      CONSOLE_SYNC_PROBE_INPUT: JSON.stringify({
+        hostModulePath: hostPath,
+        workerFilePath: workerPath,
+        consoleDataOutputDir: directory,
+        url,
+        updatedAt: updatedAt.toISOString(),
+        mode,
+      }),
+    },
+  });
+  if (result.status !== 0) {
+    throw new Error(`main-thread probe failed: ${result.stderr}`);
   }
+  const lastLine = result.stdout.trim().split('\n').pop() ?? '{}';
+  const parsed: unknown = JSON.parse(lastLine);
+  return isRecord(parsed) && typeof parsed.largestGapMs === 'number'
+    ? parsed.largestGapMs
+    : Number.NaN;
 };
 
 describe('console update sync event loop', () => {
   it('keeps the main thread responsive during delayed worker file operations', () => {
     const directory = setup();
     try {
-      const result = spawnSync(process.execPath, [mainThreadProbePath], {
-        cwd: process.cwd(),
-        encoding: 'utf8',
-        timeout: 110000,
-        env: {
-          ...process.env,
-          CONSOLE_SYNC_PROBE_INPUT: JSON.stringify({
-            hostModulePath: hostPath,
-            workerFilePath: workerPath,
-            consoleDataOutputDir: directory,
-            url,
-            updatedAt: updatedAt.toISOString(),
-          }),
-        },
-      });
-      if (result.status !== 0) {
-        throw new Error(`main-thread probe failed: ${result.stderr}`);
-      }
-      const lastLine = result.stdout.trim().split('\n').pop() ?? '{}';
-      const parsed: unknown = JSON.parse(lastLine);
-      const largestGapMs =
-        isRecord(parsed) && typeof parsed.largestGapMs === 'number'
-          ? parsed.largestGapMs
-          : Number.NaN;
+      const largestGapMs = measureLargestGapInProbe(
+        directory,
+        'worker',
+        110000,
+      );
       console.log(
         `worker main-thread largest gap: ${largestGapMs.toFixed(1)} ms`,
       );
@@ -88,11 +82,20 @@ describe('console update sync event loop', () => {
     }
   }, 120000);
 
-  it('detects a one second synchronous block of the main thread', async () => {
-    const gap = await probe(async () => {
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1000);
-    });
-    console.log(`control main-thread largest gap: ${gap.toFixed(1)} ms`);
-    expect(gap).toBeGreaterThanOrEqual(1000);
-  }, 120000);
+  it('shows the same bound is exceeded when the file operations run on the main thread', () => {
+    const directory = setup();
+    try {
+      const largestGapMs = measureLargestGapInProbe(
+        directory,
+        'mainThread',
+        230000,
+      );
+      console.log(
+        `main-thread path largest gap: ${largestGapMs.toFixed(1)} ms`,
+      );
+      expect(largestGapMs).toBeGreaterThan(200);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  }, 240000);
 });
