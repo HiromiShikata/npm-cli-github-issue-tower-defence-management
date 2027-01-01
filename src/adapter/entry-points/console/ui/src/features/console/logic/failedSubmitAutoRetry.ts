@@ -54,6 +54,9 @@ export const isDefinitiveRefusalStatus = (status: number | null): boolean =>
   status !== STATUS_TOO_EARLY &&
   status !== STATUS_TOO_MANY_REQUESTS;
 
+export const isAttachmentFilesMissingFailure = (cause: unknown): boolean =>
+  cause instanceof Error && cause.name === 'AttachmentFilesMissingError';
+
 export const isRestoredConnectionTrigger = (
   trigger: FailedSubmitAutoRetryTrigger,
 ): boolean => trigger !== 'backoff';
