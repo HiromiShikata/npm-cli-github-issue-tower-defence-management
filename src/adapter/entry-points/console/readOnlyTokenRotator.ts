@@ -539,7 +539,7 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
     ) => writeRepository.getPullRequestReviewBody(...args),
     findPullRequestReviewIdByBodyContaining: (
       ...args: Parameters<
-        NonNullable<IssueRepository['findPullRequestReviewIdByBodyContaining']>
+        IssueRepository['findPullRequestReviewIdByBodyContaining']
       >
     ) => writeRepository.findPullRequestReviewIdByBodyContaining(...args),
     updatePullRequestReviewBody: (
