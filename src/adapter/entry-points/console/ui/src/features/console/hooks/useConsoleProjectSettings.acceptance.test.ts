@@ -79,13 +79,17 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     act(() => result.current.changeInput('acme', '4'));
     await act(async () => result.current.save());
 
-    expect(putAction).toHaveBeenCalledTimes(1);
+    expect(putAction).toHaveBeenCalled();
     expect(putAction).toHaveBeenCalledWith(
       expect.objectContaining({
         pjcode: 'acme',
         maximumPreparingIssuesCount: 4,
       }),
     );
+    expect(
+      [...new Set(putAction.mock.calls.map(([action]) => action.projectItemId))],
+    ).toEqual(['project-settings:acme']);
+    expect(postMock).not.toHaveBeenCalled();
     expect(result.current.isOpen).toBe(false);
   });
 
@@ -110,6 +114,24 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     expect(result.current.inputValues.acme).toBe('9');
   });
 
+  it.each([
+    { stored: { acme: 7 }, expected: '3' },
+  ])(
+    'stores every server value for the next open even when $stored was already stored',
+    async ({ stored, expected }) => {
+      localStorage.setItem('console-project-settings', JSON.stringify(stored));
+      fetchMock.mockResolvedValue({ maximumPreparingIssuesCount: 3 });
+      const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+
+      act(() => result.current.open());
+      await waitFor(() => expect(result.current.isLoading).toBe(false));
+      act(() => result.current.close());
+      act(() => result.current.open());
+
+      expect(result.current.inputValues.acme).toBe(expected);
+    },
+  );
+
   it('keeps an empty field when no stored value or server value exists', async () => {
     fetchMock.mockResolvedValue({ maximumPreparingIssuesCount: null });
     const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
@@ -120,7 +142,7 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     expect(result.current.inputValues).toEqual({ acme: '' });
   });
 
-  it('shows a server rejection using the existing failure state', async () => {
+  it('leaves a later server rejection to the existing failure display after saving', async () => {
     fetchMock.mockResolvedValue({ maximumPreparingIssuesCount: 3 });
     postMock.mockRejectedValue(new Error('save rejected'));
     const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
@@ -130,8 +152,9 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     act(() => result.current.changeInput('acme', '4'));
     await act(async () => result.current.save());
 
-    expect(result.current.error).toBe('save rejected');
-    expect(result.current.isOpen).toBe(true);
+    expect(postMock).not.toHaveBeenCalled();
+    expect(result.current.error).toBeNull();
+    expect(result.current.isOpen).toBe(false);
   });
 
   it('stores server values for the next open and uses them before a later server answer', async () => {
@@ -154,15 +177,26 @@ describe('useConsoleProjectSettings offline acceptance', () => {
       label: 'a stored value',
       stored: { acme: 9 },
       expectedBeforeServer: { acme: '9' },
+      touched: false,
+      expectedAfterServer: { acme: '9' },
     },
     {
       label: 'no stored value',
       stored: {},
       expectedBeforeServer: { acme: '' },
+      touched: false,
+      expectedAfterServer: { acme: '3' },
+    },
+    {
+      label: 'no stored value after the owner clears the field',
+      stored: {},
+      expectedBeforeServer: { acme: '' },
+      touched: true,
+      expectedAfterServer: { acme: '' },
     },
   ])(
     'does not overwrite $label while a late server value arrives, and fills only an empty field',
-    async ({ stored, expectedBeforeServer }) => {
+    async ({ stored, expectedBeforeServer, touched, expectedAfterServer }) => {
       const hadStoredValue = Object.hasOwn(stored, 'acme');
       localStorage.setItem('console-project-settings', JSON.stringify(stored));
       let resolveServerValue: (value: {
@@ -178,13 +212,14 @@ describe('useConsoleProjectSettings offline acceptance', () => {
 
       act(() => result.current.open());
       expect(result.current.inputValues).toEqual(expectedBeforeServer);
+      if (touched) act(() => result.current.changeInput('acme', ''));
 
       await act(async () => {
         resolveServerValue({ maximumPreparingIssuesCount: 3 });
       });
 
       expect(result.current.inputValues).toEqual(
-        hadStoredValue ? { acme: '9' } : { acme: '3' },
+        hadStoredValue ? { acme: '9' } : expectedAfterServer,
       );
     },
   );

@@ -128,6 +128,7 @@ describe('useConsoleProjectSettings', () => {
     act(() => {
       result.current.open();
     });
+    expect(result.current.isLoading).toBe(false);
     act(() => {
       result.current.close();
     });
