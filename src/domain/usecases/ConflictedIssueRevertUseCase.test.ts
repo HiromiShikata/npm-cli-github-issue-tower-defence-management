@@ -2215,4 +2215,93 @@ describe('ConflictedIssueRevertUseCase', () => {
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
     });
   });
+  describe('author gate for CI-failure revert', () => {
+    const rows: {
+      label: string;
+      author: string;
+      allowedIssueAuthors: string[] | null | undefined;
+      expectedReverted: boolean;
+    }[] = [
+      {
+        label:
+          'Awaiting Owner issue with a CI-failing PR by an author not in the allowed list is not reverted',
+        author: 'stranger',
+        allowedIssueAuthors: ['owner'],
+        expectedReverted: false,
+      },
+      {
+        label:
+          'Awaiting Owner issue with a CI-failing PR by an allowed author is reverted',
+        author: 'owner',
+        allowedIssueAuthors: ['owner'],
+        expectedReverted: true,
+      },
+      {
+        label:
+          'Awaiting Owner issue with a CI-failing PR by any author is reverted when the allowed list is null (unchanged main behaviour)',
+        author: 'stranger',
+        allowedIssueAuthors: null,
+        expectedReverted: true,
+      },
+      {
+        label:
+          'Awaiting Owner issue with a CI-failing PR by any author is reverted when the allowed list is undefined (unchanged main behaviour)',
+        author: 'stranger',
+        allowedIssueAuthors: undefined,
+        expectedReverted: true,
+      },
+      {
+        label:
+          'Awaiting Owner issue with a CI-failing PR by any author is reverted when the allowed list is empty (unchanged main behaviour)',
+        author: 'stranger',
+        allowedIssueAuthors: [],
+        expectedReverted: true,
+      },
+    ];
+
+    it('reverts a CI-failing Awaiting Owner issue only when its author is in the allowed list, or when no list is configured', async () => {
+      for (const row of rows) {
+        jest.clearAllMocks();
+        const issue = createMockIssue({
+          url: 'https://github.com/user/repo/issues/1',
+          status: AWAITING_OWNER_STATUS_NAME,
+          author: row.author,
+        });
+        const prItem = createMockPrItem({
+          url: 'https://github.com/user/repo/pull/1',
+          closingIssueReferenceUrls: [issue.url],
+        });
+        mockIssueRepository.getAllIssues.mockResolvedValue({
+          project: mockProject,
+          issues: [issue, prItem],
+          cacheUsed: false,
+        });
+        const ciFailingPr = createMockRelatedPullRequest({
+          url: prItem.url,
+          isConflicted: false,
+          mergeable: 'MERGEABLE',
+          isCiFailing: true,
+        });
+        mockIssueRepository.getOpenPullRequests.mockResolvedValue(
+          new Map([[ciFailingPr.url, ciFailingPr]]),
+        );
+
+        await useCase.run({
+          projectUrl,
+          allowedIssueAuthors: row.allowedIssueAuthors,
+        });
+
+        expect({
+          label: row.label,
+          statusUpdated: mockIssueRepository.updateStatus.mock.calls.length > 0,
+          commentCreated:
+            mockIssueCommentRepository.createComment.mock.calls.length > 0,
+        }).toEqual({
+          label: row.label,
+          statusUpdated: row.expectedReverted,
+          commentCreated: row.expectedReverted,
+        });
+      }
+    });
+  });
 });
