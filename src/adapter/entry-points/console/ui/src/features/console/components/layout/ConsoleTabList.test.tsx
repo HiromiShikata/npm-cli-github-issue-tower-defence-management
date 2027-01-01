@@ -33,6 +33,7 @@ const mockVersionSelectorLayout = (input: {
   topHeight?: number;
   selectorWidth?: number;
   heldSlotLeft?: number;
+  topRowChildRight?: number;
   scrollWidth?: number;
 }) => {
   const topLeft = input.topLeft ?? 10;
@@ -100,9 +101,9 @@ const mockVersionSelectorLayout = (input: {
       return {
         left: 0,
         top: 0,
-        right: 100,
+        right: input.topRowChildRight ?? 100,
         bottom: 40,
-        width: 100,
+        width: input.topRowChildRight ?? 100,
         height: 40,
       } as DOMRect;
     });
@@ -926,7 +927,7 @@ describe('ConsoleTabList held indicator placement', () => {
   });
 
   it('places the selector in the upper row with inline right and top when it fits', () => {
-    mockVersionSelectorLayout({ topWidth: 280 });
+    mockVersionSelectorLayout({ topWidth: 280, topRowChildRight: 230 });
     const { container, getByTestId } = render(
       <ConsoleTabList
         {...baseProps}
@@ -957,13 +958,13 @@ describe('ConsoleTabList held indicator placement', () => {
     const topRow = container.querySelector('.console-tabbar-top');
     const selector = container.querySelector('.console-tab-version-selector');
     expect(selector?.closest('.console-tabbar-top')).toBe(topRow);
-    expect(selector?.getAttribute('style')).toBe('right: 60px; top: 35px;');
+    expect(selector?.getAttribute('style')).toBe('right: 72px; top: 35px;');
     expect(topRow?.querySelector('.console-tab-held-slot')).not.toBeNull();
     expect(container.querySelector('.console-tab-version-slot')).toBeNull();
   });
 
   it('places the selector in the tab row when it does not fit in the upper row', () => {
-    mockVersionSelectorLayout({ topWidth: 279 });
+    mockVersionSelectorLayout({ topWidth: 279, topRowChildRight: 230 });
     const { container } = render(
       <ConsoleTabList
         {...baseProps}
