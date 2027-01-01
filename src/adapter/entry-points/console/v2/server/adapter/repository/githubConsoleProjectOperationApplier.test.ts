@@ -1448,6 +1448,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
           description: 'first',
         }),
       );
+      await jest.advanceTimersByTimeAsync(10_000);
       const second = applier.apply(
         'acme',
         operation('StoryDescription', {
@@ -1457,7 +1458,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
         }),
       );
 
-      await jest.advanceTimersByTimeAsync(15_000);
+      await jest.advanceTimersByTimeAsync(5_000);
       expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
       releaseFirstWrite();
 
@@ -1473,7 +1474,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     {
       name: 'present',
       storyOptions: [
-        { id: 'story-a', name: 'Alpha', color: 'BLUE', description: 'present' },
+        { ...stories[0], description: 'present' },
         stories[1],
         stories[2],
       ],
@@ -1493,6 +1494,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       const dependencies = makeDependencies();
       const repository = dependencies.resolveProjectRepository('project-url');
       repository.updateStoryList.mockRejectedValue(new Error('write failed'));
+      repository.getProject.mockResolvedValueOnce(projectWithStories(stories));
       repository.getProject.mockResolvedValue(projectWithStories(storyOptions));
       const applier = createGithubConsoleProjectOperationApplier(dependencies);
 
@@ -1506,7 +1508,8 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
           }),
         ),
       ).resolves.toEqual(expected);
-      expect(repository.getProject).toHaveBeenCalled();
+      expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
+      expect(repository.getProject).toHaveBeenCalledTimes(2);
     },
   );
 
