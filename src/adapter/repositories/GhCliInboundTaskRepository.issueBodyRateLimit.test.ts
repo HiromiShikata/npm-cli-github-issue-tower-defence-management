@@ -29,19 +29,17 @@ const runnerWithIssueBodyLookup = (lookup: {
   stderr: string;
   exitCode: number;
 }) => {
-  const runCommand = jest.fn(
-    async (_program: string, args: string[]) => {
-      if (args.includes('rate_limit'))
-        return {
-          stdout: `${coreResetEpochSeconds}\n`,
-          stderr: '',
-          exitCode: 0,
-        };
-      if (args.some((arg) => /^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(arg)))
-        return { stdout: '', stderr: lookup.stderr, exitCode: lookup.exitCode };
-      return { stdout: '[]', stderr: '', exitCode: 0 };
-    },
-  );
+  const runCommand = jest.fn(async (_program: string, args: string[]) => {
+    if (args.includes('rate_limit'))
+      return {
+        stdout: `${coreResetEpochSeconds}\n`,
+        stderr: '',
+        exitCode: 0,
+      };
+    if (args.some((arg) => /^repos\/[^/]+\/[^/]+\/issues\/\d+$/.test(arg)))
+      return { stdout: '', stderr: lookup.stderr, exitCode: lookup.exitCode };
+    return { stdout: '[]', stderr: '', exitCode: 0 };
+  });
   const runner: LocalCommandRunner = {
     runCommand,
     spawnInteractive: () => undefined,
@@ -88,10 +86,10 @@ describe('GhCliInboundTaskRepository issue body read failures', () => {
         ),
       ).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(InboundSearchRateLimitError);
-      expect(
-        (error as InboundSearchRateLimitError).resetAtEpochSeconds,
-      ).toBe(coreResetEpochSeconds);
-      expect((error as Error).message).toContain(rateLimitStderr.trim());
+      expect(error).toMatchObject({
+        resetAtEpochSeconds: coreResetEpochSeconds,
+      });
+      expect(String(error)).toContain(rateLimitStderr.trim());
       expect(
         runCommand.mock.calls.some(([, args]) =>
           args.some((arg) => arg.endsWith('/comments')),
@@ -117,7 +115,7 @@ describe('GhCliInboundTaskRepository issue body read failures', () => {
       ).catch((caught: unknown) => caught);
       expect(error).toBeInstanceOf(Error);
       expect(error).not.toBeInstanceOf(InboundSearchRateLimitError);
-      expect((error as Error).message).toContain(plainStderr.trim());
+      expect(String(error)).toContain(plainStderr.trim());
     },
   );
 });
