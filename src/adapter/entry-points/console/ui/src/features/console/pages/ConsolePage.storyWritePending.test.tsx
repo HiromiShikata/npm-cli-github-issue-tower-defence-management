@@ -69,11 +69,13 @@ type DeferredResponse = {
 const setup = (): {
   fetchMock: jest.Mock;
   postResponses: DeferredResponse[];
+  setListSnapshot: (names: string[], generatedAt: string) => void;
   renderStories: () => Promise<ReturnType<typeof render>>;
 } => {
   const postResponses: DeferredResponse[] = [];
   const responseByActionId = new Map<string, Promise<Response>>();
   const serverStoryNames = [...storyNames];
+  let listSnapshot: { names: string[]; generatedAt: string } | null = null;
   const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
     const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
@@ -82,7 +84,11 @@ const setup = (): {
         status: 200,
         json: async () =>
           listMatch[1] === 'stories'
-            ? storiesPayload(serverStoryNames)
+            ? {
+                ...storiesPayload(listSnapshot?.names ?? serverStoryNames),
+                generatedAt:
+                  listSnapshot?.generatedAt ?? '2026-06-19T00:00:00.000Z',
+              }
             : { pjcode: 'demo', stories: [] },
       } as Response;
     }
@@ -133,6 +139,13 @@ const setup = (): {
                 serverStoryNames[storyIndex] = String(requestBody.newName);
               }
             }
+            if (url === '/api/deletestory') {
+              const storyIndex = serverStoryNames.findIndex(
+                (name) =>
+                  storyIdForName(name) === String(requestBody.storyOptionId),
+              );
+              if (storyIndex >= 0) serverStoryNames.splice(storyIndex, 1);
+            }
           },
         });
       });
@@ -154,7 +167,14 @@ const setup = (): {
     return view;
   };
 
-  return { fetchMock, postResponses, renderStories };
+  return {
+    fetchMock,
+    postResponses,
+    setListSnapshot: (names, generatedAt) => {
+      listSnapshot = { names: [...names], generatedAt };
+    },
+    renderStories,
+  };
 };
 
 const storyRow = (container: HTMLElement, name: string): HTMLElement => {
@@ -234,6 +254,24 @@ const rename = (container: HTMLElement, from: string, to: string): void => {
     },
   );
   fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
+};
+
+const deleteStory = (container: HTMLElement, name: string): void => {
+  fireEvent.click(
+    within(storyRow(container, name)).getByRole('button', {
+      name: 'More options',
+    }),
+  );
+  fireEvent.click(
+    within(container.ownerDocument.body).getByRole('menuitem', {
+      name: 'Delete story',
+    }),
+  );
+  fireEvent.click(
+    within(container.ownerDocument.body).getByRole('button', {
+      name: 'Keep child tasks',
+    }),
+  );
 };
 
 const postExecutionBodies = (
@@ -569,6 +607,64 @@ describe('ConsolePage pending story write responses', () => {
       'Story Beta',
       'Story Gamma',
       'Story Alpha',
+    ]);
+  });
+
+  it('keeps the accepted move when a newer refresh still returns the old order', async () => {
+    const { fetchMock, postResponses, renderStories, setListSnapshot } =
+      setup();
+    const view = await renderStories();
+    moveDown(view.container, 'Story Alpha');
+    await startQueuedWrites(fetchMock);
+    setListSnapshot(storyNames, '2026-06-20T00:00:00.000Z');
+    await resolveSuccess(postResponses[0], [
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+    view.unmount();
+    const refreshedView = await renderStories();
+    expect(visibleStoryNames(refreshedView.container)).toEqual([
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+    ]);
+  });
+
+  it('keeps the accepted rename when a newer refresh still returns the old story', async () => {
+    const { fetchMock, postResponses, renderStories, setListSnapshot } =
+      setup();
+    const view = await renderStories();
+    rename(view.container, 'Story Alpha', 'Story Renamed');
+    await startQueuedWrites(fetchMock);
+    setListSnapshot(storyNames, '2026-06-20T00:00:00.000Z');
+    await resolveSuccess(postResponses[0], [
+      'Story Renamed',
+      'Story Beta',
+      'Story Gamma',
+    ]);
+    view.unmount();
+    const refreshedView = await renderStories();
+    expect(visibleStoryNames(refreshedView.container)).toEqual([
+      'Story Renamed',
+      'Story Beta',
+      'Story Gamma',
+    ]);
+  });
+
+  it('keeps the accepted deletion when a newer refresh still returns the old story', async () => {
+    const { fetchMock, postResponses, renderStories, setListSnapshot } =
+      setup();
+    const view = await renderStories();
+    deleteStory(view.container, 'Story Alpha');
+    await startQueuedWrites(fetchMock);
+    setListSnapshot(storyNames, '2026-06-20T00:00:00.000Z');
+    await resolveSuccess(postResponses[0], ['Story Beta', 'Story Gamma']);
+    view.unmount();
+    const refreshedView = await renderStories();
+    expect(visibleStoryNames(refreshedView.container)).toEqual([
+      'Story Beta',
+      'Story Gamma',
     ]);
   });
 });
