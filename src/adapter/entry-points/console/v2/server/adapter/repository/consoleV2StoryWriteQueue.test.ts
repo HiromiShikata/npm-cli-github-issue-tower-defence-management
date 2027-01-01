@@ -64,7 +64,7 @@ describe('runConsoleV2StoryWriteExclusively', () => {
     }
   });
 
-  it('lets an admitted V1 story request run while a timed-out V2 write settles', async () => {
+  it('does not reject a started V2 write when the wait limit elapses', async () => {
     jest.useFakeTimers();
     try {
       const write = deferred<void>();
@@ -79,27 +79,22 @@ describe('runConsoleV2StoryWriteExclusively', () => {
         await write.promise;
         events.push('v2:end');
       });
-      turn.runV1StoryRequest((release) => {
-        events.push('v1:start');
-        release();
-      });
 
       await flushMicrotasks();
+      expect(events).toEqual(['v2:start']);
       jest.advanceTimersByTime(15_000);
-      await expect(v2Write).rejects.toMatchObject({
-        name: 'V2StoryWriteWaitLimitError',
-      });
-      expect(events).toEqual(['v1:start', 'v2:start']);
+      expect(events).toEqual(['v2:start']);
 
       write.resolve();
       await flushMicrotasks();
-      expect(events).toEqual(['v1:start', 'v2:start', 'v2:end']);
+      await expect(v2Write).resolves.toBeUndefined();
+      expect(events).toEqual(['v2:start', 'v2:end']);
     } finally {
       jest.useRealTimers();
     }
   });
 
-  it('does not start a next story write after the current write exceeds the wait limit', async () => {
+  it('rejects a story write that is still waiting at the wait limit', async () => {
     jest.useFakeTimers();
     try {
       const events: string[] = [];
@@ -121,16 +116,15 @@ describe('runConsoleV2StoryWriteExclusively', () => {
       expect(events).toEqual(['first:start']);
 
       jest.advanceTimersByTime(15_000);
-      await expect(first).rejects.toMatchObject({
-        name: 'V2StoryWriteWaitLimitError',
-      });
       await expect(second).rejects.toMatchObject({
         name: 'V2StoryWriteWaitLimitError',
       });
+      expect(events).toEqual(['first:start']);
 
       firstGate.resolve();
       await flushMicrotasks();
 
+      await expect(first).resolves.toBe('first');
       expect(events).toEqual(['first:start', 'first:end']);
     } finally {
       jest.useRealTimers();

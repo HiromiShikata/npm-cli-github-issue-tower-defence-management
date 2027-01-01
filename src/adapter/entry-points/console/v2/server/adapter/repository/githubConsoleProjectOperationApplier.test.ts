@@ -1422,19 +1422,20 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     }
   });
 
-  it('does not start the next story write until a timed-out mutation has been re-read', async () => {
+  it('holds the story write turn until a late-settling mutation settles', async () => {
     jest.useFakeTimers();
     try {
       const dependencies = makeDependencies();
       const repository = dependencies.resolveProjectRepository('project-url');
       const writeGitHub = repository.updateStoryList.getMockImplementation();
       if (writeGitHub === undefined) throw new Error('no GitHub write fake');
-      repository.updateStoryList.mockImplementationOnce(
-        () => new Promise<never>(() => undefined),
-      );
+      let releaseFirstWrite: () => void = () => undefined;
+      const firstWriteSettled = new Promise<void>((resolve) => {
+        releaseFirstWrite = resolve;
+      });
       repository.updateStoryList.mockImplementationOnce(
         async (project, written) => {
-          expect(repository.getProject).toHaveBeenCalledTimes(3);
+          await firstWriteSettled;
           return writeGitHub(project, written);
         },
       );
@@ -1447,7 +1448,6 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
           description: 'first',
         }),
       );
-      await jest.advanceTimersByTimeAsync(10_000);
       const second = applier.apply(
         'acme',
         operation('StoryDescription', {
@@ -1457,19 +1457,58 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
         }),
       );
 
+      await jest.advanceTimersByTimeAsync(15_000);
       expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
-      await jest.advanceTimersByTimeAsync(5_000);
+      releaseFirstWrite();
 
-      await expect(first).resolves.toEqual({
-        kind: 'retryable',
-        reason: 'githubRequestFailed',
-      });
+      await expect(first).resolves.toEqual({ kind: 'applied' });
       await expect(second).resolves.toEqual({ kind: 'applied' });
       expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
     } finally {
       jest.useRealTimers();
     }
   });
+
+  it.each([
+    {
+      name: 'present',
+      storyOptions: [
+        { id: 'story-a', name: 'Alpha', color: 'BLUE', description: 'present' },
+        stories[1],
+        stories[2],
+      ],
+      expected: { kind: 'applied' },
+    },
+    {
+      name: 'absent',
+      storyOptions: stories,
+      expected: {
+        kind: 'retryable',
+        reason: 'githubRequestFailed',
+      },
+    },
+  ])(
+    're-reads story options after updateStoryList rejects with the change $name',
+    async ({ storyOptions, expected }) => {
+      const dependencies = makeDependencies();
+      const repository = dependencies.resolveProjectRepository('project-url');
+      repository.updateStoryList.mockRejectedValue(new Error('write failed'));
+      repository.getProject.mockResolvedValue(projectWithStories(storyOptions));
+      const applier = createGithubConsoleProjectOperationApplier(dependencies);
+
+      await expect(
+        applier.apply(
+          'acme',
+          operation('StoryDescription', {
+            kind: 'StoryDescription',
+            storyOptionId: 'story-a',
+            description: 'present',
+          }),
+        ),
+      ).resolves.toEqual(expected);
+      expect(repository.getProject).toHaveBeenCalled();
+    },
+  );
 
   it('serializes concurrent story writes', async () => {
     const dependencies = makeDependencies();
