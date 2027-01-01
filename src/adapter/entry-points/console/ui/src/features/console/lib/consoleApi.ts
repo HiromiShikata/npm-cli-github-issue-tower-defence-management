@@ -1016,6 +1016,20 @@ const readOperationRawBody = async (response: Response): Promise<string> =>
       ? JSON.stringify(await response.json().catch(() => ({})))
       : '';
 
+const readOperationSuccessRawBody = async (
+  response: Response,
+): Promise<string> => {
+  if (typeof response.text !== 'function')
+    return readOperationRawBody(response);
+  try {
+    return await response.text();
+  } catch {
+    throw new ConsoleNetworkError(
+      'The response body was cut off before it could be read',
+    );
+  }
+};
+
 const parseJsonRecord = (raw: string): Record<string, unknown> | null => {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -1086,11 +1100,15 @@ const waitForConsoleActionStatus = async (
             body: JSON.stringify({ actionId }),
             signal: controller.signal,
           });
+          let raw: string;
+          try {
+            raw = await readOperationSuccessRawBody(response);
+          } catch {
+            return null;
+          }
           return {
             statusCode: response.status,
-            payload: JSON.parse(
-              await readOperationRawBody(response),
-            ) as unknown,
+            payload: JSON.parse(raw) as unknown,
           };
         })(),
         CONSOLE_STATUS_FETCH_TIMEOUT_MS,
@@ -1209,7 +1227,9 @@ const postConsoleOperationPayload = async (
               }),
             );
       responseReceived = true;
-      const raw = await readOperationRawBody(response);
+      const raw = response.ok
+        ? await readOperationSuccessRawBody(response)
+        : await readOperationRawBody(response);
       const payload = parseJsonRecord(raw);
       if (!response.ok || payload === null || payload.ok === false) {
         if (payload === null && raw.length === 0 && response.ok) {
@@ -1818,7 +1838,9 @@ export const postConsoleCreateIssue = async (
           state: 'in_progress',
           actionId: request.actionId,
         })
-      : await readOperationRawBody(response);
+      : response.ok
+        ? await readOperationSuccessRawBody(response)
+        : await readOperationRawBody(response);
   const serverVersion =
     response === null ? null : readConsoleServerVersion(response);
   const serverVersionFields = serverVersion === null ? {} : { serverVersion };
