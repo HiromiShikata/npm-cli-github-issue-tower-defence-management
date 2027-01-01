@@ -4,9 +4,18 @@ import path from 'node:path';
 import { mock } from 'jest-mock-extended';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { Project } from '../../../domain/entities/Project';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
+import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
+import type { ConsoleListItem } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { writeConsoleLists } from '../handlers/consoleListsWriter';
+import {
+  createConsoleListsRebuilder,
+  handleTriage,
+  type ConsoleOperationContext,
+} from './consoleOperationApi';
+import { listConsoleOwnerMoves } from './consoleOwnerMoveStore';
 
 describe('console deferred write wiring', () => {
   let outputDirectory: string;
@@ -83,6 +92,195 @@ describe('console deferred write wiring', () => {
       const startedAt = Date.now();
       invoke(repository);
       expect(Date.now() - startedAt).toBeLessThan(200);
+    },
+  );
+
+  test.each([
+    [
+      'applyConsoleOwnerListMove through handleTriage',
+      async () => {
+        const issueRepository = mock<IssueRepository>();
+        const nextProject = mock<Project>({
+          id: 'project-id',
+          url: 'https://github.com/users/example-owner/projects/1',
+          status: {
+            name: 'Status',
+            fieldId: 'status-field',
+            statuses: [
+              {
+                id: 'status-todo',
+                name: 'Todo',
+                color: 'GRAY',
+                description: '',
+              },
+            ],
+          },
+        });
+        issueRepository.getProjectItemById.mockResolvedValue({
+          itemId: 'owner-move-item',
+          projectId: nextProject.id,
+          url: 'https://github.com/example-owner/repository/issues/1',
+          isPr: false,
+        });
+        issueRepository.updateStatus.mockResolvedValue(undefined);
+        const context: ConsoleOperationContext = {
+          resolveIssueRepository: () => issueRepository,
+          resolveProject: async () => ({
+            pjcode: 'example',
+            project: nextProject,
+          }),
+          isPjcodeConfigured: () => true,
+          isRepositoryConfigured: () => true,
+          consoleDataOutputDir: outputDirectory,
+          issueAttachmentRepository: null,
+          resolveProjectRepository: null,
+          invalidateProject: null,
+          updateProjectCacheEntry: null,
+          patchItemIntoQueuedTab: null,
+          resolveWorkflowProjectBinding: null,
+          workflowRepositoryNameWithOwner: null,
+        };
+        jest.useFakeTimers({ doNotFake: ['Date'] });
+        const startedAt = Date.now();
+        const response = await handleTriage(context, {
+          pjcode: 'example',
+          action: 'set_status',
+          issueUrl: 'https://github.com/example-owner/repository/issues/1',
+          projectItemId: 'owner-move-item',
+          statusName: 'Todo',
+        });
+        expect(Date.now() - startedAt).toBeLessThan(200);
+        expect(response.statusCode).toBe(200);
+        expect(listConsoleOwnerMoves(outputDirectory, 'example')).toEqual([]);
+        fs.unlinkSync(
+          path.join(outputDirectory, 'example', '.console-list-write.lock'),
+        );
+        await jest.advanceTimersByTimeAsync(5000);
+        expect(
+          listConsoleOwnerMoves(outputDirectory, 'example').map(
+            ({ projectItemId }) => projectItemId,
+          ),
+        ).toEqual(['owner-move-item']);
+      },
+    ],
+    [
+      'patchIssueTabTransition',
+      async () => {
+        const repository = new FileSystemConsoleTabsRepository(
+          outputDirectory,
+          'example',
+        );
+        const item: ConsoleListItem = {
+          number: 1,
+          title: 'Task',
+          url: 'https://github.com/example/repository/issues/1',
+          repo: 'repository',
+          nameWithOwner: 'example/repository',
+          projectItemId: 'transition-item',
+          itemId: 'transition-item',
+          isPr: false,
+          story: '',
+          status: 'Queued',
+          agent: null,
+          nextActionDate: null,
+          nextActionHour: null,
+          dependedIssueUrls: [],
+          labels: [],
+          createdAt: '2027-01-01T00:00:00.000Z',
+          updatedAt: null,
+          bodyDigest: '',
+          relatedOpenPullRequestUrls: [],
+        };
+        fs.mkdirSync(path.join(outputDirectory, 'example', 'queued'), {
+          recursive: true,
+        });
+        fs.writeFileSync(
+          path.join(outputDirectory, 'example', 'queued', 'list.json'),
+          JSON.stringify({ items: [] }),
+        );
+        jest.useFakeTimers({ doNotFake: ['Date'] });
+        const startedAt = Date.now();
+        repository.patchIssueTabTransition({
+          projectItemId: item.projectItemId,
+          item,
+          targetTabName: 'queued',
+        });
+        expect(Date.now() - startedAt).toBeLessThan(200);
+        expect(
+          JSON.parse(
+            fs.readFileSync(
+              path.join(outputDirectory, 'example', 'queued', 'list.json'),
+              'utf8',
+            ),
+          ).items,
+        ).toEqual([]);
+        fs.unlinkSync(
+          path.join(outputDirectory, 'example', '.console-list-write.lock'),
+        );
+        await jest.advanceTimersByTimeAsync(5000);
+        expect(
+          JSON.parse(
+            fs.readFileSync(
+              path.join(outputDirectory, 'example', 'queued', 'list.json'),
+              'utf8',
+            ),
+          ).items,
+        ).toEqual([item]);
+      },
+    ],
+    [
+      'createConsoleListsRebuilder',
+      async () => {
+        const issueRepository = mock<IssueRepository>();
+        const projectRepository = mock<ProjectRepository>();
+        const nextProject = mock<Project>({
+          id: 'project-id',
+          url: 'https://github.com/users/example-owner/projects/1',
+        });
+        projectRepository.getProject.mockResolvedValue(nextProject);
+        issueRepository.getAllIssues.mockResolvedValue({
+          issues: [],
+          project: nextProject,
+          cacheUsed: false,
+        });
+        issueRepository.getLastIssuesFetchedAt.mockReturnValue(
+          '2027-01-01T00:00:00.000Z',
+        );
+        const rebuilder = createConsoleListsRebuilder({
+          consoleDataOutputDir: outputDirectory,
+          consoleProjectConfigDirectory: configurationDirectory,
+          resolveProjectRepository: () => projectRepository,
+          resolveIssueRepository: () => issueRepository,
+          updateProjectCacheEntry: null,
+        });
+        jest.useFakeTimers({ doNotFake: ['Date'] });
+        const startedAt = Date.now();
+        await rebuilder('example', nextProject, { refreshIssues: true });
+        expect(Date.now() - startedAt).toBeLessThan(200);
+        expect(
+          fs.existsSync(
+            path.join(outputDirectory, 'example', 'queued', 'list.json'),
+          ),
+        ).toBe(false);
+        fs.unlinkSync(
+          path.join(outputDirectory, 'example', '.console-list-write.lock'),
+        );
+        await jest.advanceTimersByTimeAsync(5000);
+        expect(
+          fs.existsSync(
+            path.join(outputDirectory, 'example', 'queued', 'list.json'),
+          ),
+        ).toBe(true);
+      },
+    ],
+  ])(
+    '%s returns within 200 ms and defers the write until the lock is released',
+    async (_name, invoke) => {
+      try {
+        await invoke();
+      } finally {
+        jest.useRealTimers();
+      }
     },
   );
 });
