@@ -706,7 +706,7 @@ export class ConsoleAttachmentOutbox {
   }
   public async resolveTextAfterUploads(
     text: string,
-    waitMs?: number,
+    waitMs: number,
   ): Promise<{ ids: string[]; pending: boolean; text: string }> {
     const ids = await this.referencedIds(text);
     const uploadsSettled = Promise.allSettled(
@@ -715,12 +715,10 @@ export class ConsoleAttachmentOutbox {
         return upload === undefined ? [] : [upload];
       }),
     );
-    if (waitMs === undefined) await uploadsSettled;
-    else
-      await Promise.race([
-        uploadsSettled,
-        new Promise<void>((resolve) => setTimeout(resolve, waitMs)),
-      ]);
+    await Promise.race([
+      uploadsSettled,
+      new Promise<void>((resolve) => setTimeout(resolve, waitMs)),
+    ]);
     return this.resolveText(text);
   }
 }
