@@ -956,6 +956,34 @@ describe('restoreIssueDateFields', () => {
     ).toBeNull();
   });
 
+  it('restores every date field from a cached Date instance the same as from its ISO string', () => {
+    const iso = '2026-12-05T18:00:00.000Z';
+    const dateFields = [
+      'nextActionDate',
+      'completionDate50PercentConfidence',
+      'createdAt',
+      'updatedAt',
+      'lastCommentUpdatedAt',
+      'statusEnteredAt',
+    ];
+    for (const field of dateFields) {
+      expect({
+        field,
+        restored: restoreIssueDateFields({ [field]: new Date(iso) }),
+      }).toEqual({
+        field,
+        restored: restoreIssueDateFields({ [field]: iso }),
+      });
+    }
+  });
+
+  it('restores an invalid cached Date instance as null', () => {
+    expect(
+      restoreIssueDateFields({ statusEnteredAt: new Date('not-a-date') })
+        .statusEnteredAt,
+    ).toBeNull();
+  });
+
   describe('ProjectIssuesCacheRepository.replaceIssue', () => {
     it('merges an existing issue, appends a new issue, and serializes Date fields', async () => {
       const stored: Record<string, unknown> = {
