@@ -8,7 +8,10 @@ import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
 import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
-import type { ServerGateway } from '../../usecase/adapter-interface/serverGateway';
+import type {
+  ServerGateway,
+  ServerOperationSubmitResult,
+} from '../../usecase/adapter-interface/serverGateway';
 import { createInMemoryClock } from '../../usecase/inMemoryClock';
 import { pendingOperationCreate } from '../../usecase/pendingOperationCreate';
 import { pendingOperationSendQueue } from '../../usecase/pendingOperationSendQueue';
@@ -753,9 +756,10 @@ describe('dexieLocalStore', () => {
     const serverCallStarted = new Promise<void>((resolve) => {
       resolveServerCallStarted = resolve;
     });
-    let resolveServerCall: ((result: { kind: 'applied' }) => void) | null =
-      null;
-    const serverCall = new Promise<{ kind: 'applied' }>((resolve) => {
+    let resolveServerCall:
+      | ((result: ServerOperationSubmitResult) => void)
+      | undefined;
+    const serverCall = new Promise<ServerOperationSubmitResult>((resolve) => {
       resolveServerCall = resolve;
     });
     const serverGateway: ServerGateway = {
