@@ -3376,9 +3376,17 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         .spyOn(console, 'warn')
         .mockImplementation(() => {});
 
-      let finished = false;
-      const running = program
-        .parseAsync([
+      const advancing = (async () => {
+        for (
+          let step = 0;
+          step < 1000 && mockRun.mock.calls.length < 66;
+          step += 1
+        ) {
+          await jest.advanceTimersByTimeAsync(10000);
+        }
+      })();
+      await expect(
+        program.parseAsync([
           'node',
           'test',
           'notifyFinishedIssuePreparation',
@@ -3386,16 +3394,10 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           configFilePath,
           '--issueUrl',
           'https://github.com/test/repo/issues/1',
-        ])
-        .then((value) => {
-          finished = true;
-          return value;
-        });
-      while (!finished) {
-        await jest.advanceTimersByTimeAsync(10000);
-      }
+        ]),
+      ).resolves.toBeDefined();
+      await advancing;
 
-      await expect(running).resolves.toBeDefined();
       expect(mockRun).toHaveBeenCalledTimes(66);
       expect(consoleWarnSpy).toHaveBeenCalledWith(
         expect.stringContaining('rate-limited'),
@@ -3821,16 +3823,26 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         const handleFatalError = jest.fn();
 
         try {
-          await runCliProgramUnderFakeTimers(
+          let finished = false;
+          const running = runCliProgram(
             notifyFinishedArgv([]),
             handleFatalError,
-          );
+          ).then(() => {
+            finished = true;
+          });
+          await jest.advanceTimersByTimeAsync(1000);
 
           expect(handleFatalError).not.toHaveBeenCalled();
-          expect(mockRun).toHaveBeenCalledTimes(66);
+          expect(mockRun).toHaveBeenCalledTimes(1);
           expect(consoleWarnSpy).toHaveBeenCalledWith(
             expect.stringContaining('rate-limited'),
           );
+
+          while (!finished) {
+            await jest.advanceTimersByTimeAsync(10000);
+          }
+          await running;
+          expect(mockRun).toHaveBeenCalledTimes(66);
         } finally {
           consoleWarnSpy.mockRestore();
         }
