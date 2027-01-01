@@ -1,4 +1,5 @@
 import * as fs from 'node:fs';
+import * as os from 'node:os';
 import * as path from 'node:path';
 import {
   type BrowserContext,
@@ -8,11 +9,12 @@ import {
 } from '@playwright/test';
 import {
   type ConsoleE2eProductionScaleTaskDetailOptions,
+  type ConsoleE2eSyncWriteGate,
   getConsoleE2eProductionScaleTaskSignatures,
   getConsoleE2eProductionScaleTaskUrls,
   seedConsoleE2eStoredDetails,
-  startConsoleE2eHarness,
 } from './consoleTestHarness';
+import { startConsoleE2eReorderHarness } from './consoleTestHarnessProcess';
 
 const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
   {
@@ -439,7 +441,7 @@ export const runPlainPressScenario = async (
     taskUrls,
     PRODUCTION_SCALE_TASK_DETAIL.imagesPerItem,
   );
-  const harness = await startConsoleE2eHarness({
+  const harness = await startConsoleE2eReorderHarness({
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
   });
   try {
@@ -519,7 +521,7 @@ export const runHeldWritePressScenario = async (
   { page, context }: ScenarioFixtures,
   throttled: boolean,
 ): Promise<void> => {
-  const harness = await startConsoleE2eHarness({
+  const harness = await startConsoleE2eReorderHarness({
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
     holdReorderStoryWrites: true,
   });
@@ -547,21 +549,21 @@ export const runHeldWritePressScenario = async (
     ];
     presses.push({ storyName, direction });
     await harness.waitForReorderStoryWriteStart();
-    expect(harness.reorderStoryWritesStarted).toBe(1);
+    expect(await harness.reorderStoryWritesStarted()).toBe(1);
     pressWriteCounts.push({
-      started: harness.reorderStoryWritesStarted,
-      completed: harness.reorderStoryWritesCompleted,
+      started: await harness.reorderStoryWritesStarted(),
+      completed: await harness.reorderStoryWritesCompleted(),
     });
     expect(pressWriteCounts.at(-1)?.completed).toBe(0);
     for (let index = 0; index < IN_FLIGHT_PRESS_COUNT; index += 1) {
       measurements.push(await measurePress(page, storyName, direction, true));
       presses.push({ storyName, direction });
       pressWriteCounts.push({
-        started: harness.reorderStoryWritesStarted,
-        completed: harness.reorderStoryWritesCompleted,
+        started: await harness.reorderStoryWritesStarted(),
+        completed: await harness.reorderStoryWritesCompleted(),
       });
-      expect(harness.reorderStoryWritesStarted).toBeGreaterThan(
-        harness.reorderStoryWritesCompleted,
+      expect(await harness.reorderStoryWritesStarted()).toBeGreaterThan(
+        await harness.reorderStoryWritesCompleted(),
       );
       expect(pressWriteCounts.at(-1)?.completed).toBe(0);
     }
@@ -598,12 +600,14 @@ export const runHeldWritePressScenario = async (
     const storyColorResponse = await storyColorResponsePromise;
     expect(storyColorResponse.status()).toBe(200);
     expect(storyColorResponse.ok()).toBe(true);
-    expect(harness.reorderStoryWritesCompleted).toBe(0);
-    harness.releaseHeldReorderStoryWrites();
+    expect(await harness.reorderStoryWritesCompleted()).toBe(0);
+    await harness.releaseHeldReorderStoryWrites();
     await harness.waitForReorderStoryWritesCompleted(2);
-    expect(harness.reorderStoryWritesCompleted).toBeGreaterThanOrEqual(2);
-    expect(harness.reorderStoryWritesCompleted).toBe(
-      harness.reorderStoryWritesStarted,
+    expect(await harness.reorderStoryWritesCompleted()).toBeGreaterThanOrEqual(
+      2,
+    );
+    expect(await harness.reorderStoryWritesCompleted()).toBe(
+      await harness.reorderStoryWritesStarted(),
     );
     const expectedOrder = [...initialOrder];
     for (const press of presses) {
@@ -620,17 +624,72 @@ export const runHeldWritePressScenario = async (
       return `prodscale${String(Number(match?.[1]) - 1).padStart(3, '0')}`;
     });
     await harness.waitForReorderStoryOrder(expectedStoryOptionIds);
-    expect(harness.reorderStoryCalls.at(-1)?.storyOptionIds ?? []).toEqual(
-      expectedStoryOptionIds,
-    );
+    expect(
+      (await harness.reorderStoryCalls()).at(-1)?.storyOptionIds ?? [],
+    ).toEqual(expectedStoryOptionIds);
   } finally {
     await harness.stop();
   }
 };
+const SYNC_WRITE_MAX_BLOCK_MS = 30_000;
+const SYNC_WRITE_MARKER_WAIT_MS = 20_000;
+
+const waitForMarkerFile = async (markerPath: string): Promise<void> => {
+  const deadline = Date.now() + SYNC_WRITE_MARKER_WAIT_MS;
+  while (!fs.existsSync(markerPath)) {
+    if (Date.now() >= deadline) {
+      throw new Error(
+        `marker file did not appear within ${SYNC_WRITE_MARKER_WAIT_MS} ms: ${markerPath}`,
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+
+export const runBlockedSyncWriteClickScenario = async ({
+  page,
+}: Pick<ScenarioFixtures, 'page'>): Promise<void> => {
+  const harness = await startConsoleE2eReorderHarness({
+    productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
+  });
+  const gateDirectory = fs.mkdtempSync(
+    path.join(os.tmpdir(), 'console-sync-write-gate-'),
+  );
+  const gate: ConsoleE2eSyncWriteGate = {
+    startedMarkerPath: path.join(gateDirectory, 'write-started'),
+    endedMarkerPath: path.join(gateDirectory, 'write-ended'),
+    releaseMarkerPath: path.join(gateDirectory, 'write-release'),
+    maxBlockMs: SYNC_WRITE_MAX_BLOCK_MS,
+  };
+  try {
+    await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
+    await page.locator('.console-tab', { hasText: 'Stories' }).click();
+    await expect(page.locator('.console-story-list-row')).toHaveCount(65);
+    const storyName = 'Production scale story 33';
+    const moveUpButton = page
+      .locator('.console-story-list-row', {
+        has: page.getByText(storyName, { exact: true }),
+      })
+      .getByRole('button', { name: 'Move up' });
+    await harness.blockSyncWrites(gate);
+    await moveUpButton.click();
+    expect(fs.existsSync(gate.endedMarkerPath)).toBe(false);
+    await waitForMarkerFile(gate.startedMarkerPath);
+    expect(fs.existsSync(gate.endedMarkerPath)).toBe(false);
+    fs.writeFileSync(gate.releaseMarkerPath, '');
+    await waitForMarkerFile(gate.endedMarkerPath);
+    await harness.waitForReorderStoryWritesCompleted(1);
+    expect(await harness.reorderStoryWritesStarted()).toBe(1);
+  } finally {
+    await harness.stop();
+    fs.rmSync(gateDirectory, { recursive: true, force: true });
+  }
+};
+
 export const runUntimedPressScenario = async ({
   page,
 }: Pick<ScenarioFixtures, 'page'>): Promise<void> => {
-  const harness = await startConsoleE2eHarness({
+  const harness = await startConsoleE2eReorderHarness({
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
   });
   try {
@@ -664,7 +723,7 @@ export const runPostReloadPressScenario = async (
   { page, context }: ScenarioFixtures,
   throttled: boolean,
 ): Promise<void> => {
-  const harness = await startConsoleE2eHarness({
+  const harness = await startConsoleE2eReorderHarness({
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
   });
   try {
@@ -757,11 +816,11 @@ export const runPostReloadPressScenario = async (
 export const runStoryDocumentHeightScenario = async ({
   page,
 }: Pick<ScenarioFixtures, 'page'>): Promise<void> => {
-  const harness = await startConsoleE2eHarness({
+  const harness = await startConsoleE2eReorderHarness({
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
   });
-  seedStoryLayoutFixture(harness.consoleDataOutputDir);
   try {
+    seedStoryLayoutFixture(harness.consoleDataOutputDir);
     for (const viewport of [
       { width: 412, height: 915 },
       { width: 1280, height: 800 },

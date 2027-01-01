@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import * as fs from 'node:fs';
+import realFs, * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { request as createHttpRequest, createServer } from 'node:http';
 import { createServer as createTcpServer } from 'node:net';
@@ -2094,7 +2094,49 @@ export type ConsoleE2eHarness = {
   clearProjectTimer: () => void;
   releaseUploadAttachment: () => void;
   releaseHeldCommentPosts: () => void;
+  blockSyncWrites: (gate: ConsoleE2eSyncWriteGate) => void;
   stop: () => Promise<void>;
+};
+
+export type ConsoleE2eSyncWriteGate = {
+  startedMarkerPath: string;
+  endedMarkerPath: string;
+  releaseMarkerPath: string;
+  maxBlockMs: number;
+};
+
+const installGatedSyncWrites = (
+  gate: ConsoleE2eSyncWriteGate,
+): (() => void) => {
+  const originalFsyncSync = realFs.fsyncSync;
+  const originalRenameSync = realFs.renameSync;
+  let armed = true;
+  const blockUntilReleasedOnce = (): void => {
+    if (!armed) return;
+    armed = false;
+    realFs.writeFileSync(gate.startedMarkerPath, '');
+    const wakeSignal = new Int32Array(new SharedArrayBuffer(4));
+    const deadline = Date.now() + gate.maxBlockMs;
+    while (
+      !realFs.existsSync(gate.releaseMarkerPath) &&
+      Date.now() < deadline
+    ) {
+      Atomics.wait(wakeSignal, 0, 0, 10);
+    }
+    realFs.writeFileSync(gate.endedMarkerPath, '');
+  };
+  realFs.fsyncSync = ((...args: Parameters<typeof originalFsyncSync>) => {
+    blockUntilReleasedOnce();
+    return originalFsyncSync(...args);
+  }) as typeof originalFsyncSync;
+  realFs.renameSync = ((...args: Parameters<typeof originalRenameSync>) => {
+    blockUntilReleasedOnce();
+    return originalRenameSync(...args);
+  }) as typeof originalRenameSync;
+  return (): void => {
+    realFs.fsyncSync = originalFsyncSync;
+    realFs.renameSync = originalRenameSync;
+  };
 };
 
 export const startConsoleE2eHarness = async (options?: {
@@ -2817,6 +2859,7 @@ export const startConsoleE2eHarness = async (options?: {
   }
   const baseUrl = `http://127.0.0.1:${address.port}`;
   let proxyServer: ReturnType<typeof createServer> | null = null;
+  let restoreBlockedSyncWrites: (() => void) | null = null;
   let mediaTcpProxyBytesPerSecond = options?.mediaTcpProxy?.bytesPerSecond;
   let appBaseUrl =
     httpsPort === undefined ? baseUrl : `https://127.0.0.1:${httpsPort}`;
@@ -3057,6 +3100,10 @@ export const startConsoleE2eHarness = async (options?: {
       consoleProxyMediaRequestsAtLastCommentPost:
         proxyMediaRequestsAtLastCommentPost,
     }),
+    blockSyncWrites: (gate: ConsoleE2eSyncWriteGate): void => {
+      restoreBlockedSyncWrites?.();
+      restoreBlockedSyncWrites = installGatedSyncWrites(gate);
+    },
     releaseHeldCommentPosts: (): void => {
       (
         proxyServer as
@@ -3068,6 +3115,7 @@ export const startConsoleE2eHarness = async (options?: {
     },
     stop: async (): Promise<void> => {
       if (options?.https === true) console.info = originalConsoleInfo;
+      restoreBlockedSyncWrites?.();
       if (proxyServer !== null) {
         proxyServer.closeAllConnections();
         await new Promise<void>((resolve) =>
