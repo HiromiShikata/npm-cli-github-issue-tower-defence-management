@@ -194,4 +194,49 @@ describe('board item image protection', () => {
       `other-item:${asset('other')}`,
     ]);
   });
+
+  it('reports every board first and only changed boards afterward', () => {
+    const protectImages = jest.fn();
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
+    const buildProxyUrl = (src: string, itemUrl: string): string =>
+      `${itemUrl}:${src}`;
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+
+    prefetcher.enqueue('alpha-item', [`![alpha](${asset('alpha')})`]);
+    prefetcher.enqueue('beta-item', [`![beta](${asset('beta')})`]);
+    prefetcher.enqueue('gamma-item', [`![gamma](${asset('gamma')})`]);
+    prefetcher.protectItems([], [
+      { boardKey: 'alpha', itemUrls: ['alpha-item'] },
+      { boardKey: 'beta', itemUrls: ['beta-item'] },
+      { boardKey: 'gamma', itemUrls: ['gamma-item'] },
+    ]);
+
+    prefetcher.enqueue('alpha-item', [`![alpha](${asset('alpha-new')})`]);
+    prefetcher.protectItems([], [
+      { boardKey: 'alpha', itemUrls: ['alpha-item'] },
+      { boardKey: 'gamma', itemUrls: ['gamma-item'] },
+    ]);
+
+    expect(protectImages).toHaveBeenLastCalledWith(
+      [`alpha-item:${asset('alpha-new')}`],
+      [
+        {
+          boardKey: 'alpha',
+          imageProxyUrls: [`alpha-item:${asset('alpha-new')}`],
+          releasedImageProxyUrls: [`alpha-item:${asset('alpha')}`],
+        },
+        {
+          boardKey: 'beta',
+          imageProxyUrls: [],
+          releasedImageProxyUrls: [`beta-item:${asset('beta')}`],
+        },
+      ],
+    );
+  });
 });
