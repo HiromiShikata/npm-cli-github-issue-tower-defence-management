@@ -1229,20 +1229,6 @@ export const useConsoleActionQueue = (
     if (!pageLoadAutoRetryRequestedRef.current) {
       pageLoadAutoRetryRequestedRef.current = true;
       void whenConsoleActionQueueHydrated().then(() => {
-        for (const submit of loadPersistedConsoleActions()) {
-          if (submit.definitiveRefusal !== true) continue;
-          if (submit.failedReason === undefined) continue;
-          appendError({
-            message: submit.message,
-            reason: submit.failedReason,
-            actionIds: [submit.id],
-            retry: () => {
-              retryFailedPersistedConsoleAction(submit.id);
-              syncPersistedSubmits();
-              replayRef.current();
-            },
-          });
-        }
         autoRetryRef.current('page_load');
       });
     }

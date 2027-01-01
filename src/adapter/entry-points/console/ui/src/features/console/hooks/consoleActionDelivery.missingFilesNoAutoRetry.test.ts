@@ -32,6 +32,7 @@ import {
   loadPersistedConsoleActions,
   persistConsoleActionAndWait,
   retryFailedPersistedConsoleAction,
+  savePersistedConsoleActions,
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import {
@@ -155,11 +156,43 @@ describe('a comment whose held image files are missing from this browser', () =>
         fields.type === 'submit_auto_retried' && fields.actionId === ACTION_ID,
     ).length;
 
-  it('is not resent automatically, keeps its text with the red notice, and sends once on manual retry', async () => {
+  const heldReadsSpy = (): jest.SpiedFunction<
+    typeof attachmentBlobStore.loadAttachments
+  > => jest.spyOn(attachmentBlobStore, 'loadAttachments');
+
+  const heldReadsOf = (
+    spy: jest.SpiedFunction<typeof attachmentBlobStore.loadAttachments>,
+  ): number => spy.mock.calls.filter(([heldId]) => heldId === HELD_ID).length;
+
+  const missingNoticeCountOf = (
+    error: ReadonlyArray<{ reason: string }>,
+  ): number =>
+    error.filter((notice) => MISSING_NOTICE.test(notice.reason)).length;
+
+  const advanceThroughBackoff = async (): Promise<void> => {
+    for (const stepMs of BACKOFF_STEPS_MS) {
+      await act(async () => {
+        jest.advanceTimersByTime(stepMs);
+      });
+      await settle();
+    }
+  };
+
+  it('an old stored entry without the refusal flag gets one automatic attempt and one notice on page load, then no further attempt', async () => {
     await persistConsoleActionAndWait(commentAction());
     await flushPersistedConsoleActions();
     expect(storedAction()?.failedReason).toMatch(MISSING_NOTICE);
-    const postsAfterFirstFailure = commentPosts;
+    savePersistedConsoleActions(
+      loadPersistedConsoleActions().map((action) =>
+        action.id === ACTION_ID
+          ? { ...action, definitiveRefusal: undefined }
+          : action,
+      ),
+    );
+    expect(storedAction()?.definitiveRefusal).toBeUndefined();
+    const postsBeforeLoad = commentPosts;
+    const reads = heldReadsSpy();
+    const readsBeforeLoad = heldReadsOf(reads);
 
     jest.useFakeTimers({
       doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
@@ -167,39 +200,45 @@ describe('a comment whose held image files are missing from this browser', () =>
     const { result } = renderHook(() => useConsoleActionQueue());
     await settle();
 
-    const automaticRetriesPerCheckpoint: number[] = [automaticRetriesOf()];
-    for (const stepMs of BACKOFF_STEPS_MS) {
-      await act(async () => {
-        jest.advanceTimersByTime(stepMs);
-      });
-      await settle();
-      automaticRetriesPerCheckpoint.push(automaticRetriesOf());
-    }
-    expect(automaticRetriesPerCheckpoint).toEqual(
-      new Array<number>(BACKOFF_STEPS_MS.length + 1).fill(0),
-    );
-    expect(commentPosts).toBe(postsAfterFirstFailure);
+    expect(automaticRetriesOf()).toBe(1);
+    expect(heldReadsOf(reads) - readsBeforeLoad).toBe(1);
+    expect(missingNoticeCountOf(result.current.error)).toBe(1);
 
-    const failed = storedAction();
-    expect(failed?.requestBody.body).toBe(HELD_BODY);
-    expect(failed?.definitiveRefusal).toBe(true);
-    expect(failed?.failedReason).toMatch(MISSING_NOTICE);
-    for (let attempt = 0; attempt < 20; attempt += 1) {
-      if (
-        result.current.error.some((notice) =>
-          MISSING_NOTICE.test(notice.reason),
-        )
-      ) {
-        break;
-      }
-      await settle();
-    }
-    expect(result.current.error.length).toBeGreaterThan(0);
-    expect(
-      result.current.error.every((notice) =>
-        MISSING_NOTICE.test(notice.reason),
-      ),
-    ).toBe(true);
+    await advanceThroughBackoff();
+
+    expect(automaticRetriesOf()).toBe(1);
+    expect(heldReadsOf(reads) - readsBeforeLoad).toBe(1);
+    expect(missingNoticeCountOf(result.current.error)).toBe(1);
+    expect(commentPosts).toBe(postsBeforeLoad);
+    const refused = storedAction();
+    expect(refused?.definitiveRefusal).toBe(true);
+    expect(refused?.requestBody.body).toBe(HELD_BODY);
+  });
+
+  it('after a reload of an already refused entry there is no new attempt and no new notice, and the text stays in the not-sent list until a manual retry sends it once', async () => {
+    await persistConsoleActionAndWait(commentAction());
+    await flushPersistedConsoleActions();
+    expect(storedAction()?.definitiveRefusal).toBe(true);
+    const postsBeforeLoad = commentPosts;
+    const reads = heldReadsSpy();
+    const readsBeforeLoad = heldReadsOf(reads);
+
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
+    const { result } = renderHook(() => useConsoleActionQueue());
+    await settle();
+    await advanceThroughBackoff();
+
+    expect(automaticRetriesOf()).toBe(0);
+    expect(heldReadsOf(reads)).toBe(readsBeforeLoad);
+    expect(missingNoticeCountOf(result.current.error)).toBe(0);
+    expect(commentPosts).toBe(postsBeforeLoad);
+    const notSent = result.current.consoleFailedSubmits.find(
+      ({ id }) => id === ACTION_ID,
+    );
+    expect(notSent?.requestBody.body).toBe(HELD_BODY);
+    expect(notSent?.failedReason).toMatch(MISSING_NOTICE);
 
     await attachmentBlobStore.putAttachments(HELD_ID, [
       new File(['png'], 'shot.png', { type: 'image/png' }),
@@ -210,6 +249,6 @@ describe('a comment whose held image files are missing from this browser', () =>
     await expect(
       deliverPersistedConsoleAction(retried as ConsoleOfflineQueuedAction),
     ).resolves.toEqual(expect.objectContaining({ ok: true }));
-    expect(commentPosts).toBe(postsAfterFirstFailure + 1);
+    expect(commentPosts).toBe(postsBeforeLoad + 1);
   });
 });
