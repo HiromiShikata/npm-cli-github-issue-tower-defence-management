@@ -1,4 +1,3 @@
-
 const fs = require('node:fs');
 const workerThreads = require('node:worker_threads');
 const typescript = require('typescript');
