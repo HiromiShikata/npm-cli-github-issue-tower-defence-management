@@ -340,6 +340,9 @@ test('resends from the dialog on an item detail page', async ({ page }) => {
     dialog.getByRole('heading', { name: 'Rejected operations (4)' }),
   ).toBeVisible();
   await expect(page.locator('body')).toContainText('Fictional issue body');
+  await expect(page.locator('.console-detail-status-chip')).toHaveText(
+    'In Progress',
+  );
   await installDetailBlankingRecorder(page);
   await dialog
     .getByRole('button', { name: 'Resend', exact: true })
@@ -352,6 +355,9 @@ test('resends from the dialog on an item detail page', async ({ page }) => {
   await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
   await expect(page.getByText('Loading project item detail')).toHaveCount(0);
   await expect(page.locator('body')).toContainText('Fictional issue body');
+  await expect(page.locator('.console-detail-status-chip')).toHaveText(
+    'Preparation',
+  );
   expect(await detailBlankingRecords(page)).toEqual([]);
 });
 
@@ -365,6 +371,9 @@ test('discards from the dialog on an item detail page', async ({ page }) => {
     dialog.getByRole('heading', { name: 'Rejected operations (4)' }),
   ).toBeVisible();
   await expect(page.locator('body')).toContainText('Fictional issue body');
+  await expect(page.locator('.console-detail-status-chip')).toHaveText(
+    'In Progress',
+  );
   await installDetailBlankingRecorder(page);
   await dialog
     .getByRole('button', { name: 'Discard', exact: true })
@@ -377,6 +386,9 @@ test('discards from the dialog on an item detail page', async ({ page }) => {
   await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
   await expect(page.getByText('Loading project item detail')).toHaveCount(0);
   await expect(page.locator('body')).toContainText('Fictional issue body');
+  await expect(page.locator('.console-detail-status-chip')).toHaveText(
+    'In Progress',
+  );
   expect(await detailBlankingRecords(page)).toEqual([]);
 });
 
