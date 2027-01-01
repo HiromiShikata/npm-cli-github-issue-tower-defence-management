@@ -158,7 +158,7 @@ describe('ConsoleProjectSettingsModalScreen', () => {
     render(
       <ConsoleProjectSettingsModalScreen {...baseProps} onClose={onClose} />,
     );
-    fireEvent.click(screen.getByLabelText('Close max settings'));
+    fireEvent.click(screen.getByLabelText('Close settings'));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -185,11 +185,11 @@ describe('ConsoleProjectSettingsModalScreen', () => {
     expect((acmeInput as HTMLInputElement).value).toBe('9');
   });
 
-  it('labels the dialog as Max settings', () => {
+  it('labels the dialog as Settings', () => {
     render(<ConsoleProjectSettingsModalScreen {...baseProps} />);
     expect(screen.getByRole('dialog')).toHaveAttribute(
       'aria-label',
-      'Max settings',
+      'Settings',
     );
   });
 

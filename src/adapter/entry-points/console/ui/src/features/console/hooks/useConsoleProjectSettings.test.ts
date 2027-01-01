@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import * as consoleApi from '../lib/consoleApi';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { useConsoleProjectSettings } from './useConsoleProjectSettings';
 
 jest.mock('../lib/consoleApi', () => ({
@@ -14,9 +15,11 @@ const postMock =
   consoleApi.postProjectMaxPreparingUpdate as jest.MockedFunction<
     typeof consoleApi.postProjectMaxPreparingUpdate
   >;
+const queueMock = jest.spyOn(durableSubmitQueueStore, 'putAction');
 
 beforeEach(() => {
   window.history.replaceState({}, '', '/projects/acme/prs');
+  localStorage.clear();
   fetchMock.mockResolvedValue({ maximumPreparingIssuesCount: 3 });
   postMock.mockResolvedValue(undefined);
 });
@@ -48,7 +51,11 @@ describe('useConsoleProjectSettings', () => {
     expect(window.location.hash).toBe('#settings');
   });
 
-  it('open fetches config for all pjcodes and populates inputValues', async () => {
+  it('open shows stored values for all pjcodes immediately', async () => {
+    localStorage.setItem(
+      'console-project-settings',
+      JSON.stringify({ acme: 3, beta: 5 }),
+    );
     fetchMock
       .mockResolvedValueOnce({ maximumPreparingIssuesCount: 3 })
       .mockResolvedValueOnce({ maximumPreparingIssuesCount: 5 });
@@ -58,6 +65,7 @@ describe('useConsoleProjectSettings', () => {
     act(() => {
       result.current.open();
     });
+    expect(result.current.inputValues).toEqual({ acme: '3', beta: '5' });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.inputValues).toEqual({ acme: '3', beta: '5' });
     expect(fetchMock).toHaveBeenCalledWith('acme');
@@ -73,47 +81,53 @@ describe('useConsoleProjectSettings', () => {
     expect(result.current.inputValues).toEqual({});
   });
 
-  it('open sets error when fetch fails', async () => {
+  it('open keeps stored values when fetch fails', async () => {
+    localStorage.setItem(
+      'console-project-settings',
+      JSON.stringify({ acme: 5 }),
+    );
     fetchMock.mockRejectedValue(new Error('network failure'));
     const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
     act(() => {
       result.current.open();
     });
-    await waitFor(() => expect(result.current.error).toBe('network failure'));
-    expect(result.current.isLoading).toBe(false);
+    expect(result.current.inputValues).toEqual({ acme: '5' });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.error).toBeNull();
   });
 
-  it('open resets inputValues to empty before fetching so stale values are not shown on failed fetch', async () => {
+  it('open keeps stored values visible when fetch fails', async () => {
+    localStorage.setItem(
+      'console-project-settings',
+      JSON.stringify({ acme: 5 }),
+    );
     fetchMock.mockRejectedValue(new Error('network failure'));
     const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
     act(() => {
-      result.current.changeInput('acme', '5');
-    });
-    act(() => {
       result.current.open();
     });
-    await waitFor(() => expect(result.current.error).toBe('network failure'));
-    expect(result.current.inputValues).toEqual({});
-    expect(result.current.isLoading).toBe(false);
+    expect(result.current.inputValues).toEqual({ acme: '5' });
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    expect(result.current.error).toBeNull();
   });
 
-  it('open populates empty string when maximumPreparingIssuesCount is null', async () => {
+  it('open keeps an empty stored value when maximumPreparingIssuesCount is null', async () => {
+    localStorage.setItem('console-project-settings', JSON.stringify({}));
     fetchMock.mockResolvedValue({ maximumPreparingIssuesCount: null });
     const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
     act(() => {
       result.current.open();
     });
+    expect(result.current.inputValues).toEqual({ acme: '' });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     expect(result.current.inputValues).toEqual({ acme: '' });
   });
 
   it('close sets isOpen false, clears error, and restores the URL', async () => {
-    fetchMock.mockRejectedValue(new Error('fail'));
     const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
     act(() => {
       result.current.open();
     });
-    await waitFor(() => expect(result.current.error).toBe('fail'));
     act(() => {
       result.current.close();
     });
@@ -177,10 +191,11 @@ describe('useConsoleProjectSettings', () => {
     expect(result.current.inputValues.acme).toBe('7');
   });
 
-  it('save calls postProjectMaxPreparingUpdate for each valid project value, restores URL, and closes modal on success', async () => {
-    fetchMock
-      .mockResolvedValueOnce({ maximumPreparingIssuesCount: 3 })
-      .mockResolvedValueOnce({ maximumPreparingIssuesCount: 5 });
+  it('save queues only changed project values, restores URL, and closes modal on success', async () => {
+    localStorage.setItem(
+      'console-project-settings',
+      JSON.stringify({ acme: 3, beta: 5 }),
+    );
     const { result } = renderHook(() =>
       useConsoleProjectSettings(['acme', 'beta']),
     );
@@ -188,17 +203,23 @@ describe('useConsoleProjectSettings', () => {
       result.current.open();
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => {
+      result.current.changeInput('acme', '7');
+    });
     await act(async () => {
       await result.current.save();
     });
-    expect(postMock).toHaveBeenCalledWith({
-      pjcode: 'acme',
-      maximumPreparingIssuesCount: 3,
-    });
-    expect(postMock).toHaveBeenCalledWith({
-      pjcode: 'beta',
-      maximumPreparingIssuesCount: 5,
-    });
+    expect(queueMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pjcode: 'acme',
+        maximumPreparingIssuesCount: 7,
+      }),
+    );
+    expect(
+      queueMock.mock.calls.every(
+        ([action]) => action.projectItemId === 'project-settings:acme',
+      ),
+    ).toBe(true);
     expect(result.current.isOpen).toBe(false);
     expect(result.current.isSaving).toBe(false);
     expect(window.location.hash).toBe('');
@@ -219,11 +240,17 @@ describe('useConsoleProjectSettings', () => {
     await act(async () => {
       await result.current.save();
     });
-    expect(postMock).toHaveBeenCalledTimes(1);
-    expect(postMock).toHaveBeenCalledWith({
-      pjcode: 'acme',
-      maximumPreparingIssuesCount: 5,
-    });
+    expect(queueMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pjcode: 'acme',
+        maximumPreparingIssuesCount: 5,
+      }),
+    );
+    expect(
+      queueMock.mock.calls.every(
+        ([action]) => action.projectItemId === 'project-settings:acme',
+      ),
+    ).toBe(true);
   });
 
   it('save includes projects with value 0 (to disable auto-preparation)', async () => {
@@ -241,21 +268,30 @@ describe('useConsoleProjectSettings', () => {
     await act(async () => {
       await result.current.save();
     });
-    expect(postMock).toHaveBeenCalledTimes(1);
-    expect(postMock).toHaveBeenCalledWith({
-      pjcode: 'acme',
-      maximumPreparingIssuesCount: 0,
-    });
+    expect(queueMock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        pjcode: 'acme',
+        maximumPreparingIssuesCount: 0,
+      }),
+    );
+    expect(
+      queueMock.mock.calls.every(
+        ([action]) => action.projectItemId === 'project-settings:acme',
+      ),
+    ).toBe(true);
   });
 
-  it('save sets error when post fails', async () => {
+  it('save sets error when queueing fails', async () => {
     fetchMock.mockResolvedValue({ maximumPreparingIssuesCount: 3 });
-    postMock.mockRejectedValue(new Error('save failed'));
+    queueMock.mockRejectedValue(new Error('save failed'));
     const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
     act(() => {
       result.current.open();
     });
     await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => {
+      result.current.changeInput('acme', '4');
+    });
     await act(async () => {
       await result.current.save();
     });
