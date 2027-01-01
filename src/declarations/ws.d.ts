@@ -5,7 +5,11 @@ declare module 'ws' {
   export class WebSocket {
     constructor(
       url: string,
-      options: { rejectUnauthorized: boolean; headers: Record<string, string> },
+      options: {
+        rejectUnauthorized?: boolean;
+        ca?: string | Buffer;
+        headers: Record<string, string>;
+      },
     );
     on(
       event: 'unexpected-response',
