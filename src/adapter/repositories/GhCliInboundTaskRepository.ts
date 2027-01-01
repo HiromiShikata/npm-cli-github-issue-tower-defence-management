@@ -816,8 +816,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         : [];
     const searchedUrls = new Set(searchedTasks.map((task) => task.issueUrl));
     const tasks = [
-      ...searchedTasks,
       ...boardTasks.filter((task) => !searchedUrls.has(task.issueUrl)),
+      ...searchedTasks,
     ].slice(0, candidateLimit);
     if (options?.includeCommentBodies !== true) return tasks;
     return Promise.all(

@@ -7577,4 +7577,118 @@ describe('GhCliInboundTaskRepository whitespace-insensitive board match', () => 
       expect(tasks).toHaveLength(expected);
     },
   );
+
+  const spacedSearchRunner = (options: {
+    searchItems: unknown[];
+    openBoardStdout: string;
+    recentItems: unknown[];
+  }) =>
+    jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardOpenItemsCall(args))
+        return { stdout: options.openBoardStdout, stderr: '', exitCode: 0 };
+      if (isBoardRecentItemsCall(args))
+        return { stdout: emptyBoardPageStdout, stderr: '', exitCode: 0 };
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: options.searchItems.length,
+            items: options.searchItems,
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return {
+        stdout: JSON.stringify(options.recentItems),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+  const spacedSearchScope = {
+    taskRepository: 'example-org/example-tasks',
+    projectUrl: 'https://github.com/users/example-org/projects/7',
+  };
+
+  const spacedRepository = (
+    runCommand: ReturnType<typeof spacedSearchRunner>,
+  ) =>
+    new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'hs-test-login',
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+
+  it('finds a search hit whose name spacing differs, only when ignoreWhitespace is set', async () => {
+    const runCommand = spacedSearchRunner({
+      searchItems: [
+        {
+          html_url: 'https://github.com/example-org/example-tasks/issues/8',
+          title: 'Sample Cleaning Store North task',
+          body: 'Sample Cleaning Store North follow-up',
+        },
+      ],
+      openBoardStdout: emptyBoardPageStdout,
+      recentItems: [],
+    });
+
+    const tasks = await spacedRepository(runCommand).searchOpenTasksMentioning(
+      spacedSearchScope,
+      'SampleCleaningStoreNorth',
+      { includeTitle: true, includeComments: true, ignoreWhitespace: true },
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([
+      'https://github.com/example-org/example-tasks/issues/8',
+    ]);
+  });
+
+  it('finds a recent open task whose name spacing differs, only when ignoreWhitespace is set', async () => {
+    const runCommand = spacedSearchRunner({
+      searchItems: [],
+      openBoardStdout: emptyBoardPageStdout,
+      recentItems: [
+        {
+          html_url: 'https://github.com/example-org/example-tasks/issues/30',
+          title: 'Sample Cleaning Store North recent follow-up',
+          state: 'open',
+          body: 'Recent task without a matching identifier',
+        },
+      ],
+    });
+
+    const tasks = await spacedRepository(runCommand).searchOpenTasksMentioning(
+      spacedSearchScope,
+      'SampleCleaningStoreNorth',
+      { includeTitle: true, includeComments: true, ignoreWhitespace: true },
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([
+      'https://github.com/example-org/example-tasks/issues/30',
+    ]);
+  });
+
+  it('keeps a board-only match ahead of ten search hits so the candidate cut does not drop it', async () => {
+    const searchItems = Array.from({ length: 10 }, (_, index) => ({
+      html_url: `https://github.com/example-org/example-tasks/issues/${100 + index}`,
+      title: `Sample Cleaning Store North task ${index + 1}`,
+      body: 'Sample Cleaning Store North shared follow-up',
+    }));
+    const runCommand = spacedSearchRunner({
+      searchItems,
+      openBoardStdout: boardPage.stdout,
+      recentItems: [],
+    });
+
+    const tasks = await spacedRepository(runCommand).searchOpenTasksMentioning(
+      spacedSearchScope,
+      'SampleCleaningStoreNorth',
+      { includeTitle: true, includeComments: true, ignoreWhitespace: true },
+    );
+
+    expect(tasks[0]?.issueUrl).toBe(
+      'https://github.com/example-org/example-tasks/issues/21',
+    );
+    expect(tasks).toHaveLength(10);
+  });
 });
