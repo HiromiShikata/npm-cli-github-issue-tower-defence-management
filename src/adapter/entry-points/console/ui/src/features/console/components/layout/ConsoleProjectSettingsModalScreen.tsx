@@ -72,40 +72,43 @@ export const ConsoleProjectSettingsModalScreen = ({
             </h3>
             <ul className="console-settings-modal-project-list">
               {pjcodes.map((pjcode) => {
-              const nameWithOwner = nameWithOwnerByPjcode?.[pjcode] ?? null;
-              return (
-                <li key={pjcode} className="console-settings-modal-project-row">
-                  <label
-                    htmlFor={`max-preparing-count-${pjcode}`}
-                    className="console-settings-modal-label"
+                const nameWithOwner = nameWithOwnerByPjcode?.[pjcode] ?? null;
+                return (
+                  <li
+                    key={pjcode}
+                    className="console-settings-modal-project-row"
                   >
-                    {pjcode}
-                  </label>
-                  <input
-                    id={`max-preparing-count-${pjcode}`}
-                    type="number"
-                    min={0}
-                    max={999}
-                    step={1}
-                    className="console-settings-modal-input"
-                    value={inputValues[pjcode] ?? ''}
-                    onChange={(e) => onChangeInput(pjcode, e.target.value)}
-                    disabled={isSaving}
-                    aria-label={`Maximum preparing issues count for ${pjcode}`}
-                  />
-                  {nameWithOwner !== null && (
-                    <a
-                      href={`https://github.com/${nameWithOwner}/issues/new`}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="console-settings-modal-create-link"
-                      aria-label={`Create task in ${pjcode}`}
+                    <label
+                      htmlFor={`max-preparing-count-${pjcode}`}
+                      className="console-settings-modal-label"
                     >
-                      +
-                    </a>
-                  )}
-                </li>
-              );
+                      {pjcode}
+                    </label>
+                    <input
+                      id={`max-preparing-count-${pjcode}`}
+                      type="number"
+                      min={0}
+                      max={999}
+                      step={1}
+                      className="console-settings-modal-input"
+                      value={inputValues[pjcode] ?? ''}
+                      onChange={(e) => onChangeInput(pjcode, e.target.value)}
+                      disabled={isSaving}
+                      aria-label={`Maximum preparing issues count for ${pjcode}`}
+                    />
+                    {nameWithOwner !== null && (
+                      <a
+                        href={`https://github.com/${nameWithOwner}/issues/new`}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="console-settings-modal-create-link"
+                        aria-label={`Create task in ${pjcode}`}
+                      >
+                        +
+                      </a>
+                    )}
+                  </li>
+                );
               })}
             </ul>
           </div>

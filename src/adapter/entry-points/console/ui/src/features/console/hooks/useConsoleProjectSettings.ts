@@ -31,8 +31,9 @@ const isSettingsHash = (): boolean =>
 const createProjectSettingsActionId = (): string =>
   `project-settings-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-const putDurableProjectSettingsAction =
-  durableSubmitQueueStore.putAction.bind(durableSubmitQueueStore);
+const putDurableProjectSettingsAction = durableSubmitQueueStore.putAction.bind(
+  durableSubmitQueueStore,
+);
 
 export const useConsoleProjectSettings = (
   pjcodes: string[],
@@ -133,7 +134,7 @@ export const useConsoleProjectSettings = (
     setError(null);
     const changed = Object.entries(inputValues).filter(
       ([pjcode, value]) =>
-      editedPjcodesRef.current.has(pjcode) &&
+        editedPjcodesRef.current.has(pjcode) &&
         value !== (originalValuesRef.current[pjcode] ?? '') &&
         !Number.isNaN(Number.parseInt(value, 10)) &&
         Number.parseInt(value, 10) >= 0,
