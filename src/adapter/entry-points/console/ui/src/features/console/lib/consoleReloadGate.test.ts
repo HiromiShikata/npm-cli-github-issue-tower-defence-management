@@ -98,7 +98,9 @@ describe('consoleReloadGate asks the controlling shell before a version reload',
     transferredPorts = [];
   });
 
-  it('uses the cached-first path when consoleCachedFirstNavigation is unset', async () => {
+  it('uses the cached-first path when consoleCachedFirstNavigation is enabled', async () => {
+    document.head.innerHTML =
+      `<meta name="console-feature-flags" content='{"consoleCachedFirstNavigation":true}'>`;
     installServiceWorkerController(
       replyingController({ updated: false, current: false }),
     );
