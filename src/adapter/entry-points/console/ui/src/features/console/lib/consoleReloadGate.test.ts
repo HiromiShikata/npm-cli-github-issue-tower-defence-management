@@ -5,6 +5,7 @@ import { VERSION_RELOAD_ATTEMPT_STORAGE_KEY } from './consoleVersionSkew';
 describe('consoleReloadGate', () => {
   beforeEach(() => {
     window.sessionStorage.clear();
+    Reflect.deleteProperty(globalThis, '__CONSOLE_FEATURE_FLAGS__');
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
       get: () => 'hidden',
@@ -79,6 +80,7 @@ describe('consoleReloadGate asks the controlling shell before a version reload',
 
   beforeEach(() => {
     window.sessionStorage.clear();
+    Reflect.deleteProperty(globalThis, '__CONSOLE_FEATURE_FLAGS__');
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
       get: () => 'hidden',
@@ -87,12 +89,40 @@ describe('consoleReloadGate asks the controlling shell before a version reload',
 
   afterEach(() => {
     jest.useRealTimers();
+    Reflect.deleteProperty(globalThis, '__CONSOLE_FEATURE_FLAGS__');
     Reflect.deleteProperty(document, 'visibilityState');
     Reflect.deleteProperty(navigator, 'serviceWorker');
     for (const port of transferredPorts) {
       port.close();
     }
     transferredPorts = [];
+  });
+
+  it('uses the cached-first path when consoleCachedFirstNavigation is unset', async () => {
+    installServiceWorkerController(
+      replyingController({ updated: false, current: false }),
+    );
+    const gate = await loadFreshConsoleReloadGate();
+
+    gate.requestReload('9.9.9');
+    await waitForReply();
+
+    expect(reloadAttemptStored()).toBeNull();
+  });
+
+  it('uses the network-first path when consoleCachedFirstNavigation is explicitly false', async () => {
+    Object.assign(globalThis, {
+      __CONSOLE_FEATURE_FLAGS__: { consoleCachedFirstNavigation: false },
+    });
+    installServiceWorkerController(
+      replyingController({ updated: false, current: false }),
+    );
+    const gate = await loadFreshConsoleReloadGate();
+
+    gate.requestReload('9.9.9');
+    await waitForReply();
+
+    expect(reloadAttemptStored()).toBe(RELOAD_ATTEMPT_PAIR);
   });
 
   it.each([

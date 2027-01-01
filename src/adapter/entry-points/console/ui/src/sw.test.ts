@@ -169,6 +169,7 @@ function createMockCacheStorage(): {
 function createSwHarness(options?: {
   sharedWith?: SwHarness;
   consoleCachedFirstNavigation?: boolean;
+  consoleCachedFirstNavigationUnset?: boolean;
 }): SwHarness {
   const listeners: ServiceWorkerListeners = {};
   const liveClientIds =
@@ -181,6 +182,12 @@ function createSwHarness(options?: {
       Promise.resolve(Array.from(liveClientIds, (id) => ({ id }))),
     ),
   };
+  const featureFlags = options?.consoleCachedFirstNavigationUnset
+    ? undefined
+    : {
+        consoleCachedFirstNavigation:
+          options?.consoleCachedFirstNavigation ?? true,
+      };
   const mockSelf = {
     addEventListener: (
       eventName: 'install' | 'activate' | 'fetch' | 'message',
@@ -191,10 +198,9 @@ function createSwHarness(options?: {
     location: { origin: 'http://localhost' },
     clients: mockClients,
     skipWaiting: jest.fn(),
-    [CONSOLE_FEATURE_FLAGS_GLOBAL]: {
-      consoleCachedFirstNavigation:
-        options?.consoleCachedFirstNavigation ?? true,
-    },
+    ...(featureFlags === undefined
+      ? {}
+      : { [CONSOLE_FEATURE_FLAGS_GLOBAL]: featureFlags }),
   };
   const sharedWith = options?.sharedWith;
   const { cacheStorage, getCacheEntry, seedCacheEntry } =
@@ -731,6 +737,32 @@ describe('sw.js consoleCachedFirstNavigation feature flag', () => {
   );
 
   it.each(navigationCases)(
+    '$name serves the cached shell first when consoleCachedFirstNavigation is unset',
+    async ({ path: navigationPath }) => {
+      const harness = createSwHarness({
+        consoleCachedFirstNavigationUnset: true,
+      });
+      const cachedShellResponse = new UndiciResponse('cached-shell');
+      harness.seedCacheEntry(SHELL_CACHE_NAME, '/', cachedShellResponse);
+      harness.mockFetch.mockReturnValue(new Promise(() => undefined));
+
+      const event = dispatchFetchEvent(harness, {
+        method: 'GET',
+        url: `${ORIGIN}${navigationPath}`,
+        mode: 'navigate',
+      });
+
+      await expect(
+        Promise.race([
+          event.respondWith.mock.calls[0][0],
+          new Promise((resolve) => setTimeout(() => resolve('timeout'), 100)),
+        ]),
+      ).resolves.toBe(cachedShellResponse);
+      expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(navigationCases)(
     '$name serves the cached shell first when consoleCachedFirstNavigation is on',
     async ({ path: navigationPath }) => {
       const harness = createSwHarness({
@@ -1101,6 +1133,43 @@ it('prunes stale hashed bundles when the shell document is refreshed', async () 
   );
 });
 
+it('keeps a non-hashed asset while pruning an old hashed bundle on shell refresh', async () => {
+  const harness = createSwHarness();
+  const shellDocument =
+    '<!doctype html><html><head><script type="module" src="/assets/index-NEWHASH1.js"></script></head><body></body></html>';
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-OLDHASH1.js',
+    new UndiciResponse('old'),
+  );
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/mermaid-frame.js',
+    new UndiciResponse('mermaid'),
+  );
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/assets/index-NEWHASH1.js',
+    new UndiciResponse('new'),
+  );
+  harness.mockFetch.mockResolvedValue(
+    new UndiciResponse(shellDocument, { status: 200 }),
+  );
+
+  const event = dispatchFetchEvent(harness, {
+    method: 'GET',
+    url: `${ORIGIN}/`,
+    mode: 'navigate',
+  });
+  await event.respondWith.mock.calls[0][0];
+  await Promise.all(event.waitUntil.mock.calls.map(([promise]) => promise));
+  await flushMicrotasks();
+
+  const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+  expect(shellCache.has('/assets/index-OLDHASH1.js')).toBe(false);
+  expect(shellCache.has('/assets/mermaid-frame.js')).toBe(true);
+});
+
 it('prunes stale bundles after the navigation response body is read', async () => {
   const harness = createSwHarness();
   const shellDocument =
@@ -1322,6 +1391,24 @@ it('clones a first-visit network response before its body is read', async () => 
     'clone',
   ]);
   expect(operationOrder).not.toContain('body-read');
+});
+
+it('clones the network response synchronously, before caches.open(SHELL_CACHE) has any chance to resolve', async () => {
+  const harness = createSwHarness();
+  const request: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/`,
+    mode: 'navigate',
+  };
+  const mockResponse = { ok: true, clone: jest.fn() };
+  harness.mockFetch.mockImplementation(() => Promise.resolve(mockResponse));
+  harness.mockCacheStorage.open.mockImplementation(() => new Promise(() => {}));
+
+  const event = dispatchFetchEvent(harness, request);
+  const resolvedResponse = await event.respondWith.mock.calls[0][0];
+
+  expect(resolvedResponse).toBe(mockResponse);
+  expect(mockResponse.clone).toHaveBeenCalled();
 });
 
 describe('sw.js activate listener cache preservation', () => {
