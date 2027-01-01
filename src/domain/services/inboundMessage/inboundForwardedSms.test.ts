@@ -168,7 +168,11 @@ describe('withForwardedSmsOrigin', () => {
     {
       name: 'a non-gmail message with an SMS subject keeps its sender',
       input: {
-        ...messageFrom(FORWARDING_ADDRESS, 'SMS from 191', 'From: 191\n\nnotice'),
+        ...messageFrom(
+          FORWARDING_ADDRESS,
+          'SMS from 191',
+          'From: 191\n\nnotice',
+        ),
         channel: 'chat' as const,
       },
       expected: {
