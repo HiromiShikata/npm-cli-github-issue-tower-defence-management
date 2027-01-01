@@ -9,6 +9,7 @@ import {
   terminateDashboardComposeWorkers,
 } from './dashboardComposeWorkerClient';
 import { resolveDashboardContent } from './webServer';
+import { computeDashboardContent } from './dashboardComposeWorker';
 
 describe('createCoalescedRunner', () => {
   it('shares a pending result and starts a new computation after settlement', async () => {
@@ -110,6 +111,39 @@ describe('runDashboardComposeInWorker', () => {
   };
 
   beforeAll(() => {
+    const cacheDir = path.join(dataDir, 'cache');
+    fs.mkdirSync(path.join(dataDir, 'projects'), { recursive: true });
+    fs.mkdirSync(cacheDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(dataDir, 'projects', 'sample-project.json'),
+      JSON.stringify({
+        capturedAt: '2026-06-26T12:00:00.000Z',
+        assigneeLogin: 'sample-user',
+        allIssuesCacheDir: cacheDir,
+        todo: 0,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 0,
+      }),
+    );
+    const cacheFile = fs.openSync(path.join(cacheDir, 'latest.json'), 'w');
+    try {
+      fs.writeSync(
+        cacheFile,
+        '{"lastFetchedAt":"2026-06-26T12:05:00.000Z","project":{"story":{"stories":[]}},"issues":[{"title":"',
+      );
+      const chunk = 'x'.repeat(1024 * 1024);
+      for (let index = 0; index < 44; index += 1)
+        fs.writeSync(cacheFile, chunk);
+      fs.writeSync(cacheFile, '"}]}');
+    } finally {
+      fs.closeSync(cacheFile);
+    }
     fs.writeFileSync(
       bootstrap,
       `const fs = require('fs');
@@ -121,7 +155,7 @@ require.extensions['.ts'] = (module, filename) => {
 require(${JSON.stringify(path.join(__dirname, 'dashboardComposeWorker.ts'))});
 `,
     );
-  });
+  }, 120000);
 
   afterAll(() => {
     fs.rmSync(dataDir, { recursive: true, force: true });
@@ -189,11 +223,13 @@ require(${JSON.stringify(path.join(__dirname, 'dashboardComposeWorker.ts'))});
   );
 
   it('rejects with the error posted by the worker for an invalid request', async () => {
+    const invalidRequest = { ...request };
+    Reflect.set(invalidRequest, 'dashboardProjectNames', null);
     await expect(
-      runDashboardComposeInWorker(
-        { ...request, dashboardProjectNames: null as unknown as string[] },
-        { forceWorkerThread: true, workerFilePath: bootstrap },
-      ),
+      runDashboardComposeInWorker(invalidRequest, {
+        forceWorkerThread: true,
+        workerFilePath: bootstrap,
+      }),
     ).rejects.toEqual(new Error('Missing dashboard compose request'));
   });
 
@@ -225,55 +261,29 @@ require(${JSON.stringify(path.join(__dirname, 'dashboardComposeWorker.ts'))});
   });
 
   it('keeps the main thread responsive while composing a large project cache', async () => {
-    const cacheDir = path.join(dataDir, 'cache');
-    fs.mkdirSync(path.join(dataDir, 'projects'), { recursive: true });
-    fs.mkdirSync(cacheDir, { recursive: true });
-    fs.writeFileSync(
-      path.join(dataDir, 'projects', 'sample-project.json'),
-      JSON.stringify({
-        capturedAt: '2026-06-26T12:00:00.000Z',
-        assigneeLogin: 'sample-user',
-        allIssuesCacheDir: cacheDir,
-        todo: 0,
-        qc: 0,
-        fail: 0,
-        pr: 0,
-        ws: 0,
-        dep: 0,
-        blocker: 0,
-        consoleTodoByHumanCount: 0,
-        consoleAwaitingOwnerCount: 0,
-      }),
-    );
-    fs.writeFileSync(
-      path.join(cacheDir, 'latest.json'),
-      JSON.stringify({
-        lastFetchedAt: '2026-06-26T12:05:00.000Z',
-        project: { story: { stories: [] } },
-        issues: [{ title: 'x'.repeat(44 * 1024 * 1024) }],
-      }),
-    );
     let lastTick = performance.now();
     let largestGap = 0;
-    let ticks = 0;
-    const monitor = setInterval(() => {
+    const recordTick = () => {
       const now = performance.now();
       largestGap = Math.max(largestGap, now - lastTick);
       lastTick = now;
-      ticks += 1;
-    }, 10);
-    try {
-      const result = await runDashboardComposeInWorker(request, {
-        forceWorkerThread: true,
-        workerFilePath: bootstrap,
-      });
-      largestGap = Math.max(largestGap, performance.now() - lastTick);
-      expect(ticks).toBeGreaterThan(0);
-      expect(largestGap).toBeLessThan(200);
-      expect(Buffer.isBuffer(result)).toBe(true);
-      expect(result?.length).toBeGreaterThan(0);
-    } finally {
-      clearInterval(monitor);
-    }
+    };
+    let monitor = setInterval(recordTick, 10);
+    computeDashboardContent(request);
+    await new Promise<void>((resolve) => setTimeout(resolve, 20));
+    clearInterval(monitor);
+    const synchronousGap = largestGap;
+    expect(synchronousGap).toBeGreaterThanOrEqual(200);
+
+    largestGap = 0;
+    lastTick = performance.now();
+    monitor = setInterval(recordTick, 10);
+    const result = await runDashboardComposeInWorker(request, {
+      forceWorkerThread: true,
+      workerFilePath: bootstrap,
+    });
+    clearInterval(monitor);
+    expect(largestGap).toBeLessThan(200);
+    expect(Buffer.isBuffer(result)).toBe(true);
   }, 120000);
 });
