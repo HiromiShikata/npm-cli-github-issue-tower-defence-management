@@ -131,7 +131,10 @@ const waitForSyncedDetail = (
       });
       const record = await new Promise<{ revision: number } | undefined>(
         (resolve, reject) => {
-          const transaction = database.transaction('projectDetails', 'readonly');
+          const transaction = database.transaction(
+            'projectDetails',
+            'readonly',
+          );
           const request = transaction
             .objectStore('projectDetails')
             .get([pjcode, projectItemId]);
@@ -152,7 +155,9 @@ const waitForSyncedDetail = (
   );
 
 const readStoredRevision = (harness: ConsoleE2eHarness): number => {
-  const detail = JSON.parse(fs.readFileSync(detailFilePath(harness), 'utf8')) as {
+  const detail = JSON.parse(
+    fs.readFileSync(detailFilePath(harness), 'utf8'),
+  ) as {
     revision: number;
   };
   return detail.revision;
@@ -212,7 +217,9 @@ test('a never-opened task opened by direct URL shows stored description and comm
     await waitForSyncedDetail(page, PROJECT_ITEM_ID, -1);
 
     await context.setOffline(true);
-    await page.goto(`${harness.appUrl}#item/${encodeURIComponent(PROJECT_ITEM_ID)}`);
+    await page.goto(
+      `${harness.appUrl}#item/${encodeURIComponent(PROJECT_ITEM_ID)}`,
+    );
 
     await expectDetailShownWithoutLoading(page, STORED_COMMENT);
     await page.screenshot({
@@ -237,7 +244,9 @@ test('a never-opened task detail URL shows stored description and comments offli
     await waitForSyncedDetail(page, PROJECT_ITEM_ID, -1);
 
     await context.setOffline(true);
-    await page.goto(`${harness.appUrl}#item/${encodeURIComponent(PROJECT_ITEM_ID)}`);
+    await page.goto(
+      `${harness.appUrl}#item/${encodeURIComponent(PROJECT_ITEM_ID)}`,
+    );
     await page.reload();
 
     await expectDetailShownWithoutLoading(page, STORED_COMMENT);

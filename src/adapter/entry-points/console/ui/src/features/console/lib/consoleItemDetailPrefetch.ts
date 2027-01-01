@@ -460,7 +460,9 @@ export const createItemDetailPrefetcher = (options: {
   };
 
   /** The sync already wrote this item's detail to the device; only the marks advance. */
-  const completeSyncDeliveredTarget = (target: ItemDetailPrefetchTarget): void => {
+  const completeSyncDeliveredTarget = (
+    target: ItemDetailPrefetchTarget,
+  ): void => {
     processedSignatures.set(target.url, target.signature);
     signatures[target.url] = target.signature;
     signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] = target.signature;
@@ -471,7 +473,9 @@ export const createItemDetailPrefetcher = (options: {
   };
 
   /** Puts an essentials target before the waiting targets of the same or a lower priority. */
-  const insertEssentialsBeforePeers = (target: ItemDetailPrefetchTarget): void => {
+  const insertEssentialsBeforePeers = (
+    target: ItemDetailPrefetchTarget,
+  ): void => {
     const targetPriority =
       target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
     const peerIndex = queues.essentials.findIndex(
@@ -511,7 +515,9 @@ export const createItemDetailPrefetcher = (options: {
   };
 
   /** An item updated while its fetch runs is fetched again once that fetch completes. */
-  const requestFetchAfterInFlight = (target: ItemDetailPrefetchTarget): void => {
+  const requestFetchAfterInFlight = (
+    target: ItemDetailPrefetchTarget,
+  ): void => {
     const started = startedTargets.get(target.url);
     if (started === undefined || started.signature === target.signature) return;
     const followUp = relatedPullRequestFollowUps.get(target.url);

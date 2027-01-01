@@ -4,9 +4,7 @@ import {
   takeConsoleDetailDelivered,
 } from './consoleDetailSync';
 
-const createInput = (
-  projectItemIds: string[],
-): ConsoleDetailsSyncInput => ({
+const createInput = (projectItemIds: string[]): ConsoleDetailsSyncInput => ({
   pjcode: 'acme',
   readRevision: async () => 1,
   writeRevision: async () => undefined,

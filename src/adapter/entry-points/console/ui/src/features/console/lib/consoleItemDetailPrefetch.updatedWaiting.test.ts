@@ -7,7 +7,8 @@ import {
 const PRIORITY_OPEN = 0;
 const PRIORITY_ICEBOX = 1;
 
-const urlOf = (number: number): string => `https://example.test/items/${number}`;
+const urlOf = (number: number): string =>
+  `https://example.test/items/${number}`;
 
 const targetOf = (
   number: number,
@@ -24,8 +25,7 @@ const targetOf = (
 const withProjectItemId = (
   target: ItemDetailPrefetchTarget,
   projectItemId: string,
-): ItemDetailPrefetchTarget =>
-  Object.assign({}, target, { projectItemId });
+): ItemDetailPrefetchTarget => Object.assign({}, target, { projectItemId });
 
 const settle = async (): Promise<void> => {
   for (let tick = 0; tick < 50; tick += 1) {
@@ -36,13 +36,12 @@ const settle = async (): Promise<void> => {
 /** Holds the item body of every URL in `gatedUrls` until `release` is called. */
 const createClient = (gatedUrls: Set<string>) => {
   const releases = new Map<string, () => void>();
-  const fetchItemBody = jest.fn(
-    (url: string): Promise<string> =>
-      gatedUrls.has(url)
-        ? new Promise<string>((resolve) => {
-            releases.set(url, () => resolve('body'));
-          })
-        : Promise.resolve('body'),
+  const fetchItemBody = jest.fn((url: string): Promise<string> =>
+    gatedUrls.has(url)
+      ? new Promise<string>((resolve) => {
+          releases.set(url, () => resolve('body'));
+        })
+      : Promise.resolve('body'),
   );
   const client = {
     fetchItemBody,
@@ -89,7 +88,9 @@ const fetchedUrls = (fetchItemBody: jest.Mock): string[] =>
 
 describe('createItemDetailPrefetcher updates to waiting and in-flight items', () => {
   it('replaces a waiting item with its latest marker and fetches it ahead of the other waiting items', async () => {
-    const { client, fetchItemBody, release } = createClient(new Set([urlOf(1)]));
+    const { client, fetchItemBody, release } = createClient(
+      new Set([urlOf(1)]),
+    );
     const prefetcher = createPrefetcher(client);
 
     await prefetcher.enqueue([
@@ -108,7 +109,9 @@ describe('createItemDetailPrefetcher updates to waiting and in-flight items', ()
   });
 
   it('fetches an item again after it finishes when it was updated while in flight', async () => {
-    const { client, fetchItemBody, release } = createClient(new Set([urlOf(1)]));
+    const { client, fetchItemBody, release } = createClient(
+      new Set([urlOf(1)]),
+    );
     const prefetcher = createPrefetcher(client);
 
     await prefetcher.enqueue([targetOf(1, { signature: 'old-1' })]);
@@ -121,8 +124,16 @@ describe('createItemDetailPrefetcher updates to waiting and in-flight items', ()
   });
 
   it.each([
-    { name: 'a detail the sync did not deliver is fetched', delivered: false, expectedFetches: 1 },
-    { name: 'a detail the sync delivered is not fetched one by one', delivered: true, expectedFetches: 0 },
+    {
+      name: 'a detail the sync did not deliver is fetched',
+      delivered: false,
+      expectedFetches: 1,
+    },
+    {
+      name: 'a detail the sync delivered is not fetched one by one',
+      delivered: true,
+      expectedFetches: 0,
+    },
   ])('$name', async ({ delivered, expectedFetches }) => {
     const { client, fetchItemBody } = createClient(new Set());
     const prefetcher = createPrefetcher(client, {

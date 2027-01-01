@@ -438,12 +438,15 @@ describe('writeConsoleItemDetailFiles', () => {
   ])(
     'finishes the pass when %i item(s) have no updatedAt, fetching each once (%s)',
     async (itemCount) => {
-      const items: ListItem[] = Array.from({ length: itemCount }, (_, index) => ({
-        projectItemId: `n${index}`,
-        url: `https://github.com/o/r/issues/${index + 1}`,
-        isPr: false,
-        updatedAt: null,
-      }));
+      const items: ListItem[] = Array.from(
+        { length: itemCount },
+        (_, index) => ({
+          projectItemId: `n${index}`,
+          url: `https://github.com/o/r/issues/${index + 1}`,
+          isPr: false,
+          updatedAt: null,
+        }),
+      );
       writeList(dataDirectory, pjcode, 'todo-by-human', items);
       const bodyCalls = new Map<string, number>();
       const base = okReader([]);
@@ -719,7 +722,10 @@ describe('writeConsoleItemDetailFiles at board scale', () => {
       const filler = 'x'.repeat(bodyLength);
       let peakHeapUsed = process.memoryUsage().heapUsed;
       const base = okReader([]);
-      const fetchReader: ConsoleItemDetailReader = async (endpointPath, url) => {
+      const fetchReader: ConsoleItemDetailReader = async (
+        endpointPath,
+        url,
+      ) => {
         peakHeapUsed = Math.max(peakHeapUsed, process.memoryUsage().heapUsed);
         if (endpointPath === CONSOLE_ITEM_DETAIL_ENDPOINTS.itemBody) {
           return { statusCode: 200, body: { body: `${url}\n${filler}` } };
