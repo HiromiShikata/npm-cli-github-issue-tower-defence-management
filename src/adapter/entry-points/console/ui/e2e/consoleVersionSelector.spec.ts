@@ -65,6 +65,7 @@ test('the selector does not overlap top row status text at narrow viewport width
       await page.goto(harness.appUrl);
 
       const topRow = page.locator('.console-tabbar-top');
+      const tabRow = page.locator('.console-tabbar-tabrow');
       const selector = page.locator('.console-tab-version-selector');
       const statusElements = topRow.locator('.console-tab-geninfo');
       await expect(topRow).toBeVisible();
@@ -79,13 +80,24 @@ test('the selector does not overlap top row status text at narrow viewport width
         throw new Error('Top row geometry is missing');
       }
 
-      expect(selectorBox.x).toBeGreaterThanOrEqual(topRowBox.x);
-      expect(selectorBox.y).toBeGreaterThanOrEqual(topRowBox.y);
+      await expect(selector).toHaveCount(1);
+      await expect(selector).toHaveClass(/console-tab-version-selector/);
+      await expect(selector.locator('xpath=..')).toHaveClass(
+        /console-tab-version-slot/,
+      );
+      const selectorRowBox = await tabRow.boundingBox();
+      expect(selectorRowBox).not.toBeNull();
+      if (selectorRowBox === null) {
+        throw new Error('Tab row geometry is missing');
+      }
+
+      expect(selectorBox.x).toBeGreaterThanOrEqual(selectorRowBox.x);
+      expect(selectorBox.y).toBeGreaterThanOrEqual(selectorRowBox.y);
       expect(selectorBox.x + selectorBox.width).toBeLessThanOrEqual(
-        topRowBox.x + topRowBox.width,
+        selectorRowBox.x + selectorRowBox.width,
       );
       expect(selectorBox.y + selectorBox.height).toBeLessThanOrEqual(
-        topRowBox.y + topRowBox.height,
+        selectorRowBox.y + selectorRowBox.height,
       );
 
       for (let index = 0; index < (await statusElements.count()); index += 1) {
@@ -99,8 +111,8 @@ test('the selector does not overlap top row status text at narrow viewport width
           .soft(statusBox.x + statusBox.width)
           .toBeLessThanOrEqual(topRowBox.x + topRowBox.width);
         expect
-          .soft(statusBox.y + statusBox.height)
-          .toBeLessThanOrEqual(topRowBox.y + topRowBox.height);
+          .soft(statusBox.y)
+          .toBeGreaterThanOrEqual(topRowBox.y);
         expect
           .soft(
             selectorBox.x >= statusBox.x + statusBox.width ||
@@ -111,17 +123,7 @@ test('the selector does not overlap top row status text at narrow viewport width
           .toBe(true);
       }
 
-      const topRowHeightWithoutSelector = await selector.evaluate((element) => {
-        const topRowElement = element.closest('.console-tabbar-top');
-        if (!(topRowElement instanceof HTMLElement)) {
-          throw new Error('Top row element is missing');
-        }
-        element.style.display = 'none';
-        const height = topRowElement.getBoundingClientRect().height;
-        element.style.display = '';
-        return height;
-      });
-      expect(topRowBox.height).toBe(topRowHeightWithoutSelector);
+      await expect(selector.locator('xpath=ancestor::div[contains(@class, "console-tabbar-top")]')).toHaveCount(0);
     }
   } finally {
     await harness.stop();

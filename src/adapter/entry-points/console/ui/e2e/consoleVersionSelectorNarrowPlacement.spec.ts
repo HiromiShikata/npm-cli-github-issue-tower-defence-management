@@ -35,7 +35,7 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
 
 const readLayout = async (page: Page) => ({
   top: await readBox(page, '.console-tabbar-top'),
-  bottom: await readBox(page, '.console-tabbar-bottom'),
+  bottom: await readBox(page, '.console-tabbar-tabrow'),
   title: await readBox(page, '.console-detail-title'),
 });
 
@@ -110,7 +110,7 @@ const expectSelectorPlacement = async (
   const selector = await readBox(page, '.console-tab-version-selector');
   const row = await readBox(
     page,
-    expectedRow === 'top' ? '.console-tabbar-top' : '.console-tabbar-bottom',
+    expectedRow === 'top' ? '.console-tabbar-top' : '.console-tabbar-tabrow',
   );
   const actualRow = await page
     .locator('.console-tab-version-selector')
@@ -155,13 +155,10 @@ const expectSelectorPlacement = async (
 const readPlainPlacementMeasurement = async (page: Page) =>
   page.evaluate(() => {
     const top = document.querySelector<HTMLElement>('.console-tabbar-top');
-    if (top === null) {
-      throw new Error('Plain placement targets are missing');
-    }
-    const selector = top.querySelector<HTMLElement>(
+    const selector = document.querySelector<HTMLElement>(
       '.console-tab-version-selector',
     );
-    if (selector === null) {
+    if (top === null || selector === null) {
       throw new Error('Plain placement targets are missing');
     }
 
@@ -170,9 +167,7 @@ const readPlainPlacementMeasurement = async (page: Page) =>
     const padding =
       Number.parseFloat(topStyle.paddingLeft) +
       Number.parseFloat(topStyle.paddingRight);
-    const children = [...top.children].filter(
-      (child) => child !== selector,
-    ) as HTMLElement[];
+    const children = [...top.children].filter((child) => child !== selector) as HTMLElement[];
     const originalStyles = children.map((child) => child.getAttribute('style'));
 
     children.forEach((child) => {

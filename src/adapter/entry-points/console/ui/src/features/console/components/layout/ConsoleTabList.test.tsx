@@ -874,9 +874,15 @@ describe('ConsoleTabList held indicator placement', () => {
       />,
     );
     const topRow = container.querySelector('.console-tabbar-top');
+    const tabRow = container.querySelector('.console-tabbar-tabrow');
+    const bottomRow = tabRow?.querySelector('.console-tabbar-bottom');
+    const slot = tabRow?.querySelector('.console-tab-version-slot');
     expect(topRow?.lastElementChild).toHaveClass(
       'console-tab-version-selector',
     );
+    expect(slot).not.toBeNull();
+    expect(slot).toBeEmptyDOMElement();
+    expect(bottomRow?.nextElementSibling).toBe(slot);
     expect(topRow?.lastElementChild).toContainElement(
       getByTestId('version-selector'),
     );
@@ -892,12 +898,24 @@ describe('ConsoleTabList held indicator placement', () => {
         versionSelector={<span data-testid="version-selector" />}
       />,
     );
+    const tabRow = container.querySelector('.console-tabbar-tabrow');
+    const bottomRow = container.querySelector('.console-tabbar-bottom');
+    const slot = tabRow?.querySelector('.console-tab-version-slot');
     const selector = container.querySelector('.console-tab-version-selector');
-    expect(selector?.closest('.console-tabbar-bottom')).not.toBeNull();
+    expect(tabRow).not.toBeNull();
+    expect(bottomRow).not.toBeNull();
+    expect(slot).not.toBeNull();
+    expect(selector?.closest('.console-tab-version-slot')).toBe(slot);
     expect(selector?.closest('.console-tabbar-top')).toBeNull();
     expect(
-      container.querySelector('.console-tabbar-bottom')?.lastElementChild,
-    ).toBe(selector);
+      bottomRow?.querySelectorAll(':scope > .console-tab').length,
+    ).toBeGreaterThan(0);
+    expect(
+      [...(bottomRow?.children ?? [])].every((child) =>
+        child.classList.contains('console-tab'),
+      ),
+    ).toBe(true);
+    expect(bottomRow?.nextElementSibling).toBe(slot);
   });
 
   it('renders the version selector in the tab row when the held indicator is provided', () => {
@@ -911,12 +929,46 @@ describe('ConsoleTabList held indicator placement', () => {
         versionSelector={<span data-testid="version-selector" />}
       />,
     );
+    const tabRow = container.querySelector('.console-tabbar-tabrow');
+    const bottomRow = container.querySelector('.console-tabbar-bottom');
+    const slot = tabRow?.querySelector('.console-tab-version-slot');
     const selector = container.querySelector('.console-tab-version-selector');
-    expect(selector?.closest('.console-tabbar-bottom')).not.toBeNull();
+    expect(tabRow).not.toBeNull();
+    expect(bottomRow).not.toBeNull();
+    expect(slot).not.toBeNull();
+    expect(selector?.closest('.console-tab-version-slot')).toBe(slot);
     expect(selector?.closest('.console-tabbar-top')).toBeNull();
     expect(
-      container.querySelector('.console-tabbar-bottom')?.lastElementChild,
-    ).toBe(selector);
+      bottomRow?.querySelectorAll(':scope > .console-tab').length,
+    ).toBeGreaterThan(0);
+    expect(
+      [...(bottomRow?.children ?? [])].every((child) =>
+        child.classList.contains('console-tab'),
+      ),
+    ).toBe(true);
+    expect(bottomRow?.nextElementSibling).toBe(slot);
+  });
+
+  it('does not set a style attribute while measuring version selector placement', () => {
+    mockVersionSelectorLayout(280);
+    const setAttributeSpy = jest.spyOn(Element.prototype, 'setAttribute');
+    const removeAttributeSpy = jest.spyOn(Element.prototype, 'removeAttribute');
+
+    render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        versionSelector={<span data-testid="version-selector" />}
+      />,
+    );
+
+    expect(
+      setAttributeSpy.mock.calls.some(([name]) => name === 'style'),
+    ).toBe(false);
+    expect(
+      removeAttributeSpy.mock.calls.some(([name]) => name === 'style'),
+    ).toBe(false);
   });
 
   it('does not render a version selector slot when it is absent', () => {
@@ -924,5 +976,6 @@ describe('ConsoleTabList held indicator placement', () => {
       <ConsoleTabList {...baseProps} activeTab="prs" counts={counts} />,
     );
     expect(container.querySelector('.console-tab-version-selector')).toBeNull();
+    expect(container.querySelector('.console-tab-version-slot')).toBeNull();
   });
 });
