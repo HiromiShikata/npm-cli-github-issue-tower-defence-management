@@ -127,6 +127,7 @@ export type ConsoleFixtureListItem = {
   labels: string[];
   createdAt: string;
   relatedOpenPullRequestUrls: string[];
+  updatedAt?: string | null;
 };
 
 type ConsoleFixtureFieldOption = {
@@ -3121,6 +3122,29 @@ export const startConsoleE2eHarness = async (options?: {
         nextUpdatedAt.setTime(commentSync.latestUpdatedAt.getTime() + 1);
       }
       commentSync.latestUpdatedAt = nextUpdatedAt;
+      // The writer reads each tab's list.json snapshot, so the board updatedAt
+      // must also change there for the item to be seen as updated.
+      for (const tab of Object.keys(CONSOLE_E2E_TAB_ITEMS)) {
+        const listPath = path.join(
+          consoleDataOutputDir,
+          CONSOLE_E2E_PJCODE,
+          tab,
+          'list.json',
+        );
+        if (!fs.existsSync(listPath)) continue;
+        const snapshot = JSON.parse(
+          fs.readFileSync(listPath, 'utf8'),
+        ) as ConsoleFixtureSnapshot;
+        let changed = false;
+        for (const item of snapshot.items) {
+          if (item.url !== commentSync.itemUrl) continue;
+          item.updatedAt = nextUpdatedAt.toISOString();
+          changed = true;
+        }
+        if (changed) {
+          fs.writeFileSync(listPath, JSON.stringify(snapshot));
+        }
+      }
     },
     reorderStoryCalls,
     get reorderStoryWritesStarted(): number {

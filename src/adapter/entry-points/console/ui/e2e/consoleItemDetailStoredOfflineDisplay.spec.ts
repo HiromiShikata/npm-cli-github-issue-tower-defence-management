@@ -154,6 +154,42 @@ const waitForSyncedDetail = (
     { timeout: 10_000 },
   );
 
+/** Waits until the device's own stored copy of the item detail contains the text. */
+const waitForDeviceStoredDetailText = (page: Page, text: string) =>
+  page.waitForFunction(
+    async ({ pjcode, projectItemId, databaseName, text }) => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(databaseName);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const record = await new Promise<{ detail: object } | undefined>(
+        (resolve, reject) => {
+          const transaction = database.transaction(
+            'projectDetails',
+            'readonly',
+          );
+          const request = transaction
+            .objectStore('projectDetails')
+            .get([pjcode, projectItemId]);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        },
+      );
+      database.close();
+      return (
+        record !== undefined && JSON.stringify(record.detail).includes(text)
+      );
+    },
+    {
+      pjcode: CONSOLE_E2E_PJCODE,
+      projectItemId: PROJECT_ITEM_ID,
+      databaseName: SYNC_DATABASE_NAME,
+      text,
+    },
+    { timeout: 10_000 },
+  );
+
 /** Reads the revision of the item detail the device itself has stored in IndexedDB. */
 const readDeviceDetailRevision = (page: Page): Promise<number> =>
   page.evaluate(
@@ -301,6 +337,7 @@ test('a task updated just now shows its newly delivered detail offline when open
     harness.addServerComment(UPDATED_COMMENT);
     startRealDetailWriter(harness);
     await waitForWrittenDetail(harness, UPDATED_COMMENT);
+    await waitForDeviceStoredDetailText(page, UPDATED_COMMENT);
     await page.reload();
     await waitForSyncedDetail(
       page,
