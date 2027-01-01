@@ -114,6 +114,7 @@ jobs:
               consoleOpenedItemFreshComments.spec.ts
               consoleTabListRender.spec.ts
               consoleWebPushListSync.spec.ts
+              consolePostCommentBeforeImageUpload.spec.ts
           - shard: 6
             files: >-
               consoleStoredVideoDisplayTime.spec.ts

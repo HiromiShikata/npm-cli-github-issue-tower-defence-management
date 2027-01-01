@@ -5907,6 +5907,10 @@ export class ApiV3CheerioRestIssueRepository
     }
     const reviewResponse: unknown = await response.json();
     if (!isRecord(reviewResponse) || typeof reviewResponse.id !== 'number') {
+      console.error(
+        '[issue-repository] request changes response has no numeric review id:',
+        prUrl,
+      );
       return [];
     }
     const reviewId = reviewResponse.id;
@@ -6145,6 +6149,47 @@ export class ApiV3CheerioRestIssueRepository
     }
     const body: unknown = await response.json();
     return isRecord(body) && typeof body.body === 'string' ? body.body : '';
+  };
+
+  findPullRequestReviewIdByBodyContaining = async (
+    prUrl: string,
+    texts: string[],
+  ): Promise<number | null> => {
+    const { owner, repo, issueNumber } = this.parseIssueUrl(prUrl);
+    const terms = texts.filter((text) => text.length > 0);
+    for (let page = 1; ; page += 1) {
+      const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${issueNumber}/reviews?per_page=100&page=${page}`;
+      const response = await this.fetchReadWithRateLimitRetry(
+        (token) =>
+          fetch(url, {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${token}`,
+              Accept: 'application/vnd.github+json',
+            },
+          }),
+        { method: 'GET', path: sanitizeRestPath(url) },
+      );
+      if (!response.ok) {
+        await this.throwGitHubError(
+          `Failed to fetch pull request reviews for ${prUrl}`,
+          response,
+        );
+      }
+      const reviews: unknown = await response.json();
+      if (!Array.isArray(reviews) || reviews.length === 0) return null;
+      for (const review of reviews) {
+        const reviewBody = isRecord(review) ? review.body : null;
+        if (
+          isRecord(review) &&
+          typeof review.id === 'number' &&
+          typeof reviewBody === 'string' &&
+          terms.every((term) => reviewBody.includes(term))
+        )
+          return review.id;
+      }
+      if (reviews.length < 100) return null;
+    }
   };
 
   updatePullRequestReviewBody = async (

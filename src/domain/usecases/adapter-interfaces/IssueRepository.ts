@@ -312,6 +312,10 @@ export interface IssueRepository {
     prUrl: string,
     reviewId: number,
   ) => Promise<string | null>;
+  findPullRequestReviewIdByBodyContaining: (
+    prUrl: string,
+    texts: string[],
+  ) => Promise<number | null>;
   updatePullRequestReviewBody: (
     prUrl: string,
     reviewId: number,

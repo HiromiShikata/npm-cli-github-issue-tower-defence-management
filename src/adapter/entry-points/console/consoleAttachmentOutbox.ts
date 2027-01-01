@@ -96,6 +96,7 @@ export class ConsoleAttachmentOutbox {
   >();
   private readonly backgroundUploads = new Set<Promise<unknown>>();
   private readonly writeInFlight = new Set<string>();
+  private readonly heldWriteIds = new Set<string>();
   private processing: Promise<void> | null = null;
   private rerunRequested = false;
   private retryDependencies: Dependencies | null = null;
@@ -522,6 +523,7 @@ export class ConsoleAttachmentOutbox {
           writes
             .filter(
               (write) =>
+                !this.heldWriteIds.has(write.id) &&
                 write.nextAttemptAt <= this.now() &&
                 write.attachmentIds.every(
                   (id) => byId.get(id)?.markdown !== null && byId.has(id),
@@ -654,6 +656,39 @@ export class ConsoleAttachmentOutbox {
       );
     return id;
   }
+  public async holdWrite(
+    pathName: DeferredWrite['path'],
+    body: Record<string, unknown>,
+    attachmentIds: string[],
+  ): Promise<string> {
+    const id = randomUUID();
+    this.heldWriteIds.add(id);
+    const storedBody = { ...body };
+    delete storedBody.actionId;
+    await this.atomicWrite(this.writePath(id), {
+      id,
+      path: pathName,
+      body: storedBody,
+      attachmentIds,
+      attempt: 0,
+      nextAttemptAt: this.now(),
+    });
+    return id;
+  }
+  public async releaseWrite(id: string): Promise<void> {
+    this.heldWriteIds.delete(id);
+    if (this.retryDependencies !== null)
+      void this.processDue(this.retryDependencies).catch((error) =>
+        console.error(
+          '[console-attachment-outbox] deferred pass failed:',
+          error,
+        ),
+      );
+  }
+  public async discardWrite(id: string): Promise<void> {
+    this.heldWriteIds.delete(id);
+    await fs.rm(this.writePath(id), { force: true });
+  }
   public async deferCommentBodyUpdate(input: {
     issueUrl: string;
     commentId?: number;
@@ -685,6 +720,13 @@ export class ConsoleAttachmentOutbox {
   }
   public async referencedIds(text: string): Promise<string[]> {
     return [...text.matchAll(placeholderPattern)].map((match) => match[1]);
+  }
+  public async knownReferencedIds(text: string): Promise<string[]> {
+    const ids = await this.referencedIds(text);
+    const known = new Set(
+      (await this.attachments()).map((attachment) => attachment.id),
+    );
+    return ids.filter((id) => known.has(id));
   }
   public async resolveText(
     text: string,

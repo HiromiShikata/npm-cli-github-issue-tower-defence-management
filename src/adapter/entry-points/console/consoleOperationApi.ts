@@ -1355,6 +1355,149 @@ const hasPendingAttachmentLine = (
 ): boolean =>
   attachmentIds.some((id) => text.includes(`server-attachment:${id}`));
 
+type PostedTextResult<T> = {
+  result: T;
+  targets: PostedTextTarget[];
+};
+
+const registerAttachmentWrite = async (
+  context: ConsoleOperationContext,
+  issueUrl: string,
+  text: string,
+  target: PostedTextTarget,
+  attachmentIds: string[],
+  held: boolean,
+): Promise<string | null> => {
+  const outbox = context.attachmentOutbox;
+  if (outbox === undefined) return null;
+  try {
+    if (target.kind === 'reviewSummary') {
+      if (held && target.id === undefined)
+        return await outbox.holdWrite(
+          '/api/review',
+          {
+            action: 'replace_review_body',
+            prUrl: issueUrl,
+            commentBodyUpdateFromOutbox: true,
+            commentBody: text,
+          },
+          attachmentIds,
+        );
+      const reviewId =
+        target.id ??
+        (await context
+          .resolveIssueRepository(issueUrl)
+          .findPullRequestReviewIdByBodyContaining?.(
+            issueUrl,
+            attachmentIds.map((id) => `server-attachment:${id}`),
+          ));
+      if (reviewId === null || reviewId === undefined) {
+        console.error(
+          '[console-operation-api] failed to register a deferred attachment update:',
+          { issueUrl, target },
+          new Error('review not found'),
+        );
+        return null;
+      }
+      return held
+        ? await outbox.holdWrite(
+            '/api/review',
+            {
+              action: 'replace_review_body',
+              prUrl: issueUrl,
+              reviewId,
+              commentBodyUpdateFromOutbox: true,
+              commentBody: text,
+            },
+            attachmentIds,
+          )
+        : await outbox.deferWrite(
+            '/api/review',
+            {
+              action: 'replace_review_body',
+              prUrl: issueUrl,
+              reviewId,
+              commentBodyUpdateFromOutbox: true,
+              commentBody: text,
+            },
+            attachmentIds,
+          );
+    }
+    const body = {
+      issueUrl,
+      ...(target.id === undefined ? {} : { commentId: target.id }),
+      commentKind: target.kind,
+      commentBodyUpdateFromOutbox: true,
+      body: text,
+    };
+    return held
+      ? await outbox.holdWrite('/api/comment', body, attachmentIds)
+      : await outbox.deferWrite('/api/comment', body, attachmentIds);
+  } catch (error) {
+    console.error(
+      '[console-operation-api] failed to register a deferred attachment update:',
+      { issueUrl, target },
+      error,
+    );
+    return null;
+  }
+};
+
+export const postTextWithAttachmentUpdates = async <T>(
+  context: ConsoleOperationContext,
+  issueUrl: string,
+  postedText: string,
+  expectedTargets: PostedTextTarget[],
+  post: () => Promise<PostedTextResult<T>>,
+): Promise<T> => {
+  const outbox = context.attachmentOutbox;
+  const attachmentIds =
+    outbox === undefined ? [] : await outbox.knownReferencedIds(postedText);
+  if (outbox === undefined || attachmentIds.length === 0)
+    return (await post()).result;
+  const heldIds = (
+    await Promise.all(
+      expectedTargets.map((target) =>
+        registerAttachmentWrite(
+          context,
+          issueUrl,
+          postedText,
+          target,
+          attachmentIds,
+          true,
+        ),
+      ),
+    )
+  ).filter((id): id is string => id !== null);
+  try {
+    const posted = await post();
+    if (
+      posted.targets.some(
+        (target) => target.kind === 'reviewSummary' && target.id === undefined,
+      )
+    ) {
+      for (const id of heldIds) await outbox.releaseWrite(id);
+    } else if (posted.targets.length > 0) {
+      for (const target of posted.targets)
+        await registerAttachmentWrite(
+          context,
+          issueUrl,
+          postedText,
+          target,
+          attachmentIds,
+          false,
+        );
+      for (const id of heldIds) await outbox.discardWrite(id);
+    } else {
+      for (const id of heldIds) await outbox.releaseWrite(id);
+    }
+    return posted.result;
+  } catch (error) {
+    for (const id of heldIds) await outbox.discardWrite(id);
+    throw error;
+  }
+};
+
 const deferPostedTextTargetAttachmentUpdates = async (
   context: ConsoleOperationContext,
   issueUrl: string,
@@ -1423,9 +1566,22 @@ const handleReviewImpl = async (
     return badRequest('prUrl is required');
   }
   if (action === 'replace_review_body') {
-    const reviewId = body.reviewId;
-    if (!isPositiveInteger(reviewId)) return badRequest('reviewId is required');
     const repository = context.resolveIssueRepository(prUrl);
+    const reviewId = isPositiveInteger(body.reviewId)
+      ? body.reviewId
+      : await repository.findPullRequestReviewIdByBodyContaining(
+          prUrl,
+          Array.isArray(body.attachmentIds)
+            ? body.attachmentIds
+                .filter((id): id is string => typeof id === 'string')
+                .map((id) => `server-attachment:${id}`)
+            : [],
+        );
+    if (!isPositiveInteger(reviewId))
+      return {
+        statusCode: 404,
+        body: { ok: false, error: 'review not found' },
+      };
     const currentBody = await repository.getPullRequestReviewBody(
       prUrl,
       reviewId,
@@ -1890,19 +2046,27 @@ const handleReviewImpl = async (
         ? { line: body.line, side: body.side }
         : null;
     const issueRepository = context.resolveIssueRepository(prUrl);
-    const targets = await issueRepository.requestChangesWithInlineComment(
-      prUrl,
-      changedFilePath,
-      appendElapsedTimeIfRecordable(prUrl, commentBody, elapsedAction),
-      inlineCommentLocation,
-    );
-    await deferPostedTextTargetAttachmentUpdates(
-      context,
+    const postedText = appendElapsedTimeIfRecordable(
       prUrl,
       commentBody,
-      Array.isArray(targets) && targets.length > 0
-        ? targets
-        : [{ kind: changedFilePath === null ? 'issue' : 'review' }],
+      elapsedAction,
+    );
+    await postTextWithAttachmentUpdates(
+      context,
+      prUrl,
+      postedText,
+      changedFilePath === null
+        ? [{ kind: 'issue' }]
+        : [{ kind: 'reviewSummary' }, { kind: 'review' }],
+      async () => {
+        const targets = await issueRepository.requestChangesWithInlineComment(
+          prUrl,
+          changedFilePath,
+          postedText,
+          inlineCommentLocation,
+        );
+        return { result: targets, targets };
+      },
     );
     const failure = await runWithExpectedStatusAtActionTime(
       expectedStatusAtActionTime,
@@ -3973,13 +4137,18 @@ const handleCreateIssueImpl = async (
     };
   }
   let issueUrl = issueUrlResult;
-  if (issueBodyResolution.pending && context.attachmentOutbox !== undefined) {
+  if (
+    context.attachmentOutbox !== undefined &&
+    issueBodyResolution.ids.length > 0 &&
+    (issueBodyResolution.pending || pendingIntent !== null)
+  ) {
     try {
       await context.attachmentOutbox.deferWrite(
         '/api/issuebody',
         {
           issueUrl,
           issueBodyUpdateFromOutbox: true,
+          awaitingPostedText: true,
           body: createdBody,
         },
         issueBodyResolution.ids,
@@ -6144,6 +6313,11 @@ export const handleIssueBodyUpdate = async (
         : [],
     )
   ) {
+    if (body.awaitingPostedText === true)
+      return {
+        statusCode: 409,
+        body: { ok: false, error: 'posted text not applied yet' },
+      };
     return ok();
   }
   const updateResult = await runWithOwnerSeen({ body: currentIssue.body }, () =>
@@ -6160,6 +6334,7 @@ export const handleIssueBodyUpdate = async (
         {
           issueUrl,
           issueBodyUpdateFromOutbox: true,
+          awaitingPostedText: isQueuedRateLimitWriteResult(updateResult),
           body: newBody,
         },
         resolution.ids,
