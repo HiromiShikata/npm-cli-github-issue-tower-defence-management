@@ -13,6 +13,7 @@ import type { IssueRepository } from '../../../../../../../domain/usecases/adapt
 import type { ProjectRepository } from '../../../../../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { fetchGithubGraphql } from '../../../../../../repositories/githubGraphqlClient';
 import type { ConsoleStoryWriteExclusively } from './githubConsoleOperationApplierContext';
+import type { ConsoleV2StoryWriteSend } from './consoleV2StoryWriteQueue';
 import type {
   ConsoleOperationApplicationState,
   ConsoleOperationKindApplier,
@@ -209,12 +210,25 @@ const updateStoryList = async (
   dependencies: ConsoleProjectOperationApplierDependencies,
   project: ProjectWithStory,
   stories: StoryListEntry[],
+  sendStoryWrite: ConsoleV2StoryWriteSend,
 ): Promise<ProjectWithStory> => {
   try {
-    await dependencies
-      .resolveProjectRepository(project.url)
-      .updateStoryList(project, stories);
+    const repository = dependencies.resolveProjectRepository(project.url);
+    await Promise.race([
+      sendStoryWrite(() => repository.updateStoryList(project, stories)),
+      new Promise<never>((_, reject) =>
+        setTimeout(
+          () => reject(new StoryGithubRequestTimedOutError()),
+          storyGithubRequestLimitMilliseconds,
+        ),
+      ),
+    ]);
   } catch (error) {
+    if (
+      error instanceof Error &&
+      error.name === 'V1StoryRequestInProgressError'
+    )
+      throw error;
     const readBack = await readLiveProject(dependencies, project);
     if (readBack !== null && sameStoryContent(readBack.story.stories, stories))
       return readBack;
@@ -243,6 +257,7 @@ const applyStoryOperation = async (
   projectCode: string,
   project: Project,
   operation: ConsoleOperation,
+  sendStoryWrite: ConsoleV2StoryWriteSend,
 ): Promise<ConsoleOperationOutcome> => {
   try {
     const live = await readLiveProject(dependencies, project);
@@ -274,6 +289,7 @@ const applyStoryOperation = async (
             storyAddValue.storyName,
             storyAddValue.color,
           ),
+          sendStoryWrite,
         );
         break;
       }
@@ -282,7 +298,12 @@ const applyStoryOperation = async (
           return rejected('operationValueInvalid');
         const sorted = sortFieldOptionsByColor(live.story.stories);
         if (sameList(sorted, live.story.stories)) return { kind: 'applied' };
-        updated = await updateStoryList(dependencies, live, sorted);
+        updated = await updateStoryList(
+          dependencies,
+          live,
+          sorted,
+          sendStoryWrite,
+        );
         break;
       }
       case 'StoryReorder': {
@@ -321,7 +342,12 @@ const applyStoryOperation = async (
               ? adjusted
               : adjusted + 1;
         stories.splice(insertion, 0, moved);
-        updated = await updateStoryList(dependencies, live, stories);
+        updated = await updateStoryList(
+          dependencies,
+          live,
+          stories,
+          sendStoryWrite,
+        );
         break;
       }
       case 'DeleteStory': {
@@ -380,6 +406,7 @@ const applyStoryOperation = async (
             live.story.stories.filter(
               (story) => story.id !== deleteStoryValue.storyOptionId,
             ),
+            sendStoryWrite,
           );
         if (storyIssue !== null) {
           try {
@@ -438,6 +465,7 @@ const applyStoryOperation = async (
                 ? { ...story, name: storyRenameValue.newName }
                 : story,
             ),
+            sendStoryWrite,
           );
         let cleanupFailed = false;
         try {
@@ -472,7 +500,7 @@ const applyStoryOperation = async (
           !isStoryColor(storyColorValue.newColor)
         )
           return rejected('operationValueInvalid');
-        const newColor = storyColorValue.newColor;
+        const newColor: FieldOption['color'] = storyColorValue.newColor;
         if (
           !live.story.stories.some(
             (story) => story.id === storyColorValue.storyOptionId,
@@ -487,15 +515,24 @@ const applyStoryOperation = async (
           )
         )
           return { kind: 'applied' };
-        await dependencies
-          .resolveContentRepository(
-            issueProxyUrl(live, dependencies.repositoryNameWithOwner),
-          )
-          .updateStoryOptionColor(
-            live,
-            storyColorValue.storyOptionId,
-            storyColorValue.newColor,
-          );
+        const issueRepository = dependencies.resolveContentRepository(
+          issueProxyUrl(live, dependencies.repositoryNameWithOwner),
+        );
+        await Promise.race([
+          sendStoryWrite(() =>
+            issueRepository.updateStoryOptionColor(
+              live,
+              storyColorValue.storyOptionId,
+              newColor,
+            ),
+          ),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new StoryGithubRequestTimedOutError()),
+              storyGithubRequestLimitMilliseconds,
+            ),
+          ),
+        ]);
         updated = changedProject(
           live,
           live.story.stories.map((story) =>
@@ -537,6 +574,7 @@ const applyStoryOperation = async (
               ? { ...story, description: storyDescriptionValue.description }
               : story,
           ),
+          sendStoryWrite,
         );
         break;
       }
@@ -557,6 +595,7 @@ const applyStoryOperationUntilConfirmed = async (
   projectCode: string,
   project: Project,
   operation: ConsoleOperation,
+  sendStoryWrite: ConsoleV2StoryWriteSend,
 ): Promise<ConsoleOperationOutcome> => {
   for (let attempt = 1; attempt <= storyWriteAttemptLimit; attempt += 1) {
     try {
@@ -565,6 +604,7 @@ const applyStoryOperationUntilConfirmed = async (
         projectCode,
         project,
         operation,
+        sendStoryWrite,
       );
     } catch (error) {
       if (!(error instanceof StoryListNotConfirmedError)) throw error;
@@ -675,12 +715,13 @@ export const createGithubConsoleProjectOperationApplier = (
                   dependencies.resolveContentRepository(issueUrl),
                 ),
             };
-          return await dependencies.runStoryWriteExclusively(() =>
+          return await dependencies.runStoryWriteExclusively((sendStoryWrite) =>
             applyStoryOperationUntilConfirmed(
               storyDependencies,
               projectCode,
               project,
               operation,
+              sendStoryWrite,
             ),
           );
         } catch (error) {
