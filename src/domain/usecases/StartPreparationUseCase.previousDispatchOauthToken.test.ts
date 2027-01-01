@@ -673,37 +673,87 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     expectedConcurrentLimit: number;
   }>([
     {
-      title: 'keeps the previous token when tapered slots are full below the weekly threshold',
+      title:
+        'keeps the previous token when tapered slots are full below the weekly threshold',
       inFlightCounts: { [TOKEN_B]: 3 },
-      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.94 } },
+      usageOverrides: {
+        [TOKEN_B]: {
+          sevenDayUtilization: 0.94,
+          modelWeeklyLimits: {
+            seven_day: {
+              rejected: false,
+              resetsAt: NOW_EPOCH_SECONDS + 6 * 24 * 3600,
+            },
+          },
+        },
+      },
       expectedToken: TOKEN_B,
       expectedConcurrentLimit: 6,
     },
     {
       title: 'falls back at the weekly threshold',
       inFlightCounts: { [TOKEN_B]: 3 },
-      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.95 } },
+      usageOverrides: {
+        [TOKEN_B]: {
+          sevenDayUtilization: 0.95,
+          modelWeeklyLimits: {
+            seven_day: {
+              rejected: false,
+              resetsAt: NOW_EPOCH_SECONDS + 6 * 24 * 3600,
+            },
+          },
+        },
+      },
       expectedToken: TOKEN_A,
       expectedConcurrentLimit: 6,
     },
     {
       title: 'keeps the previous token at the normal concurrent limit',
       inFlightCounts: { [TOKEN_B]: 6 },
-      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.94 } },
+      usageOverrides: {
+        [TOKEN_B]: {
+          sevenDayUtilization: 0.94,
+          modelWeeklyLimits: {
+            seven_day: {
+              rejected: false,
+              resetsAt: NOW_EPOCH_SECONDS + 6 * 24 * 3600,
+            },
+          },
+        },
+      },
       expectedToken: TOKEN_B,
       expectedConcurrentLimit: 7,
     },
     {
       title: 'falls back above the normal concurrent limit',
       inFlightCounts: { [TOKEN_B]: 7 },
-      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.94 } },
+      usageOverrides: {
+        [TOKEN_B]: {
+          sevenDayUtilization: 0.94,
+          modelWeeklyLimits: {
+            seven_day: {
+              rejected: false,
+              resetsAt: NOW_EPOCH_SECONDS + 6 * 24 * 3600,
+            },
+          },
+        },
+      },
       expectedToken: TOKEN_A,
       expectedConcurrentLimit: 6,
     },
     {
       title: 'falls back when the five-hour limit is rejected',
       usageOverrides: {
-        [TOKEN_B]: { sevenDayUtilization: 0.94, fiveHourRejected: true },
+        [TOKEN_B]: {
+          sevenDayUtilization: 0.94,
+          fiveHourRejected: true,
+          modelWeeklyLimits: {
+            seven_day: {
+              rejected: false,
+              resetsAt: NOW_EPOCH_SECONDS + 6 * 24 * 3600,
+            },
+          },
+        },
       },
       expectedToken: TOKEN_A,
       expectedConcurrentLimit: 6,
@@ -714,7 +764,10 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
         [TOKEN_B]: {
           sevenDayUtilization: 0.94,
           modelWeeklyLimits: {
-            seven_day: { rejected: true, resetsAt: NOW_EPOCH_SECONDS + 100 },
+            seven_day: {
+              rejected: true,
+              resetsAt: NOW_EPOCH_SECONDS + 6 * 24 * 3600,
+            },
           },
         },
       },
@@ -724,14 +777,33 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     {
       title: 'falls back when the previous dispatch is outside the window',
       lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3601,
-      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.94 } },
+      usageOverrides: {
+        [TOKEN_B]: {
+          sevenDayUtilization: 0.94,
+          modelWeeklyLimits: {
+            seven_day: {
+              rejected: false,
+              resetsAt: NOW_EPOCH_SECONDS + 6 * 24 * 3600,
+            },
+          },
+        },
+      },
       expectedToken: TOKEN_A,
       expectedConcurrentLimit: 6,
     },
     {
       title: 'falls back when the previous token is blocked',
       usageOverrides: {
-        [TOKEN_B]: { sevenDayUtilization: 0.94, blocked: true },
+        [TOKEN_B]: {
+          sevenDayUtilization: 0.94,
+          blocked: true,
+          modelWeeklyLimits: {
+            seven_day: {
+              rejected: false,
+              resetsAt: NOW_EPOCH_SECONDS + 6 * 24 * 3600,
+            },
+          },
+        },
       },
       expectedToken: TOKEN_A,
       expectedConcurrentLimit: 6,
