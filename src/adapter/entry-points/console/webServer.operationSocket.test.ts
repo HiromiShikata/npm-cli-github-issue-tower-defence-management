@@ -18,14 +18,22 @@ const isSocketReply = (
   'payload' in value;
 
 describe('operation WebSocket endpoint', () => {
-  const readFileSync = fs.readFileSync.bind(fs);
+  const originalReadFileSync = fs.readFileSync;
   beforeEach(() => {
-    jest.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...args: unknown[]) => {
-      if (typeof file === 'string' && /ui-dist\/(mermaid-frame\.html|assets\/mermaid-frame\.js)$/.test(file) && !fs.existsSync(file)) {
-        return Buffer.from('');
-      }
-      return Reflect.apply(readFileSync, fs, [file, ...args]);
-    }) as typeof fs.readFileSync);
+    jest
+      .spyOn(fs, 'readFileSync')
+      .mockImplementation((...args: Parameters<typeof fs.readFileSync>) => {
+        const [file] = args;
+        if (
+          typeof file === 'string' &&
+          /ui-dist\/(mermaid-frame\.html|assets\/mermaid-frame\.js)$/.test(
+            file,
+          ) &&
+          !fs.existsSync(file)
+        )
+          return Buffer.alloc(0);
+        return originalReadFileSync(...args);
+      });
   });
   afterEach(() => jest.restoreAllMocks());
   it.each([false, true])(
@@ -66,17 +74,29 @@ describe('operation WebSocket endpoint', () => {
     });
     try {
       await new Promise<void>((resolve, reject) => {
-        socket.on('open', () => socket.send(JSON.stringify({
-          apiPath: '/api/triage',
-          body: { actionId: 'receipt-socket-action' },
-        })));
+        socket.on('open', () =>
+          socket.send(
+            JSON.stringify({
+              apiPath: '/api/triage',
+              body: { actionId: 'receipt-socket-action' },
+            }),
+          ),
+        );
         socket.on('message', () => resolve());
         socket.on('error', reject);
       });
-      const receipt = log.mock.calls.map((call) => String(call[0])).find((line) =>
-        line.startsWith('[console-action-receipt] ') && line.includes('receipt-socket-action'),
+      const receipt = log.mock.calls
+        .map((call) => String(call[0]))
+        .find(
+          (line) =>
+            line.startsWith('[console-action-receipt] ') &&
+            line.includes('receipt-socket-action'),
+        );
+      expect(receipt).toEqual(
+        expect.stringMatching(
+          /^\[console-action-receipt\] \{"receivedAt":"[^"]+","actionId":"receipt-socket-action","route":"\/api\/triage","outcome":"received","statusCode":null,"durationMs":null\}$/,
+        ),
       );
-      expect(receipt).toEqual(expect.stringMatching(/^\[console-action-receipt\] \{"receivedAt":"[^"]+","actionId":"receipt-socket-action","route":"\/api\/triage","outcome":"received","statusCode":null,"durationMs":null\}$/));
     } finally {
       socket.close();
       await harness.stop();
