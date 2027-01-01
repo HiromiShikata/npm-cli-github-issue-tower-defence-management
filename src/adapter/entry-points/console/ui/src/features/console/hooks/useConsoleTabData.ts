@@ -328,7 +328,11 @@ const acquireListRequestSlot = (
 /** One list sync per project at a time; every caller shares its result. */
 const refreshProjectListsOnce = (
   pjcode: string,
-  options: { afterWrite: boolean; full?: boolean } = { afterWrite: false },
+  options: {
+    afterWrite: boolean;
+    full?: boolean;
+    saveStored?: (stored: ConsoleStoredLists) => Promise<void>;
+  } = { afterWrite: false },
 ): Promise<ConsoleListsApplyResult> => {
   const existing = listSyncInFlight.get(pjcode);
   if (existing !== undefined && !options.afterWrite && !options.full)
@@ -349,7 +353,7 @@ const refreshProjectListsOnce = (
           knownStored: options.full ? null : newestStoredConsoleLists(pjcode),
           writeStored: async (stored) => {
             if (isStaleRefresh(stored)) return;
-            await writeStoredConsoleLists(stored);
+            await (options.saveStored ?? writeStoredConsoleLists)(stored);
           },
           fetchLists: fetchListsResponse,
           signal: new AbortController().signal,
@@ -670,6 +674,16 @@ export const useConsoleTabData = (
     };
 
     let streamOpenTimer: ReturnType<typeof setTimeout> | null = null;
+    let consoleListSaveQueue = Promise.resolve();
+    const enqueueConsoleListsSave = (
+      stored: ConsoleStoredLists,
+    ): Promise<void> => {
+      const save = consoleListSaveQueue
+        .catch(() => undefined)
+        .then(() => writeStoredConsoleLists(stored));
+      consoleListSaveQueue = save;
+      return save;
+    };
     const streamController = new AbortController();
     const openListStream = (): void => {
       const applyStreamPatch = async (body: unknown): Promise<void> => {
@@ -684,11 +698,11 @@ export const useConsoleTabData = (
           return;
         }
         const { stored, changedTabs } = outcome.result;
-        await writeStoredConsoleLists(stored);
         rememberStoredConsoleLists(stored);
         publish(snapshotsFromStored(stored, false), stored.revision);
         setStreamPatchSeq((seq) => seq + 1);
         if (changedTabs.length > 0) prefetchRevision(stored, changedTabs);
+        await enqueueConsoleListsSave(stored);
       };
       void runConsoleListStream({
         pjcode: activeProjectCode,
@@ -769,6 +783,7 @@ export const useConsoleTabData = (
         const applied = await refreshProjectListsOnce(activeProjectCode, {
           afterWrite: forceRefresh,
           full,
+          saveStored: enqueueConsoleListsSave,
         });
         if (cancelled) return;
         scheduleListStream();
