@@ -3353,14 +3353,22 @@ ${removedSettingName}: 'claude-sonnet-4-6'
     });
 
     it('exits cleanly without throwing when useCase.run rejects with GitHubRateLimitError', async () => {
+      jest.useFakeTimers();
       const { GitHubRateLimitError } =
         await import('../../repositories/issue/githubRateLimitRetry');
+      const resetAt = new Date(Date.now() + 5000).toISOString();
       const mockRun = jest
         .fn()
+        .mockRejectedValueOnce(
+          new GitHubRateLimitError(
+            'HTTP 403 GitHub API rate limit exceeded',
+            resetAt,
+          ),
+        )
         .mockRejectedValue(
           new GitHubRateLimitError(
             'HTTP 403 GitHub API rate limit exceeded',
-            null,
+            new Date(Date.now() + 66 * 60 * 1000).toISOString(),
           ),
         );
       const MockedNotifyFinishedUseCase = jest.mocked(
@@ -3381,10 +3389,10 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       const advancing = (async () => {
         for (
           let step = 0;
-          step < 1000 && mockRun.mock.calls.length < 66;
+          step < 1000 && mockRun.mock.calls.length < 2;
           step += 1
         ) {
-          await jest.advanceTimersByTimeAsync(10000);
+          await jest.advanceTimersByTimeAsync(1000);
         }
       })();
       await expect(
@@ -3400,7 +3408,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       ).resolves.toBeDefined();
       await advancing;
 
-      expect(mockRun).toHaveBeenCalledTimes(66);
+      expect(mockRun).toHaveBeenCalledTimes(2);
       expect(consoleWarnSpy).toHaveBeenCalledWith(
         expect.stringContaining('rate-limited'),
       );
@@ -3836,15 +3844,15 @@ ${removedSettingName}: 'claude-sonnet-4-6'
 
           expect(handleFatalError).not.toHaveBeenCalled();
           expect(mockRun).toHaveBeenCalledTimes(1);
-          expect(consoleWarnSpy).toHaveBeenCalledWith(
-            expect.stringContaining('rate-limited'),
-          );
 
           while (!finished) {
             await jest.advanceTimersByTimeAsync(10000);
           }
           await running;
           expect(mockRun).toHaveBeenCalledTimes(66);
+          expect(consoleWarnSpy).toHaveBeenCalledWith(
+            expect.stringContaining('rate-limited'),
+          );
         } finally {
           consoleWarnSpy.mockRestore();
         }
@@ -4636,7 +4644,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         },
       );
 
-      it('waits for an unknown rate-limit reset after classifying a session log, then ends without a fatal error', async () => {
+      it('waits for a rate-limit reset after classifying a session log, then ends without a fatal error', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');
@@ -4644,12 +4652,19 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         const sessionLogFilePath = writeWorkerSessionLog([
           overloadedEndingLine,
         ]);
+        const resetAt = new Date(Date.now() + 5000).toISOString();
         const mockRun = jest
           .fn()
+          .mockRejectedValueOnce(
+            new GitHubRateLimitError(
+              'HTTP 403 GitHub API rate limit exceeded',
+              resetAt,
+            ),
+          )
           .mockRejectedValue(
             new GitHubRateLimitError(
               'HTTP 403 GitHub API rate limit exceeded',
-              null,
+              new Date(Date.now() + 66 * 60 * 1000).toISOString(),
             ),
           );
         useNotifyRun(mockRun);
@@ -4659,13 +4674,29 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         const handleFatalError = jest.fn();
 
         try {
-          await runCliProgramUnderFakeTimers(
+          let finished = false;
+          const running = runCliProgram(
             notifyFinishedArgv(['--sessionLogFilePath', sessionLogFilePath]),
             handleFatalError,
-          );
+          ).then(() => {
+            finished = true;
+          });
+          for (
+            let step = 0;
+            step < 1000 && mockRun.mock.calls.length < 1;
+            step += 1
+          ) {
+            await jest.advanceTimersByTimeAsync(100);
+          }
 
           expect(handleFatalError).not.toHaveBeenCalled();
           expect(mockRun).toHaveBeenCalledTimes(1);
+
+          while (!finished) {
+            await jest.advanceTimersByTimeAsync(10000);
+          }
+          await running;
+          expect(handleFatalError).not.toHaveBeenCalled();
           expect(consoleWarnSpy).toHaveBeenCalledWith(
             expect.stringContaining('rate-limited'),
           );
