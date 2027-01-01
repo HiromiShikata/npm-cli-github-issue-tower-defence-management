@@ -187,6 +187,25 @@ const compressPaths = (selected, universe) => {
   return [...entries].sort();
 };
 
+const entryMatchesFile = (entry, file) =>
+  entry.endsWith('/**')
+    ? file.startsWith(entry.slice(0, -'**'.length))
+    : file === entry;
+
+// True only when the config entries select exactly the files of `expected`
+// out of the repository's source files. Checks the written config, not the
+// closure it was built from.
+export const entriesMatchFiles = (entries, expected, universe) => {
+  const selected = universe.filter((file) =>
+    entries.some((entry) => entryMatchesFile(entry, file)),
+  );
+  const wanted = [...new Set(expected)].sort();
+  return (
+    selected.length === wanted.length &&
+    selected.every((file, index) => file === wanted[index])
+  );
+};
+
 const MAX_CONFIG_PATH_BYTES = 131072;
 
 const writeConfig = (outPath, entries) => {
@@ -213,6 +232,14 @@ const main = () => {
   const scopes = computeScopes(options.repo, options.prefix);
 
   if (options.report) {
+    const entryMismatch = RANGES.filter(
+      (range) =>
+        !entriesMatchFiles(
+          compressPaths(scopes.closure[range], scopes.universeFiles),
+          scopes.closure[range],
+          scopes.universeFiles,
+        ),
+    );
     const summary = {
       universe: scopes.universe,
       startingFiles: scopes.startingFiles,
@@ -221,9 +248,10 @@ const main = () => {
       ),
       unionCount: scopes.unionCount,
       missing: scopes.missing,
+      entryMismatch,
     };
     process.stdout.write(`${JSON.stringify(summary)}\n`);
-    if (!scopes.covered) {
+    if (!scopes.covered || entryMismatch.length > 0) {
       process.stderr.write(
         'CodeQL scopes do not cover every source file exactly once\n',
       );
@@ -246,6 +274,12 @@ const main = () => {
   }
   const files = scopes.closure[options.range];
   const entries = compressPaths(files, scopes.universeFiles);
+  if (!entriesMatchFiles(entries, files, scopes.universeFiles)) {
+    process.stderr.write(
+      `scope config for ${options.range} does not list exactly the analyzed files\n`,
+    );
+    process.exit(1);
+  }
   const bytes = writeConfig(options.out, entries);
   process.stdout.write(
     `range=${options.range} analyzed_files=${files.length} config_entries=${entries.length} config_bytes=${bytes} universe=${scopes.universe}\n`,

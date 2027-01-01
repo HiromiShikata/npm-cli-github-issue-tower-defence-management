@@ -2,6 +2,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 const scriptPath = path.resolve(__dirname, 'codeqlScope.mjs');
 const repoRoot = path.resolve(__dirname, '..');
@@ -73,6 +74,7 @@ describe('codeqlScope.mjs', () => {
       },
       unionCount: 9,
       missing: [],
+      entryMismatch: [],
     });
   });
 
@@ -143,4 +145,60 @@ describe('codeqlScope.mjs', () => {
       expect(listed).toEqual(expectedEntries);
     },
   );
+});
+
+describe('entriesMatchFiles', () => {
+  const universe = ['a/x.ts', 'a/y.ts', 'b/z.ts'];
+  const cases: {
+    name: string;
+    entries: string[];
+    expected: string[];
+    match: boolean;
+  }[] = [
+    {
+      name: 'accepts exact file entries that select the expected files',
+      entries: ['a/x.ts', 'a/y.ts'],
+      expected: ['a/x.ts', 'a/y.ts'],
+      match: true,
+    },
+    {
+      name: 'accepts a directory entry whose files are all expected',
+      entries: ['a/**'],
+      expected: ['a/x.ts', 'a/y.ts'],
+      match: true,
+    },
+    {
+      name: 'rejects a directory entry that selects an unexpected file',
+      entries: ['a/**'],
+      expected: ['a/x.ts'],
+      match: false,
+    },
+    {
+      name: 'rejects a source file that no entry selects',
+      entries: ['a/x.ts'],
+      expected: ['a/x.ts', 'b/z.ts'],
+      match: false,
+    },
+  ];
+
+  for (const testCase of cases) {
+    it(testCase.name, () => {
+      const result = spawnSync(
+        'node',
+        [
+          '--input-type=module',
+          '-e',
+          'const m = await import(process.argv[1]); console.log(String(m.entriesMatchFiles(JSON.parse(process.argv[2]), JSON.parse(process.argv[3]), JSON.parse(process.argv[4]))));',
+          pathToFileURL(scriptPath).href,
+          JSON.stringify(testCase.entries),
+          JSON.stringify(testCase.expected),
+          JSON.stringify(universe),
+        ],
+        { encoding: 'utf8' },
+      );
+
+      expect(result.status).toBe(0);
+      expect(result.stdout.trim()).toBe(String(testCase.match));
+    });
+  }
 });
