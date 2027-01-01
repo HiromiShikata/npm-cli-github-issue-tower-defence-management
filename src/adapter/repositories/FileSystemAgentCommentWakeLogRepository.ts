@@ -5,7 +5,6 @@ import {
 } from '../../domain/usecases/adapter-interfaces/AgentCommentWakeLogRepository';
 import {
   AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS,
-  AGENT_MESSAGE_WAKE_RETENTION_MILLISECONDS,
   isAgentCommentWakeRateLimited,
   isMessageWakeCommentKey,
 } from '../../domain/usecases/agentCommentWakeRateLimit';
@@ -67,14 +66,11 @@ export class FileSystemAgentCommentWakeLogRepository implements AgentCommentWake
       async (): Promise<AgentCommentWakeClaim> => {
         const { issueUrl, commentKey, atMs } = params;
         const cutoffMs = atMs - AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS;
-        const messageCutoffMs =
-          atMs - AGENT_MESSAGE_WAKE_RETENTION_MILLISECONDS;
         const kept: Record<string, AgentCommentWake[]> = {};
         for (const [url, wakes] of Object.entries(await this.readWakes())) {
-          const recent = wakes.filter((wake) =>
-            isMessageWakeCommentKey(wake.commentKey)
-              ? wake.atMs >= messageCutoffMs
-              : wake.atMs >= cutoffMs,
+          const recent = wakes.filter(
+            (wake) =>
+              isMessageWakeCommentKey(wake.commentKey) || wake.atMs >= cutoffMs,
           );
           if (recent.length > 0) kept[url] = recent;
         }

@@ -17,6 +17,3 @@ export const messageWakeCommentKeyOf = (messageId: string): string =>
 
 export const isMessageWakeCommentKey = (commentKey: string): boolean =>
   commentKey.startsWith('message:');
-
-export const AGENT_MESSAGE_WAKE_RETENTION_MILLISECONDS =
-  7 * 24 * 60 * 60 * 1000;
