@@ -281,7 +281,6 @@ export type ProcessInboundMessagesDependencies = {
   taskRepository: InboundTaskRepository;
   processedStateRepository: InboundProcessedStateRepository;
   commentLock?: InboundCommentLock;
-  ownMailboxAddresses?: readonly string[];
   clock?: () => Date;
   issueStatusRepository?: InboundIssueStatusRepository;
   nextActionRepository?: InboundNextActionRepository;
@@ -1574,12 +1573,7 @@ export class ProcessInboundMessagesUseCase {
   ): Promise<ProcessInboundMessagesResult> {
     const input: ProcessInboundMessagesInput = {
       ...suppliedInput,
-      messages: suppliedInput.messages.map((message) =>
-        withForwardedSmsOrigin(
-          message,
-          this.dependencies.ownMailboxAddresses ?? [],
-        ),
-      ),
+      messages: suppliedInput.messages.map(withForwardedSmsOrigin),
     };
     const messageKeys = [
       ...new Set(input.messages.map(inboundMessageKeyOf)),

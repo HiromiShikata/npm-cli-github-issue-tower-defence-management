@@ -30,15 +30,9 @@ export const forwardedSmsOriginOf = (
 
 export const withForwardedSmsOrigin = (
   message: InboundMessage,
-  ownMailboxAddresses: readonly string[],
 ): InboundMessage => {
   const origin = forwardedSmsOriginOf(message);
   if (origin === null) return message;
-  const sender = message.senderAddress.trim().toLowerCase();
-  const isOwnMailboxSender = ownMailboxAddresses.some(
-    (ownMailboxAddress) => ownMailboxAddress.trim().toLowerCase() === sender,
-  );
-  if (!isOwnMailboxSender) return message;
   return {
     ...message,
     senderAddress: origin,

@@ -11,7 +11,6 @@ export type InboundServeConfig = {
       waitMinutes: number;
     };
     mailboxAddress: string;
-    forwardingAddresses?: string[];
     topicName: string;
     subscriptionName: string;
     serviceAccountKeyFilePath: string;
@@ -74,23 +73,6 @@ const consumedCodeNotice = (
     waitMinutes: value.waitMinutes,
   };
 };
-const forwardingAddresses = (
-  r: Record<string, unknown>,
-): string[] | undefined => {
-  const value = r.forwardingAddresses;
-  if (value === undefined) return undefined;
-  const isNonEmptyStringArray = (items: unknown): items is string[] =>
-    Array.isArray(items) &&
-    items.every(
-      (entry): entry is string =>
-        typeof entry === 'string' && entry.trim() !== '',
-    );
-  if (!isNonEmptyStringArray(value))
-    throw new Error(
-      'forwardingAddresses must be an array of non-empty strings',
-    );
-  return value;
-};
 const dmarcAggregateAllPassSkip = (r: Record<string, unknown>): boolean => {
   if (r.dmarcAggregateAllPassSkip === undefined) return false;
   if (typeof r.dmarcAggregateAllPassSkip !== 'boolean')
@@ -149,9 +131,6 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
         ? {}
         : { consumedCodeNotice: consumedCodeNotice(gmail) }),
       mailboxAddress: str(gmail, 'mailboxAddress', 'gmail'),
-      ...(forwardingAddresses(gmail) === undefined
-        ? {}
-        : { forwardingAddresses: forwardingAddresses(gmail) }),
       topicName: str(gmail, 'topicName', 'gmail'),
       subscriptionName: str(gmail, 'subscriptionName', 'gmail'),
       serviceAccountKeyFilePath: str(

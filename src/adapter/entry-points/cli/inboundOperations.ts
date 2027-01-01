@@ -903,9 +903,6 @@ export const runIngestSlackInboundMessages = async (
     commentLock: new NodeFileInboundCommentLock(
       `${config.ingest.stateFilePath}.comment-locks`,
     ),
-    ownMailboxAddresses: [
-      readInboundMailboxAddress(options.configFilePath),
-    ].filter((address): address is string => address !== undefined),
     skippedMessageLog: options.dryRun
       ? new NoOpInboundWorkNeedGateSkippedMessageLog()
       : new NodeFileInboundWorkNeedGateSkippedMessageLog(
