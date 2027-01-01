@@ -65,6 +65,7 @@ import {
 } from './resolveDispatchRepetition';
 import {
   apiErrorTokenLineOf,
+  failureCycleBoundaryAt,
   lastDispatchEndTokenFingerprintOf,
   nextDispatchFailureOf,
 } from './countConsecutiveDispatchFailures';
@@ -291,6 +292,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         await this.isReactivationTriggerPending(issue, project),
         params.sessionErrorLine ?? null,
         apiErrorTokenLine,
+        await this.failureCycleBoundaryOf(issue, isTrustedAuthor),
       );
       return;
     }
@@ -644,7 +646,11 @@ export class NotifyFinishedIssuePreparationUseCase {
           project,
         );
       }
-      await this.createCommentWithDedup(issue, transitionComment);
+      await this.createCommentWithDedup(
+        issue,
+        transitionComment,
+        failureCycleBoundaryAt(failureContext),
+      );
       await this.sendWorkflowBlockerNotification(
         params.issueUrl,
         params.workflowBlockerResolvedWebhookUrl,
@@ -983,6 +989,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     isTriggerPending: boolean,
     sessionErrorLine: string | null,
     apiErrorTokenLine: string,
+    dedupSince: Date | null,
   ): Promise<void> => {
     const targetStatusOption = isTriggerPending
       ? awaitingWorkspaceStatusOption
@@ -1002,6 +1009,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       isTriggerPending
         ? `Preparation reached the consecutive failure threshold; kept in Awaiting Workspace because a reactivation trigger is set.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}${apiErrorTokenLine}`
         : `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}${apiErrorTokenLine}`,
+      dedupSince,
     );
   };
 
@@ -1583,19 +1591,37 @@ export class NotifyFinishedIssuePreparationUseCase {
     return `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n- Depended Issue URL: ${dependedIssueUrlValue}\n- Next Action Date: ${nextActionDateValue}\n- Next Action Hour: ${nextActionHourValue}`;
   };
 
+  private failureCycleBoundaryOf = async (
+    issue: Issue,
+    isTrustedAuthor: (author: string) => boolean,
+  ): Promise<Date | null> =>
+    failureCycleBoundaryAt({
+      comments: await this.issueCommentRepository.getCommentsFromIssue(issue),
+      isTrustedAuthor,
+      latestReopenedAt:
+        await this.issueRepository.getLatestReopenedEventAt(issue),
+    });
+
   private createCommentWithDedup = async (
     issue: Issue,
     body: string,
+    dedupSince: Date | null = null,
   ): Promise<void> => {
     await commentCreateWithDedupRetry(
       body,
       async () => {
         const existing =
           await this.issueCommentRepository.getCommentsFromIssue(issue);
-        return existing.map((c) => ({
-          text: c.content,
-          createdAt: c.createdAt,
-        }));
+        return existing
+          .filter(
+            (c) =>
+              dedupSince === null ||
+              c.createdAt.getTime() > dedupSince.getTime(),
+          )
+          .map((c) => ({
+            text: c.content,
+            createdAt: c.createdAt,
+          }));
       },
       async () => {
         await this.issueCommentRepository.createComment(issue, body);

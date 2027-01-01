@@ -170,7 +170,8 @@ describe('a console return to Awaiting Workspace restarts the streak at 1', () =
       lines: [apiErrorLine(500, 'API Error: 500 Internal server error')],
       stored: {
         terminalReason: 'api_error',
-        consecutiveFailureCount: WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD - 1,
+        consecutiveFailureCount:
+          WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD - 1,
         lastFailureAtEpochMs: Date.parse('2026-12-29T01:30:00Z'),
       },
       boundaryAt,

@@ -1,8 +1,12 @@
-import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
+import {
+  consoleSetStatusValueOf,
+  stripConsoleElapsedTimeLine,
+} from './consoleElapsedTimeComment';
 import { isAgentReportBody } from './isAgentReportBody';
 import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 import { SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE } from './autoStatusCheckComments';
 import { NO_REPORT_REDISPATCH_COUNT_PREFIX } from './resolveDispatchRepetition';
+import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
 
 export const API_ERROR_TOKEN_FINGERPRINT_LINE_HEAD =
   'API_ERROR_TOKEN_FINGERPRINT: ';
@@ -157,6 +161,15 @@ const cycleBoundaryIndex = (params: ConsecutiveDispatchFailureParams): number =>
       (found, comment, index) =>
         params.isTrustedAuthor(comment.author) &&
         isFailedPreparationTransitionComment(comment.content)
+          ? index
+          : found,
+      -1,
+    ),
+    params.comments.reduce(
+      (found, comment, index) =>
+        params.isTrustedAuthor(comment.author) &&
+        consoleSetStatusValueOf(comment.content) ===
+          AWAITING_WORKSPACE_STATUS_NAME
           ? index
           : found,
       -1,
