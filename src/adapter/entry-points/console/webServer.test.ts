@@ -102,10 +102,10 @@ import {
 } from './consoleAccessTokenReplacementRecord';
 import { injectConsoleBundleVersionMeta } from './ui/src/features/console/lib/consoleBundleVersionMeta';
 import type { WebServerOptions } from './webServer';
+import { rejectRevokedConsoleV2Requests } from './consoleHttpHost';
 import {
   buildTokenCookie,
   authorizeConsoleRequest,
-  rejectRevokedConsoleV2Requests,
   CONSOLE_TOKEN_COOKIE,
   CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
   CONSOLE_TOKEN_HEADER,
@@ -9691,6 +9691,13 @@ describe('rejectRevokedConsoleV2Requests', () => {
       headers: {},
       revoked: [sha256Hex(currentToken)],
       expectedStatus: 401,
+    },
+    {
+      name: 'an unparseable request target is passed on unchanged',
+      url: '//[bad',
+      headers: { 'x-pv-token': currentToken },
+      revoked: [sha256Hex(currentToken)],
+      expectedStatus: null,
     },
     {
       name: 'a token that is not revoked on a v2 API path',
