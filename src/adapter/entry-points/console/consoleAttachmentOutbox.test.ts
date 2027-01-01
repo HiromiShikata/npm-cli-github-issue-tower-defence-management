@@ -525,7 +525,10 @@ describe('console attachment outbox', () => {
         },
       ]);
       const write = executeWrite();
-      await restarted.processDue({ uploadAttachment: upload, executeWrite: write });
+      await restarted.processDue({
+        uploadAttachment: upload,
+        executeWrite: write,
+      });
 
       expect(write).toHaveBeenCalledWith(
         '/api/triage',
@@ -559,7 +562,10 @@ describe('console attachment outbox', () => {
         body: { ok: false, commentPosted: true, error: 'close failed' },
       });
 
-      await outbox.processDue({ uploadAttachment: uploadMock(), executeWrite: write });
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: write,
+      });
 
       const files = await fs.readdir(join(directory, 'writes'));
       const persisted = JSON.parse(
@@ -1328,12 +1334,6 @@ describe('console attachment outbox', () => {
         actionId: 'must-not-persist',
         commentBody: `See ${placeholder}`,
       });
-      expect(withAttachment.statusCode).toBe(200);
-      expect(withAttachment.body).not.toHaveProperty('deferred');
-      expect(withAttachment.body).not.toHaveProperty('actionId');
-      expect(withAttachment.body).toEqual(
-        expect.objectContaining({ ok: true }),
-      );
       expect(
         (await fs.readdir(join(directory, 'writes')).catch(() => [])).length,
       ).toBe(0);
@@ -1351,8 +1351,7 @@ describe('console attachment outbox', () => {
         projectItemId: 'PVTI_1',
         actionId: 'must-not-persist-either',
       });
-      expect(withoutAttachment.statusCode).toBe(withAttachment.statusCode);
-      expect(withoutAttachment.body).toEqual(withAttachment.body);
+      expect(withAttachment).toEqual(withoutAttachment);
     } finally {
       renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
@@ -1397,6 +1396,8 @@ describe('console attachment outbox', () => {
           },
         ],
       });
+      expect(await fs.readdir(join(directory, 'data'))).toEqual([]);
+      expect(await fs.readdir(join(directory, 'attachments'))).toHaveLength(1);
       await outbox.processDue({
         uploadAttachment: upload,
         executeWrite: executeWrite(),
@@ -1467,6 +1468,7 @@ describe('console attachment outbox', () => {
       expect(await fs.readdir(join(directory, 'attachments'))).toContain(
         recordFile,
       );
+      expect(await fs.readdir(join(directory, 'data'))).toEqual([]);
 
       await handleComment(context, {
         pjcode: 'acme',

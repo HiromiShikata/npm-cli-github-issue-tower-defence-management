@@ -742,7 +742,8 @@ describe('consoleOperationApi', () => {
           pendingUpload,
         );
         const attachmentId = (await first.referencedIds(stored.markdown))[0];
-        if (attachmentId === undefined) throw new Error('attachment id missing');
+        if (attachmentId === undefined)
+          throw new Error('attachment id missing');
         await first.deferWrite(
           '/api/triage',
           {
@@ -769,12 +770,20 @@ describe('consoleOperationApi', () => {
           body: '',
           createdAt: new Date(0),
         });
-        const write = jest.fn(async (requestPath: string, body: Record<string, unknown>) => {
-          if (requestPath !== '/api/triage')
-            throw new Error(`unexpected request path: ${requestPath}`);
-          return handleTriage({ ...context, attachmentOutbox: restarted }, body);
+        const write = jest.fn(
+          async (requestPath: string, body: Record<string, unknown>) => {
+            if (requestPath !== '/api/triage')
+              throw new Error(`unexpected request path: ${requestPath}`);
+            return handleTriage(
+              { ...context, attachmentOutbox: restarted },
+              body,
+            );
+          },
+        );
+        await restarted.processDue({
+          uploadAttachment: upload,
+          executeWrite: write,
         });
-        await restarted.processDue({ uploadAttachment: upload, executeWrite: write });
 
         expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
           'https://github.com/o/r/issues/1',
@@ -8365,6 +8374,142 @@ describe('consoleOperationApi', () => {
     beforeEach(() => {
       issueRepository.createNewIssue.mockResolvedValue(42);
       issueRepository.addIssueToProject.mockResolvedValue('');
+    });
+
+    it('creates a pending-image issue immediately and replaces its body after an outbox restart', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-create-issue-attachment-'),
+      );
+      const issueUrl = 'https://github.com/o/r/issues/42';
+      const uploadAttachment = jest.fn(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => undefined),
+      );
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const createdIssue = { ...issue, url: issueUrl, body: '' };
+      issueRepository.get.mockResolvedValue(createdIssue);
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+      const projectRepository = {
+        getProject: jest.fn().mockResolvedValue(projectWithStory()),
+        updateStoryList: jest.fn(),
+      };
+      try {
+        const stored = await outbox.storeUpload(
+          {
+            issueOrPullRequestUrl: issueUrl,
+            fileName: 'image.png',
+            content: new Uint8Array([1, 2, 3]),
+          },
+          uploadAttachment,
+        );
+        const body = {
+          actionId: 'create-issue-attachment',
+          pjcode: 'acme',
+          title: 'New task',
+          storyName: '',
+          nameWithOwner: 'o/r',
+          body: `before\n${stored.markdown}\nafter`,
+        };
+        const response = await handleCreateIssue(
+          {
+            ...contextWithCreateIssueProjectRepository(() => projectRepository),
+            attachmentOutbox: outbox,
+          },
+          body,
+        );
+        await response.backgroundTask;
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(issueRepository.createNewIssue.mock.calls[0]?.[3]).toEqual(
+          expect.stringContaining(stored.markdown),
+        );
+        const restarted = new ConsoleAttachmentOutbox({ directory });
+        const upload = jest.fn().mockResolvedValue([
+          {
+            fileName: 'image.png',
+            status: 'uploaded' as const,
+            markdown: '![image.png](https://github.com/user-attachments/image)',
+          },
+        ]);
+        await restarted.processDue({
+          uploadAttachment: upload,
+          executeWrite: async (requestPath, requestBody) => {
+            expect(requestPath).toBe('/api/issuebody');
+            return handleIssueBodyUpdate(
+              { ...context, attachmentOutbox: restarted },
+              requestBody,
+            );
+          },
+        });
+        expect(issueRepository.updateIssueBody).toHaveBeenCalledTimes(1);
+        expect(issueRepository.updateIssueBody.mock.calls[0]?.[1]).toEqual(
+          expect.stringContaining(
+            'before\n![image.png](https://github.com/user-attachments/image)\nafter',
+          ),
+        );
+        expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it('keeps issue creation successful when deferred body registration fails', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-create-issue-attachment-registration-'),
+      );
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const errorLog = jest.spyOn(console, 'error').mockImplementation();
+      issueRepository.get.mockResolvedValue({
+        ...issue,
+        url: 'https://github.com/o/r/issues/42',
+      });
+      issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
+      jest
+        .spyOn(outbox, 'deferWrite')
+        .mockRejectedValue(new Error('disk full'));
+      try {
+        const stored = await outbox.storeUpload(
+          {
+            issueOrPullRequestUrl: 'https://github.com/o/r/issues/42',
+            fileName: 'image.png',
+            content: new Uint8Array([1]),
+          },
+          jest.fn(
+            () => new Promise<IssueAttachmentUploadResult[]>(() => undefined),
+          ),
+        );
+        const response = await handleCreateIssue(
+          {
+            ...contextWithCreateIssueProjectRepository(() => ({
+              getProject: jest.fn().mockResolvedValue(projectWithStory()),
+              updateStoryList: jest.fn(),
+            })),
+            attachmentOutbox: outbox,
+          },
+          {
+            actionId: 'create-issue-registration-failure',
+            pjcode: 'acme',
+            title: 'New task',
+            storyName: '',
+            nameWithOwner: 'o/r',
+            body: stored.markdown,
+          },
+        );
+        await response.backgroundTask;
+        expect(response.statusCode).toBe(200);
+        expect(errorLog).toHaveBeenCalledWith(
+          '[console-operation-api] failed to register a deferred attachment update:',
+          expect.anything(),
+          expect.any(Error),
+        );
+      } finally {
+        errorLog.mockRestore();
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
     });
 
     it('uses the fresh story option id from GitHub when the cached option id is stale', async () => {
@@ -17114,6 +17259,109 @@ describe('consoleOperationApi', () => {
           body: '- [x] New comment body',
         }),
       ).rejects.toThrow('API failure');
+    });
+  });
+
+  describe('handleIssueBodyUpdate attachment registration', () => {
+    it('updates the body and logs when a later attachment update cannot be registered', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-issue-body-registration-'),
+      );
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const errorLog = jest.spyOn(console, 'error').mockImplementation();
+      const issueUrl = 'https://github.com/o/r/issues/42';
+      const issueForBody = {
+        ...issue,
+        org: 'o',
+        repo: 'r',
+        number: 42,
+        url: issueUrl,
+      };
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue(
+        issueForBody,
+      );
+      jest
+        .spyOn(outbox, 'deferWrite')
+        .mockRejectedValue(new Error('disk full'));
+      try {
+        const stored = await outbox.storeUpload(
+          {
+            issueOrPullRequestUrl: issueUrl,
+            fileName: 'image.png',
+            content: new Uint8Array([1]),
+          },
+          jest.fn(
+            () => new Promise<IssueAttachmentUploadResult[]>(() => undefined),
+          ),
+        );
+        const response = await handleIssueBodyUpdate(
+          { ...context, attachmentOutbox: outbox },
+          { issueUrl, body: stored.markdown },
+        );
+        expect(response.statusCode).toBe(200);
+        expect(errorLog).toHaveBeenCalledWith(
+          '[console-operation-api] failed to register a deferred attachment update:',
+          expect.anything(),
+          expect.any(Error),
+        );
+      } finally {
+        errorLog.mockRestore();
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it('posts an already uploaded image markdown without the pending line', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-issue-body-uploaded-'),
+      );
+      const issueUrl = 'https://github.com/o/r/issues/42';
+      const issueForBody = {
+        ...issue,
+        org: 'o',
+        repo: 'r',
+        number: 42,
+        url: issueUrl,
+      };
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue(
+        issueForBody,
+      );
+      const markdown =
+        '![image.png](https://github.com/user-attachments/image)';
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 1000,
+      });
+      try {
+        const stored = await outbox.storeUpload(
+          {
+            issueOrPullRequestUrl: issueUrl,
+            fileName: 'image.png',
+            content: new Uint8Array([1]),
+          },
+          jest
+            .fn()
+            .mockResolvedValue([
+              { fileName: 'image.png', status: 'uploaded' as const, markdown },
+            ]),
+        );
+        const response = await handleIssueBodyUpdate(
+          { ...context, attachmentOutbox: outbox },
+          { issueUrl, body: stored.markdown },
+        );
+        expect(response.statusCode).toBe(200);
+        expect(issueRepository.updateIssueBody).toHaveBeenCalledWith(
+          issueForBody,
+          markdown,
+        );
+        expect(
+          issueRepository.updateIssueBody.mock.calls[0]?.[1],
+        ).not.toContain('attachment upload pending');
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
     });
   });
 
