@@ -1008,9 +1008,7 @@ describe('ConsoleTabList held indicator placement', () => {
         {...baseProps}
         activeTab="prs"
         counts={counts}
-        settingsButton={
-          <span data-testid="header-content">short header</span>
-        }
+        settingsButton={<span data-testid="header-content">short header</span>}
         versionSelector={<span data-testid="version-selector" />}
       />,
     );
