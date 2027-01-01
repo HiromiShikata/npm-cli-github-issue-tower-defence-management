@@ -11,6 +11,7 @@ import {
   updateConsoleAccessTokenReplacementRecord,
   applyConsoleAccessTokenReplacementRecordAtStartup,
   createConsoleAccessTokenReplacementStore,
+  createConsoleAccessTokenReplacementStoreAtStartup,
 } from './consoleAccessTokenReplacementRecord';
 
 describe('sha256Hex', () => {
@@ -876,5 +877,73 @@ describe('replacement store drops entries unused for seven days while running', 
     });
     clock = new Date(clock.getTime() + 8 * 24 * 60 * 60 * 1000);
     expect(store.snapshot().replacedTokens).toEqual([]);
+  });
+});
+
+describe('createConsoleAccessTokenReplacementStoreAtStartup', () => {
+  let directory: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-startup-store-'),
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('loads the saved record, drops revoked digests, and writes the first acceptance at once', () => {
+    const filePath = path.join(directory, 'record.json');
+    const startupTime = new Date('2026-12-31T06:00:00.000Z');
+    const acceptedAt = new Date('2026-12-31T05:00:00.000Z');
+    saveConsoleAccessTokenReplacementRecord({
+      filePath,
+      record: {
+        currentTokenSha256: sha256Hex('startup-old'),
+        replacedTokens: [
+          {
+            tokenSha256: sha256Hex('kept'),
+            replacedAt: new Date('2026-12-20T00:00:00.000Z'),
+            lastAcceptedAt: acceptedAt,
+          },
+          {
+            tokenSha256: sha256Hex('revoked'),
+            replacedAt: startupTime,
+          },
+        ],
+      },
+      reportError: jest.fn(),
+    });
+    const store = createConsoleAccessTokenReplacementStoreAtStartup({
+      filePath,
+      currentToken: 'startup-current',
+      now: startupTime,
+      clock: () => startupTime,
+      reportError: jest.fn(),
+      revokedTokenSha256s: [sha256Hex('revoked')],
+    });
+    expect(store.snapshot()).toEqual({
+      currentTokenSha256: sha256Hex('startup-current'),
+      replacedTokens: [
+        {
+          tokenSha256: sha256Hex('kept'),
+          replacedAt: new Date('2026-12-20T00:00:00.000Z'),
+          lastAcceptedAt: acceptedAt,
+        },
+        {
+          tokenSha256: sha256Hex('startup-old'),
+          replacedAt: startupTime,
+        },
+      ],
+    });
+    store.recordAcceptance(sha256Hex('kept'));
+    const saved = readSavedRecord(filePath);
+    expect(
+      saved.replacedTokens.find(
+        (entry) => entry.tokenSha256 === sha256Hex('kept'),
+      )?.lastAcceptedAt,
+    ).toBe(startupTime.toISOString());
+    expect(fs.readFileSync(filePath, 'utf8')).not.toContain('startup-current');
   });
 });
