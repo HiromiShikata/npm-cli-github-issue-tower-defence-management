@@ -12,6 +12,7 @@ export type DeferConsoleWriteInput = {
   write: () => void;
   coalesceKey?: string;
   onError: (error: unknown) => void;
+  onLockUnavailable?: () => void;
   onLockAcquired?: () => void;
   onLockReleased?: () => void;
 };
@@ -132,6 +133,7 @@ const enqueueWrite = (input: DeferConsoleWriteInput): void => {
     write: input.write,
     coalesceKey: input.coalesceKey,
     onError: input.onError,
+    onLockUnavailable: input.onLockUnavailable,
     onLockAcquired: input.onLockAcquired,
     onLockReleased: input.onLockReleased,
   };
@@ -168,6 +170,7 @@ export const deferConsoleWriteUntilLockIsFree = (
     return 'deferred';
   }
   if (!acquireLock(input.lockPath)) {
+    input.onLockUnavailable?.();
     enqueueWrite(input);
     return 'deferred';
   }
