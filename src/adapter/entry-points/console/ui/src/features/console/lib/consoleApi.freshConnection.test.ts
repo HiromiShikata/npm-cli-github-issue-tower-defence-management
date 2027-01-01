@@ -69,6 +69,8 @@ describe('operation delivery on fresh connections', () => {
       action: 'close',
     }).catch((error: unknown) => error);
     await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
+    expect(TestSocket.instances).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(500);
     expect(TestSocket.instances).toHaveLength(1);
     const error = new TypeError('network down');
     failFetch[0](error);
@@ -164,6 +166,9 @@ describe('operation delivery on fresh connections', () => {
       }).catch((error: unknown) => error);
       await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
       expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      expect(TestSocket.instances).toHaveLength(0);
+      await jest.advanceTimersByTimeAsync(500);
+      expect(TestSocket.instances).toHaveLength(1);
       const socket = TestSocket.instances[0];
       socket.emit('open', new Event('open'));
       expect(JSON.parse(socket.send.mock.calls[0][0])).toMatchObject({
@@ -225,6 +230,8 @@ describe('operation delivery on fresh connections', () => {
       actionId: 'stop-on-response', action: 'close',
     });
     await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
+    expect(TestSocket.instances).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(500);
     expect(TestSocket.instances).toHaveLength(1);
     TestSocket.instances[0].emit('message', new MessageEvent('message', {
       data: JSON.stringify({ statusCode: 200, payload: { ok: true } }),
@@ -240,10 +247,12 @@ describe('operation delivery on fresh connections', () => {
       actionId: 'stop-when-hidden', action: 'close',
     }).catch((error: unknown) => error);
     await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
+    expect(TestSocket.instances).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(500);
     expect(TestSocket.instances).toHaveLength(1);
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
-    await jest.advanceTimersByTimeAsync(SUBMIT_REQUEST_TIMEOUT_MS - SUBMIT_HEDGE_DELAY_MS);
+    await jest.advanceTimersByTimeAsync(SUBMIT_REQUEST_TIMEOUT_MS - SUBMIT_HEDGE_DELAY_MS - 500);
     expect(await outcome).toBeInstanceOf(ConsoleOperationTimeoutError);
     expect(TestSocket.instances).toHaveLength(1);
   });
@@ -254,6 +263,8 @@ describe('operation delivery on fresh connections', () => {
       actionId: 'single-socket', action: 'close',
     }).catch((error: unknown) => error);
     await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
+    expect(TestSocket.instances).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(500);
     expect(TestSocket.instances).toHaveLength(1);
     await jest.advanceTimersByTimeAsync(3000);
     const socketCount = TestSocket.instances.length;
