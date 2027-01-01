@@ -80,7 +80,7 @@ it('registers a push listener that shows one silent replacement notification', a
   expect(showNotification).toHaveBeenCalledWith('TDPM console', {
     tag: CONSOLE_PUSH_NOTIFICATION_TAG,
     silent: true,
-    body: 'Updating saved data',
+    body: 'Open the console to see the lists.',
   });
 });
 

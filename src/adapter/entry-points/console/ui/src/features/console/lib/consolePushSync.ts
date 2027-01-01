@@ -8,7 +8,8 @@ import {
 import { syncConsoleProjectLists } from './consoleListSync';
 
 export const CONSOLE_PUSH_NOTIFICATION_TAG = 'tdpm-console-sync';
-export const CONSOLE_PUSH_NOTIFICATION_BODY = 'Updating saved data';
+export const CONSOLE_PUSH_NOTIFICATION_BODY =
+  'Open the console to see the lists.';
 
 type ConsoleSyncNotificationRegistration = {
   getNotifications: (options: {
