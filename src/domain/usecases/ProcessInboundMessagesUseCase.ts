@@ -2485,23 +2485,73 @@ export class ProcessInboundMessagesUseCase {
       message.channel === 'chat'
         ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
         : null;
+    const conversationRecordedInBody = (
+      task: CandidateTask,
+      key: string,
+    ): boolean =>
+      (task.body ?? '').split('\n').some((line) => {
+        const trimmedLine = line.trim();
+        const prefix = `Conversation id: ${key}`;
+        return trimmedLine === prefix || trimmedLine.startsWith(`${prefix}/`);
+      });
+    const conversationRecordingTasksOf = async (
+      tasks: CandidateTask[],
+      key: string,
+      bodyMatches: (task: CandidateTask) => boolean,
+      includeBodyMatchesWithoutLookup: boolean,
+    ): Promise<CandidateTask[]> => {
+      const taskRepository = this.dependencies.taskRepository;
+      const bodyMatchedTasks = tasks.filter((task) => bodyMatches(task));
+      const tasksNeedingLookup = tasks.filter((task) => !bodyMatches(task));
+      if (
+        !includeBodyMatchesWithoutLookup &&
+        taskRepository.taskRecordsConversation === undefined &&
+        taskRepository.filterTasksRecordingConversation === undefined
+      )
+        return [];
+      if (tasksNeedingLookup.length === 0) return bodyMatchedTasks;
+      const candidatesNeedingLookup = tasksNeedingLookup.map(
+        ({ matchedKeys: _matchedKeys, ...task }) => task,
+      );
+      let matchedTasks: CandidateTask[];
+      if (taskRepository.filterTasksRecordingConversation !== undefined)
+        matchedTasks = await taskRepository.filterTasksRecordingConversation(
+          candidatesNeedingLookup,
+          key,
+        );
+      else if (taskRepository.taskRecordsConversation === undefined)
+        matchedTasks = [];
+      else {
+        matchedTasks = [];
+        for (const task of tasksNeedingLookup)
+          if (
+            await taskRepository.taskRecordsConversation(
+              { ...task, matchedKeys: undefined },
+              key,
+            )
+          )
+            matchedTasks.push(task);
+      }
+      const matchedIssueUrls = new Set(
+        matchedTasks.map((task) => task.issueUrl),
+      );
+      return tasks.filter(
+        (task) =>
+          bodyMatchedTasks.includes(task) ||
+          matchedIssueUrls.has(task.issueUrl),
+      );
+    };
     const conversationScopedCandidatesOf = async (
       tasks: CandidateTask[],
     ): Promise<CandidateTask[]> => {
       if (message.channel !== 'chat') return tasks;
       if (conversationKey === null) return [];
-      const taskRepository = this.dependencies.taskRepository;
-      if (taskRepository.taskRecordsConversation === undefined) return [];
-      const matchingTasks: CandidateTask[] = [];
-      for (const task of tasks)
-        if (
-          await taskRepository.taskRecordsConversation(
-            { ...task, matchedKeys: undefined },
-            conversationKey,
-          )
-        )
-          matchingTasks.push(task);
-      return matchingTasks;
+      return conversationRecordingTasksOf(
+        tasks,
+        conversationKey,
+        (task) => conversationRecordedInBody(task, conversationKey),
+        false,
+      );
     };
     const senderFollowUpCandidates = async (): Promise<CandidateTask[]> => {
       const taskRepository = this.dependencies.taskRepository;
@@ -2665,21 +2715,12 @@ export class ProcessInboundMessagesUseCase {
           project,
           chatSpaceName,
         );
-      const matchingMentionedTasks: CandidateTask[] = [];
-      for (const task of mentionedTasks) {
-        const bodyMatches = chatSpaceRecordedInTaskBody(
-          task.body ?? '',
-          chatSpaceName,
-        );
-        const structuredRecord =
-          this.dependencies.taskRepository.taskRecordsConversation === undefined
-            ? false
-            : await this.dependencies.taskRepository.taskRecordsConversation(
-                { ...task, matchedKeys: undefined },
-                chatSpaceName,
-              );
-        if (bodyMatches || structuredRecord) matchingMentionedTasks.push(task);
-      }
+      const matchingMentionedTasks = await conversationRecordingTasksOf(
+        mentionedTasks,
+        chatSpaceName,
+        (task) => chatSpaceRecordedInTaskBody(task.body ?? '', chatSpaceName),
+        true,
+      );
       return eligibleCandidatesOf(
         trackerKey,
         mergeCandidateTasks(
@@ -2922,6 +2963,7 @@ export class ProcessInboundMessagesUseCase {
       if (message.channel !== 'gmail') return tasks;
       const taskRepository = this.dependencies.taskRepository;
       const gatedTasks: CandidateTask[] = [];
+      const tasksNeedingLookup: CandidateTask[] = [];
       for (const task of tasks) {
         if (
           keyTermIssueUrls.has(task.issueUrl) ||
@@ -2948,12 +2990,31 @@ export class ProcessInboundMessagesUseCase {
           gatedTasks.push(task);
           continue;
         }
-        if (taskRepository.findTaskTextByIssueUrl === undefined) continue;
-        const taskText = await taskRepository.findTaskTextByIssueUrl(
-          task.issueUrl,
-        );
+        tasksNeedingLookup.push(task);
+      }
+      if (tasksNeedingLookup.length === 0) return gatedTasks;
+      const taskTexts =
+        taskRepository.findTaskTextsByIssueUrls === undefined
+          ? taskRepository.findTaskTextByIssueUrl === undefined
+            ? tasksNeedingLookup.map(() => null)
+            : await (async () => {
+                const result = [];
+                for (const task of tasksNeedingLookup)
+                  result.push(
+                    await taskRepository.findTaskTextByIssueUrl?.(
+                      task.issueUrl,
+                    ),
+                  );
+                return result;
+              })()
+          : await taskRepository.findTaskTextsByIssueUrls(
+              tasksNeedingLookup.map((task) => task.issueUrl),
+            );
+      tasksNeedingLookup.forEach((task, index) => {
+        const taskText = taskTexts[index];
         if (
           taskText !== null &&
+          taskText !== undefined &&
           isInboundTaskTextMentioningCounterparty(
             message,
             taskText,
@@ -2962,7 +3023,7 @@ export class ProcessInboundMessagesUseCase {
           )
         )
           gatedTasks.push(task);
-      }
+      });
       return gatedTasks;
     };
     const groupIndexes = searchGroups.map(() => 0);

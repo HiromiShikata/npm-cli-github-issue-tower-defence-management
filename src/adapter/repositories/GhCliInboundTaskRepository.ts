@@ -551,11 +551,15 @@ type CandidateItemLookup = {
 };
 type BatchedIssueLookup = {
   issueUrl: string;
+  title: string | undefined;
+  body: string | null | undefined;
   comments: SearchComment[] | undefined;
   bodyEdits: IssueBodyEditsFetch | undefined;
 };
 type BatchedIssuePageLookup = {
   issueUrl: string;
+  title: string | undefined;
+  body: string | null | undefined;
   commentsPage:
     | {
         comments: SearchComment[];
@@ -795,6 +799,39 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       );
       return null;
     }
+  }
+
+  async findTaskTextsByIssueUrls(
+    issueUrls: string[],
+  ): Promise<(InboundTaskText | null)[]> {
+    const lookups = await this.lookUpIssueData(
+      issueUrls.map((htmlUrl) => ({ htmlUrl })),
+      new Map(),
+      new Map(),
+      false,
+      true,
+      true,
+    );
+    return issueUrls.map((issueUrl) => {
+      const lookup = lookups.get(issueUrl);
+      if (
+        lookup?.title === undefined ||
+        lookup.body === undefined ||
+        lookup.comments === undefined
+      )
+        return null;
+      return {
+        issueUrl,
+        title: lookup.title,
+        body: lookup.body ?? '',
+        inboundWrittenComments: lookup.comments
+          .filter((comment) => isInboundTaskCommentBody(comment.body))
+          .map((comment) => comment.body),
+        otherComments: lookup.comments
+          .filter((comment) => !isInboundTaskCommentBody(comment.body))
+          .map((comment) => comment.body),
+      };
+    });
   }
 
   async searchOpenTasksMentioning(
@@ -1292,6 +1329,51 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
   }
 
+  async filterTasksRecordingConversation(
+    candidates: CandidateTask[],
+    conversationKey: string,
+  ): Promise<CandidateTask[]> {
+    const candidatesNeedingLookup = candidates.filter(
+      (candidate) =>
+        !hasConversationRecordLine(candidate.body ?? null, conversationKey) &&
+        !hasConversationSpaceRecordLine(
+          candidate.body ?? null,
+          conversationKey,
+        ),
+    );
+    if (candidatesNeedingLookup.length === 0) return candidates;
+    const lookups = await this.lookUpIssueData(
+      candidatesNeedingLookup.map((candidate) => ({
+        htmlUrl: candidate.issueUrl,
+        body: undefined,
+      })),
+      new Map(),
+      new Map(),
+      false,
+      true,
+    );
+    const recordedIssueUrls = new Set(
+      candidatesNeedingLookup
+        .filter((candidate) =>
+          (lookups.get(candidate.issueUrl)?.comments ?? []).some(
+            (comment) =>
+              !isInboundTaskCommentBody(comment.body) &&
+              hasConversationCommentRecord(comment.body, conversationKey),
+          ),
+        )
+        .map((candidate) => candidate.issueUrl),
+    );
+    return candidates.filter(
+      (candidate) =>
+        hasConversationRecordLine(candidate.body ?? null, conversationKey) ||
+        hasConversationSpaceRecordLine(
+          candidate.body ?? null,
+          conversationKey,
+        ) ||
+        recordedIssueUrls.has(candidate.issueUrl),
+    );
+  }
+
   async searchOpenTasksMentioningSentMessages(
     searchScope: InboundTaskSearchScope,
     sentMessages: SentMessage[],
@@ -1645,6 +1727,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     commentsByUrl: ReadonlyMap<string, SearchComment[]>,
     mentionDecidingBodiesByUrl: ReadonlyMap<string, string[]>,
     includeBodyEdits = true,
+    includeIssueText = false,
+    forceBatched = false,
   ): Promise<Map<string, BatchedIssueLookup>> {
     const missing = items.filter((item) => {
       const needsComments = !commentsByUrl.has(item.htmlUrl);
@@ -1669,9 +1753,15 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         !mentionDecidingBodiesByUrl.has(item.htmlUrl)
           ? await this.issueBodyEditsOf(item.htmlUrl)
           : undefined;
-      return { issueUrl: item.htmlUrl, comments, bodyEdits };
+      return {
+        issueUrl: item.htmlUrl,
+        title: undefined,
+        body: undefined,
+        comments,
+        bodyEdits,
+      };
     };
-    if (missing.length === 1) {
+    if (missing.length === 1 && !forceBatched) {
       const result = await runWithConcurrencyLimit(missing, 1, fetchOne, {
         stopLaunchingOnFailure: true,
       });
@@ -1695,6 +1785,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           commentsByUrl,
           mentionDecidingBodiesByUrl,
           includeBodyEdits,
+          includeIssueText,
         ),
       { stopLaunchingOnFailure: true },
     );
@@ -1780,6 +1871,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     for (const lookup of pageLookups) {
       result.set(lookup.issueUrl, {
         issueUrl: lookup.issueUrl,
+        title: lookup.title,
+        body: lookup.body,
         comments: resolvedCommentsByUrl.get(lookup.issueUrl),
         bodyEdits: bodyEditsByUrl.get(lookup.issueUrl),
       });
@@ -1792,11 +1885,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     commentsByUrl: ReadonlyMap<string, SearchComment[]>,
     mentionDecidingBodiesByUrl: ReadonlyMap<string, string[]>,
     includeBodyEdits: boolean,
+    includeIssueText: boolean,
   ): Promise<BatchedIssuePageLookup[]> {
     const aliases = items.map((item, index) => {
       const { repository, number } = issueRepositoryAndNumberOf(item.htmlUrl);
       const [owner, repo] = repository.split('/');
       const selections = [
+        includeIssueText ? 'title body' : '',
         !commentsByUrl.has(item.htmlUrl)
           ? 'comments(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{body createdAt}}'
           : '',
@@ -1856,6 +1951,15 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           `gh batched issue lookup returned no issue for ${item.htmlUrl}`,
         );
       const issue = recordOf(alias.issue, `gh batched issue ${item.htmlUrl}`);
+      const title =
+        includeIssueText && typeof issue.title === 'string'
+          ? issue.title
+          : undefined;
+      const body =
+        includeIssueText &&
+        (typeof issue.body === 'string' || issue.body === null)
+          ? issue.body
+          : undefined;
       let commentsPage:
         | {
             comments: SearchComment[];
@@ -1879,7 +1983,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           item.htmlUrl,
         );
       }
-      return { issueUrl: item.htmlUrl, commentsPage, bodyEditsPage };
+      return {
+        issueUrl: item.htmlUrl,
+        title,
+        body,
+        commentsPage,
+        bodyEditsPage,
+      };
     });
   }
 

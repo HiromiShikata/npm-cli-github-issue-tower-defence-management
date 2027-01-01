@@ -27,6 +27,9 @@ export type InboundTaskSearchOptions = {
 
 export interface InboundTaskRepository {
   findTaskTextByIssueUrl?(issueUrl: string): Promise<InboundTaskText | null>;
+  findTaskTextsByIssueUrls?(
+    issueUrls: string[],
+  ): Promise<(InboundTaskText | null)[]>;
   beginSearchCycle?(): void;
   endSearchCycle?(): void;
   searchOpenTasksMentioning(
@@ -74,6 +77,10 @@ export interface InboundTaskRepository {
     candidate: CandidateTask,
     conversationKey: string,
   ): Promise<boolean>;
+  filterTasksRecordingConversation?(
+    candidates: CandidateTask[],
+    conversationKey: string,
+  ): Promise<CandidateTask[]>;
   findTaskByExactTitleUpdatedSince(input: {
     taskRepository: string;
     title: string;
