@@ -373,6 +373,34 @@ describe('FileSystemWorkerToolCallRepository', () => {
     });
   });
 
+  it('counts recent logs among thousands of stale logs', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      const staleTime = new Date(nowMs - WORKER_TOOL_CALL_WINDOW_MS - 1000);
+      for (let index = 0; index < 2000; index++) {
+        const stalePath = join(directory, `stale-${index}.log`);
+        writeFileSync(
+          stalePath,
+          'aw phase log-opened run host-stale\n' +
+            logLine('2026-12-30T11:45:00.000Z') +
+            '\n',
+        );
+        utimesSync(stalePath, staleTime, staleTime);
+      }
+      for (let index = 0; index < 3; index++) {
+        writeFileSync(
+          join(directory, `recent-${index}.log`),
+          'aw phase log-opened run host-recent\n' +
+            logLine('2026-12-30T11:45:00.000Z') +
+            '\n',
+        );
+      }
+
+      await expect(
+        repository(directory).countByHostname(nowMs),
+      ).resolves.toEqual(new Map([['host-recent', 3]]));
+    });
+  }, 60000);
+
   it('skips a log moved away after directory listing', async () => {
     await runWithTemporaryDirectory(async (directory) => {
       writeFileSync(

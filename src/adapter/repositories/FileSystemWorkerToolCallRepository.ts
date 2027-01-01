@@ -1,10 +1,10 @@
 import { randomUUID } from 'crypto';
+import { type Stats, statSync } from 'fs';
 import {
   open,
   readdir,
   readFile,
   rename,
-  stat,
   unlink,
   writeFile,
 } from 'fs/promises';
@@ -96,6 +96,26 @@ const parseToolResultTime = (line: string): ToolResultParseResult => {
   return { time: Number.isNaN(time) ? null : time, malformed: false };
 };
 
+const statRecentLogFilesSync = (
+  logDirectory: string,
+  names: readonly string[],
+  cutoff: number,
+): { name: string; filePath: string; fileStat: Stats }[] => {
+  const recent: { name: string; filePath: string; fileStat: Stats }[] = [];
+  for (const name of names) {
+    const filePath = join(logDirectory, name);
+    let fileStat: Stats;
+    try {
+      fileStat = statSync(filePath);
+    } catch (error) {
+      if (errorCode(error) === 'ENOENT') continue;
+      throw error;
+    }
+    if (fileStat.mtimeMs > cutoff) recent.push({ name, filePath, fileStat });
+  }
+  return recent;
+};
+
 export class FileSystemWorkerToolCallRepository {
   constructor(
     private readonly params: {
@@ -140,17 +160,13 @@ export class FileSystemWorkerToolCallRepository {
     const seenIdentities = new Set<string>();
     const lineBuffer = Buffer.allocUnsafe(WORKER_LOG_MAX_LINE_BYTES);
 
-    for (const name of names) {
-      const filePath = join(this.params.logDirectory, name);
-      let fileStat;
-      try {
-        fileStat = await stat(filePath);
-      } catch (error) {
-        if (errorCode(error) === 'ENOENT') continue;
-        throw error;
-      }
+    for (const { name, filePath, fileStat } of statRecentLogFilesSync(
+      this.params.logDirectory,
+      names,
+      cutoff,
+    )) {
       const identity = `${fileStat.dev}:${fileStat.ino}:${name}`;
-      if (fileStat.mtimeMs <= cutoff || seenIdentities.has(identity)) {
+      if (seenIdentities.has(identity)) {
         continue;
       }
       seenIdentities.add(identity);
