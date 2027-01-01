@@ -9693,6 +9693,23 @@ describe('rejectRevokedConsoleV2Requests', () => {
       expectedStatus: 401,
     },
     {
+      name: 'a revoked query value beside a live cookie on a v2 API path',
+      url: `/v2/api/projects?k=v2-gate-revoked-token`,
+      headers: { cookie: `pv_token=${currentToken}` },
+      revoked: [sha256Hex('v2-gate-revoked-token')],
+      expectedStatus: null,
+    },
+    {
+      name: 'a revoked query value beside a revoked cookie on a v2 API path',
+      url: `/v2/api/projects?k=v2-gate-revoked-token`,
+      headers: { cookie: `pv_token=v2-gate-other-revoked-token` },
+      revoked: [
+        sha256Hex('v2-gate-revoked-token'),
+        sha256Hex('v2-gate-other-revoked-token'),
+      ],
+      expectedStatus: 401,
+    },
+    {
       name: 'an unparseable request target is passed on unchanged',
       url: '//[bad',
       headers: { 'x-pv-token': currentToken },

@@ -286,6 +286,7 @@ describe('authorizeConsoleRequest', () => {
   const now = new Date('2026-11-29T00:00:00.000Z');
   const currentToken = 'current-token';
   const previousToken = 'previous-token';
+  const revokedPreviousToken = 'revoked-previous-token';
   const previousAccessToken = {
     token: previousToken,
     expiresAt: new Date('2026-12-01T00:00:00.000Z'),
@@ -426,6 +427,88 @@ describe('authorizeConsoleRequest', () => {
       ).toEqual({ outcome: 'rejected' });
     },
   );
+
+  it.each([
+    {
+      name: 'a revoked query value beside a live cookie',
+      queryToken: revokedPreviousToken,
+      headerToken: undefined,
+      cookieToken: currentToken,
+    },
+    {
+      name: 'a revoked header value beside a live query value',
+      queryToken: currentToken,
+      headerToken: revokedPreviousToken,
+      cookieToken: null,
+    },
+    {
+      name: 'a revoked cookie value beside a live header value',
+      queryToken: null,
+      headerToken: currentToken,
+      cookieToken: revokedPreviousToken,
+    },
+  ])(
+    'accepts the current token with $name among revoked values',
+    (presented) => {
+      expect(
+        authorizeConsoleRequest({
+          accessToken: currentToken,
+          previousAccessToken,
+          secure: true,
+          now,
+          ...presented,
+          revokedConsoleAccessTokenSha256: [sha256Hex(revokedPreviousToken)],
+        }),
+      ).toEqual({ outcome: 'current' });
+    },
+  );
+
+  it.each([
+    {
+      name: 'a revoked query value',
+      queryToken: revokedPreviousToken,
+      headerToken: undefined,
+      cookieToken: null,
+    },
+    {
+      name: 'a revoked header value',
+      queryToken: null,
+      headerToken: revokedPreviousToken,
+      cookieToken: null,
+    },
+    {
+      name: 'a revoked cookie value',
+      queryToken: null,
+      headerToken: undefined,
+      cookieToken: revokedPreviousToken,
+    },
+  ])('rejects only $name', (presented) => {
+    expect(
+      authorizeConsoleRequest({
+        accessToken: currentToken,
+        previousAccessToken,
+        secure: true,
+        now,
+        ...presented,
+        revokedConsoleAccessTokenSha256: [sha256Hex(revokedPreviousToken)],
+      }),
+    ).toEqual({ outcome: 'rejected' });
+  });
+
+  it('rejects a request that presents the revoked current token beside a live previous token', () => {
+    expect(
+      authorizeConsoleRequest({
+        accessToken: currentToken,
+        previousAccessToken,
+        secure: true,
+        now,
+        queryToken: previousToken,
+        headerToken: undefined,
+        cookieToken: currentToken,
+        revokedConsoleAccessTokenSha256: [sha256Hex(currentToken)],
+      }),
+    ).toEqual({ outcome: 'rejected' });
+  });
 
   it.each([
     new Date('2026-12-01T00:00:00.000Z'),

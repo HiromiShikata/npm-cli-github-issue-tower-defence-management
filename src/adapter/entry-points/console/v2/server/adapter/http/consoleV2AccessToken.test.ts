@@ -1,3 +1,4 @@
+import { sha256Hex } from '../../../../consoleAccessTokenReplacementRecord';
 import {
   consoleV2AccessTokenMatches,
   consoleV2AccessTokenPresented,
@@ -56,6 +57,58 @@ describe('consoleV2AccessTokenPresented', () => {
         ),
       ).toBe(testCase.expected);
     }
+  });
+});
+
+describe('consoleV2AccessTokenPresented with revoked tokens', () => {
+  const revokedToken = 'revoked-token';
+  const liveToken = 'live-token';
+  const revoked = [sha256Hex(revokedToken)];
+  const url = 'http://example.test/v2/api/projects';
+
+  it.each([
+    {
+      name: 'a revoked query value beside a live cookie',
+      request: requestOf(`${url}?k=${revokedToken}`, {
+        cookie: `pv_token=${liveToken}`,
+      }),
+      expected: liveToken,
+    },
+    {
+      name: 'a revoked header value beside a live query value',
+      request: requestOf(`${url}?k=${liveToken}`, {
+        'x-pv-token': revokedToken,
+      }),
+      expected: liveToken,
+    },
+    {
+      name: 'a revoked cookie value beside a live header value',
+      request: requestOf(url, {
+        'x-pv-token': liveToken,
+        cookie: `pv_token=${revokedToken}`,
+      }),
+      expected: liveToken,
+    },
+    {
+      name: 'only revoked values',
+      request: requestOf(`${url}?k=${revokedToken}`, {
+        'x-pv-token': revokedToken,
+        cookie: `pv_token=${revokedToken}`,
+      }),
+      expected: null,
+    },
+  ])('returns $expected for $name', ({ request, expected }) => {
+    expect(consoleV2AccessTokenPresented(request, revoked)).toBe(expected);
+  });
+
+  it('keeps the first presented token when no revoked list is given', () => {
+    expect(
+      consoleV2AccessTokenPresented(
+        requestOf(`${url}?k=${revokedToken}`, {
+          cookie: `pv_token=${liveToken}`,
+        }),
+      ),
+    ).toBe(revokedToken);
   });
 });
 
