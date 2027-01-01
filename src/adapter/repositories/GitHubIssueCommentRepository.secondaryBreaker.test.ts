@@ -181,6 +181,7 @@ describe('GitHubIssueCommentRepository App-token secondary breaker behavior', ()
 
       const comments = await repository.getCommentsFromIssue(buildIssue());
 
+      expect(fetchSpy.mock.calls[0]?.[0]).toBe(COMMENTS_URL);
       expect(comments[0]?.content).toBe('Comment from app-token-2');
       expect(observedTokens).toEqual([
         'Bearer app-token-1',

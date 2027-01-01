@@ -1661,6 +1661,8 @@ defaultAgentName: readme-agent
     expect(MockedGitHubIssueCommentRepository).toHaveBeenCalledWith(
       'test-token',
       expect.any(LocalStorageCacheRepository),
+      undefined,
+      expect.any(Function),
     );
   });
 

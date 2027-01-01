@@ -217,13 +217,10 @@ describe('GitHubIssueCommentRepository read token selection', () => {
 
     const comments = await repository.getCommentsFromIssue(buildIssue());
 
-    expect(fetchSpy).toHaveBeenCalledWith(
-      COMMENTS_URL,
-      expect.objectContaining({
-        headers: expect.objectContaining({
-          Authorization: 'Bearer owner-token',
-        }),
-      }),
+    const request = fetchSpy.mock.calls[0];
+    expect(request?.[0]).toBe(COMMENTS_URL);
+    expect(new Headers(request?.[1]?.headers).get('Authorization')).toBe(
+      'Bearer owner-token',
     );
     expect(comments[0]?.author).toBe(OWNER_TOKEN);
   });
