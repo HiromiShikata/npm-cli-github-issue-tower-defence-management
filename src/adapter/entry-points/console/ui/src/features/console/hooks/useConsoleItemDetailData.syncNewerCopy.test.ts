@@ -64,7 +64,9 @@ const commentsPayload = (comments: ConsoleComment[]) => ({
   },
 });
 
-const buildCachesWithLiveComments = (comments: ConsoleComment[]): ConsoleCaches =>
+const buildCachesWithLiveComments = (
+  comments: ConsoleComment[],
+): ConsoleCaches =>
   ({
     ...buildCachesWithFailingNetwork(),
     comments: new ResourceCache(async () => comments),
@@ -242,7 +244,12 @@ describe('useConsoleItemDetailData with a copy the sync stored later', () => {
     const pjcode = 'acme-live-fetch-no-time';
     const caches = buildCachesWithLiveComments([newComment]);
     const { result } = renderHook(() =>
-      useConsoleItemDetailData(caches, pullRequestItem, 'todo-by-human', pjcode),
+      useConsoleItemDetailData(
+        caches,
+        pullRequestItem,
+        'todo-by-human',
+        pjcode,
+      ),
     );
     await waitFor(() => expect(result.current.comments).toEqual([newComment]));
 
