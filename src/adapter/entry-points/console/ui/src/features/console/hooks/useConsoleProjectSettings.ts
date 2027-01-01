@@ -36,26 +36,41 @@ export const useConsoleProjectSettings = (
   const originalValuesRef = useRef<Record<string, string>>({});
   const editedPjcodesRef = useRef<Set<string>>(new Set());
   const prevHashRef = useRef<string>('');
-  const pjcodesRef = useRef<string[]>(pjcodes);
-  pjcodesRef.current = pjcodes;
+  const sessionRef = useRef<{ knownPjcodes: Set<string> } | null>(null);
 
   useEffect(() => {
-    if (!isOpen) return;
-    let cancelled = false;
-    const initialValues = loadConsoleProjectSettings(pjcodesRef.current);
+    if (!isOpen) {
+      sessionRef.current = null;
+      return;
+    }
+    if (sessionRef.current === null) {
+      sessionRef.current = { knownPjcodes: new Set<string>() };
+      originalValuesRef.current = {};
+      setInputValues({});
+      setIsLoading(false);
+      setError(null);
+    }
+    const session = sessionRef.current;
+    const newPjcodes = pjcodes.filter(
+      (pjcode) => !session.knownPjcodes.has(pjcode),
+    );
+    if (newPjcodes.length === 0) return;
+    for (const pjcode of newPjcodes) session.knownPjcodes.add(pjcode);
+    const storedValues = loadConsoleProjectSettings(newPjcodes);
     const initiallyStoredPjcodes = new Set(
-      Object.entries(initialValues)
+      Object.entries(storedValues)
         .filter(([, value]) => value !== '')
         .map(([pjcode]) => pjcode),
     );
-    originalValuesRef.current = initialValues;
-    setInputValues(initialValues);
-    setIsLoading(false);
-    setError(null);
-    for (const pjcode of pjcodesRef.current) {
+    originalValuesRef.current = {
+      ...originalValuesRef.current,
+      ...storedValues,
+    };
+    setInputValues((previous) => ({ ...storedValues, ...previous }));
+    for (const pjcode of newPjcodes) {
       void fetchProjectReadmeConfig(pjcode)
         .then(async (config) => {
-          if (cancelled) return;
+          if (sessionRef.current !== session) return;
           const value =
             config.maximumPreparingIssuesCount === null
               ? ''
@@ -76,16 +91,20 @@ export const useConsoleProjectSettings = (
               pjcode,
               Number(value),
               initiallyStoredPjcodes.has(pjcode)
-                ? Number(initialValues[pjcode])
+                ? Number(storedValues[pjcode])
                 : null,
             );
         })
         .catch(() => undefined);
     }
-    return () => {
-      cancelled = true;
-    };
-  }, [isOpen]);
+  }, [isOpen, pjcodes]);
+
+  useEffect(
+    () => () => {
+      sessionRef.current = null;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
