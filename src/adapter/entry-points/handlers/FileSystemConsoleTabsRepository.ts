@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { threadId } from 'node:worker_threads';
 import type {
   ConsoleListItem,
   ConsoleTabName,
@@ -58,7 +59,7 @@ let tmpFileSequence = 0;
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
   fs.mkdirSync(path.dirname(filePath), { recursive: true });
   tmpFileSequence += 1;
-  const tmpPath = `${filePath}.tmp.${process.pid}.${tmpFileSequence}`;
+  const tmpPath = `${filePath}.tmp.${process.pid}.${threadId}.${tmpFileSequence}`;
   fs.writeFileSync(tmpPath, JSON.stringify(data));
   fs.renameSync(tmpPath, filePath);
 };
