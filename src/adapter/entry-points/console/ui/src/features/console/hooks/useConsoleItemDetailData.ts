@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
 import {
+  getConsoleResourceAsOf,
   isConsoleServerSideFailure,
-  readLocalItemBodyCopyWithAsOf,
+  readLocalItemBodyCopy,
 } from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
 import {
@@ -221,11 +222,16 @@ export const useConsoleItemDetailData = (
     }
     setStoredDetailReady(false);
     setStoredDetailSettled(false);
-    void readLocalItemBodyCopyWithAsOf(item.url)
-      .then((bodyCopy) => {
-        if (!active || bodyCopy === null) return;
+    void readLocalItemBodyCopy(item.url)
+      .then((body) => {
+        if (!active || body === null) return;
         if (caches.body.peek(storedKey) === undefined)
-          caches.body.seed(storedKey, bodyCopy.value, true, bodyCopy.asOf);
+          caches.body.seed(
+            storedKey,
+            body,
+            true,
+            getConsoleResourceAsOf('/api/itembody', item.url),
+          );
         setStoredDetailReady(true);
       })
       .catch(() => undefined);

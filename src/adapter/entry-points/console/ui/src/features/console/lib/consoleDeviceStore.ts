@@ -1,18 +1,16 @@
 import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
-import { storeLocalCopiesFromStoredDetails } from './consoleApi';
 import {
   notifyConsoleDetailWrites,
   updateConsoleItemDetailMemoryFromStoredDetail,
 } from './consoleItemDetailMemory';
 import type { ConsoleStoredLists } from './consoleListSync';
+import {
+  type ConsoleStoredDetail,
+  readStoredConsoleDetail as readStoredConsoleDetailRecord,
+} from './consoleStoredDetailLookup';
 import { openConsoleSyncDatabase } from './consoleSyncDatabase';
 
-export type ConsoleStoredDetail = {
-  pjcode: string;
-  projectItemId: string;
-  revision: number;
-  detail: object;
-};
+export type { ConsoleStoredDetail } from './consoleStoredDetailLookup';
 
 const runTransaction = async <T>(
   storeNames: string | string[],
@@ -165,12 +163,7 @@ export const readStoredConsoleDetail = (
   pjcode: string,
   projectItemId: string,
 ): Promise<ConsoleStoredDetail | null> =>
-  runTransaction('projectDetails', 'readonly', async (transaction) => {
-    const record = await requestToPromise(
-      transaction.objectStore('projectDetails').get([pjcode, projectItemId]),
-    );
-    return (record as ConsoleStoredDetail | undefined) ?? null;
-  });
+  readStoredConsoleDetailRecord(pjcode, projectItemId);
 
 export const writeConsoleDetails = async (
   pjcode: string,
@@ -182,7 +175,6 @@ export const writeConsoleDetails = async (
       store.put({ pjcode, ...entry });
     }
   });
-  await storeLocalCopiesFromStoredDetails(details);
   for (const entry of details) {
     const url = (entry.detail as { url?: unknown }).url;
     if (typeof url === 'string') {

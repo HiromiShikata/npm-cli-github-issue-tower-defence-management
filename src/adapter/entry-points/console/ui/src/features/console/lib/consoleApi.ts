@@ -24,11 +24,10 @@ import {
   stopConsoleActionRetry,
 } from './consoleOperationSocket';
 import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
+import { readStoredConsolePayload } from './consoleStoredDetailLookup';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { readConsoleServerVersion } from './consoleVersionSkew';
 import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';
-
-type ResourceLocalCopy<T> = { value: T; asOf?: number };
 
 export { CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS };
 
@@ -260,25 +259,11 @@ export const hasLocalCopyForKeys = async (keys: string[]): Promise<boolean> => {
 export const readLocalItemMarkdownSources = async (
   itemUrl: string,
 ): Promise<string[] | null> => {
-  if (!('caches' in globalThis)) return null;
   try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const [bodyResponse, commentsResponse] = await Promise.all([
-      cache.match(consoleItemDetailCacheKey('/api/itembody', itemUrl)),
-      cache.match(consoleItemDetailCacheKey('/api/comments', itemUrl)),
-    ]);
-    if (bodyResponse === undefined || commentsResponse === undefined) {
-      return null;
-    }
-    const [bodyPayload, commentsPayload] = await Promise.all([
-      bodyResponse.json(),
-      commentsResponse.json(),
-    ]);
-    const body = isRecord(bodyPayload) ? getString(bodyPayload.body) : '';
-    return [
-      body,
-      ...parseComments(commentsPayload).map((comment) => comment.body),
-    ];
+    const copies = await readLocalItemDetailCopies(itemUrl);
+    return copies === null
+      ? null
+      : [copies.body, ...copies.comments.map((comment) => comment.body)];
   } catch (cause: unknown) {
     console.warn('Failed to read the local item markdown sources:', cause);
     return null;
@@ -288,65 +273,15 @@ export const readLocalItemMarkdownSources = async (
 export const readLocalItemDetailCopies = async (
   itemUrl: string,
 ): Promise<{ body: string; comments: ConsoleComment[] } | null> => {
-  if (!('caches' in globalThis)) return null;
   try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const [bodyResponse, commentsResponse] = await Promise.all([
-      cache.match(consoleItemDetailCacheKey('/api/itembody', itemUrl)),
-      cache.match(consoleItemDetailCacheKey('/api/comments', itemUrl)),
+    const [bodyCopy, commentsCopy] = await Promise.all([
+      matchLocalCopy(consoleItemDetailCacheKey('/api/itembody', itemUrl)),
+      matchLocalCopy(consoleItemDetailCacheKey('/api/comments', itemUrl)),
     ]);
-    if (bodyResponse === undefined || commentsResponse === undefined)
-      return null;
-    const [bodyPayload, commentsPayload] = await Promise.all([
-      bodyResponse.json(),
-      commentsResponse.json(),
-    ]);
+    if (bodyCopy === undefined || commentsCopy === undefined) return null;
     return {
-      body: isRecord(bodyPayload) ? getString(bodyPayload.body) : '',
-      comments: parseComments(commentsPayload),
-    };
-  } catch (cause: unknown) {
-    console.warn('Failed to read the local item detail copies:', cause);
-    return null;
-  }
-};
-
-export const readLocalItemDetailCopiesWithAsOf = async (
-  itemUrl: string,
-): Promise<{
-  body: string;
-  comments: ConsoleComment[];
-  asOf?: number;
-} | null> => {
-  if (!('caches' in globalThis)) return null;
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const [bodyResponse, commentsResponse] = await Promise.all([
-      cache.match(consoleItemDetailCacheKey('/api/itembody', itemUrl)),
-      cache.match(consoleItemDetailCacheKey('/api/comments', itemUrl)),
-    ]);
-    if (bodyResponse === undefined || commentsResponse === undefined)
-      return null;
-    const [bodyPayload, commentsPayload] = await Promise.all([
-      bodyResponse.json(),
-      commentsResponse.json(),
-    ]);
-    const bodyAsOf = Number(bodyResponse.headers?.get('X-Console-As-Of'));
-    const commentsAsOf = Number(
-      commentsResponse.headers?.get('X-Console-As-Of'),
-    );
-    const asOf =
-      Number.isFinite(bodyAsOf) && Number.isFinite(commentsAsOf)
-        ? Math.min(bodyAsOf, commentsAsOf)
-        : Number.isFinite(bodyAsOf)
-          ? bodyAsOf
-          : Number.isFinite(commentsAsOf)
-            ? commentsAsOf
-            : undefined;
-    return {
-      body: isRecord(bodyPayload) ? getString(bodyPayload.body) : '',
-      comments: parseComments(commentsPayload),
-      ...(asOf === undefined ? {} : { asOf }),
+      body: isRecord(bodyCopy.payload) ? getString(bodyCopy.payload.body) : '',
+      comments: parseComments(commentsCopy.payload),
     };
   } catch (cause: unknown) {
     console.warn('Failed to read the local item detail copies:', cause);
@@ -357,37 +292,12 @@ export const readLocalItemDetailCopiesWithAsOf = async (
 export const readLocalItemBodyCopy = async (
   itemUrl: string,
 ): Promise<string | null> => {
-  if (!('caches' in globalThis)) return null;
   try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const response = await cache.match(
-      consoleItemDetailCacheKey('/api/itembody', itemUrl),
-    );
-    if (response === undefined) return null;
-    const payload = await response.json();
-    return isRecord(payload) ? getString(payload.body) : '';
-  } catch (cause: unknown) {
-    console.warn('Failed to read the local item body copy:', cause);
-    return null;
-  }
-};
-
-export const readLocalItemBodyCopyWithAsOf = async (
-  itemUrl: string,
-): Promise<ResourceLocalCopy<string> | null> => {
-  if (!('caches' in globalThis)) return null;
-  try {
-    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    const response = await cache.match(
-      consoleItemDetailCacheKey('/api/itembody', itemUrl),
-    );
-    if (response === undefined) return null;
-    const payload = await response.json();
-    const asOf = Number(response.headers?.get('X-Console-As-Of'));
-    return {
-      value: isRecord(payload) ? getString(payload.body) : '',
-      ...(Number.isFinite(asOf) ? { asOf } : {}),
-    };
+    const requestUrl = consoleItemDetailCacheKey('/api/itembody', itemUrl);
+    const copy = await matchLocalCopy(requestUrl);
+    if (copy === undefined) return null;
+    recordResourceSource(requestUrl, true, copy.asOf ?? undefined);
+    return isRecord(copy.payload) ? getString(copy.payload.body) : '';
   } catch (cause: unknown) {
     console.warn('Failed to read the local item body copy:', cause);
     return null;
@@ -526,6 +436,41 @@ export const isConsoleServerSideFailure = (cause: unknown): boolean =>
 type LocalCopy = { payload: unknown; asOf: number | null };
 
 const matchLocalCopy = async (url: string): Promise<LocalCopy | undefined> => {
+  try {
+    const [cached, stored] = await Promise.all([
+      'caches' in globalThis
+        ? globalThis.caches
+            .open(CONSOLE_API_CACHE_NAME)
+            .then((cache) => cache.match(url))
+        : Promise.resolve(undefined),
+      readStoredConsolePayload(url),
+    ]);
+    const cacheCopy =
+      cached === undefined
+        ? undefined
+        : {
+            payload: await cached.json(),
+            asOf: Number(cached.headers?.get('X-Console-As-Of')),
+          };
+    const cacheAsOf =
+      cacheCopy !== undefined && Number.isFinite(cacheCopy.asOf)
+        ? cacheCopy.asOf
+        : null;
+    if (cacheCopy === undefined && stored === undefined) return undefined;
+    if (cacheCopy === undefined) return stored;
+    if (stored === undefined)
+      return { payload: cacheCopy.payload, asOf: cacheAsOf };
+    return stored.asOf !== null &&
+      (cacheAsOf === null || stored.asOf > cacheAsOf)
+      ? stored
+      : { payload: cacheCopy.payload, asOf: cacheAsOf };
+  } catch (e: unknown) {
+    console.warn('Failed to read the local copy of a console response:', e);
+    return undefined;
+  }
+};
+
+const matchCachedCopy = async (url: string): Promise<LocalCopy | undefined> => {
   if (!('caches' in globalThis)) return undefined;
   try {
     const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
@@ -537,7 +482,7 @@ const matchLocalCopy = async (url: string): Promise<LocalCopy | undefined> => {
       asOf: Number.isFinite(asOf) ? asOf : null,
     };
   } catch (e: unknown) {
-    console.warn('Failed to read the local copy of a console response:', e);
+    console.warn('Failed to read the cached console response:', e);
     return undefined;
   }
 };
@@ -548,7 +493,7 @@ const storeLocalCopyJson = async (
   asOf?: number,
   onlyIfExisting = false,
 ): Promise<void> => {
-  const existing = await matchLocalCopy(url);
+  const existing = await matchCachedCopy(url);
   if (onlyIfExisting && existing === undefined) return;
   if (
     existing !== undefined &&
@@ -593,29 +538,6 @@ export const storeLocalItemDetailCopies = async (
       asOf,
     ),
   ]);
-};
-
-export const storeLocalCopiesFromStoredDetails = async (
-  details: Array<{ detail: object }>,
-): Promise<void> => {
-  const writes: Promise<void>[] = [];
-  for (const { detail } of details) {
-    const record = detail as {
-      sourceUpdatedAt?: unknown;
-      payloads?: unknown;
-    };
-    if (
-      typeof record.sourceUpdatedAt !== 'string' ||
-      !Number.isFinite(Date.parse(record.sourceUpdatedAt)) ||
-      !isRecord(record.payloads)
-    )
-      continue;
-    const asOf = Date.parse(record.sourceUpdatedAt);
-    for (const [url, payload] of Object.entries(record.payloads)) {
-      writes.push(storeLocalCopyJson(url, payload, asOf, true));
-    }
-  }
-  await Promise.all(writes);
 };
 
 export const CONSOLE_SERVER_REACHABLE_EVENT = 'console-server-reachable';
