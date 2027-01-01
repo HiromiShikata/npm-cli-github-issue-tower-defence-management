@@ -465,6 +465,18 @@ const storeLocalCopyJson = async (
   }
 };
 
+const pendingNetworkCopyWrites = new Map<string, Promise<void>>();
+
+const storeNetworkCopyJson = (url: string, payload: unknown): void => {
+  pendingNetworkCopyWrites.set(url, storeLocalCopyJson(url, payload));
+};
+
+const claimNetworkCopyWrite = (url: string): Promise<void> | undefined => {
+  const pendingWrite = pendingNetworkCopyWrites.get(url);
+  pendingNetworkCopyWrites.delete(url);
+  return pendingWrite;
+};
+
 export const storeLocalItemDetailCopies = async (
   itemUrl: string,
   body: string,
@@ -477,6 +489,27 @@ export const storeLocalItemDetailCopies = async (
     storeLocalCopyJson(consoleItemDetailCacheKey('/api/comments', itemUrl), {
       comments,
     }),
+  ]);
+};
+
+export const storeFetchedItemDetailCopies = async (
+  itemUrl: string,
+  body: string,
+  comments: ConsoleComment[],
+): Promise<void> => {
+  const bodyKey = consoleItemDetailCacheKey('/api/itembody', itemUrl);
+  const commentsKey = consoleItemDetailCacheKey('/api/comments', itemUrl);
+  if (
+    !pendingNetworkCopyWrites.has(bodyKey) &&
+    !pendingNetworkCopyWrites.has(commentsKey)
+  ) {
+    await storeLocalItemDetailCopies(itemUrl, body, comments);
+    return;
+  }
+  await Promise.all([
+    claimNetworkCopyWrite(bodyKey) ?? storeLocalCopyJson(bodyKey, { body }),
+    claimNetworkCopyWrite(commentsKey) ??
+      storeLocalCopyJson(commentsKey, { comments }),
   ]);
 };
 
@@ -564,7 +597,7 @@ export const readJsonWithLocalCopy = async (
       if (result.ok) {
         onSource?.(false);
         onNetworkSource?.(result.value);
-        void storeLocalCopyJson(url, result.value);
+        storeNetworkCopyJson(url, result.value);
         announceServerReachable(requestStartedAt);
       } else {
         onNetworkFailure?.(result.cause);
@@ -595,7 +628,7 @@ export const readJsonWithLocalCopy = async (
   }
   onSource?.(false);
   onNetworkSource?.(result.value);
-  void storeLocalCopyJson(url, result.value);
+  storeNetworkCopyJson(url, result.value);
   announceServerReachable(requestStartedAt);
   return result.value;
 };

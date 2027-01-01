@@ -15,7 +15,7 @@ import {
   hasLocalItemEssentialsCopy,
   readLocalItemDetailCopies,
   readLocalItemMarkdownSources,
-  storeLocalItemDetailCopies,
+  storeFetchedItemDetailCopies,
 } from './consoleApi';
 import {
   sharedConsoleImagePrefetcher,
@@ -196,7 +196,7 @@ const fetchItemEssentials = async (
       : client.fetchComments(target.url, signal),
   ]);
   onNetworkFetched?.();
-  await storeLocalItemDetailCopies(target.url, body, comments);
+  await storeFetchedItemDetailCopies(target.url, body, comments);
   seedConsoleItemDetailMemory(target.url, body, comments);
   if (onMarkdownFetched !== undefined) {
     try {
