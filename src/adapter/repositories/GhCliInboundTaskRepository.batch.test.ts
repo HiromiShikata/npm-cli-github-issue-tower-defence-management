@@ -36,7 +36,7 @@ const graphqlResultFor = (
                 {
                   body:
                     issueNumber % 2 === 1
-                      ? `From: :robot: report\nGmail スレッド ID=${conversationKey}\nSent: now`
+                      ? `From: :robot: report\nGmail スレッド ID: ${conversationKey}\nSent: now`
                       : 'Unrelated comment',
                   createdAt: '2026-12-24T00:00:00Z',
                 },
@@ -93,7 +93,7 @@ describe('GhCliInboundTaskRepository batch lookups', () => {
         inboundWrittenComments: [],
         otherComments: [
           index % 2 === 0
-            ? `From: :robot: report\nGmail スレッド ID=spaces/AAA\nSent: now`
+            ? `From: :robot: report\nGmail スレッド ID: spaces/AAA\nSent: now`
             : 'Unrelated comment',
         ],
       })),
@@ -156,7 +156,7 @@ describe('GhCliInboundTaskRepository batch lookups', () => {
       tasks
         .filter((task) => {
           const issueNumber = Number(task.issueUrl.split('/').pop());
-          return issueNumber % 4 === 0 || issueNumber % 2 === 1;
+          return issueNumber % 2 === 1;
         })
         .map((task) => task.issueUrl),
     );

@@ -203,8 +203,8 @@ const executeWith = async (options: {
 
 describe('counterparty-record use case routing', () => {
   it('uses one counterparty text batch for a search group and preserves candidates', async () => {
-    const firstTask = owner('1201');
-    const secondTask = owner('1202');
+    const firstTask = { ...owner('1201'), body: 'No matching counterparty' };
+    const secondTask = { ...owner('1202'), body: 'No matching counterparty' };
     const taskTextsBatch = jest.fn(async (issueUrls: string[]) =>
       issueUrls.map((issueUrl) => ({
         issueUrl,
@@ -220,8 +220,15 @@ describe('counterparty-record use case routing', () => {
     );
     const actual = await executeWith({
       counterpartyOwners: [],
-      searchGroupCandidates: [firstTask, secondTask],
+      searchGroupCandidatesByTerm: {
+        Acme: [firstTask, secondTask],
+        '*': [],
+      },
       taskTextsBatch,
+      message: {
+        ...inboundMessage,
+        subject: '[Acme] Reply',
+      },
       triageIssueUrl: null,
     });
 

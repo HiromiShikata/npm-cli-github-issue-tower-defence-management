@@ -129,7 +129,7 @@ const run = (fakes: Fakes, inboundMessage: InboundMessage) =>
   });
 
 describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
-  it('uses the conversation batch filter once and keeps its returned order', async () => {
+  it('passes every conversation candidate to the batch filter and keeps its result', async () => {
     const recordedTask: CandidateTask = {
       issueUrl: 'https://github.com/example-owner/example-repo/issues/10',
       title: 'Already recorded task',
@@ -154,15 +154,13 @@ describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
 
     expect(filterTasksRecordingConversation).toHaveBeenCalledTimes(1);
     expect(filterTasksRecordingConversation).toHaveBeenCalledWith(
-      [unrecordedTask],
+      [recordedTask, unrecordedTask],
       'spaces/AAA',
     );
     expect(fakes.taskRecordsConversation).not.toHaveBeenCalled();
     const prompt = fakes.triage.mock.calls[0]?.[0].prompt ?? '';
     expect(prompt).toContain(recordedTask.issueUrl);
-    expect(prompt.indexOf(recordedTask.issueUrl)).toBeLessThan(
-      prompt.indexOf(unrecordedTask.issueUrl),
-    );
+    expect(prompt).not.toContain(unrecordedTask.issueUrl);
   });
 
   it('uses the conversation batch filter for Gmail chat-space recording tasks', async () => {
