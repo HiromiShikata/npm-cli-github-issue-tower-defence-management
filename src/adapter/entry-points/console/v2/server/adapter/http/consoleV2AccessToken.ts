@@ -1,5 +1,5 @@
 import { timingSafeEqual } from 'node:crypto';
-import { sha256Hex } from '../../../../consoleAccessTokenReplacementRecord';
+import { sha256Hex } from './consoleV2Sha256';
 import type { ConsoleV2HttpRequest } from './consoleV2HttpRequest';
 
 // Every non-empty token a request presents, in query, header, cookie order.

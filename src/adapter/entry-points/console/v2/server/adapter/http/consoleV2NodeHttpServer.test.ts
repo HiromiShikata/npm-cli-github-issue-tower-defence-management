@@ -1,5 +1,5 @@
 import * as http from 'node:http';
-import { sha256Hex } from '../../../../consoleAccessTokenReplacementRecord';
+import { sha256Hex } from './consoleV2Sha256';
 import { handleConsoleV2NodeHttpRequest } from './consoleV2NodeHttpServer';
 
 const listenWith = async (

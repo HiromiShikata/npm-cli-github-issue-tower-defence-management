@@ -1,4 +1,4 @@
-import { sha256Hex } from '../../../../consoleAccessTokenReplacementRecord';
+import { sha256Hex } from './consoleV2Sha256';
 import { ConsoleV2InvalidProjectCodeError } from '../repository/consoleV2ProjectStorePath';
 import { GitHubRateLimitError } from '../../../../../../repositories/issue/githubRateLimitRetry';
 import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';

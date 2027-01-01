@@ -1,4 +1,4 @@
-import { sha256Hex } from '../../../../consoleAccessTokenReplacementRecord';
+import { sha256Hex } from './consoleV2Sha256';
 import {
   consoleV2AccessTokenMatches,
   consoleV2AccessTokenPresented,
