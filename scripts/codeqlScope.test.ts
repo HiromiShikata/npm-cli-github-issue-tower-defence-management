@@ -22,6 +22,8 @@ const fixtureFiles: Record<string, string> = {
   'src/adapter/entry-points/cli/main.ts':
     "import { deep } from '../../../shared/deep.js';\nexport const cli = deep;\n",
   'src/standalone.js': 'module.exports = { standalone: 6 };\n',
+  'package.json': '{}\n',
+  'tsconfig.json': '{}\n',
   'README.md': '# not a source file\n',
 };
 
@@ -65,14 +67,14 @@ describe('codeqlScope.mjs', () => {
 
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
-      universe: 9,
-      startingFiles: { screen: 2, 'entry-points': 1, other: 6 },
+      universe: 11,
+      startingFiles: { screen: 2, 'entry-points': 1, other: 8 },
       closure: {
         screen: 5,
         'entry-points': 2,
-        other: 6,
+        other: 8,
       },
-      unionCount: 9,
+      unionCount: 11,
       missing: [],
       entryMismatch: [],
     });
@@ -115,8 +117,14 @@ describe('codeqlScope.mjs', () => {
     },
     {
       range: 'other',
-      analyzedFiles: 6,
-      expectedEntries: ['src/server/**', 'src/shared/**', 'src/standalone.js'],
+      analyzedFiles: 8,
+      expectedEntries: [
+        'package.json',
+        'src/server/**',
+        'src/shared/**',
+        'src/standalone.js',
+        'tsconfig.json',
+      ],
     },
   ])(
     'writes the $range config with the directories and files that scope analyzes',

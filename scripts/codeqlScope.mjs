@@ -5,6 +5,7 @@ import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const SOURCE_FILE_PATTERN = /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/;
+const PROJECT_FILE_PATTERN = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/;
 const SCREEN_DIRECTORY_PATTERN =
   /^src\/adapter\/entry-points\/console\/(?:v2\/)?ui\//;
 const ENTRY_POINTS_DIRECTORY_PATTERN = /^src\/adapter\/entry-points\//;
@@ -37,7 +38,10 @@ const listSourceFiles = (repoRoot) =>
     encoding: 'utf8',
   })
     .split('\0')
-    .filter((file) => SOURCE_FILE_PATTERN.test(file))
+    .filter(
+      (file) =>
+        SOURCE_FILE_PATTERN.test(file) || PROJECT_FILE_PATTERN.test(file),
+    )
     .sort();
 
 const loadCompilerOptions = (ts, repoRoot) => {
