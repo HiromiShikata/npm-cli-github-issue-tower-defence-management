@@ -5,6 +5,7 @@ import type {
   InboundTriageJudgement,
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundTaskText } from '../entities/inboundMessage/InboundTaskText';
 import {
   eligibleCandidatesOf,
   findSingleThreadMatchedTask,
@@ -2971,23 +2972,21 @@ export class ProcessInboundMessagesUseCase {
         tasksNeedingLookup.push(task);
       }
       if (tasksNeedingLookup.length === 0) return gatedTasks;
-      const taskTexts =
-        taskRepository.findTaskTextsByIssueUrls === undefined
-          ? taskRepository.findTaskTextByIssueUrl === undefined
-            ? tasksNeedingLookup.map(() => null)
-            : await (async () => {
-                const result = [];
-                for (const task of tasksNeedingLookup)
-                  result.push(
-                    await taskRepository.findTaskTextByIssueUrl?.(
-                      task.issueUrl,
-                    ),
-                  );
-                return result;
-              })()
-          : await taskRepository.findTaskTextsByIssueUrls(
-              tasksNeedingLookup.map((task) => task.issueUrl),
-            );
+      let taskTexts: (InboundTaskText | null)[];
+      if (taskRepository.findTaskTextsByIssueUrls !== undefined)
+        taskTexts = await taskRepository.findTaskTextsByIssueUrls(
+          tasksNeedingLookup.map((task) => task.issueUrl),
+        );
+      else if (taskRepository.findTaskTextByIssueUrl === undefined)
+        taskTexts = tasksNeedingLookup.map(() => null);
+      else {
+        taskTexts = [];
+        for (const task of tasksNeedingLookup)
+          taskTexts.push(
+            await taskRepository.findTaskTextByIssueUrl(task.issueUrl),
+          );
+      }
+      const keptIssueUrls = new Set(gatedTasks.map((task) => task.issueUrl));
       tasksNeedingLookup.forEach((task, index) => {
         const taskText = taskTexts[index];
         if (
@@ -3000,9 +2999,9 @@ export class ProcessInboundMessagesUseCase {
             counterpartyKeyRules,
           )
         )
-          gatedTasks.push(task);
+          keptIssueUrls.add(task.issueUrl);
       });
-      return gatedTasks;
+      return tasks.filter((task) => keptIssueUrls.has(task.issueUrl));
     };
     const groupIndexes = searchGroups.map(() => 0);
     const loadedGroups: (CandidateTask[] | null)[] = searchGroups.map(
