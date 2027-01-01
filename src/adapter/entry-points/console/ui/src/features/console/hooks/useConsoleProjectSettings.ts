@@ -3,6 +3,7 @@ import { fetchProjectReadmeConfig } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import type { ConsoleToastColor } from '../logic/actionToast';
 import {
+  CONSOLE_PROJECT_SETTINGS_STORAGE_KEY,
   loadConsoleProjectSettings,
   saveConsoleProjectSettings,
   storeConsoleProjectSettingsServerValue,
@@ -25,6 +26,25 @@ export type ConsoleProjectSettingsState = {
 const isSettingsHash = (): boolean =>
   typeof window !== 'undefined' && window.location.hash === SETTINGS_HASH;
 
+const loadStoredProjectCodes = (): string[] => {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(
+      CONSOLE_PROJECT_SETTINGS_STORAGE_KEY,
+    );
+    if (raw === null) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (typeof parsed !== 'object' || parsed === null) return [];
+    return Object.entries(parsed)
+      .filter(
+        ([, value]) => typeof value === 'number' && Number.isFinite(value),
+      )
+      .map(([pjcode]) => pjcode);
+  } catch {
+    return [];
+  }
+};
+
 export const useConsoleProjectSettings = (
   pjcodes: string[],
 ): ConsoleProjectSettingsState => {
@@ -46,7 +66,13 @@ export const useConsoleProjectSettings = (
     if (sessionRef.current === null) {
       sessionRef.current = { knownPjcodes: new Set<string>() };
       originalValuesRef.current = {};
-      setInputValues({});
+      const storedPjcodes = loadStoredProjectCodes();
+      const storedValues = loadConsoleProjectSettings([
+        ...pjcodes,
+        ...storedPjcodes,
+      ]);
+      originalValuesRef.current = storedValues;
+      setInputValues(storedValues);
       setIsLoading(false);
       setError(null);
     }

@@ -37,9 +37,13 @@ export const ConsoleProjectSettingsModalScreen = ({
   onSave,
   onClose,
 }: ConsoleProjectSettingsModalScreenProps) => {
+  const displayedPjcodes = [
+    ...pjcodes,
+    ...Object.keys(inputValues).filter((pjcode) => !pjcodes.includes(pjcode)),
+  ];
   const isValidMaxValue = (v: string): boolean =>
     v === '' || (/^\d+$/.test(v) && Number(v) <= 999);
-  const hasInvalidProjectValue = pjcodes.some(
+  const hasInvalidProjectValue = displayedPjcodes.some(
     (pjcode) => !isValidMaxValue(inputValues[pjcode] ?? ''),
   );
   const isSaveDisabled = isSaving || hasInvalidProjectValue;
@@ -71,7 +75,7 @@ export const ConsoleProjectSettingsModalScreen = ({
               Maximum preparing issues count
             </h3>
             <ul className="console-settings-modal-project-list">
-              {pjcodes.map((pjcode) => {
+              {displayedPjcodes.map((pjcode) => {
                 const nameWithOwner = nameWithOwnerByPjcode?.[pjcode] ?? null;
                 return (
                   <li
