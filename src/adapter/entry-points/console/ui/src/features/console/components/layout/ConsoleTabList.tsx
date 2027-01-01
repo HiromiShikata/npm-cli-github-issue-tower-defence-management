@@ -345,13 +345,11 @@ export const ConsoleTabList = ({
             );
           })}
         </div>
-        {versionSelector !== undefined && (
+        {versionSelector !== undefined && isVersionSelectorInBottomRow && (
           <div className="console-tab-version-slot">
-            {isVersionSelectorInBottomRow && (
-              <div className="console-tab-version-selector">
-                {versionSelector}
-              </div>
-            )}
+            <div className="console-tab-version-selector">
+              {versionSelector}
+            </div>
           </div>
         )}
       </div>
