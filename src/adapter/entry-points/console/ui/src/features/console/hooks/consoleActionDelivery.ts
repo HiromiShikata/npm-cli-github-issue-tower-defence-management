@@ -692,6 +692,7 @@ export const removePersistedConsoleAction = (
   }
   const existing = loadPersistedConsoleActions();
   const removed = existing.find((action) => action.id === id);
+  const removedOrAccepted = removed ?? accepted;
   const next = existing.filter((action) => action.id !== id);
   savePersistedConsoleActions(next);
   const previousWrite = committedWriteByActionId.get(id);
@@ -714,16 +715,18 @@ export const removePersistedConsoleAction = (
   attachmentBlobStore.deleteAttachments(id).catch((cause: unknown) => {
     console.warn('Failed to delete the stored attachments of a submit:', cause);
   });
-  if (removed !== undefined && reason === 'discarded') {
+  if (
+    removedOrAccepted !== undefined &&
+    (reason === 'discarded' || reason === 'delivered')
+  ) {
     void discardHeldAttachments(
-      heldAttachmentIdsInRequestBody(removed.requestBody),
+      heldAttachmentIdsInRequestBody(removedOrAccepted.requestBody),
       attachmentBlobStore,
     );
   }
   if (reason === 'delivered') {
-    const delivered = removed ?? accepted;
-    if (delivered !== undefined)
-      overlayActionDeliveredRecord(delivered.requestBody);
+    if (removedOrAccepted !== undefined)
+      overlayActionDeliveredRecord(removedOrAccepted.requestBody);
   }
 };
 
@@ -1213,7 +1216,7 @@ export const deliverConsoleAction = async (
       if (deliveryControllers.get(action.id) === controller)
         deliveryControllers.delete(action.id);
     }
-    if (held !== null) {
+    if (held !== null && !isAcceptedActionResponse(payload)) {
       await discardHeldAttachments(held.heldIds, attachmentBlobStore);
     }
     recordConsoleActionResult(action, payload);
