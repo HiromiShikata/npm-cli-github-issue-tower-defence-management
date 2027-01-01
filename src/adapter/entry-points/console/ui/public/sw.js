@@ -887,10 +887,12 @@ self.addEventListener('message', (event) => {
       );
     }
     event.waitUntil(
-      Promise.all(writes).then(
-        () => event.ports?.[0]?.postMessage({ written: true }),
-        () => event.ports?.[0]?.postMessage({ written: false }),
-      ),
+      Promise.all(writes)
+        .then(() => event.ports?.[0]?.postMessage({ written: true }))
+        .catch((error) => {
+          console.warn('Failed to write console board image pins:', error);
+          event.ports?.[0]?.postMessage({ written: false });
+        }),
     );
     return;
   }

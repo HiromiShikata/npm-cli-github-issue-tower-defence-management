@@ -1176,7 +1176,14 @@ export const createImagePrefetcher = (options: {
           else pending.needsResend = true;
         }
       })
-      .catch(() => undefined);
+      .catch((error) => {
+        console.warn('Failed to send console image protection:', error);
+        for (const [boardKey, sequence] of sentSequences) {
+          const pending = pendingBoards.get(boardKey);
+          if (pending === undefined || pending.sequence !== sequence) continue;
+          pending.needsResend = true;
+        }
+      });
     lastPostedProxyUrls = proxyUrlSet;
     lastPostedBoardGroups = nextProxyUrlsByBoardKey;
   };
