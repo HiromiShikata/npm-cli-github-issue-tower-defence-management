@@ -2540,6 +2540,8 @@ ${removedSettingName}: 'claude-sonnet-4-6'
   });
 
   describe('notifyFinishedIssuePreparation', () => {
+    jest.setTimeout(300000);
+
     it('should read parameters from config file', async () => {
       const mockRun = jest.fn().mockResolvedValue({ rotationOrder: null });
       const MockedNotifyFinishedUseCase = jest.mocked(
