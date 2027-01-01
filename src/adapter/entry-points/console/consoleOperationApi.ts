@@ -4370,7 +4370,6 @@ export const createConsoleListsRebuilder =
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
-    let discardedReason: 'lock' | 'stale' | null = null;
     const written = writeConsoleLists({
       consoleDataOutputDir: deps.consoleDataOutputDir,
       pjcode,
@@ -4385,14 +4384,10 @@ export const createConsoleListsRebuilder =
       consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
       urlOfStoryView: settings.urlOfStoryView,
       defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
-      onDiscarded: (reason) => {
-        discardedReason = reason;
-      },
     });
     if (!written) {
-      if (options.storyOptions !== undefined || discardedReason !== 'stale') {
+      if (options.refreshCachedList)
         throw new Error(`Console list rewrite discarded for ${pjcode}`);
-      }
       return;
     }
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
