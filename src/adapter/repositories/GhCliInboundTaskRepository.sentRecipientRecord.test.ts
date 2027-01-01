@@ -53,13 +53,10 @@ const searchRunner = (comments: { body: string }[], body: string) =>
 
 const repository = (comments: { body: string }[], body: string) =>
   new GhCliInboundTaskRepository(
-    {
-      runCommand: withBatchedGraphqlFallback({
-        runCommand: searchRunner(comments, body),
-        spawnInteractive: () => undefined,
-      }).runCommand,
+    withBatchedGraphqlFallback({
+      runCommand: searchRunner(comments, body),
       spawnInteractive: () => undefined,
-    } satisfies LocalCommandRunner,
+    }),
     'hs-test-login',
   );
 

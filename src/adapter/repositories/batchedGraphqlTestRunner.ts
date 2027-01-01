@@ -38,10 +38,15 @@ const responseFor = (
   exitCode: 0,
 });
 
+const fieldOf = (value: unknown, key: string): unknown =>
+  typeof value === 'object' && value !== null
+    ? Reflect.get(value, key)
+    : undefined;
+
 export const withBatchedGraphqlFallback = (
   runner: LocalCommandRunner,
 ): LocalCommandRunner => ({
-  spawnInteractive: runner.spawnInteractive,
+  spawnInteractive: (program, args) => runner.spawnInteractive(program, args),
   runCommand: async (program, args, options) => {
     const runOriginal = () =>
       options === undefined
@@ -70,7 +75,7 @@ export const withBatchedGraphqlFallback = (
           `repos/${owner}/${repo}/issues/${issueNumber}/comments`,
         ]);
         if (comments.exitCode !== 0) return comments;
-        const parsedComments = JSON.parse(comments.stdout);
+        const parsedComments: unknown = JSON.parse(comments.stdout);
         if (!Array.isArray(parsedComments))
           throw new Error(
             'Expected the per-issue comments fake to return an array',
@@ -109,9 +114,12 @@ export const withBatchedGraphqlFallback = (
           `number=${issueNumber}`,
         ]);
         if (edits.exitCode !== 0) return edits;
-        const parsed = JSON.parse(edits.stdout);
+        const parsed: unknown = JSON.parse(edits.stdout);
         response.userContentEdits =
-          parsed.data?.repository?.issue?.userContentEdits ?? null;
+          fieldOf(
+            fieldOf(fieldOf(fieldOf(parsed, 'data'), 'repository'), 'issue'),
+            'userContentEdits',
+          ) ?? null;
       }
       responses.set(issueNumber, response);
     }
