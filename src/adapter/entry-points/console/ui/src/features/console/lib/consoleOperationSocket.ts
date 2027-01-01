@@ -49,7 +49,8 @@ const sharedRequestForReply = (
 ): SharedSocketRequest | undefined => {
   if (requestId !== undefined)
     return sharedRequests.find(
-      (request) => request.requestId === requestId && sharedRequestIsPending(request),
+      (request) =>
+        request.requestId === requestId && sharedRequestIsPending(request),
     );
   return sharedRequests.find(
     (request) => request.sentOn.has(socket) && sharedRequestIsPending(request),
@@ -60,7 +61,8 @@ const closeSharedSocketIfUnused = (state: SharedSocketState): void => {
   if (
     !state.closed &&
     !sharedRequests.some(
-      (request) => request.sentOn.has(state.socket) && sharedRequestIsPending(request),
+      (request) =>
+        request.sentOn.has(state.socket) && sharedRequestIsPending(request),
     )
   ) {
     state.closed = true;

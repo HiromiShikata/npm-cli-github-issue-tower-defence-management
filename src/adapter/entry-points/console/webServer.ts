@@ -3941,15 +3941,15 @@ const createOperationUpgradeHandler = (
                   write: (line) => console.log(line),
                   now,
                 });
-            if (actionId !== null && receivedAt !== undefined)
-              console.log(
-                formatConsoleActionTransportLine({
-                  receivedAt,
-                  actionId,
-                  route: apiPath,
-                  transport: 'websocket',
-                }),
-              );
+          if (actionId !== null && receivedAt !== undefined)
+            console.log(
+              formatConsoleActionTransportLine({
+                receivedAt,
+                actionId,
+                route: apiPath,
+                transport: 'websocket',
+              }),
+            );
           try {
             const result = await handleOperationApi(
               options,
