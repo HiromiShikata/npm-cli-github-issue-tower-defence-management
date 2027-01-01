@@ -7,18 +7,29 @@ import { CONSOLE_VERSION_STORAGE_KEY } from '../../domain/ConsoleVersion';
 import { PROJECT_TAB_URL_SEGMENTS } from '../../domain/ProjectTabUrlSegment';
 
 describe('index.html console recovery fallback', () => {
-  it('executes the inline fallback and preserves an already-rendered root', async () => {
+  it('executes the fallback script and preserves an already-rendered root', async () => {
     const html = await readFile(resolve(process.cwd(), 'index.html'), 'utf8');
+    const recoveryScript = await readFile(
+      resolve(process.cwd(), 'public/console-recovery.js'),
+      'utf8',
+    );
     const consoleError = vi
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
     const parsed = new DOMParser().parseFromString(html, 'text/html');
     document.documentElement.replaceWith(parsed.documentElement);
-    const inlineScript = [...document.scripts].find(
-      (script) => !script.src && script.type !== 'application/json',
+    const recoveryScriptElement = [...document.scripts].find(
+      (script) => script.getAttribute('src') === '/v2/console-recovery.js',
     );
-    if (!inlineScript?.textContent) throw new Error('Inline script not found');
-    Reflect.get(window, 'eval')(inlineScript.textContent);
+    expect(recoveryScriptElement?.getAttribute('src')).toBe(
+      '/v2/console-recovery.js',
+    );
+    expect(
+      [...document.scripts].filter(
+        (script) => !script.src && script.type !== 'application/json',
+      ),
+    ).toHaveLength(0);
+    Reflect.get(window, 'eval')(recoveryScript);
 
     try {
       const config = JSON.parse(
@@ -45,12 +56,7 @@ describe('index.html console recovery fallback', () => {
         'text/html',
       );
       document.documentElement.replaceWith(healthyDocument.documentElement);
-      const healthyInlineScript = [...document.scripts].find(
-        (script) => !script.src && script.type !== 'application/json',
-      );
-      if (!healthyInlineScript?.textContent)
-        throw new Error('Inline script not found');
-      Reflect.get(window, 'eval')(healthyInlineScript.textContent);
+      Reflect.get(window, 'eval')(recoveryScript);
       document.querySelector('#root')?.append('already rendered');
       window.dispatchEvent(new ErrorEvent('error', { error }));
       expect(document.querySelectorAll('#root button')).toHaveLength(0);
