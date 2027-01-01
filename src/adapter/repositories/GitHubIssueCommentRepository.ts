@@ -367,6 +367,7 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
 
         return { comments, newlyFetchedPages };
       },
+      'rate-limit-error',
     );
 
     if (Object.keys(newlyFetchedPages).length > 0) {

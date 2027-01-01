@@ -17,6 +17,7 @@ jest.mock('ky', () => ({
 import { GitHubIssueCommentRepository } from './GitHubIssueCommentRepository';
 import { Issue } from '../../domain/entities/Issue';
 import { noReadTokens, ReadTokenSource } from './BaseGitHubRepository';
+import { GitHubRateLimitError } from './issue/githubRateLimitRetry';
 
 const OWNER_TOKEN = 'owner-token';
 const ISSUE_URL = 'https://github.com/HiromiShikata/test-repo/issues/123';
@@ -138,7 +139,7 @@ describe('GitHubIssueCommentRepository read token selection', () => {
       }),
     },
   ])(
-    'uses the next App token and then the owner token after $name exhaustion',
+    'throws GitHubRateLimitError without the owner token after $name exhausts every App token',
     async ({ response }) => {
       quotaByToken(['app-token-1', 'app-token-2']);
       const observedTokens: string[] = [];
@@ -147,8 +148,7 @@ describe('GitHubIssueCommentRepository read token selection', () => {
         .mockImplementation(async (_input, init) => {
           const token = new Headers(init?.headers).get('Authorization');
           observedTokens.push(token ?? '');
-          if (observedTokens.length < 3) return response.clone();
-          return successfulCommentResponse(OWNER_TOKEN);
+          return response.clone();
         });
       const repository = new GitHubIssueCommentRepository(
         OWNER_TOKEN,
@@ -157,15 +157,14 @@ describe('GitHubIssueCommentRepository read token selection', () => {
         sourceOf(['app-token-1', 'app-token-2']),
       );
 
-      const comments = await repository.getCommentsFromIssue(buildIssue());
+      const result = repository.getCommentsFromIssue(buildIssue());
 
+      await expect(result).rejects.toBeInstanceOf(GitHubRateLimitError);
       expect(observedTokens).toEqual([
         'Bearer app-token-1',
         'Bearer app-token-2',
-        'Bearer owner-token',
       ]);
-      expect(comments[0]?.content).toBe('Comment from owner-token');
-      expect(fetchSpy).toHaveBeenCalledTimes(3);
+      expect(fetchSpy).toHaveBeenCalledTimes(2);
     },
   );
 

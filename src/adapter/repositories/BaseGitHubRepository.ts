@@ -11,17 +11,49 @@ import {
   GitHubRateLimitError,
   GitHubAppReadRefusedError,
   hasRateLimitSignals,
+  rateLimitResponseResetAt,
 } from './issue/githubRateLimitRetry';
 
 export type ReadTokenSource = () => Promise<string[]>;
 
 export const noReadTokens: ReadTokenSource = async () => [];
 
+/**
+ * `owner-token`: when every App read token is exhausted, read with the owner
+ * token. `rate-limit-error`: when every App read token is exhausted, throw
+ * GitHubRateLimitError carrying the latest reset time, so the caller reads
+ * again after the reset and the owner token's quota is not spent.
+ */
+export type ExhaustedReadTokenPolicy = 'owner-token' | 'rate-limit-error';
+
+const latestResetAt = (resetAts: string[]): string | null =>
+  resetAts.reduce<string | null>(
+    (latest, resetAt) =>
+      latest === null || Date.parse(resetAt) > Date.parse(latest)
+        ? resetAt
+        : latest,
+    null,
+  );
+
+const rateLimitResetAtOfExhaustedError = (error: unknown): string | null => {
+  if (error instanceof GitHubRateLimitError) {
+    return error.rateLimitResetAt;
+  }
+  const response: unknown =
+    typeof error === 'object' && error !== null && 'response' in error
+      ? error.response
+      : undefined;
+  return isHttpResponseLike(response)
+    ? rateLimitResponseResetAt(response.headers, Date.now())
+    : null;
+};
+
 export const withGithubReadToken = async <T>(
   bucket: ReadQuotaBucket,
   readTokenSource: ReadTokenSource,
   ownerToken: string,
   call: (token: string) => Promise<T>,
+  exhaustedReadTokenPolicy: ExhaustedReadTokenPolicy = 'owner-token',
 ): Promise<T> => {
   const readTokens = await readTokenSource();
   if (readTokens.length === 0) {
@@ -32,6 +64,7 @@ export const withGithubReadToken = async <T>(
       readGithubRateLimitQuota(token, fetchGithubRateLimitJson),
     ),
   );
+  const exhaustedResetAts: string[] = [];
   for (const index of orderIndicesByRemainingQuota(quotas, bucket)) {
     const token = readTokens[index];
     try {
@@ -41,6 +74,10 @@ export const withGithubReadToken = async <T>(
         console.error(
           `GitHub App read token #${index} cannot serve the ${bucket} bucket (rate limit or rejected); trying the next token`,
         );
+        const resetAt = rateLimitResetAtOfExhaustedError(error);
+        if (resetAt !== null) {
+          exhaustedResetAts.push(resetAt);
+        }
         continue;
       }
       if (isGitHubAppReadRefusedError(error)) {
@@ -51,6 +88,12 @@ export const withGithubReadToken = async <T>(
       }
       throw error;
     }
+  }
+  if (exhaustedReadTokenPolicy === 'rate-limit-error') {
+    throw new GitHubRateLimitError(
+      `All GitHub App read tokens are exhausted for the ${bucket} bucket; not reading with the owner token`,
+      latestResetAt(exhaustedResetAts),
+    );
   }
   console.error(
     `All GitHub App read tokens are exhausted for the ${bucket} bucket; falling back to the owner token`,

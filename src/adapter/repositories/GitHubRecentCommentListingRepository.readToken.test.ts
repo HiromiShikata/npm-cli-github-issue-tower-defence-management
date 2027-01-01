@@ -16,6 +16,7 @@ jest.mock('ky', () => ({
 
 import { GitHubRecentCommentListingRepository } from './GitHubRecentCommentListingRepository';
 import { ReadTokenSource } from './BaseGitHubRepository';
+import { GitHubRateLimitError } from './issue/githubRateLimitRetry';
 
 const OWNER_TOKEN = 'owner-token';
 const REPOSITORY = 'example-org/example-repo';
@@ -113,21 +114,6 @@ const readTokenCases: ReadTokenCase[] = [
     expectedCommentToken: 'app-token-2',
   },
   {
-    name: 'falls back to the owner token after every App token is exhausted',
-    tokens: ['app-token-1', 'app-token-2'],
-    responses: {
-      'app-token-1': rateLimitedResponse(),
-      'app-token-2': rateLimitedResponse(),
-      [OWNER_TOKEN]: listingResponse(OWNER_TOKEN),
-    },
-    expectedTokens: [
-      'Bearer app-token-1',
-      'Bearer app-token-2',
-      'Bearer owner-token',
-    ],
-    expectedCommentToken: OWNER_TOKEN,
-  },
-  {
     name: 'retries with the owner token after an App token is refused',
     tokens: ['app-token-1'],
     responses: {
@@ -186,6 +172,31 @@ describe('GitHubRecentCommentListingRepository read token selection', () => {
       );
     },
   );
+
+  test('throws GitHubRateLimitError without the owner token after every App token is exhausted', async () => {
+    const tokens = ['app-token-1', 'app-token-2'];
+    quotaByToken(tokens);
+    mockQuotaFetch();
+    const observedTokens: string[] = [];
+    const fetchFn: typeof fetch = async (_input, init) => {
+      const token = new Headers(init?.headers).get('Authorization') ?? '';
+      observedTokens.push(token);
+      return rateLimitedResponse();
+    };
+    const repository = new GitHubRecentCommentListingRepository(
+      OWNER_TOKEN,
+      fetchFn,
+      sourceOf(tokens),
+    );
+
+    await expect(
+      repository.listRecentComments(REPOSITORY),
+    ).rejects.toBeInstanceOf(GitHubRateLimitError);
+    expect(observedTokens).toEqual([
+      'Bearer app-token-1',
+      'Bearer app-token-2',
+    ]);
+  });
 
   test('sends the listing request to the expected URL', async () => {
     quotaByToken([]);
