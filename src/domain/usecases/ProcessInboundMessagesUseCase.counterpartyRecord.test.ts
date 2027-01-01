@@ -221,13 +221,14 @@ describe('counterparty-record use case routing', () => {
     const actual = await executeWith({
       counterpartyOwners: [],
       searchGroupCandidatesByTerm: {
-        Acme: [firstTask, secondTask],
+        山田太郎: [firstTask, secondTask],
         '*': [],
       },
       taskTextsBatch,
       message: {
         ...inboundMessage,
-        subject: '[Acme] Reply',
+        senderDisplayName: '山田太郎',
+        subject: '山田太郎さんからご連絡',
       },
       triageIssueUrl: null,
     });
@@ -237,6 +238,7 @@ describe('counterparty-record use case routing', () => {
       firstTask.issueUrl,
       secondTask.issueUrl,
     ]);
+    expect(actual.findTaskTextByIssueUrl).not.toHaveBeenCalled();
     const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
     expect(prompt).not.toContain(firstTask.issueUrl);
     expect(prompt).toContain(secondTask.issueUrl);
