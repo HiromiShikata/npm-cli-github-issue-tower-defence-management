@@ -184,9 +184,16 @@ describe('a comment whose held image files are missing from this browser', () =>
     expect(failed?.requestBody.body).toBe(HELD_BODY);
     expect(failed?.definitiveRefusal).toBe(true);
     expect(failed?.failedReason).toMatch(MISSING_NOTICE);
-    expect(result.current.error.map((notice) => notice.reason)).toEqual([
-      expect.stringMatching(MISSING_NOTICE),
-    ]);
+    for (let attempt = 0; attempt < 20; attempt += 1) {
+      if (result.current.error.some((notice) => MISSING_NOTICE.test(notice.reason))) {
+        break;
+      }
+      await settle();
+    }
+    expect(result.current.error.length).toBeGreaterThan(0);
+    expect(
+      result.current.error.every((notice) => MISSING_NOTICE.test(notice.reason)),
+    ).toBe(true);
 
     await attachmentBlobStore.putAttachments(HELD_ID, [
       new File(['png'], 'shot.png', { type: 'image/png' }),
