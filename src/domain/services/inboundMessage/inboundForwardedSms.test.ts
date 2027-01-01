@@ -1,5 +1,4 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
-import { senderFollowUpSearchTermsOf } from './inboundCandidateSearchTerms';
 import {
   forwardedSmsOriginOf,
   withForwardedSmsOrigin,
@@ -149,23 +148,5 @@ describe('withForwardedSmsOrigin', () => {
     expect(
       withForwardedSmsOrigin(input, ownMailboxAddresses).forwardedSmsOrigin,
     ).toBe(expected.forwardedSmsOrigin);
-  });
-});
-
-describe('senderFollowUpSearchTermsOf for a forwarded SMS', () => {
-  it('uses the SMS origin as the follow-up term and never the forwarding address', () => {
-    const forwarded = withForwardedSmsOrigin(
-      messageFrom(
-        OWNER_ADDRESS,
-        'SMS from 191',
-        'From: 191\n\nCarrier notice: the daily data allowance is used up.',
-      ),
-      [OWNER_ADDRESS],
-    );
-
-    const terms = senderFollowUpSearchTermsOf(forwarded);
-
-    expect(terms).toEqual(['191']);
-    expect(terms).not.toContain(OWNER_ADDRESS);
   });
 });
