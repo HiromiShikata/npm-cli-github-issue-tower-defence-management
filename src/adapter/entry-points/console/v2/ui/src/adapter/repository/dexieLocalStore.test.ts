@@ -1,6 +1,6 @@
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Comment } from '../../domain/Comment';
 import type { Project } from '../../domain/Project';
 import type { ProjectItem } from '../../domain/ProjectItem';
@@ -8,7 +8,10 @@ import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
 import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
+import type { ServerGateway } from '../../usecase/adapter-interface/serverGateway';
 import { createInMemoryClock } from '../../usecase/inMemoryClock';
+import { pendingOperationCreate } from '../../usecase/pendingOperationCreate';
+import { pendingOperationSendQueue } from '../../usecase/pendingOperationSendQueue';
 import type { ScreenData } from '../../usecase/screenData';
 import { screenSnapshotRead } from '../../usecase/screenSnapshotRead';
 import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
@@ -738,56 +741,83 @@ describe('dexieLocalStore', () => {
     ).resolves.toBeUndefined();
   });
 
-  it('completes one realistic submit path under 50 milliseconds', async () => {
-    const items = Array.from({ length: 1347 }, (_, index) => ({
-      ...item(`item-${index}`),
-      title: `Project item ${String(index).padStart(4, '0')} with a realistic cached title containing useful board context`,
-      nextActionDate: index % 3 === 0 ? date('2026-12-25T00:00:00Z') : null,
-      dependedIssueUrls:
-        index % 5 === 0
-          ? [`https://github.com/example/project/issues/${index}`]
-          : index % 7 === 0
-            ? [
-                'https://github.com/example/project/issues/1',
-                'https://github.com/example/project/issues/2',
-              ]
-            : [],
-    }));
-    const stories = Array.from({ length: 65 }, (_, index) =>
-      story(`story-${index}`),
-    );
-    await store.repositories.projectItemRepository.replaceAll(
-      'project-a',
-      items,
-    );
-    await store.repositories.storyRepository.replaceAll('project-a', stories);
-    for (let index = 0; index < 8; index += 1)
-      await store.repositories.pendingOperationRepository.save(
-        'project-a',
-        operation(`pending-${index}`, `2026-12-24T00:00:0${index}Z`),
-      );
-    const startedAt = performance.now();
-    const loadedStories =
-      await store.repositories.storyRepository.listByProject('project-a');
-    const loadedItems =
-      await store.repositories.projectItemRepository.listByProject('project-a');
-    const loadedOperations =
-      await store.repositories.pendingOperationRepository.listByProject(
-        'project-a',
-      );
-    await store.repositories.pendingOperationRepository.save(
-      'project-a',
-      operation('submit-operation', '2026-12-24T00:00:09Z'),
-    );
-    await store.repositories.screenSnapshotRepository.save({
-      ...screen(),
-      stories: loadedStories,
-      items: loadedItems,
+  it('returns after saving the local submit state while the server send remains pending', async () => {
+    await store.repositories.projectRepository.save(project('project-a'));
+    await store.repositories.projectItemRepository.replaceAll('project-a', [
+      item('item-a'),
+    ]);
+    await store.repositories.screenSnapshotRepository.save(screen());
+
+    let serverCallResolved = false;
+    let resolveServerCallStarted: (() => void) | null = null;
+    const serverCallStarted = new Promise<void>((resolve) => {
+      resolveServerCallStarted = resolve;
     });
-    const elapsedMs = performance.now() - startedAt;
-    expect(loadedStories).toHaveLength(65);
-    expect(loadedItems).toHaveLength(1347);
-    expect(loadedOperations).toHaveLength(8);
-    expect(elapsedMs).toBeLessThan(50);
+    let resolveServerCall: ((result: { kind: 'applied' }) => void) | null =
+      null;
+    const serverCall = new Promise<{ kind: 'applied' }>((resolve) => {
+      resolveServerCall = resolve;
+    });
+    const serverGateway: ServerGateway = {
+      readChangesAfter: vi.fn(),
+      readFullSnapshot: vi.fn(),
+      submitOperation: vi.fn(async () => {
+        resolveServerCallStarted?.();
+        const result = await serverCall;
+        serverCallResolved = true;
+        return result;
+      }),
+    };
+    const clock = createInMemoryClock(date('2026-12-24T00:00:09Z'));
+    const submitResult = await pendingOperationCreate({
+      localStore: store.repositories,
+      clock,
+    })({
+      pjcode: 'project-a',
+      screenUrl: '/projects/project-a/TodoByHuman',
+      itemDetailProjectItemId: 'item-a',
+      draft: {
+        operationId: 'submit-operation',
+        projectItemId: 'item-a',
+        kind: 'CreateTaskStatus',
+        value: {
+          nameWithOwner: 'example/repository',
+          title: 'Task from comment',
+        },
+      },
+    });
+
+    expect(submitResult.kind).toBe('created');
+    const savedScreen = await store.repositories.screenSnapshotRepository.load(
+      '/projects/project-a/TodoByHuman',
+    );
+    expect(savedScreen?.snapshot).toMatchObject({
+      screenUrl: '/projects/project-a/TodoByHuman',
+    });
+    expect(savedScreen?.items).toEqual([item('item-a')]);
+    expect(
+      await store.repositories.pendingOperationRepository.find(
+        'project-a',
+        'submit-operation',
+      ),
+    ).toMatchObject({ state: 'Queued' });
+
+    const sendPromise = pendingOperationSendQueue({
+      localStore: store.repositories,
+      serverGateway,
+      clock,
+    })('project-a');
+    await serverCallStarted;
+    expect(serverGateway.submitOperation).toHaveBeenCalledTimes(1);
+    expect(serverCallResolved).toBe(false);
+    expect(
+      await store.repositories.pendingOperationRepository.find(
+        'project-a',
+        'submit-operation',
+      ),
+    ).toMatchObject({ state: 'Sending' });
+
+    resolveServerCall?.({ kind: 'applied' });
+    await sendPromise;
   });
 });

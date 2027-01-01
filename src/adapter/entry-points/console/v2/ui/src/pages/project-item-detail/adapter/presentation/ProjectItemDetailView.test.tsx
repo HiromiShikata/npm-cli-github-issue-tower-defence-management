@@ -11,6 +11,10 @@ import type {
 import type { ScreenData } from '../../../../usecase/screenData';
 import { ProjectItemDetailView } from './ProjectItemDetailView';
 
+type ScreenDataWithIssueWritesEnabled = ScreenData & {
+  issueWritesEnabled: boolean;
+};
+
 const makeScreen = (options?: {
   body?: string;
   commentCount?: number;
@@ -18,7 +22,8 @@ const makeScreen = (options?: {
   story?: boolean;
   pullRequest?: PullRequestMergeStatus | null;
   files?: ChangedFile[];
-}): ScreenData => ({
+  issueWritesEnabled?: boolean;
+}): ScreenDataWithIssueWritesEnabled => ({
   snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
   project: {
     pjcode: 'project',
@@ -83,9 +88,34 @@ const makeScreen = (options?: {
       }),
     ),
   },
+  issueWritesEnabled: options?.issueWritesEnabled ?? false,
 });
 
 describe('ProjectItemDetailView', () => {
+  it.each([
+    { issueWritesEnabled: false, expectedActionCount: 0 },
+    { issueWritesEnabled: true, expectedActionCount: 1 },
+  ])(
+    'renders the create-task action only when issue writes are enabled: $issueWritesEnabled',
+    ({ issueWritesEnabled, expectedActionCount }) => {
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ commentCount: 1, issueWritesEnabled })}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          createdTaskUrls={[]}
+        />,
+      );
+
+      const rendered = document.createElement('div');
+      rendered.innerHTML = markup;
+      expect(
+        rendered.querySelectorAll('[data-action="CreateTaskStatus"]'),
+      ).toHaveLength(expectedActionCount);
+    },
+  );
+
   it.each([
     {
       name: 'emphasis containing an underscore',
