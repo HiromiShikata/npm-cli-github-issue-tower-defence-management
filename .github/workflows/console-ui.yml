@@ -73,6 +73,7 @@ jobs:
           - shard: 2
             files: >-
               consoleStoryReorderLatency.spec.ts
+              consoleTestHarnessProcess.spec.ts
               consoleSavedCopyOffline.spec.ts
               consoleOfflineRelatedPullRequestBodyImage.spec.ts
               consoleSubmitAfterFailedConnectivityCheck.spec.ts

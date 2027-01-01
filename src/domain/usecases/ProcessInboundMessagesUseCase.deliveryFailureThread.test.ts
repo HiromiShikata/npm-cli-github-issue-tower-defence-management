@@ -102,6 +102,18 @@ const run = (
         messages: [inboundMessage],
         reserveNewTask: () => true,
       }),
+    executeMessages: (
+      inboundMessages: InboundMessage[],
+      onBeforeProcessedMark: (messageKey: string) => Promise<void>,
+    ) =>
+      useCase.execute({
+        project,
+        triageModel: 'claude-haiku-5-5',
+        criteriaText: 'criteria',
+        messages: inboundMessages,
+        reserveNewTask: () => true,
+        onBeforeProcessedMark,
+      }),
     comment,
     createTask,
     recordingSearch,
@@ -175,6 +187,25 @@ describe('ProcessInboundMessagesUseCase delivery-failure original thread lookup'
         createdTask: false,
       },
     ]);
+  });
+
+  it('saves a delivery-failure thread match before a later message cutoff', async () => {
+    const testRun = run({
+      threadIdOfRfcMessageId: jest.fn().mockResolvedValue('thread-original-1'),
+    });
+    const first = message('bounce-first');
+    const later = message('bounce-later');
+
+    await expect(
+      testRun.executeMessages([first, later], async (messageKey) => {
+        if (messageKey === 'gmail:bounce-later')
+          throw new Error('simulated later cutoff');
+      }),
+    ).rejects.toThrow('simulated later cutoff');
+
+    await testRun.execute(first);
+
+    expect(testRun.comment).toHaveBeenCalledTimes(2);
   });
 
   it('does not look up an RFC Message-ID for a non-delivery-failure notice', async () => {
