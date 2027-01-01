@@ -13,6 +13,7 @@ import {
 } from './dashboardComposeWorkerClient';
 import { handleWebRequest, resolveDashboardContent } from './webServer';
 import { computeDashboardContent } from './dashboardComposeWorker';
+import { CONSOLE_BUNDLE_VERSION_META_NAME } from './consoleBundleVersion';
 
 describe('createCoalescedRunner', () => {
   it('coalesces requests arriving during a computation using the latest request', async () => {
@@ -133,6 +134,7 @@ describe('dashboard compose worker path and mode', () => {
 
 describe('runDashboardComposeInWorker', () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-worker-'));
+  let uiDistDir: string;
   const bootstrap = path.join(dataDir, 'bootstrap.js');
   const delayedBootstrap = path.join(dataDir, 'delayed-bootstrap.js');
   const request = {
@@ -144,6 +146,11 @@ describe('runDashboardComposeInWorker', () => {
   };
 
   beforeAll(() => {
+    uiDistDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-ui-'));
+    fs.writeFileSync(
+      path.join(uiDistDir, 'index.html'),
+      `<meta name="${CONSOLE_BUNDLE_VERSION_META_NAME}" content="test-version">`,
+    );
     const cacheDir = path.join(dataDir, 'cache');
     fs.mkdirSync(path.join(dataDir, 'projects'), { recursive: true });
     fs.mkdirSync(cacheDir, { recursive: true });
@@ -212,6 +219,7 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
   }, 120000);
 
   afterAll(() => {
+    fs.rmSync(uiDistDir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
@@ -352,7 +360,7 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
     const options = {
       ...request,
       accessToken: 'sample-token',
-      uiDistDir: os.tmpdir(),
+      uiDistDir,
       inTmuxDataDir: null,
     };
     const dashboardResponse = mock<http.ServerResponse>();
