@@ -101,7 +101,6 @@ export class GitHubRecentCommentListingRepository {
         if (etag !== null) this.etagByRepository.set(repository, etag);
         return comments;
       },
-      'rate-limit-error',
     );
   };
 }

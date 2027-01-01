@@ -170,12 +170,8 @@ import {
 import { unresumableSessionArchive } from './unresumableSessionArchive';
 import { resumableSessionSelect } from './resumableSessionSelect';
 import { checkIssueSilentDispatchAllowed } from './checkIssueSilentDispatchAllowed';
+import { rateLimitedStopMessage } from './commentReadRateLimit';
 import {
-  rateLimitedStopMessage,
-  readUnlessRateLimited,
-} from './commentReadRateLimit';
-import {
-  createRateLimitWaitBudget,
   createRateLimitWaitRunner,
   notifyFinishedIssuePreparationRunWithRetry,
 } from './notifyFinishedIssuePreparationRetry';
@@ -1194,35 +1190,24 @@ program
           .map((s) => s.trim())
           .filter(Boolean)
       : null;
-    const rateLimitWaitBudget = createRateLimitWaitBudget();
     const runSessionEndReadWithRateLimitWait = createRateLimitWaitRunner({
       sleep: realSleep,
       now: () => Date.now(),
       writeLine: (line) => console.log(line),
-      budget: rateLimitWaitBudget,
     });
-    const sessionEndFlagsRead = await readUnlessRateLimited(() =>
-      runSessionEndReadWithRateLimitWait(() =>
-        notifyFinishedSessionEndFlagsResolve(options, {
-          token,
-          readTokenSource: createGithubAppReadTokenSource(
-            config.githubAppPrivateKeyPaths ?? [],
+    const sessionEndFlags = await runSessionEndReadWithRateLimitWait(() =>
+      notifyFinishedSessionEndFlagsResolve(options, {
+        token,
+        readTokenSource: createGithubAppReadTokenSource(
+          config.githubAppPrivateKeyPaths ?? [],
+        ),
+        isTrustedAuthor: (author: string) =>
+          isAuthorAuthorizedForAutoStatusCheck(
+            author,
+            notifyAllowedIssueAuthors,
           ),
-          isTrustedAuthor: (author: string) =>
-            isAuthorAuthorizedForAutoStatusCheck(
-              author,
-              notifyAllowedIssueAuthors,
-            ),
-        }),
-      ),
+      }),
     );
-    if (sessionEndFlagsRead.deferred) {
-      console.warn(
-        `notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${sessionEndFlagsRead.error.message}`,
-      );
-      return;
-    }
-    const sessionEndFlags = sessionEndFlagsRead.value;
 
     const notifyFleetConfigFilePath = resolveFleetConfigFilePath(
       options.fleetConfigFilePath ?? null,
@@ -1397,19 +1382,10 @@ program
         sleep: realSleep,
         now: () => Date.now(),
         writeLine: (line) => console.log(line),
-        budget: rateLimitWaitBudget,
         writeAttemptFailure: (error) =>
           console.error(sanitizeErrorForLogging(error)),
       },
-    ).catch((error: unknown) => {
-      if (error instanceof GitHubRateLimitError) {
-        console.warn(
-          `notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${error.message}`,
-        );
-        return;
-      }
-      throw error;
-    });
+    );
   });
 
 program

@@ -101,7 +101,6 @@ describe('withGithubReadToken', () => {
           sourceOf(['app-token-1', 'app-token-2']),
           OWNER_TOKEN,
           call,
-          'rate-limit-error',
         ),
       ).rejects.toBeInstanceOf(GitHubRateLimitError);
 
@@ -109,7 +108,7 @@ describe('withGithubReadToken', () => {
     },
   );
 
-  it('falls back to the owner token after exhaustion under the owner-token policy', async () => {
+  it('throws GitHubRateLimitError without the owner token when the only App token is exhausted', async () => {
     quotaByToken(['app-token-1']);
     const call = jest.fn(async (token: string): Promise<string> => {
       if (token === 'app-token-1') {
@@ -118,16 +117,11 @@ describe('withGithubReadToken', () => {
       return `read with ${token}`;
     });
 
-    const result = await withGithubReadToken(
-      'core',
-      sourceOf(['app-token-1']),
-      OWNER_TOKEN,
-      call,
-      'owner-token',
-    );
+    await expect(
+      withGithubReadToken('core', sourceOf(['app-token-1']), OWNER_TOKEN, call),
+    ).rejects.toBeInstanceOf(GitHubRateLimitError);
 
-    expect(result).toBe(`read with ${OWNER_TOKEN}`);
-    expect(call.mock.calls).toEqual([['app-token-1'], [OWNER_TOKEN]]);
+    expect(call.mock.calls).toEqual([['app-token-1']]);
   });
 
   it('carries the reset time of the exhausted App token on GitHubRateLimitError', async () => {
@@ -144,7 +138,6 @@ describe('withGithubReadToken', () => {
       sourceOf(['app-token-1']),
       OWNER_TOKEN,
       call,
-      'rate-limit-error',
     ).catch((caught: unknown) => caught);
 
     expect(error).toBeInstanceOf(GitHubRateLimitError);
@@ -173,6 +166,58 @@ describe('withGithubReadToken', () => {
 
     expect(result).toBe(`read with ${OWNER_TOKEN}`);
     expect(call.mock.calls).toEqual([['app-token-1'], [OWNER_TOKEN]]);
+  });
+
+  it('reads with the owner token when every App token refuses the read with HTTP 401', async () => {
+    quotaByToken(['app-token-1', 'app-token-2']);
+    const call = jest.fn(async (token: string): Promise<string> => {
+      if (token.startsWith('app-token-')) {
+        throw Object.assign(new Error('bad credentials'), {
+          response: new Response('bad credentials', { status: 401 }),
+        });
+      }
+      return `read with ${token}`;
+    });
+
+    const result = await withGithubReadToken(
+      'core',
+      sourceOf(['app-token-1', 'app-token-2']),
+      OWNER_TOKEN,
+      call,
+    );
+
+    expect(result).toBe(`read with ${OWNER_TOKEN}`);
+    expect(call.mock.calls).toEqual([
+      ['app-token-1'],
+      ['app-token-2'],
+      [OWNER_TOKEN],
+    ]);
+  });
+
+  it('throws GitHubRateLimitError without the owner token when one App token refuses and another is exhausted', async () => {
+    quotaByToken(['app-token-1', 'app-token-2']);
+    const call = jest.fn(async (token: string): Promise<string> => {
+      if (token === 'app-token-1') {
+        throw Object.assign(new Error('bad credentials'), {
+          response: new Response('bad credentials', { status: 401 }),
+        });
+      }
+      if (token === 'app-token-2') {
+        throw rateLimitedError(429);
+      }
+      return `read with ${token}`;
+    });
+
+    await expect(
+      withGithubReadToken(
+        'core',
+        sourceOf(['app-token-1', 'app-token-2']),
+        OWNER_TOKEN,
+        call,
+      ),
+    ).rejects.toBeInstanceOf(GitHubRateLimitError);
+
+    expect(call.mock.calls).toEqual([['app-token-1'], ['app-token-2']]);
   });
 
   it('returns the read from the next App token when the first is exhausted', async () => {

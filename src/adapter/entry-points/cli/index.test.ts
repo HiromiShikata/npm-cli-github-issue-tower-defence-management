@@ -3365,12 +3365,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             resetAt,
           ),
         )
-        .mockRejectedValue(
-          new GitHubRateLimitError(
-            'HTTP 403 GitHub API rate limit exceeded',
-            new Date(Date.now() + 66 * 60 * 1000).toISOString(),
-          ),
-        );
+        .mockResolvedValue(undefined);
       const MockedNotifyFinishedUseCase = jest.mocked(
         NotifyFinishedIssuePreparationUseCase,
       );
@@ -3814,18 +3809,31 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         ).toEqual([]);
       });
 
-      it('waits for an unknown rate-limit reset and runs again until the cap, then ends without a fatal error when --sessionLogFilePath is absent', async () => {
+      it('waits for an unknown rate-limit reset and runs again until success, then ends without a fatal error when --sessionLogFilePath is absent', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');
         const mockRun = jest
           .fn()
-          .mockRejectedValue(
+          .mockRejectedValueOnce(
             new GitHubRateLimitError(
               'HTTP 403 GitHub API rate limit exceeded',
               null,
             ),
-          );
+          )
+          .mockRejectedValueOnce(
+            new GitHubRateLimitError(
+              'HTTP 403 GitHub API rate limit exceeded',
+              null,
+            ),
+          )
+          .mockRejectedValueOnce(
+            new GitHubRateLimitError(
+              'HTTP 403 GitHub API rate limit exceeded',
+              null,
+            ),
+          )
+          .mockResolvedValue(undefined);
         useNotifyRun(mockRun);
         const consoleWarnSpy = jest
           .spyOn(console, 'warn')
@@ -3849,7 +3857,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             await jest.advanceTimersByTimeAsync(10000);
           }
           await running;
-          expect(mockRun).toHaveBeenCalledTimes(66);
+          expect(mockRun).toHaveBeenCalledTimes(4);
           expect(consoleWarnSpy).toHaveBeenCalledWith(
             expect.stringContaining('rate-limited'),
           );
@@ -3858,22 +3866,33 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         }
       });
 
-      it('waits out a rate-limited session-end comment read, then runs the notify without a fatal error', async () => {
+      it('waits out two rate-limited session-end comment reads, then runs the notify without a fatal error', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');
         const { GitHubIssueCommentRepository } =
           await import('../../repositories/GitHubIssueCommentRepository');
-        jest.mocked(GitHubIssueCommentRepository).mockImplementationOnce(() =>
+        const originalCommentRepositoryImplementation = jest
+          .mocked(GitHubIssueCommentRepository)
+          .getMockImplementation();
+        const getCommentsFromIssue = jest
+          .fn()
+          .mockRejectedValueOnce(
+            new GitHubRateLimitError(
+              'All GitHub App read tokens are exhausted for the core bucket',
+              null,
+            ),
+          )
+          .mockRejectedValueOnce(
+            new GitHubRateLimitError(
+              'All GitHub App read tokens are exhausted for the core bucket',
+              null,
+            ),
+          )
+          .mockResolvedValue([]);
+        jest.mocked(GitHubIssueCommentRepository).mockImplementation(() =>
           mock<InstanceType<typeof GitHubIssueCommentRepository>>({
-            getCommentsFromIssue: jest
-              .fn()
-              .mockRejectedValue(
-                new GitHubRateLimitError(
-                  'All GitHub App read tokens are exhausted for the core bucket',
-                  null,
-                ),
-              ),
+            getCommentsFromIssue,
           }),
         );
         const sessionLogFilePath = writeWorkerSessionLog([
@@ -3899,6 +3918,9 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           );
         } finally {
           consoleWarnSpy.mockRestore();
+          jest
+            .mocked(GitHubIssueCommentRepository)
+            .mockImplementation(originalCommentRepositoryImplementation);
         }
       });
 
@@ -3985,18 +4007,20 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         }
       });
 
-      it('stops waiting at the 65 minute cap and then reports through the existing will-retry-next-cycle line without a fatal error', async () => {
+      it('waits past 65 minutes for a known rate-limit reset, then runs the notification again until success without a fatal error', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');
-        const runCalledAtMilliseconds: number[] = [];
-        const mockRun = jest.fn().mockImplementation(async () => {
-          runCalledAtMilliseconds.push(Date.now());
-          throw new GitHubRateLimitError(
-            'HTTP 403 GitHub API rate limit exceeded',
-            null,
-          );
-        });
+        const resetAt = new Date(Date.now() + 66 * 60 * 1000).toISOString();
+        const mockRun = jest
+          .fn()
+          .mockRejectedValueOnce(
+            new GitHubRateLimitError(
+              'HTTP 403 GitHub API rate limit exceeded',
+              resetAt,
+            ),
+          )
+          .mockResolvedValue(undefined);
         useNotifyRun(mockRun);
         const consoleWarnSpy = jest
           .spyOn(console, 'warn')
@@ -4010,15 +4034,9 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           );
 
           expect(handleFatalError).not.toHaveBeenCalled();
-          expect(consoleWarnSpy).toHaveBeenCalledWith(
+          expect(mockRun).toHaveBeenCalledTimes(2);
+          expect(consoleWarnSpy).not.toHaveBeenCalledWith(
             expect.stringContaining('will retry next cycle'),
-          );
-          const totalWaitedMilliseconds =
-            (runCalledAtMilliseconds.at(-1) ?? 0) -
-            (runCalledAtMilliseconds.at(0) ?? 0);
-          expect(totalWaitedMilliseconds).toBeLessThanOrEqual(65 * 60 * 1000);
-          expect(totalWaitedMilliseconds).toBeGreaterThanOrEqual(
-            64 * 60 * 1000,
           );
         } finally {
           consoleWarnSpy.mockRestore();
@@ -4031,16 +4049,27 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           await import('../../repositories/issue/githubRateLimitRetry');
         const { GitHubIssueCommentRepository } =
           await import('../../repositories/GitHubIssueCommentRepository');
-        jest.mocked(GitHubIssueCommentRepository).mockImplementationOnce(() =>
+        const originalCommentRepositoryImplementation = jest
+          .mocked(GitHubIssueCommentRepository)
+          .getMockImplementation();
+        const getCommentsFromIssue = jest
+          .fn()
+          .mockRejectedValueOnce(
+            new GitHubRateLimitError(
+              'All GitHub App read tokens are exhausted for the core bucket',
+              null,
+            ),
+          )
+          .mockRejectedValueOnce(
+            new GitHubRateLimitError(
+              'All GitHub App read tokens are exhausted for the core bucket',
+              null,
+            ),
+          )
+          .mockResolvedValue([]);
+        jest.mocked(GitHubIssueCommentRepository).mockImplementation(() =>
           mock<InstanceType<typeof GitHubIssueCommentRepository>>({
-            getCommentsFromIssue: jest
-              .fn()
-              .mockRejectedValue(
-                new GitHubRateLimitError(
-                  'All GitHub App read tokens are exhausted for the core bucket',
-                  null,
-                ),
-              ),
+            getCommentsFromIssue,
           }),
         );
         const sessionLogFilePath = writeWorkerSessionLog([
@@ -4061,7 +4090,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           ).then(() => {
             finished = true;
           });
-          await jest.advanceTimersByTimeAsync(59000);
+          await jest.advanceTimersByTimeAsync(119000);
           expect(finished).toBe(false);
           expect(mockRun).not.toHaveBeenCalled();
 
@@ -4072,10 +4101,13 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           expect(mockRun).toHaveBeenCalledTimes(1);
         } finally {
           consoleWarnSpy.mockRestore();
+          jest
+            .mocked(GitHubIssueCommentRepository)
+            .mockImplementation(originalCommentRepositoryImplementation);
         }
       });
 
-      it('ends without a fatal error or a completion notice when the session-end comment read stays rate-limited past the 65-minute budget', async () => {
+      it('waits for a known rate-limit reset of the session-end comment read past 65 minutes, then completes the notification', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');
@@ -4085,14 +4117,18 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           .mocked(GitHubIssueCommentRepository)
           .getMockImplementation();
         const sessionEndReadAtMilliseconds: number[] = [];
+        const resetAt = new Date(Date.now() + 66 * 60 * 1000).toISOString();
         jest.mocked(GitHubIssueCommentRepository).mockImplementation(() =>
           mock<InstanceType<typeof GitHubIssueCommentRepository>>({
             getCommentsFromIssue: jest.fn().mockImplementation(async () => {
               sessionEndReadAtMilliseconds.push(Date.now());
-              throw new GitHubRateLimitError(
-                'All GitHub App read tokens are exhausted for the core bucket',
-                null,
-              );
+              if (sessionEndReadAtMilliseconds.length === 1) {
+                throw new GitHubRateLimitError(
+                  'All GitHub App read tokens are exhausted for the core bucket',
+                  resetAt,
+                );
+              }
+              return [];
             }),
           }),
         );
@@ -4113,18 +4149,15 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           );
 
           expect(handleFatalError).not.toHaveBeenCalled();
-          expect(consoleWarnSpy).toHaveBeenCalledWith(
+          expect(consoleWarnSpy).not.toHaveBeenCalledWith(
             expect.stringContaining('will retry next cycle'),
           );
-          expect(mockRun).not.toHaveBeenCalled();
-          expect(sessionEndReadAtMilliseconds).toHaveLength(66);
-          const totalWaitedMilliseconds =
-            (sessionEndReadAtMilliseconds.at(-1) ?? 0) -
+          expect(mockRun).toHaveBeenCalledTimes(1);
+          expect(sessionEndReadAtMilliseconds).toHaveLength(2);
+          const waitedMilliseconds =
+            (sessionEndReadAtMilliseconds.at(1) ?? 0) -
             (sessionEndReadAtMilliseconds.at(0) ?? 0);
-          expect(totalWaitedMilliseconds).toBeLessThanOrEqual(65 * 60 * 1000);
-          expect(totalWaitedMilliseconds).toBeGreaterThanOrEqual(
-            64 * 60 * 1000,
-          );
+          expect(waitedMilliseconds).toBeGreaterThanOrEqual(66 * 60 * 1000);
         } finally {
           consoleWarnSpy.mockRestore();
           jest
@@ -4661,12 +4694,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
               resetAt,
             ),
           )
-          .mockRejectedValue(
-            new GitHubRateLimitError(
-              'HTTP 403 GitHub API rate limit exceeded',
-              new Date(Date.now() + 66 * 60 * 1000).toISOString(),
-            ),
-          );
+          .mockResolvedValue(undefined);
         useNotifyRun(mockRun);
         const consoleWarnSpy = jest
           .spyOn(console, 'warn')

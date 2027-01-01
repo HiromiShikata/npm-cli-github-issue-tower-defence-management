@@ -6,24 +6,15 @@ import {
 export const NOTIFY_FINISHED_ISSUE_PREPARATION_RETRY_DELAYS_MILLISECONDS: readonly number[] =
   [30000, 60000];
 
-export const RATE_LIMIT_WAIT_CAP_MILLISECONDS = 65 * 60 * 1000;
 export const RATE_LIMIT_UNKNOWN_RESET_WAIT_MILLISECONDS = 60000;
 
 const MILLISECONDS_PER_SECOND = 1000;
-
-export type RateLimitWaitBudget = {
-  waitedMilliseconds: number;
-};
-
-export const createRateLimitWaitBudget = (): RateLimitWaitBudget => ({
-  waitedMilliseconds: 0,
-});
 
 export type RateLimitWaitDependencies = {
   sleep: Sleep;
   now?: () => number;
   writeLine: (line: string) => void;
-  budget?: RateLimitWaitBudget;
+  writeWarning?: (line: string) => void;
 };
 
 const rateLimitWaitMilliseconds = (
@@ -48,7 +39,8 @@ export const createRateLimitWaitRunner = (
   dependencies: RateLimitWaitDependencies,
 ): (<T>(operation: () => Promise<T>) => Promise<T>) => {
   const now = dependencies.now ?? (() => Date.now());
-  const budget = dependencies.budget ?? createRateLimitWaitBudget();
+  const writeWarning =
+    dependencies.writeWarning ?? ((line: string) => console.warn(line));
   return async <T>(operation: () => Promise<T>): Promise<T> => {
     for (;;) {
       try {
@@ -58,14 +50,7 @@ export const createRateLimitWaitRunner = (
           throw error;
         }
         const waitMilliseconds = rateLimitWaitMilliseconds(error, now());
-        if (
-          budget.waitedMilliseconds + waitMilliseconds >
-          RATE_LIMIT_WAIT_CAP_MILLISECONDS
-        ) {
-          throw error;
-        }
-        budget.waitedMilliseconds += waitMilliseconds;
-        dependencies.writeLine(
+        writeWarning(
           `notifyFinishedIssuePreparation rate-limited, waiting ${waitMilliseconds / MILLISECONDS_PER_SECOND} seconds before running it again...`,
         );
         await dependencies.sleep(waitMilliseconds);
@@ -95,9 +80,6 @@ export const notifyFinishedIssuePreparationRunWithRetry = async (
       await runWithRateLimitWait(notifyOnce);
       return;
     } catch (error) {
-      if (error instanceof GitHubRateLimitError) {
-        throw error;
-      }
       if (retryDelayMilliseconds === null) {
         dependencies.writeLine(
           `notifyFinishedIssuePreparation failed after ${attemptCount} attempts, orphaned-preparation detection will handle cleanup.`,

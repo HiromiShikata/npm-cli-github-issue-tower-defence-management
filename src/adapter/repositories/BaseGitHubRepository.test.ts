@@ -117,7 +117,7 @@ describe('BaseGitHubRepository', () => {
           'app-c': { core: 300, graphql: 0 },
         },
         bucket: 'core' as const,
-        expectedAttempts: ['app-b', 'app-c', 'app-a', 'owner-token'],
+        expectedAttempts: ['app-b', 'app-c', 'app-a'],
       },
       {
         name: 'graphql bucket orders by remaining graphql quota',
@@ -126,7 +126,7 @@ describe('BaseGitHubRepository', () => {
           'app-b': { core: 1, graphql: 4000 },
         },
         bucket: 'graphql' as const,
-        expectedAttempts: ['app-b', 'app-a', 'owner-token'],
+        expectedAttempts: ['app-b', 'app-a'],
       },
       {
         name: 'a token with unknown quota is tried last',
@@ -135,7 +135,7 @@ describe('BaseGitHubRepository', () => {
           'app-b': { core: 10, graphql: 10 },
         },
         bucket: 'core' as const,
-        expectedAttempts: ['app-b', 'app-a', 'owner-token'],
+        expectedAttempts: ['app-b', 'app-a'],
       },
     ])('$name', async ({ quotas, bucket, expectedAttempts }) => {
       quotaByToken(quotas);
@@ -214,7 +214,7 @@ describe('BaseGitHubRepository', () => {
       expect(attempted).toEqual(['app-a', 'app-b']);
     });
 
-    it('falls back to the owner token after every App token is rate-limited', async () => {
+    it('throws GitHubRateLimitError without the owner token when every App token is rate-limited', async () => {
       quotaByToken({
         'app-a': { core: 5000, graphql: 0 },
         'app-b': { core: 100, graphql: 0 },
@@ -225,16 +225,14 @@ describe('BaseGitHubRepository', () => {
       );
       const attempted: string[] = [];
 
-      const result = await repo.callWithReadToken('core', async (token) => {
-        attempted.push(token);
-        if (token !== 'owner-token') {
+      await expect(
+        repo.callWithReadToken('core', async (token) => {
+          attempted.push(token);
           throw new GitHubRateLimitError('rate limited');
-        }
-        return 'from-owner';
-      });
+        }),
+      ).rejects.toBeInstanceOf(GitHubRateLimitError);
 
-      expect(result).toBe('from-owner');
-      expect(attempted).toEqual(['app-a', 'app-b', 'owner-token']);
+      expect(attempted).toEqual(['app-a', 'app-b']);
     });
 
     it('rethrows a server error without trying another token', async () => {

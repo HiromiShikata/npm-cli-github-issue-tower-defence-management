@@ -1,11 +1,9 @@
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
-  createRateLimitWaitBudget,
   createRateLimitWaitRunner,
   notifyFinishedIssuePreparationRunWithRetry,
 } from './notifyFinishedIssuePreparationRetry';
 
-const RATE_LIMIT_WAIT_CAP_MILLISECONDS = 65 * 60 * 1000;
 const UNKNOWN_RESET_WAIT_MILLISECONDS = 60000;
 const FIXED_NOW_MILLISECONDS = Date.parse('2027-01-01T00:00:00.000Z');
 
@@ -43,9 +41,6 @@ const runWithRecordedDependencies = (
   return { completion, sleptMilliseconds };
 };
 
-const sumOf = (values: number[]): number =>
-  values.reduce((total, value) => total + value, 0);
-
 describe('notifyFinishedIssuePreparationRunWithRetry waiting for a rate-limit reset', () => {
   it.each([
     {
@@ -77,6 +72,46 @@ describe('notifyFinishedIssuePreparationRunWithRetry waiting for a rate-limit re
       expect(notifyOnce).toHaveBeenCalledTimes(2);
     },
   );
+
+  it('waits past 65 minutes for a known reset and then succeeds', async () => {
+    const resetOffsetMilliseconds = 2 * 60 * 60 * 1000;
+    const notifyOnce = jest
+      .fn<Promise<void>, []>()
+      .mockRejectedValueOnce(
+        rateLimitError(resetAtAfter(resetOffsetMilliseconds)),
+      )
+      .mockResolvedValueOnce();
+
+    const run = runWithRecordedDependencies(notifyOnce);
+
+    await expect(run.completion).resolves.toBeUndefined();
+    expect(run.sleptMilliseconds).toEqual([resetOffsetMilliseconds]);
+    expect(notifyOnce).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps rerunning through more than 65 minutes of unknown resets until success', async () => {
+    const unknownResetWaitCount = 70;
+    let attempts = 0;
+    const notifyOnce = jest
+      .fn<Promise<void>, []>()
+      .mockImplementation(async () => {
+        attempts += 1;
+        if (attempts <= unknownResetWaitCount) {
+          throw rateLimitError(null);
+        }
+      });
+
+    const run = runWithRecordedDependencies(notifyOnce);
+
+    await expect(run.completion).resolves.toBeUndefined();
+    expect(run.sleptMilliseconds).toHaveLength(unknownResetWaitCount);
+    expect(
+      run.sleptMilliseconds.every(
+        (milliseconds) => milliseconds === UNKNOWN_RESET_WAIT_MILLISECONDS,
+      ),
+    ).toBe(true);
+    expect(notifyOnce).toHaveBeenCalledTimes(unknownResetWaitCount + 1);
+  });
 
   it('does not count waiting attempts toward the three attempts of other errors', async () => {
     const firstOtherError = new Error('GitHub API returned 502');
@@ -114,7 +149,6 @@ describe('notifyFinishedIssuePreparationRunWithRetry waiting for a rate-limit re
     const run = runWithRecordedDependencies(notifyOnce);
 
     await expect(run.completion).resolves.toBeUndefined();
-    expect(run.sleptMilliseconds).toEqual([10000, 20000, 30000]);
     expect(notifyOnce).toHaveBeenCalledTimes(4);
   });
 
@@ -143,52 +177,6 @@ describe('notifyFinishedIssuePreparationRunWithRetry waiting for a rate-limit re
       expect(notifyOnce).toHaveBeenCalledTimes(4);
     },
   );
-
-  it.each([
-    {
-      name: 'a null reset time',
-      rateLimitResetAt: null,
-    },
-    {
-      name: 'a reset time 2 hours after now, beyond the cap',
-      rateLimitResetAt: resetAtAfter(2 * 60 * 60 * 1000),
-    },
-  ])(
-    'stops waiting within the 65 minute cap and rejects with the rate-limit error for $name',
-    async ({ rateLimitResetAt }) => {
-      const finalRateLimitError = rateLimitError(rateLimitResetAt);
-      const notifyOnce = jest
-        .fn<Promise<void>, []>()
-        .mockRejectedValue(finalRateLimitError);
-
-      const run = runWithRecordedDependencies(notifyOnce);
-
-      await expect(run.completion).rejects.toBe(finalRateLimitError);
-      expect(sumOf(run.sleptMilliseconds)).toBeLessThanOrEqual(
-        RATE_LIMIT_WAIT_CAP_MILLISECONDS,
-      );
-      expect(notifyOnce).toHaveBeenCalledTimes(
-        run.sleptMilliseconds.length + 1,
-      );
-    },
-  );
-
-  it('uses the whole 65 minute cap when the reset time is unknown, not less', async () => {
-    const notifyOnce = jest
-      .fn<Promise<void>, []>()
-      .mockRejectedValue(rateLimitError(null));
-
-    const run = runWithRecordedDependencies(notifyOnce);
-
-    await expect(run.completion).rejects.toBeInstanceOf(GitHubRateLimitError);
-    const totalWaitedMilliseconds = sumOf(run.sleptMilliseconds);
-    expect(totalWaitedMilliseconds).toBeLessThanOrEqual(
-      RATE_LIMIT_WAIT_CAP_MILLISECONDS,
-    );
-    expect(totalWaitedMilliseconds).toBeGreaterThanOrEqual(
-      RATE_LIMIT_WAIT_CAP_MILLISECONDS - UNKNOWN_RESET_WAIT_MILLISECONDS,
-    );
-  });
 
   it('keeps other errors on the existing schedule of 30 and 60 seconds with three attempts', async () => {
     const firstError = new Error('GitHub API returned 502');
@@ -277,45 +265,24 @@ describe('rate-limit wait for a reset time that is not in the future', () => {
   );
 });
 
-describe('rate-limit wait budget shared by every wait site', () => {
-  it('stops the second wait site when the combined wait would pass the 65 minute cap', async () => {
-    const budget = createRateLimitWaitBudget();
+describe('rate-limit wait runner', () => {
+  it('waits for the reset of each rate-limit rejection and returns the value of the success', async () => {
     const sleptMilliseconds: number[] = [];
-    const dependencies = {
+    const runWaiting = createRateLimitWaitRunner({
       sleep: async (milliseconds: number): Promise<void> => {
         sleptMilliseconds.push(milliseconds);
       },
-      writeLine: (_line: string): void => undefined,
       now: (): number => FIXED_NOW_MILLISECONDS,
-      budget,
-    };
-    const firstSite = createRateLimitWaitRunner(dependencies);
-    const secondSite = createRateLimitWaitRunner(dependencies);
-    const firstWaitMilliseconds = 64 * 60 * 1000;
-    const secondWaitMilliseconds = 2 * 60 * 1000;
+      writeLine: (_line: string): void => undefined,
+      writeWarning: (_line: string): void => undefined,
+    });
+    const readOnce = jest
+      .fn<Promise<string>, []>()
+      .mockRejectedValueOnce(rateLimitError(resetAtAfter(90 * 60 * 1000)))
+      .mockResolvedValueOnce('comments');
 
-    await firstSite(
-      jest
-        .fn<Promise<void>, []>()
-        .mockRejectedValueOnce(
-          rateLimitError(resetAtAfter(firstWaitMilliseconds)),
-        )
-        .mockResolvedValueOnce(undefined),
-    );
-    await expect(
-      secondSite(
-        jest
-          .fn<Promise<void>, []>()
-          .mockRejectedValueOnce(
-            rateLimitError(resetAtAfter(secondWaitMilliseconds)),
-          )
-          .mockResolvedValueOnce(undefined),
-      ),
-    ).rejects.toBeInstanceOf(GitHubRateLimitError);
-
-    expect(sleptMilliseconds).toEqual([firstWaitMilliseconds]);
-    expect(sumOf(sleptMilliseconds)).toBeLessThanOrEqual(
-      RATE_LIMIT_WAIT_CAP_MILLISECONDS,
-    );
+    await expect(runWaiting(readOnce)).resolves.toBe('comments');
+    expect(sleptMilliseconds).toEqual([90 * 60 * 1000]);
+    expect(readOnce).toHaveBeenCalledTimes(2);
   });
 });
