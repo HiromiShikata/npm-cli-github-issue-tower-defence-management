@@ -165,7 +165,10 @@ const readDeviceDetailRevision = (page: Page): Promise<number> =>
       });
       const record = await new Promise<{ revision: number } | undefined>(
         (resolve, reject) => {
-          const transaction = database.transaction('projectDetails', 'readonly');
+          const transaction = database.transaction(
+            'projectDetails',
+            'readonly',
+          );
           const request = transaction
             .objectStore('projectDetails')
             .get([pjcode, projectItemId]);
@@ -299,7 +302,11 @@ test('a task updated just now shows its newly delivered detail offline when open
     startRealDetailWriter(harness);
     await waitForWrittenDetail(harness, UPDATED_COMMENT);
     await page.reload();
-    await waitForSyncedDetail(page, PROJECT_ITEM_ID, deviceRevisionBeforeUpdate);
+    await waitForSyncedDetail(
+      page,
+      PROJECT_ITEM_ID,
+      deviceRevisionBeforeUpdate,
+    );
 
     await context.setOffline(true);
     await page.locator('.console-tab', { hasText: 'Awaiting Owner' }).click();
