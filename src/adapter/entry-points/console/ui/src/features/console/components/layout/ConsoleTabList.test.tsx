@@ -963,9 +963,9 @@ describe('ConsoleTabList held indicator placement', () => {
       />,
     );
 
-    expect(
-      setAttributeSpy.mock.calls.some(([name]) => name === 'style'),
-    ).toBe(false);
+    expect(setAttributeSpy.mock.calls.some(([name]) => name === 'style')).toBe(
+      false,
+    );
     expect(
       removeAttributeSpy.mock.calls.some(([name]) => name === 'style'),
     ).toBe(false);

@@ -167,7 +167,9 @@ const readPlainPlacementMeasurement = async (page: Page) =>
     const padding =
       Number.parseFloat(topStyle.paddingLeft) +
       Number.parseFloat(topStyle.paddingRight);
-    const children = [...top.children].filter((child) => child !== selector) as HTMLElement[];
+    const children = [...top.children].filter(
+      (child) => child !== selector,
+    ) as HTMLElement[];
     const originalStyles = children.map((child) => child.getAttribute('style'));
 
     children.forEach((child) => {

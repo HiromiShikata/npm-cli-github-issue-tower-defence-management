@@ -110,9 +110,7 @@ test('the selector does not overlap top row status text at narrow viewport width
         expect
           .soft(statusBox.x + statusBox.width)
           .toBeLessThanOrEqual(topRowBox.x + topRowBox.width);
-        expect
-          .soft(statusBox.y)
-          .toBeGreaterThanOrEqual(topRowBox.y);
+        expect.soft(statusBox.y).toBeGreaterThanOrEqual(topRowBox.y);
         expect
           .soft(
             selectorBox.x >= statusBox.x + statusBox.width ||
@@ -123,7 +121,11 @@ test('the selector does not overlap top row status text at narrow viewport width
           .toBe(true);
       }
 
-      await expect(selector.locator('xpath=ancestor::div[contains(@class, "console-tabbar-top")]')).toHaveCount(0);
+      await expect(
+        selector.locator(
+          'xpath=ancestor::div[contains(@class, "console-tabbar-top")]',
+        ),
+      ).toHaveCount(0);
     }
   } finally {
     await harness.stop();
