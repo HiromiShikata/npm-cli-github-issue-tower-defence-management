@@ -64,7 +64,7 @@ describe('ConsoleProjectSettingsModalScreen', () => {
     render(
       <ConsoleProjectSettingsModalScreen {...baseProps} onSave={onSave} />,
     );
-    fireEvent.click(screen.getByLabelText('Save max settings'));
+    fireEvent.click(screen.getByLabelText('Save settings'));
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
@@ -75,7 +75,7 @@ describe('ConsoleProjectSettingsModalScreen', () => {
         inputValues={{ acme: '', beta: '' }}
       />,
     );
-    expect(screen.getByLabelText('Save max settings')).toBeEnabled();
+    expect(screen.getByLabelText('Save settings')).toBeEnabled();
   });
 
   it.each([{ value: '1e3' }, { value: '1.5' }, { value: '-1' }])(
@@ -87,13 +87,13 @@ describe('ConsoleProjectSettingsModalScreen', () => {
           inputValues={{ acme: value, beta: '3' }}
         />,
       );
-      expect(screen.getByLabelText('Save max settings')).toBeDisabled();
+      expect(screen.getByLabelText('Save settings')).toBeDisabled();
     },
   );
 
   it('keeps Save enabled when no project is listed, so the comment counts can still be saved', () => {
     render(<ConsoleProjectSettingsModalScreen {...baseProps} pjcodes={[]} />);
-    expect(screen.getByLabelText('Save max settings')).toBeEnabled();
+    expect(screen.getByLabelText('Save settings')).toBeEnabled();
   });
 
   it('disables Save when a project value is negative even if another project is valid', () => {
@@ -103,7 +103,7 @@ describe('ConsoleProjectSettingsModalScreen', () => {
         inputValues={{ acme: '-1', beta: '3' }}
       />,
     );
-    expect(screen.getByLabelText('Save max settings')).toBeDisabled();
+    expect(screen.getByLabelText('Save settings')).toBeDisabled();
   });
 
   it('enables Save when at least one project has a valid value', () => {
@@ -113,7 +113,7 @@ describe('ConsoleProjectSettingsModalScreen', () => {
         inputValues={{ acme: '5', beta: '' }}
       />,
     );
-    expect(screen.getByLabelText('Save max settings')).not.toBeDisabled();
+    expect(screen.getByLabelText('Save settings')).not.toBeDisabled();
   });
 
   it('enables Save when a project has value 0 (to disable auto-preparation)', () => {
@@ -123,14 +123,14 @@ describe('ConsoleProjectSettingsModalScreen', () => {
         inputValues={{ acme: '0', beta: '' }}
       />,
     );
-    expect(screen.getByLabelText('Save max settings')).not.toBeDisabled();
+    expect(screen.getByLabelText('Save settings')).not.toBeDisabled();
   });
 
   it('disables Save when isSaving is true', () => {
     render(
       <ConsoleProjectSettingsModalScreen {...baseProps} isSaving={true} />,
     );
-    expect(screen.getByLabelText('Save max settings')).toBeDisabled();
+    expect(screen.getByLabelText('Save settings')).toBeDisabled();
   });
 
   it('shows a loading state when isLoading is true', () => {
@@ -252,7 +252,7 @@ describe('ConsoleProjectSettingsModalScreen', () => {
         inputValues={{ acme: '1000', beta: '' }}
       />,
     );
-    expect(screen.getByLabelText('Save max settings')).toBeDisabled();
+    expect(screen.getByLabelText('Save settings')).toBeDisabled();
   });
 
   it('renders the awaiting owner list visibility switch with its accessible name when not loading', () => {

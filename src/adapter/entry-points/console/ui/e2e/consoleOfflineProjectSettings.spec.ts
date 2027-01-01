@@ -12,7 +12,7 @@ test('opens and saves console settings offline, then delivers the value after re
     harness.cutNetwork();
 
     const openedAt = Date.now();
-    await page.getByRole('button', { name: 'Open max settings' }).click();
+    await page.getByRole('button', { name: 'Open settings' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
     expect(Date.now() - openedAt).toBeLessThan(200);
 
@@ -24,9 +24,20 @@ test('opens and saves console settings offline, then delivers the value after re
     await expect(page.getByRole('dialog')).toBeHidden();
 
     harness.restoreNetwork();
+    const projectSettingsResponse = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'POST' &&
+        new URL(response.url()).pathname === '/api/projectsettings',
+    );
     await page.context().setOffline(false);
     await page.evaluate(() => window.dispatchEvent(new Event('online')));
     await expect(page.getByRole('dialog')).toBeHidden();
+
+    const response = await projectSettingsResponse;
+    expect(response.request().postDataJSON()).toEqual({
+      pjcode: 'acme',
+      maximumPreparingIssuesCount: 8,
+    });
   } finally {
     await page.context().setOffline(false);
     harness.restoreNetwork();
