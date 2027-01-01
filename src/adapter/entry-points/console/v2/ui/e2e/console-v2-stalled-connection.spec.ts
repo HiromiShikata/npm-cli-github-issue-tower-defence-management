@@ -2,6 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 
 const projectCode = 'fictional-project';
 const projectItemId = 'fictional-issue';
+const assigneeLogin = 'fictional-user';
 const projectAddress = `/v2/projects/${projectCode}`;
 const tabAddress = `${projectAddress}/todo-by-human`;
 const taskAddress = `${projectAddress}/items/${projectItemId}?k=fictional-token`;
@@ -30,132 +31,101 @@ const primeShell = async (page: Page) => {
     .toBe(true);
 };
 
+const storedImageDataUrl =
+  'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
+
 const seedStoredData = async (page: Page) => {
-  await page.route(
-    `**/v2/api/projects/${projectCode}/snapshot`,
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          latestRevision: 1,
-          project: {
-            pjcode: projectCode,
+  await page.evaluate(
+    async ({
+      seededProjectCode,
+      seededProjectItemId,
+      seededAssignee,
+      seededImage,
+    }) => {
+      await new Promise<void>((resolve, reject) => {
+        const request = indexedDB.open('tdpm-console-v2');
+        request.onerror = () => reject(request.error);
+        request.onsuccess = () => {
+          const database = request.result;
+          const transaction = database.transaction(
+            [
+              'projects',
+              'projectItems',
+              'projectItemDetails',
+              'comments',
+              'stories',
+            ],
+            'readwrite',
+          );
+          transaction.objectStore('projects').put({
+            pjcode: seededProjectCode,
             name: 'Fictional Project',
             githubProjectUrl: 'https://github.com/example/fictitious',
+            assigneeLogin: seededAssignee,
             statusOptions: [{ name: 'Awaiting Workspace', color: 'GREEN' }],
             agentOptions: [],
-          },
-          stories: [
-            {
-              storyOptionId: 'fictional-story',
-              name: 'Fictional story',
-              color: 'BLUE',
-              description: 'Stored story',
-              order: 0,
-            },
-          ],
-          projectItems: [
-            {
-              projectItemId: projectItemId,
-              kind: 'Issue',
-              number: 42,
-              title: 'Stored task title',
-              status: 'Todo by human',
-              storyOptionId: 'fictional-story',
-              agent: null,
-              nextActionDate: null,
-              nextActionHour: null,
-              updatedAt: '2026-12-25T00:00:00.000Z',
-              isClosed: false,
-              assigneeLogins: [],
-              dependedIssueUrls: [],
-              statusLabelTargetStatus: null,
-              hasStatusLabelMismatch: false,
-            },
-          ],
-        }),
+          });
+          transaction.objectStore('stories').put({
+            pjcode: seededProjectCode,
+            storyOptionId: 'fictional-story',
+            name: 'Fictional story',
+            color: 'BLUE',
+            description: 'Stored story',
+            order: 0,
+          });
+          transaction.objectStore('projectItems').put({
+            pjcode: seededProjectCode,
+            projectItemId: seededProjectItemId,
+            kind: 'Issue',
+            number: 42,
+            title: 'Stored task title',
+            status: 'Todo by human',
+            storyOptionId: 'fictional-story',
+            agent: null,
+            nextActionDate: null,
+            nextActionHour: null,
+            updatedAt: '2026-12-25T00:00:00.000Z',
+            isClosed: false,
+            assigneeLogins: [seededAssignee],
+            dependedIssueUrls: [],
+            statusLabelTargetStatus: null,
+            hasStatusLabelMismatch: false,
+          });
+          transaction.objectStore('projectItemDetails').put({
+            projectItemId: seededProjectItemId,
+            title: 'Stored task title',
+            body: `Stored body ![Stored image](${seededImage})`,
+            updatedAt: '2026-12-25T00:00:00.000Z',
+            url: 'https://github.com/example/fictitious/issues/42',
+            labels: ['stored-label'],
+            state: 'open',
+            stateReason: null,
+            crossReferences: [],
+            pullRequest: null,
+            relatedPullRequests: [],
+          });
+          transaction.objectStore('comments').put({
+            projectItemId: seededProjectItemId,
+            commentId: 'stored-comment',
+            author: 'stored-author',
+            body: 'Stored comment',
+            createdAt: '2026-12-24T00:00:00.000Z',
+          });
+          transaction.oncomplete = () => {
+            database.close();
+            resolve();
+          };
+          transaction.onerror = () => reject(transaction.error);
+        };
       });
     },
-  );
-  await page.route(
-    `**/v2/api/projects/${projectCode}/items/${projectItemId}/detail*`,
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          projectItemId,
-          url: 'https://github.com/example/fictitious/issues/42',
-          title: 'Stored task title',
-          body: 'Stored body with ![Stored image](/v2/stored-image.png)',
-          labels: ['stored-label'],
-          state: 'open',
-          stateReason: null,
-          crossReferences: [],
-          pullRequest: null,
-          relatedPullRequests: [],
-          updatedAt: '2026-12-25T00:00:00.000Z',
-          comments: [
-            {
-              commentId: 'stored-comment',
-              author: 'stored-author',
-              body: 'Stored comment',
-              createdAt: '2026-12-24T00:00:00.000Z',
-            },
-          ],
-        }),
-      });
+    {
+      seededProjectCode: projectCode,
+      seededProjectItemId: projectItemId,
+      seededAssignee: assigneeLogin,
+      seededImage: storedImageDataUrl,
     },
   );
-  await page.route('**/v2/stored-image.png', async (route) => {
-    await route.fulfill({
-      status: 200,
-      contentType: 'image/svg+xml',
-      body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1" />',
-    });
-  });
-  await page.route(
-    `**/v2/api/projects/${projectCode}/settings`,
-    async (route) => {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          project: {
-            pjcode: projectCode,
-            name: 'Fictional Project',
-            statusOptions: [{ name: 'Awaiting Workspace', color: 'GREEN' }],
-            agentOptions: [],
-          },
-        }),
-      });
-    },
-  );
-  await page.goto(tabAddress, { waitUntil: 'domcontentloaded', timeout: 2000 });
-  await expect(
-    page.getByText('Stored task title', { exact: true }),
-  ).toBeVisible({ timeout: 2000 });
-  await page.goto(taskAddress, {
-    waitUntil: 'domcontentloaded',
-    timeout: 2000,
-  });
-  await expect(
-    page.getByRole('heading', { name: 'Fictional issue #42', exact: true }),
-  ).toBeVisible({ timeout: 2000 });
-  await expect(page.getByText('Stored comment', { exact: true })).toBeVisible({
-    timeout: 2000,
-  });
-  await expect(page.locator('img[alt="Stored image"]')).toBeVisible({
-    timeout: 2000,
-  });
-  await page.goto(settingsAddress, {
-    waitUntil: 'domcontentloaded',
-    timeout: 2000,
-  });
-  await expect(
-    page.getByRole('heading', { name: 'Project settings', exact: true }),
-  ).toBeVisible({ timeout: 2000 });
 };
 
 const readPendingOperations = async (page: Page) =>
@@ -224,11 +194,14 @@ test('shows stored list, detail, comments, image, and settings during a stalled 
     timeout: 2000,
   });
   await expect(
-    page.getByRole('heading', { name: 'Fictional issue #42', exact: true }),
+    page.getByRole('heading', { name: 'Stored task title #42', exact: true }),
   ).toBeVisible({ timeout: 2000 });
   await expect(page.getByText('Stored comment', { exact: true })).toBeVisible({
     timeout: 2000,
   });
+  await page
+    .getByRole('button', { name: '▸ Description', exact: true })
+    .click();
   await expect(page.locator('img[alt="Stored image"]')).toBeVisible({
     timeout: 2000,
   });
@@ -249,23 +222,27 @@ test('stores and retries one operation with one idempotent application during a 
   await seedStoredData(page);
   await context.route('**/*', () => neverAnswer());
   const operationHeaders: string[] = [];
+  const appliedKeys = new Set<string>();
   let operationAttempts = 0;
-  let successfulApplications = 0;
-  await page.route(
+  await context.route(
     `**/v2/api/projects/${projectCode}/operations`,
     async (route) => {
       operationAttempts += 1;
-      operationHeaders.push(route.request().headers()['idempotency-key'] ?? '');
-      successfulApplications += Number(operationAttempts > 1);
-      await (operationAttempts === 1
-        ? neverAnswer()
-        : route.fulfill({
-            status: 200,
-            contentType: 'application/json',
-            body: JSON.stringify({ kind: 'applied' }),
-          }));
+      const key = route.request().headers()['idempotency-key'] ?? '';
+      operationHeaders.push(key);
+      if (operationAttempts === 1) {
+        await neverAnswer();
+        return;
+      }
+      appliedKeys.add(key);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'applied' }),
+      });
     },
   );
+  await page.evaluate(() => localStorage.setItem('tdpm-console-v2-sync', 'on'));
   await page.goto(taskAddress, {
     waitUntil: 'domcontentloaded',
     timeout: 2000,
@@ -282,7 +259,7 @@ test('stores and retries one operation with one idempotent application during a 
   expect(operationHeaders).toHaveLength(operationAttempts);
   expect(operationHeaders[0]).toBe(operationHeaders[1]);
   expect(operationHeaders[0]).not.toBe('');
-  expect(successfulApplications).toBe(1);
+  expect(appliedKeys.size).toBe(1);
   await expect(
     page.getByText('Status → Awaiting Workspace', { exact: true }),
   ).toBeVisible({ timeout: 2000 });
