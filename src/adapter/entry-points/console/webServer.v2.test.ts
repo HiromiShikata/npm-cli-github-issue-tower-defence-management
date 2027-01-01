@@ -830,6 +830,7 @@ describe('createWebServer V2 routing', () => {
       expect(response.statusCode).toBe(200);
       expect(JSON.parse(response.body)).toEqual({
         projectItemId: 'item-side',
+        issueWritesEnabled: false,
         url: 'https://github.com/owner/repo/issues/7',
         title: 'Side project issue',
         body: 'Issue body',
@@ -961,6 +962,7 @@ describe('createWebServer V2 routing', () => {
       expect(response.statusCode).toBe(200);
       expect(JSON.parse(response.body)).toEqual({
         projectItemId: 'item-side',
+        issueWritesEnabled: false,
         url: 'https://github.com/owner/repo/issues/7',
         title: 'Side project issue',
         body: 'Issue body',
