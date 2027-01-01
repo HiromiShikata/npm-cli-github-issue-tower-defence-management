@@ -103,7 +103,7 @@ export const useConsoleResource = <T>(
       },
     );
     if (existing === undefined) {
-      void cache.readLocalWithAsOf(url).then((localCopy) => {
+      void cache.readLocal(url).then((localCopy) => {
         if (stopped) {
           return;
         }
@@ -122,8 +122,8 @@ export const useConsoleResource = <T>(
           return;
         }
         localCopyShown = true;
-        cache.seed(key, localCopy.value, false, localCopy.asOf);
-        setData(localCopy.value);
+        cache.seedLocal(key, url, localCopy);
+        setData(localCopy);
         setError(null);
         setIsUnconfirmedCopy(true);
         setIsLoading(false);

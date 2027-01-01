@@ -3,6 +3,7 @@ import {
   type ConsoleApiClient,
   createConsoleApiClient,
   createConsoleLocalCopyReaders,
+  getConsoleResourceAsOf,
   isConsoleResourceServedFromLocalCopy,
 } from '../lib/consoleApi';
 import { ResourceCache } from '../lib/resourceCache';
@@ -36,45 +37,53 @@ export const useConsoleCaches = (): ConsoleCaches => {
       client,
       body: new ResourceCache<string>(
         client.fetchItemBody,
-        local.readItemBodyWithAsOf,
+        local.readItemBody,
         (url) => isConsoleResourceServedFromLocalCopy('/api/itembody', url),
+        (url) => getConsoleResourceAsOf('/api/itembody', url),
       ),
       comments: new ResourceCache<ConsoleComment[]>(
         client.fetchComments,
-        local.readCommentsWithAsOf,
+        local.readComments,
         (url) => isConsoleResourceServedFromLocalCopy('/api/comments', url),
+        (url) => getConsoleResourceAsOf('/api/comments', url),
       ),
       crossReferences: new ResourceCache<ConsoleCrossReference[]>(
         client.fetchCrossReferences,
-        local.readCrossReferencesWithAsOf,
+        local.readCrossReferences,
         (url) =>
           isConsoleResourceServedFromLocalCopy('/api/crossreferences', url),
+        (url) => getConsoleResourceAsOf('/api/crossreferences', url),
       ),
       files: new ResourceCache<ConsoleChangedFile[]>(
         client.fetchPrFiles,
-        local.readPrFilesWithAsOf,
+        local.readPrFiles,
         (url) => isConsoleResourceServedFromLocalCopy('/api/prfiles', url),
+        (url) => getConsoleResourceAsOf('/api/prfiles', url),
       ),
       commits: new ResourceCache<ConsoleCommit[]>(
         client.fetchPrCommits,
-        local.readPrCommitsWithAsOf,
+        local.readPrCommits,
         (url) => isConsoleResourceServedFromLocalCopy('/api/prcommits', url),
+        (url) => getConsoleResourceAsOf('/api/prcommits', url),
       ),
       relatedPrs: new ResourceCache<ConsoleRelatedPullRequest[]>(
         client.fetchRelatedPrs,
-        local.readRelatedPrsWithAsOf,
+        local.readRelatedPrs,
         (url) => isConsoleResourceServedFromLocalCopy('/api/relatedprs', url),
+        (url) => getConsoleResourceAsOf('/api/relatedprs', url),
       ),
       state: new ResourceCache<ConsoleIssueState>(
         client.fetchIssueState,
-        local.readIssueStateWithAsOf,
+        local.readIssueState,
         (url) => isConsoleResourceServedFromLocalCopy('/api/issuetitle', url),
+        (url) => getConsoleResourceAsOf('/api/issuetitle', url),
       ),
       prStatus: new ResourceCache<ConsolePullRequestStatus>(
         client.fetchPullRequestStatus,
-        local.readPullRequestStatusWithAsOf,
+        local.readPullRequestStatus,
         (url) =>
           isConsoleResourceServedFromLocalCopy('/api/pullrequeststatus', url),
+        (url) => getConsoleResourceAsOf('/api/pullrequeststatus', url),
       ),
     };
     return caches;

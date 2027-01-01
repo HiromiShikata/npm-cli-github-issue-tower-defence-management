@@ -27,7 +27,8 @@ import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { readConsoleServerVersion } from './consoleVersionSkew';
 import { assertNoUnfinishedUploadPlaceholder } from './pendingUploads';
-import type { ResourceLocalCopy } from './resourceCache';
+
+type ResourceLocalCopy<T> = { value: T; asOf?: number };
 
 export { CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS };
 
@@ -89,72 +90,38 @@ export type ConsoleApiClient = {
   fetchItemBody: (
     url: string,
     signal?: AbortSignal,
-    onSource?: (value: string, asOf?: number, fromLocalCopy?: boolean) => void,
+    onNetworkSource?: (value: string, asOf?: number) => void,
     onNetworkFailure?: (cause: unknown) => void,
   ) => Promise<string>;
   fetchComments: (
     url: string,
     signal?: AbortSignal,
-    onSource?: (
-      value: ConsoleComment[],
-      asOf?: number,
-      fromLocalCopy?: boolean,
-    ) => void,
+    onNetworkSource?: (value: ConsoleComment[], asOf?: number) => void,
     onNetworkFailure?: (cause: unknown) => void,
   ) => Promise<ConsoleComment[]>;
   fetchCrossReferences: (
     url: string,
     signal?: AbortSignal,
-    onSource?: (
-      value: ConsoleCrossReference[],
-      asOf?: number,
-      fromLocalCopy?: boolean,
-    ) => void,
   ) => Promise<ConsoleCrossReference[]>;
   fetchPrFiles: (
     url: string,
     signal?: AbortSignal,
-    onSource?: (
-      value: ConsoleChangedFile[],
-      asOf?: number,
-      fromLocalCopy?: boolean,
-    ) => void,
   ) => Promise<ConsoleChangedFile[]>;
   fetchPrCommits: (
     url: string,
     signal?: AbortSignal,
-    onSource?: (
-      value: ConsoleCommit[],
-      asOf?: number,
-      fromLocalCopy?: boolean,
-    ) => void,
   ) => Promise<ConsoleCommit[]>;
   fetchRelatedPrs: (
     url: string,
     signal?: AbortSignal,
-    onSource?: (
-      value: ConsoleRelatedPullRequest[],
-      asOf?: number,
-      fromLocalCopy?: boolean,
-    ) => void,
   ) => Promise<ConsoleRelatedPullRequest[]>;
   fetchIssueState: (
     url: string,
     signal?: AbortSignal,
-    onSource?: (
-      value: ConsoleIssueState,
-      asOf?: number,
-      fromLocalCopy?: boolean,
-    ) => void,
   ) => Promise<ConsoleIssueState>;
   fetchPullRequestStatus: (
     url: string,
     signal?: AbortSignal,
-    onSource?: (
-      value: ConsolePullRequestStatus,
-      asOf?: number,
-      fromLocalCopy?: boolean,
-    ) => void,
   ) => Promise<ConsolePullRequestStatus>;
 };
 
@@ -321,10 +288,27 @@ export const readLocalItemMarkdownSources = async (
 export const readLocalItemDetailCopies = async (
   itemUrl: string,
 ): Promise<{ body: string; comments: ConsoleComment[] } | null> => {
-  const copies = await readLocalItemDetailCopiesWithAsOf(itemUrl);
-  return copies === null
-    ? null
-    : { body: copies.body, comments: copies.comments };
+  if (!('caches' in globalThis)) return null;
+  try {
+    const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+    const [bodyResponse, commentsResponse] = await Promise.all([
+      cache.match(consoleItemDetailCacheKey('/api/itembody', itemUrl)),
+      cache.match(consoleItemDetailCacheKey('/api/comments', itemUrl)),
+    ]);
+    if (bodyResponse === undefined || commentsResponse === undefined)
+      return null;
+    const [bodyPayload, commentsPayload] = await Promise.all([
+      bodyResponse.json(),
+      commentsResponse.json(),
+    ]);
+    return {
+      body: isRecord(bodyPayload) ? getString(bodyPayload.body) : '',
+      comments: parseComments(commentsPayload),
+    };
+  } catch (cause: unknown) {
+    console.warn('Failed to read the local item detail copies:', cause);
+    return null;
+  }
 };
 
 export const readLocalItemDetailCopiesWithAsOf = async (
@@ -541,22 +525,11 @@ export const isConsoleServerSideFailure = (cause: unknown): boolean =>
 
 type LocalCopy = { payload: unknown; asOf: number | null };
 
-const matchLocalCopyResponse = async (
-  url: string,
-): Promise<Response | undefined> => {
+const matchLocalCopy = async (url: string): Promise<LocalCopy | undefined> => {
   if (!('caches' in globalThis)) return undefined;
   try {
     const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
-    return await cache.match(url);
-  } catch (e: unknown) {
-    console.warn('Failed to read the local copy of a console response:', e);
-    return undefined;
-  }
-};
-
-const matchLocalCopy = async (url: string): Promise<LocalCopy | undefined> => {
-  try {
-    const cached = await matchLocalCopyResponse(url);
+    const cached = await cache.match(url);
     if (cached === undefined) return undefined;
     const asOf = Number(cached.headers?.get('X-Console-As-Of'));
     return {
@@ -575,18 +548,11 @@ const storeLocalCopyJson = async (
   asOf?: number,
   onlyIfExisting = false,
 ): Promise<void> => {
-  const existing = await matchLocalCopyResponse(url);
+  const existing = await matchLocalCopy(url);
   if (onlyIfExisting && existing === undefined) return;
-  const existingAsOf =
-    existing === undefined
-      ? null
-      : Number(existing.headers?.get('X-Console-As-Of'));
   if (
     existing !== undefined &&
-    (asOf === undefined ||
-      (existingAsOf !== null &&
-        Number.isFinite(existingAsOf) &&
-        asOf <= existingAsOf))
+    (asOf === undefined || (existing.asOf !== null && asOf <= existing.asOf))
   ) {
     return;
   }
@@ -676,36 +642,42 @@ export const announceLocalCopyServed = (): void => {
   }
 };
 
-const localCopyServedRequestUrls = new Set<string>();
+const resourceSources = new Map<
+  string,
+  { isLocalCopy: boolean; asOf?: number }
+>();
 
 export const isConsoleResourceServedFromLocalCopy = (
   apiPath: string,
   resourceUrl: string,
 ): boolean =>
-  localCopyServedRequestUrls.has(
-    consoleItemDetailCacheKey(apiPath, resourceUrl),
-  );
+  resourceSources.get(consoleItemDetailCacheKey(apiPath, resourceUrl))
+    ?.isLocalCopy ?? false;
+
+export const getConsoleResourceAsOf = (
+  apiPath: string,
+  resourceUrl: string,
+): number | undefined =>
+  resourceSources.get(consoleItemDetailCacheKey(apiPath, resourceUrl))?.asOf;
 
 const recordResourceSource = (
   requestUrl: string,
   isLocalCopy: boolean,
+  asOf?: number,
 ): void => {
-  if (isLocalCopy) {
-    localCopyServedRequestUrls.add(requestUrl);
-  } else {
-    localCopyServedRequestUrls.delete(requestUrl);
-  }
+  resourceSources.set(requestUrl, {
+    isLocalCopy,
+    ...(asOf === undefined ? {} : { asOf }),
+  });
 };
 
 export const readJsonWithLocalCopy = async (
   url: string,
   readFromNetwork: (signal?: AbortSignal) => Promise<unknown>,
   serveOnNetworkFailure = true,
-  onLocalCopySource?: (isLocalCopy: boolean) => void,
+  onSource?: (isLocalCopy: boolean) => void,
   onNetworkSource?: (value: unknown) => void,
   onNetworkFailure?: (cause: unknown) => void,
-  onNetworkAsOf?: (value: unknown, asOf: number) => void,
-  onSource?: (value: unknown, asOf?: number, fromLocalCopy?: boolean) => void,
 ): Promise<unknown> => {
   const requestStartedAt = performance.now();
   const networkAsOf = Date.now();
@@ -734,20 +706,19 @@ export const readJsonWithLocalCopy = async (
   }
 
   if ('localCopy' in firstResult && firstResult.localCopy !== undefined) {
-    onLocalCopySource?.(true);
-    onSource?.(
-      firstResult.localCopy.payload,
+    recordResourceSource(
+      url,
+      true,
       firstResult.localCopy.asOf === null
         ? undefined
         : firstResult.localCopy.asOf,
-      true,
     );
+    onSource?.(true);
     void networkResult.then((result) => {
       if (result.ok) {
-        onLocalCopySource?.(false);
+        onSource?.(false);
+        recordResourceSource(url, false, networkAsOf);
         onNetworkSource?.(result.value);
-        onNetworkAsOf?.(result.value, networkAsOf);
-        onSource?.(result.value, networkAsOf, false);
         void storeLocalCopyJson(url, result.value, networkAsOf);
         announceServerReachable(requestStartedAt);
       } else {
@@ -773,19 +744,18 @@ export const readJsonWithLocalCopy = async (
         : await matchLocalCopy(url);
     if (localCopy === undefined) throw result.cause;
     onNetworkFailure?.(result.cause);
-    onLocalCopySource?.(true);
-    announceLocalCopyServed();
-    onSource?.(
-      localCopy.payload,
-      localCopy.asOf === null ? undefined : localCopy.asOf,
+    recordResourceSource(
+      url,
       true,
+      localCopy.asOf === null ? undefined : localCopy.asOf,
     );
+    onSource?.(true);
+    announceLocalCopyServed();
     return localCopy.payload;
   }
-  onLocalCopySource?.(false);
+  recordResourceSource(url, false, networkAsOf);
+  onSource?.(false);
   onNetworkSource?.(result.value);
-  onNetworkAsOf?.(result.value, networkAsOf);
-  onSource?.(result.value, networkAsOf, false);
   void storeLocalCopyJson(url, result.value, networkAsOf);
   announceServerReachable(requestStartedAt);
   return result.value;
@@ -796,13 +766,8 @@ const requestJson = async (
   resourceUrl: string,
   serveOnNetworkFailure = true,
   signal?: AbortSignal,
-  onNetworkSource?: (
-    value: unknown,
-    asOf?: number,
-    fromLocalCopy?: boolean,
-  ) => void,
+  onNetworkSource?: (value: unknown, asOf?: number) => void,
   onNetworkFailure?: (cause: unknown) => void,
-  onSource?: (value: unknown, asOf?: number, fromLocalCopy?: boolean) => void,
 ): Promise<unknown> => {
   const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
   return readJsonWithLocalCopy(
@@ -852,17 +817,11 @@ const requestJson = async (
             : AbortSignal.any([signal, networkSignal]),
       ),
     serveOnNetworkFailure && !(signal?.aborted ?? false),
-    (isLocalCopy) => recordResourceSource(url, isLocalCopy),
+    undefined,
     apiPath === '/api/itembody' || apiPath === '/api/comments'
-      ? () => {
-          recordResourceSource(url, false);
-        }
+      ? onNetworkSource
       : undefined,
     onNetworkFailure,
-    apiPath === '/api/itembody' || apiPath === '/api/comments'
-      ? (value, asOf) => onNetworkSource?.(value, asOf)
-      : undefined,
-    onSource,
   );
 };
 
@@ -1062,11 +1021,6 @@ export const createConsoleApiClient = (
     signal?: AbortSignal,
     onNetworkSource?: (payload: unknown, asOf?: number) => void,
     onNetworkFailure?: (cause: unknown) => void,
-    onSource?: (
-      payload: unknown,
-      asOf?: number,
-      fromLocalCopy?: boolean,
-    ) => void,
   ): Promise<unknown> =>
     requestJson(
       apiPath,
@@ -1075,108 +1029,44 @@ export const createConsoleApiClient = (
       signal,
       onNetworkSource,
       onNetworkFailure,
-      onSource,
     );
   return {
-    fetchItemBody: async (url, signal, onSource, onNetworkFailure) => {
+    fetchItemBody: async (url, signal, onNetworkSource, onNetworkFailure) => {
       const payload = await readDetail(
         '/api/itembody',
         url,
         signal,
-        undefined,
+        (value, asOf) =>
+          onNetworkSource?.(isRecord(value) ? getString(value.body) : '', asOf),
         onNetworkFailure,
-        (value, asOf, fromLocalCopy) =>
-          onSource?.(
-            isRecord(value) ? getString(value.body) : '',
-            asOf,
-            fromLocalCopy,
-          ),
       );
       return isRecord(payload) ? getString(payload.body) : '';
     },
-    fetchComments: async (url, signal, onSource, onNetworkFailure) => {
+    fetchComments: async (url, signal, onNetworkSource, onNetworkFailure) => {
       const payload = await readDetail(
         '/api/comments',
         url,
         signal,
-        undefined,
+        (value, asOf) => onNetworkSource?.(parseComments(value), asOf),
         onNetworkFailure,
-        (value, asOf, fromLocalCopy) =>
-          onSource?.(parseComments(value), asOf, fromLocalCopy),
       );
       return parseComments(payload);
     },
-    fetchCrossReferences: async (url, signal, onSource) =>
+    fetchCrossReferences: async (url, signal) =>
       parseCrossReferences(
-        await readDetail(
-          '/api/crossreferences',
-          url,
-          signal,
-          undefined,
-          undefined,
-          (value, asOf, fromLocalCopy) =>
-            onSource?.(parseCrossReferences(value), asOf, fromLocalCopy),
-        ),
+        await readDetail('/api/crossreferences', url, signal),
       ),
-    fetchPrFiles: async (url, signal, onSource) =>
-      parseFiles(
-        await readDetail(
-          '/api/prfiles',
-          url,
-          signal,
-          undefined,
-          undefined,
-          (value, asOf, fromLocalCopy) =>
-            onSource?.(parseFiles(value), asOf, fromLocalCopy),
-        ),
-      ),
-    fetchPrCommits: async (url, signal, onSource) =>
-      parseCommits(
-        await readDetail(
-          '/api/prcommits',
-          url,
-          signal,
-          undefined,
-          undefined,
-          (value, asOf, fromLocalCopy) =>
-            onSource?.(parseCommits(value), asOf, fromLocalCopy),
-        ),
-      ),
-    fetchRelatedPrs: async (url, signal, onSource) =>
-      parseRelatedPrs(
-        await readDetail(
-          '/api/relatedprs',
-          url,
-          signal,
-          undefined,
-          undefined,
-          (value, asOf, fromLocalCopy) =>
-            onSource?.(parseRelatedPrs(value), asOf, fromLocalCopy),
-        ),
-      ),
-    fetchIssueState: async (url, signal, onSource) =>
-      parseState(
-        await readDetail(
-          '/api/issuetitle',
-          url,
-          signal,
-          undefined,
-          undefined,
-          (value, asOf, fromLocalCopy) =>
-            onSource?.(parseState(value), asOf, fromLocalCopy),
-        ),
-      ),
-    fetchPullRequestStatus: async (url, signal, onSource) =>
+    fetchPrFiles: async (url, signal) =>
+      parseFiles(await readDetail('/api/prfiles', url, signal)),
+    fetchPrCommits: async (url, signal) =>
+      parseCommits(await readDetail('/api/prcommits', url, signal)),
+    fetchRelatedPrs: async (url, signal) =>
+      parseRelatedPrs(await readDetail('/api/relatedprs', url, signal)),
+    fetchIssueState: async (url, signal) =>
+      parseState(await readDetail('/api/issuetitle', url, signal)),
+    fetchPullRequestStatus: async (url, signal) =>
       parsePullRequestStatus(
-        await readDetail(
-          '/api/pullrequeststatus',
-          url,
-          signal,
-          undefined,
-          undefined,
-          (value, asOf, fromLocalCopy) =>
-            onSource?.(parsePullRequestStatus(value), asOf, fromLocalCopy),
-        ),
+        await readDetail('/api/pullrequeststatus', url, signal),
       ),
   };
 };
@@ -1196,84 +1086,39 @@ export type ConsoleLocalCopyReaders = {
   readPullRequestStatus: (
     url: string,
   ) => Promise<ConsolePullRequestStatus | undefined>;
-  readItemBodyWithAsOf: (
-    url: string,
-  ) => Promise<ResourceLocalCopy<string> | undefined>;
-  readCommentsWithAsOf: (
-    url: string,
-  ) => Promise<ResourceLocalCopy<ConsoleComment[]> | undefined>;
-  readCrossReferencesWithAsOf: (
-    url: string,
-  ) => Promise<ResourceLocalCopy<ConsoleCrossReference[]> | undefined>;
-  readPrFilesWithAsOf: (
-    url: string,
-  ) => Promise<ResourceLocalCopy<ConsoleChangedFile[]> | undefined>;
-  readPrCommitsWithAsOf: (
-    url: string,
-  ) => Promise<ResourceLocalCopy<ConsoleCommit[]> | undefined>;
-  readRelatedPrsWithAsOf: (
-    url: string,
-  ) => Promise<ResourceLocalCopy<ConsoleRelatedPullRequest[]> | undefined>;
-  readIssueStateWithAsOf: (
-    url: string,
-  ) => Promise<ResourceLocalCopy<ConsoleIssueState> | undefined>;
-  readPullRequestStatusWithAsOf: (
-    url: string,
-  ) => Promise<ResourceLocalCopy<ConsolePullRequestStatus> | undefined>;
 };
 
 export const createConsoleLocalCopyReaders = (): ConsoleLocalCopyReaders => {
-  const readLocalWithAsOf =
+  const readLocal =
     <T>(apiPath: string, parse: (payload: unknown) => T) =>
-    async (url: string): Promise<ResourceLocalCopy<T> | undefined> => {
-      const copy = await matchLocalCopy(
-        consoleItemDetailCacheKey(apiPath, url),
+    async (url: string): Promise<T | undefined> => {
+      const requestUrl = consoleItemDetailCacheKey(apiPath, url);
+      const copy = await matchLocalCopy(requestUrl);
+      if (copy === undefined) return undefined;
+      recordResourceSource(
+        requestUrl,
+        true,
+        copy.asOf === null ? undefined : copy.asOf,
       );
-      return copy === undefined
-        ? undefined
-        : {
-            value: parse(copy.payload),
-            ...(copy.asOf === null ? {} : { asOf: copy.asOf }),
-          };
+      return parse(copy.payload);
     };
-  const result = {
-    readItemBodyWithAsOf: readLocalWithAsOf('/api/itembody', (payload) =>
+  return {
+    readItemBody: readLocal('/api/itembody', (payload) =>
       isRecord(payload) ? getString(payload.body) : '',
     ),
-    readCommentsWithAsOf: readLocalWithAsOf('/api/comments', parseComments),
-    readCrossReferencesWithAsOf: readLocalWithAsOf(
+    readComments: readLocal('/api/comments', parseComments),
+    readCrossReferences: readLocal(
       '/api/crossreferences',
       parseCrossReferences,
     ),
-    readPrFilesWithAsOf: readLocalWithAsOf('/api/prfiles', parseFiles),
-    readPrCommitsWithAsOf: readLocalWithAsOf('/api/prcommits', parseCommits),
-    readRelatedPrsWithAsOf: readLocalWithAsOf(
-      '/api/relatedprs',
-      parseRelatedPrs,
-    ),
-    readIssueStateWithAsOf: readLocalWithAsOf('/api/issuetitle', parseState),
-    readPullRequestStatusWithAsOf: readLocalWithAsOf(
+    readPrFiles: readLocal('/api/prfiles', parseFiles),
+    readPrCommits: readLocal('/api/prcommits', parseCommits),
+    readRelatedPrs: readLocal('/api/relatedprs', parseRelatedPrs),
+    readIssueState: readLocal('/api/issuetitle', parseState),
+    readPullRequestStatus: readLocal(
       '/api/pullrequeststatus',
       parsePullRequestStatus,
     ),
-  };
-  return {
-    ...result,
-    readItemBody: async (url) =>
-      (await result.readItemBodyWithAsOf(url))?.value,
-    readComments: async (url) =>
-      (await result.readCommentsWithAsOf(url))?.value,
-    readCrossReferences: async (url) =>
-      (await result.readCrossReferencesWithAsOf(url))?.value,
-    readPrFiles: async (url) => (await result.readPrFilesWithAsOf(url))?.value,
-    readPrCommits: async (url) =>
-      (await result.readPrCommitsWithAsOf(url))?.value,
-    readRelatedPrs: async (url) =>
-      (await result.readRelatedPrsWithAsOf(url))?.value,
-    readIssueState: async (url) =>
-      (await result.readIssueStateWithAsOf(url))?.value,
-    readPullRequestStatus: async (url) =>
-      (await result.readPullRequestStatusWithAsOf(url))?.value,
   };
 };
 
