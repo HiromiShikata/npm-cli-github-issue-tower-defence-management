@@ -407,7 +407,9 @@ describe('createWebServer V2 issue edit operations', () => {
         );
 
         expect(response.statusCode).toBe(200);
-        expect(JSON.parse(response.body).issueOperationsEnabled).toBe(enabled);
+        expect(JSON.parse(response.body)).toMatchObject({
+          issueOperationsEnabled: enabled,
+        });
       } finally {
         await started.close();
       }
