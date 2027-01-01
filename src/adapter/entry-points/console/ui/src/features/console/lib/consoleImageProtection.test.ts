@@ -1,3 +1,5 @@
+import { MessageChannel, MessagePort } from 'node:worker_threads';
+
 import {
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
@@ -8,23 +10,31 @@ describe('sendConsoleImageProtectionToServiceWorker', () => {
     Reflect.deleteProperty(navigator, 'serviceWorker');
   });
 
-  it('posts the protect message to the active service worker once it is ready', async () => {
+  it('posts board protection with a reply port and returns the write result', async () => {
     const postMessage = jest.fn();
+    postMessage.mockImplementation((_message, ports: MessagePort[]) => {
+      ports[0].postMessage({ written: true });
+    });
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
       value: { ready: Promise.resolve({ active: { postMessage } }) },
     });
 
-    await sendConsoleImageProtectionToServiceWorker([
+    await expect(sendConsoleImageProtectionToServiceWorker([
       '/api/img?url=a&itemUrl=b',
       '/api/img?url=c&itemUrl=d',
-    ]);
+    ], [
+      { boardKey: 'board-a', imageProxyUrls: [], releasedImageProxyUrls: [] },
+    ])).resolves.toBe(true);
 
     expect(postMessage).toHaveBeenCalledTimes(1);
     expect(postMessage).toHaveBeenCalledWith({
       type: 'console-image-protect',
-      imageProxyUrls: ['/api/img?url=a&itemUrl=b', '/api/img?url=c&itemUrl=d'],
-    });
+      imageProxyUrls: [],
+      boardGroups: [
+        { boardKey: 'board-a', imageProxyUrls: [], releasedImageProxyUrls: [] },
+      ],
+    }, expect.any(Array));
   });
 
   it('waits for the service worker to become ready before posting', async () => {
@@ -64,7 +74,7 @@ describe('sendConsoleImageProtectionToServiceWorker', () => {
 
     await expect(
       sendConsoleImageProtectionToServiceWorker(['/api/img?x']),
-    ).resolves.toBeUndefined();
+    ).resolves.toBe(false);
   });
 });
 
@@ -111,12 +121,17 @@ describe('sendConsoleImageProtectionAdditionToServiceWorker', () => {
         value: { ready: Promise.resolve({ active: { postMessage } }) },
       });
 
-      await sendConsoleImageProtectionAdditionToServiceWorker(
+      const result = await sendConsoleImageProtectionAdditionToServiceWorker(
         ['/api/img?url=a'],
         groups,
       );
 
-      expect(postMessage).toHaveBeenCalledWith(expected);
+      expect(result).toBe(groups === undefined ? false : true);
+
+      expect(postMessage).toHaveBeenCalledWith(
+        expected,
+        ...(groups === undefined ? [] : [expect.any(Array)]),
+      );
     },
   );
 });

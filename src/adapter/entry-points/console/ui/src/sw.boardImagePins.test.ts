@@ -17,6 +17,7 @@ type MessageEventShape = {
     }>;
   };
   source?: { id: string };
+  ports?: MessagePort[];
   waitUntil: (promise: Promise<unknown>) => void;
 };
 type CacheEntry = {
@@ -160,6 +161,31 @@ const sendBoardProtection = async (
   await Promise.allSettled(harness.waitUntilPromises.splice(0));
 };
 
+const sendBoardProtectionWithReply = async (
+  harness: Harness,
+  boardGroups: MessageEventShape['data']['boardGroups'],
+): Promise<boolean | undefined> => {
+  const channel = new MessageChannel();
+  const reply = new Promise<boolean | undefined>((resolve) => {
+    channel.port1.on('message', (message: { written?: boolean }) => {
+      resolve(message.written);
+    });
+  });
+  const waitUntil = jest.fn((promise: Promise<unknown>) => {
+    harness.waitUntilPromises.push(promise);
+  });
+  harness.listeners.message({
+    data: { type: 'console-image-protect', imageProxyUrls: [], boardGroups },
+    ports: [channel.port2],
+    waitUntil,
+  });
+  await Promise.allSettled(harness.waitUntilPromises.splice(0));
+  return Promise.race([
+    reply,
+    new Promise<undefined>((resolve) => setTimeout(resolve, 50)),
+  ]);
+};
+
 const boardGroup = (
   boardKey: string,
   sources: string[],
@@ -244,28 +270,24 @@ describe('service worker board image pins', () => {
     ).toBe(true);
   });
 
-  it.each([
-    ['carries no board', []],
-    [
-      'carries only another board',
-      [boardGroup('board-b', [imageUrl('unrelated')])],
-    ],
-  ])(
-    'writes a failed pin again when a later message %s',
-    async (_description, laterBoardGroups) => {
-      const harness = createHarness(new Map<string, CacheStore>(), [
-        new Error('pin write failed'),
-      ]);
-      const source = imageUrl('retry-unchanged-board');
+  it('reports a failed write and repairs it after a worker restart', async () => {
+    const stores = new Map<string, CacheStore>();
+    const source = imageUrl('restart-retry');
+    const firstHarness = createHarness(stores, [new Error('pin write failed')]);
 
-      await sendBoardProtection(harness, [boardGroup('board-a', [source])]);
-      await sendBoardProtection(harness, laterBoardGroups);
+    await expect(
+      sendBoardProtectionWithReply(firstHarness, [boardGroup('board-a', [source])]),
+    ).resolves.toBe(false);
+    expect(stores.get(pinCacheName)?.has(pinKey('board-a', source))).toBe(false);
 
-      expect(
-        harness.stores.get(pinCacheName)?.has(pinKey('board-a', source)),
-      ).toBe(true);
-    },
-  );
+    const restartedHarness = createHarness(stores);
+    await expect(
+      sendBoardProtectionWithReply(restartedHarness, [
+        boardGroup('board-a', [source]),
+      ]),
+    ).resolves.toBe(true);
+    expect(stores.get(pinCacheName)?.has(pinKey('board-a', source))).toBe(true);
+  });
 
   it('does not write a failed pin again once the board released it', async () => {
     const harness = createHarness(new Map<string, CacheStore>(), [
