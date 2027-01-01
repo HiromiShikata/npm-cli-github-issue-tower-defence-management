@@ -19,6 +19,7 @@ import { consoleOperationApply } from '../../usecase/consoleOperationApply';
 import { consoleOperationDispatcher } from '../../usecase/consoleOperationDispatcher';
 import type { ConsoleProjectItemLocateResult } from '../../usecase/adapter-interface/consoleProjectItemLocator';
 import type { ConsoleOperationLedgerRepository } from '../../usecase/adapter-interface/consoleOperationLedgerRepository';
+import type { ConsoleStoryWriteExclusively } from './githubConsoleOperationApplierContext';
 import { createGitHubConsoleIssueOperationKindApplier } from './githubConsoleIssueOperationKindApplier';
 
 const itemUrl = 'https://github.com/example/repository/issues/12';
@@ -223,7 +224,12 @@ const createAttachmentRepositoryFake = (): IssueAttachmentRepositoryFake => ({
 const createOptionalOperationLedgerRepository = ():
   ConsoleOperationLedgerRepository | undefined => undefined;
 
+const runStoryWriteExclusively: ConsoleStoryWriteExclusively = async <T>(
+  task,
+) => task(async (write) => write());
+
 const createContext = (repository: IssueRepository) => ({
+  runStoryWriteExclusively,
   resolveProject: jest.fn().mockResolvedValue(project),
   resolveContentRepository: jest.fn().mockReturnValue(repository),
   resolveProjectRepository: null,
@@ -243,8 +249,6 @@ const createContext = (repository: IssueRepository) => ({
   operationLedgerRepository: createOptionalOperationLedgerRepository(),
   isRepositoryConfigured: jest.fn().mockReturnValue(true),
   writeLogLine: jest.fn(),
-  runStoryWriteExclusively: async <T>(task) =>
-    task(async (write) => write()),
   logError: jest.fn<void, [unknown]>(),
   now: jest.fn().mockReturnValue(now),
 });

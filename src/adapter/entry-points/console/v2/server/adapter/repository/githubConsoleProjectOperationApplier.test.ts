@@ -443,6 +443,17 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
         }
         return projectWithStories(liveStories);
       });
+      projectRepository.updateStoryList.mockImplementation(
+        async (_project, written) => {
+          liveStories = written.map((story, index) => ({
+            id: story.id ?? `created-option-${index}`,
+            name: story.name,
+            color: story.color,
+            description: story.description,
+          }));
+          return liveStories;
+        },
+      );
       const applier = createGithubConsoleProjectOperationApplier(dependencies);
       const result = applier.apply('acme', requested);
 
@@ -489,6 +500,13 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       }
       return projectWithStories(liveStories);
     });
+    issueRepository.updateStoryOptionColor.mockImplementation(
+      async (_project, storyOptionId, newColor) => {
+        liveStories = liveStories.map((story) =>
+          story.id === storyOptionId ? { ...story, color: newColor } : story,
+        );
+      },
+    );
     const applier = createGithubConsoleProjectOperationApplier(dependencies);
     const result = applier.apply(
       'acme',
@@ -548,8 +566,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       });
       const first = applier.apply('acme', operationRequest);
       await flushMicrotasks();
+      await jest.advanceTimersByTimeAsync(10_000);
       const second = applier.apply('acme', operationRequest);
-      await jest.advanceTimersByTimeAsync(15_000);
+      await jest.advanceTimersByTimeAsync(5_000);
       await expect(first).resolves.toEqual({
         kind: 'retryable',
         reason: 'githubRequestFailed',
@@ -1625,7 +1644,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
         }),
       );
 
-      await jest.advanceTimersByTimeAsync(15_000);
+      await jest.advanceTimersByTimeAsync(5_000);
       expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
       await expect(first).resolves.toEqual({
         kind: 'retryable',
