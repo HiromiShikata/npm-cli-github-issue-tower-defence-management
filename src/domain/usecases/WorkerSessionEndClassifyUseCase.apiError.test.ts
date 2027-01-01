@@ -180,3 +180,50 @@ describe('a console return to Awaiting Workspace restarts the streak at 1', () =
     expect(saved.map((streak) => streak.consecutiveFailureCount)).toEqual([1]);
   });
 });
+
+describe('a move to Failed Preparation consumes the stored streak', () => {
+  it('counts the first failure after a comment-less resumption as 1', async () => {
+    const streaks = new Map<string, WorkerSessionFailureStreak>();
+    const repository: WorkerSessionFailureStreakRepository = {
+      findByIssueUrl: async (url) => streaks.get(url) ?? null,
+      save: async (url, streak) => {
+        streaks.set(url, { ...streak });
+      },
+      deleteByIssueUrl: async (url) => {
+        streaks.delete(url);
+      },
+    };
+    const useCase = new WorkerSessionEndClassifyUseCase(
+      {
+        readLines: async () => ({
+          outcome: 'read' as const,
+          lines: [apiErrorLine(500, 'API Error: 500 Internal server error')],
+        }),
+      },
+      repository,
+    );
+    const boundaryAt = new Date('2026-12-29T00:00:00Z');
+    const runOnce = () =>
+      useCase.run({
+        issueUrl,
+        sessionLogFilePath,
+        sessionWasResumed: false,
+        missingAgentNameReported: false,
+        failureStreakBoundaryAt: boundaryAt,
+      });
+    const moves: boolean[] = [];
+    for (
+      let failure = 1;
+      failure <= WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD;
+      failure += 1
+    ) {
+      moves.push((await runOnce()).moveToFailedPreparation);
+    }
+    expect(moves[moves.length - 1]).toBe(true);
+    // Failed Preparation is set with no comment, and the task is returned to
+    // Awaiting Workspace with no comment. The boundary is unchanged.
+    const afterResumption = await runOnce();
+    expect(afterResumption.moveToFailedPreparation).toBe(false);
+    expect(streaks.get(issueUrl)?.consecutiveFailureCount).toBe(1);
+  });
+});
