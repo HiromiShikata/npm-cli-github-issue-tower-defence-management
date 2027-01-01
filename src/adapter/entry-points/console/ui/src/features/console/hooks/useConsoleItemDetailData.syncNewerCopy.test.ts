@@ -2,6 +2,10 @@ import 'fake-indexeddb/auto';
 import { act, renderHook, waitFor } from '@testing-library/react';
 import { syncConsoleProjectDetails } from '../lib/consoleDetailSync';
 import {
+  createConsoleApiClient,
+  createConsoleLocalCopyReaders,
+} from '../lib/consoleApi';
+import {
   readStoredConsoleDetail,
   writeConsoleDetails,
 } from '../lib/consoleDeviceStore';
@@ -71,6 +75,35 @@ const buildCachesWithLiveComments = (
     ...buildCachesWithFailingNetwork(),
     comments: new ResourceCache(async () => comments),
   }) as unknown as ConsoleCaches;
+
+const installFakeCaches = (): void => {
+  const entries = new Map<string, { body: string; headers: Headers }>();
+  const cache = {
+    match: async (url: string) => {
+      const entry = entries.get(url);
+      if (entry === undefined) return undefined;
+      return {
+        headers: entry.headers,
+        json: async () => JSON.parse(entry.body),
+      };
+    },
+    put: async (url: string, response: Response) => {
+      entries.set(url, {
+        body: JSON.stringify(await response.json()),
+        headers: response.headers,
+      });
+    },
+  };
+  Object.defineProperty(globalThis, 'caches', {
+    value: { open: async () => cache },
+    configurable: true,
+    writable: true,
+  });
+};
+
+const removeFakeCaches = (): void => {
+  Reflect.deleteProperty(globalThis as Record<string, unknown>, 'caches');
+};
 
 describe('useConsoleItemDetailData with a copy the sync stored later', () => {
   it('shows the newer synchronized comments over an older in-memory copy while offline', async () => {
@@ -181,6 +214,79 @@ describe('useConsoleItemDetailData with a copy the sync stored later', () => {
     });
 
     await waitFor(() => expect(result.current.comments).toEqual([newComment]));
+  });
+
+  it('switches an open item from an offline response copy to a newer synchronized comment', async () => {
+    installFakeCaches();
+    const originalFetch = globalThis.fetch;
+    const pjcode = 'acme-newer-copy-offline-response';
+    const client = createConsoleApiClient();
+    const local = createConsoleLocalCopyReaders();
+    const itemUrl = pullRequestItem.url;
+    globalThis.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ comments: [oldComment] }),
+    })) as unknown as typeof fetch;
+
+    try {
+      await expect(client.fetchComments(itemUrl)).resolves.toEqual([
+        oldComment,
+      ]);
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      const sourceUpdatedAt = new Date(Date.now()).toISOString();
+      globalThis.fetch = jest.fn(async () => {
+        throw new TypeError('Failed to fetch');
+      }) as unknown as typeof fetch;
+      const caches = {
+        ...buildCachesWithFailingNetwork(),
+        comments: new ResourceCache(
+          (url, signal, onNetworkSource, onNetworkFailure) =>
+            client.fetchComments(
+              url,
+              signal,
+              onNetworkSource,
+              onNetworkFailure,
+            ),
+          local.readComments,
+        ),
+      } as ConsoleCaches;
+      const { result } = renderHook(() =>
+        useConsoleItemDetailData(
+          caches,
+          pullRequestItem,
+          'todo-by-human',
+          pjcode,
+        ),
+      );
+
+      await waitFor(() =>
+        expect(result.current.comments).toEqual([oldComment]),
+      );
+      await act(async () => {
+        await writeConsoleDetails(pjcode, [
+          {
+            projectItemId: pullRequestItem.projectItemId,
+            revision: 2,
+            detail: {
+              sourceUpdatedAt,
+              payloads: commentsPayload([newComment]),
+            },
+          },
+        ]);
+      });
+
+      await waitFor(() =>
+        expect(result.current.comments).toEqual([newComment]),
+      );
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 100));
+      });
+      expect(result.current.comments).toEqual([newComment]);
+    } finally {
+      globalThis.fetch = originalFetch;
+      removeFakeCaches();
+    }
   });
 
   it('keeps a newer live comment when an older stored copy arrives later', async () => {
