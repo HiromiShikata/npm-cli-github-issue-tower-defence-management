@@ -1,0 +1,66 @@
+name: TEMP measure image store trim (not for merge)
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['measure/**']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: ${{ matrix.kind }} (load ${{ matrix.load }}, ${{ matrix.run }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [stages, profile]
+        load: [0, 6]
+        run: [1, 2, 3]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Prepare the measurement
+        run: |
+          python3 measure/spec.py
+          if [ "${{ matrix.kind }}" = stages ]; then
+            python3 measure/instrument.py
+          fi
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+      - name: Build console UI
+        run: npm run build:console-ui
+      - name: Copy console UI dist
+        run: node scripts/copyConsoleUiDist.mjs
+      - name: Verify console UI dist
+        run: node scripts/verifyConsoleUiDist.mjs
+      - name: Measure
+        run: |
+          for i in $(seq 1 "${{ matrix.load }}"); do
+            timeout 600 sh -c 'while :; do :; done' &
+          done
+          if [ "${{ matrix.kind }}" = profile ]; then
+            python3 measure/sample-threads.py sample "$RUNNER_TEMP/threads.jsonl" &
+            sampler=$!
+          fi
+          set -o pipefail
+          npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts --reporter=line --workers=1 src/adapter/entry-points/console/ui/e2e/tmpMeasureImageStoreTiming.spec.ts | tee "$RUNNER_TEMP/test.log"
+          if [ "${{ matrix.kind }}" = profile ]; then
+            touch "$RUNNER_TEMP/threads.jsonl.stop"
+            wait "$sampler"
+            python3 measure/sample-threads.py report "$RUNNER_TEMP/threads.jsonl" "$RUNNER_TEMP/test.log"
+          fi
+      - name: Stop load
+        if: always()
+        run: pkill -f 'while :; do :; done' || true

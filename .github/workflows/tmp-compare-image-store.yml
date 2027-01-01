@@ -1,0 +1,61 @@
+name: TEMP compare image store timing (not for merge)
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['measure/**']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: measure (${{ matrix.variant }}, load ${{ matrix.load }}, ${{ matrix.run }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
+        load: [0, 6]
+        variant: [before, head]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Prepare the variant
+        run: |
+          if [ "${{ matrix.variant }}" = before ]; then
+            git checkout "$(git merge-base HEAD origin/main)" -- \
+              src/adapter/entry-points/console/ui/public/sw.js \
+              src/adapter/entry-points/console/ui/src/features/console/lib/consoleImagePrefetch.ts \
+              src/adapter/entry-points/console/ui/src/features/console/lib/consoleImageProtection.ts \
+              src/adapter/entry-points/console/ui/src/features/console/lib/consoleApi.ts \
+              src/adapter/entry-points/console/ui/src/features/console/lib/consoleItemDetailPrefetch.ts
+          fi
+          python3 measure/spec.py
+      - name: Install dependencies
+        run: npm ci
+      - name: Install Playwright browsers
+        run: npx playwright install --with-deps chromium
+      - name: Build console UI
+        run: npm run build:console-ui
+      - name: Copy console UI dist
+        run: node scripts/copyConsoleUiDist.mjs
+      - name: Verify console UI dist
+        run: node scripts/verifyConsoleUiDist.mjs
+      - name: Measure
+        run: |
+          for i in $(seq 1 "${{ matrix.load }}"); do
+            timeout 600 sh -c 'while :; do :; done' &
+          done
+          npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts --reporter=line --workers=1 --repeat-each=3 src/adapter/entry-points/console/ui/e2e/tmpMeasureImageStoreTiming.spec.ts
+      - name: Stop load
+        if: always()
+        run: pkill -f 'while :; do :; done' || true
