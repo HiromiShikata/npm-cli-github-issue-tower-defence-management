@@ -126,6 +126,32 @@ const seedLocalDatabase = async (page: Page) => {
   );
 };
 
+const routeItemDetail = async (page: Page) => {
+  await page.route(
+    `**/v2/api/projects/${projectCode}/items/fictional-issue/detail*`,
+    async (route) => {
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          projectItemId: 'fictional-issue',
+          url: 'https://github.com/example/fictitious/issues/43',
+          title: 'Fictional issue',
+          body: '**Fictional issue body**',
+          labels: ['fictional-issue-label'],
+          state: 'open',
+          stateReason: null,
+          crossReferences: [],
+          pullRequest: null,
+          relatedPullRequests: [],
+          updatedAt: '2026-12-25T00:00:00.000Z',
+          comments: [],
+        }),
+      });
+    },
+  );
+};
+
 const installSubmitMeasurement = async (page: Page) => {
   await page.evaluate(() => {
     const measurements: number[] = [];
@@ -273,6 +299,7 @@ test('manages rejected operations through the dialog online and offline', async 
 
 test('resends from the dialog on an item detail page', async ({ page }) => {
   await seedLocalDatabase(page);
+  await routeItemDetail(page);
   await page.goto(`/v2/projects/${projectCode}/items/fictional-issue`);
   await page.getByRole('button', { name: /Rejected operations.*4/ }).click();
   const dialog = page.getByRole('dialog');
@@ -295,6 +322,7 @@ test('resends from the dialog on an item detail page', async ({ page }) => {
 
 test('discards from the dialog on an item detail page', async ({ page }) => {
   await seedLocalDatabase(page);
+  await routeItemDetail(page);
   await page.goto(`/v2/projects/${projectCode}/items/fictional-issue`);
   await page.getByRole('button', { name: /Rejected operations.*4/ }).click();
   const dialog = page.getByRole('dialog');
