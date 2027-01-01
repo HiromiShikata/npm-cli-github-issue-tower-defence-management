@@ -5,6 +5,7 @@ import {
   whenPersistedWritesSettled,
 } from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
+import { TRIAGE_OPERATION_PATH } from '../hooks/useConsoleOperations';
 import { COMMENT_OPERATION_PATH } from '../lib/consoleApi';
 import { loadCommentDrafts } from './commentDraftStorage';
 import { recoverUnsentCommentSends } from './unsentCommentSendStorage';
@@ -31,6 +32,37 @@ const queuedComment = (
   isPr: false,
   apiPath: COMMENT_OPERATION_PATH,
   requestBody: { pjcode: 'pj', url: ITEM_URL, body, actionId: id },
+});
+
+const queuedCommentAndMove = (
+  id: string,
+  projectItemId: string,
+  body: string,
+  options: { withBody: boolean; withDraftBody: boolean },
+): ConsoleOfflineQueuedAction => ({
+  id,
+  actionId: id,
+  message: `comment-and-move-${id}`,
+  color: 'green',
+  enqueuedAt: 1,
+  itemUrl: ITEM_URL,
+  projectItemId,
+  itemNumber: 1,
+  repo: 'repo',
+  nameWithOwner: 'owner/repo',
+  isPr: false,
+  apiPath: TRIAGE_OPERATION_PATH,
+  ...(options.withDraftBody ? { composerDraftBody: body } : {}),
+  requestBody: {
+    pjcode: 'pj',
+    action: 'set_status',
+    issueUrl: ITEM_URL,
+    projectItemId,
+    statusName: 'Awaiting Workspace',
+    commentBody: body,
+    ...(options.withBody ? { body } : {}),
+    actionId: id,
+  },
 });
 
 const writeUnsentRecord = (itemKey: string, body: string): void => {
@@ -113,6 +145,37 @@ describe('recovery of unsent comment sends against the queue', () => {
       await recoverUnsentCommentSends();
 
       expect(loadCommentDrafts().get(recordItemKey)).toBe(TEXT);
+    },
+  );
+
+  it.each([
+    {
+      name: 'the comment text is in commentBody and body, with composerDraftBody',
+      withBody: true,
+      withDraftBody: true,
+    },
+    {
+      name: 'the comment text is in commentBody only, with composerDraftBody',
+      withBody: false,
+      withDraftBody: true,
+    },
+    {
+      name: 'the comment text is in commentBody only, without composerDraftBody',
+      withBody: false,
+      withDraftBody: false,
+    },
+  ])(
+    'drops a record whose text is queued as a comment-and-move action when $name',
+    async ({ withBody, withDraftBody }) => {
+      await persistConsoleActionAndWait(
+        queuedCommentAndMove('q3', 'item-1', TEXT, { withBody, withDraftBody }),
+      );
+      writeUnsentRecord('item-1', TEXT);
+
+      await recoverUnsentCommentSends();
+
+      expect(loadCommentDrafts().get('item-1')).toBeUndefined();
+      expect(localStorage.getItem(UNSENT_STORAGE_KEY)).toBeNull();
     },
   );
 });
