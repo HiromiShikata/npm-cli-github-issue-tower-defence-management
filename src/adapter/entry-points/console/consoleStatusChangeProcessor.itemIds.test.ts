@@ -201,3 +201,67 @@ describe('createConsoleStatusChangeProcessor submitItems', () => {
     );
   });
 });
+
+describe('createConsoleStatusChangeProcessor submitItems failure branches', () => {
+  it('logs and resolves false without reading when the item dependencies are not configured', async () => {
+    const deps = createDeps();
+    const processor = createConsoleStatusChangeProcessor({
+      ...deps,
+      resolvePjcodeOfProjectId: undefined,
+      readProjectItems: undefined,
+      writeProjectItem: undefined,
+    });
+    await expect(
+      processor.submitItems({ projectId: 'PVT_1', itemIds: ['PVTI_1'] }, 'api'),
+    ).resolves.toBe(false);
+    expect(deps.rewriteLists).not.toHaveBeenCalled();
+    expect(deps.log).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'item deps are not configured for projectId PVT_1',
+      ),
+    );
+  });
+
+  it('redacts the token from a failed item write, still rewrites the lists once, and resolves false', async () => {
+    const deps = createDeps({
+      readProjectItems: jest.fn(async (): Promise<ItemReadOutcome[]> => [
+        { itemId: 'PVTI_1', outcome: 'issue', issue: issue('PVTI_1') },
+        { itemId: 'PVTI_2', outcome: 'issue', issue: issue('PVTI_2') },
+      ]),
+      writeProjectItem: jest.fn(async (_pjcode: string, itemId: string) => {
+        if (itemId === 'PVTI_1') throw new Error('token=secret write failed');
+      }),
+    });
+    await expect(
+      createConsoleStatusChangeProcessor(deps).submitItems(
+        { projectId: 'PVT_1', itemIds: ['PVTI_1', 'PVTI_2'] },
+        'api',
+      ),
+    ).resolves.toBe(false);
+    expect(deps.writeProjectItem).toHaveBeenCalledTimes(2);
+    expect(deps.rewriteLists).toHaveBeenCalledTimes(1);
+    expect(deps.log).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'item write failed token=[redacted] write failed',
+      ),
+    );
+    expect(deps.log).not.toHaveBeenCalledWith(
+      expect.stringContaining('secret'),
+    );
+  });
+
+  it('redacts the token from a failed GitHub read in the log', async () => {
+    const deps = createDeps({
+      readProjectItems: jest.fn(async () => {
+        throw new Error('token=secret read failed');
+      }),
+    });
+    await createConsoleStatusChangeProcessor(deps).submitItems(
+      { projectId: 'PVT_1', itemIds: ['PVTI_1'] },
+      'watch',
+    );
+    expect(deps.log).toHaveBeenCalledWith(
+      expect.stringContaining('failed token=[redacted] read failed'),
+    );
+  });
+});

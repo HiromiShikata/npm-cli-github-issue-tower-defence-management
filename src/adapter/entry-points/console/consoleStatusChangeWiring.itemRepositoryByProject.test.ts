@@ -85,3 +85,36 @@ test('reads the item ids from the repository resolved by the configured project 
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 });
+
+test('logs that the item repository cannot read items when the resolver gives no item reader', async () => {
+  const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'item-read-missing-'));
+  const log = jest.fn();
+  try {
+    const wiring = createConsoleStatusChangeWiring({
+      dashboardProjectNames: ['acme'],
+      dashboardProjectUrls: { acme: project.url },
+      consoleDataOutputDir: dataDir,
+      resolveProject: async () => ({ project }),
+      resolveIssueRepository: () => mock<IssueRepository>(),
+      resolveGithubToken: () => 'token',
+      log,
+    });
+
+    await wiring.processor.submitItems(
+      { projectId: project.id, itemIds: ['item-1'] },
+      'api',
+    );
+
+    await waitForCall(
+      () =>
+        log.mock.calls.filter(([message]: [string]) =>
+          message.includes('issue repository cannot read items of acme'),
+        ).length,
+    );
+    expect(log).toHaveBeenCalledWith(
+      expect.stringContaining('issue repository cannot read items of acme'),
+    );
+  } finally {
+    fs.rmSync(dataDir, { recursive: true, force: true });
+  }
+});

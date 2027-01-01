@@ -349,3 +349,27 @@ export const withConsoleGithubTokenFallback = <T extends object>(
       };
     },
   });
+
+export const createConsoleProjectItemRepositoryResolver = <
+  IssueRepositoryType extends object,
+>(
+  resolveGithubToken: ConsoleGithubTokenResolver,
+  buildIssueRepositoryForToken: (githubToken: string) => IssueRepositoryType,
+  resolveGithubTokenByProjectUrl: ConsoleGithubTokenByProjectUrlResolver,
+  resolveTokenCandidates: (owner: string) => string[],
+): ((projectUrl: string) => IssueRepositoryType) => {
+  const resolvePrimaryItemRepository =
+    createConsoleProjectRepositoryResolver<IssueRepositoryType>(
+      resolveGithubToken,
+      buildIssueRepositoryForToken,
+      resolveGithubTokenByProjectUrl,
+    );
+  return (projectUrl: string): IssueRepositoryType =>
+    withConsoleGithubTokenFallback(
+      resolvePrimaryItemRepository(projectUrl),
+      () => resolveGithubTokenByProjectUrl(projectUrl),
+      extractProjectOwner(projectUrl),
+      resolveTokenCandidates,
+      buildIssueRepositoryForToken,
+    );
+};

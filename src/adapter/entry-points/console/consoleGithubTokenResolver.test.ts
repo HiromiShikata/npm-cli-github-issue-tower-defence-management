@@ -11,6 +11,7 @@ import {
   createConsoleIssueRepositoryResolver,
   createConsoleProjectNameResolver,
   createConsoleProjectRepositoryResolver,
+  createConsoleProjectItemRepositoryResolver,
   extractProjectOwner,
   extractRepositoryOwner,
   withConsoleGithubTokenFallback,
@@ -532,4 +533,51 @@ describe('withConsoleGithubTokenFallback', () => {
     expect(fallback.createCommentByUrl.mock.calls).toEqual([[issueUrl, reply]]);
     expect(app.createCommentByUrl).not.toHaveBeenCalled();
   });
+});
+
+describe('createConsoleProjectItemRepositoryResolver', () => {
+  const acmeProjectUrl = 'https://github.com/orgs/acme/projects/1';
+  const otherProjectUrl = 'https://github.com/orgs/other/projects/2';
+  const projectUrls = { acme: acmeProjectUrl };
+  const githubTokens = { acme: 'acme-token' };
+  const resolveGithubToken = createConsoleGithubTokenResolver(
+    'default-token',
+    projectUrls,
+    githubTokens,
+  );
+  const resolveGithubTokenByProjectUrl =
+    createConsoleGithubTokenResolverByProjectUrl(
+      'default-token',
+      projectUrls,
+      githubTokens,
+    );
+  const resolveTokenCandidates = createConsoleGithubTokenCandidatesResolver(
+    'default-token',
+    projectUrls,
+    githubTokens,
+  );
+
+  it.each([
+    { projectUrl: acmeProjectUrl, expectedToken: 'acme-token' },
+    { projectUrl: otherProjectUrl, expectedToken: 'default-token' },
+  ])(
+    'builds the item repository with the token of the project url $projectUrl',
+    ({ projectUrl, expectedToken }) => {
+      const builtTokens: string[] = [];
+      const resolve = createConsoleProjectItemRepositoryResolver(
+        resolveGithubToken,
+        (githubToken: string) => {
+          builtTokens.push(githubToken);
+          return { readToken: githubToken };
+        },
+        resolveGithubTokenByProjectUrl,
+        resolveTokenCandidates,
+      );
+
+      const repository = resolve(projectUrl);
+
+      expect(builtTokens).toEqual([expectedToken]);
+      expect(repository.readToken).toBe(expectedToken);
+    },
+  );
 });
