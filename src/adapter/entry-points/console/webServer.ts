@@ -247,6 +247,7 @@ import {
   isConsoleAccessTokenInReplacementGrace,
   sha256Hex,
   type ConsoleAccessTokenReplacementRecord,
+  type ConsoleAccessTokenReplacementStore,
 } from './consoleAccessTokenReplacementRecord';
 import {
   buildStaticAssetResponseBody,
@@ -467,6 +468,12 @@ export const describePresentedConsoleToken = (input: {
   };
 };
 
+const currentConsoleAccessTokenReplacementRecord = (
+  options: WebServerOptions,
+): ConsoleAccessTokenReplacementRecord | undefined =>
+  options.consoleAccessTokenReplacementStore?.snapshot() ??
+  options.consoleAccessTokenReplacementRecord;
+
 export type ConsoleRequestAuthorization =
   | { outcome: 'rejected' }
   | { outcome: 'current' }
@@ -483,6 +490,7 @@ export const authorizeConsoleRequest = (input: {
   cookieToken: string | null;
   consoleAccessTokenReplacementRecord?: ConsoleAccessTokenReplacementRecord;
   revokedConsoleAccessTokenSha256?: readonly string[];
+  onPreviousAccepted?: (tokenSha256: string) => void;
 }): ConsoleRequestAuthorization => {
   const revoked = new Set(input.revokedConsoleAccessTokenSha256 ?? []);
   if (revoked.has(sha256Hex(input.accessToken))) {
@@ -499,6 +507,13 @@ export const authorizeConsoleRequest = (input: {
   ) {
     return { outcome: 'current' };
   }
+  const acceptPrevious = (presentedToken: {
+    token: string;
+    via: ConsoleTokenSource;
+  }): ConsoleRequestAuthorization => {
+    input.onPreviousAccepted?.(sha256Hex(presentedToken.token));
+    return { outcome: 'previous', via: presentedToken.via };
+  };
   const previousAccessTokens = [
     input.previousAccessToken,
     ...(input.previousAccessTokens ?? []),
@@ -512,7 +527,7 @@ export const authorizeConsoleRequest = (input: {
             isTokenValid(previousAccessToken.token, presentedToken.token),
         )
       ) {
-        return { outcome: 'previous', via: presentedToken.via };
+        return acceptPrevious(presentedToken);
       }
       if (
         isConsoleAccessTokenInReplacementGrace({
@@ -524,7 +539,7 @@ export const authorizeConsoleRequest = (input: {
           now: input.now,
         })
       ) {
-        return { outcome: 'previous', via: presentedToken.via };
+        return acceptPrevious(presentedToken);
       }
     }
   }
@@ -740,6 +755,7 @@ export type WebServerOptions = {
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
   consoleAccessTokenReplacementRecord?: ConsoleAccessTokenReplacementRecord;
+  consoleAccessTokenReplacementStore?: ConsoleAccessTokenReplacementStore;
   revokedConsoleAccessTokenSha256?: readonly string[];
   uiDistDir: string;
   v2UiDistDir?: string;
@@ -3117,7 +3133,11 @@ export const handleWebRequest = async (
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
       consoleAccessTokenReplacementRecord:
-        options.consoleAccessTokenReplacementRecord,
+        currentConsoleAccessTokenReplacementRecord(options),
+      onPreviousAccepted: (tokenSha256) =>
+        options.consoleAccessTokenReplacementStore?.recordAcceptance(
+          tokenSha256,
+        ),
       revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
       secure,
       now: new Date(),
@@ -3172,7 +3192,11 @@ export const handleWebRequest = async (
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
       consoleAccessTokenReplacementRecord:
-        options.consoleAccessTokenReplacementRecord,
+        currentConsoleAccessTokenReplacementRecord(options),
+      onPreviousAccepted: (tokenSha256) =>
+        options.consoleAccessTokenReplacementStore?.recordAcceptance(
+          tokenSha256,
+        ),
       revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
       secure,
       now: new Date(),
@@ -3220,7 +3244,11 @@ export const handleWebRequest = async (
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
       consoleAccessTokenReplacementRecord:
-        options.consoleAccessTokenReplacementRecord,
+        currentConsoleAccessTokenReplacementRecord(options),
+      onPreviousAccepted: (tokenSha256) =>
+        options.consoleAccessTokenReplacementStore?.recordAcceptance(
+          tokenSha256,
+        ),
       revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
       secure,
       now: new Date(),
@@ -3270,7 +3298,11 @@ export const handleWebRequest = async (
         previousAccessToken: options.previousAccessToken ?? null,
         previousAccessTokens: options.previousAccessTokens,
         consoleAccessTokenReplacementRecord:
-          options.consoleAccessTokenReplacementRecord,
+          currentConsoleAccessTokenReplacementRecord(options),
+        onPreviousAccepted: (tokenSha256) =>
+          options.consoleAccessTokenReplacementStore?.recordAcceptance(
+            tokenSha256,
+          ),
         revokedConsoleAccessTokenSha256:
           options.revokedConsoleAccessTokenSha256,
         secure,

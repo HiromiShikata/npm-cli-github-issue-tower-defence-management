@@ -216,6 +216,7 @@ import {
 } from '../console/previousConsoleAccessToken';
 import {
   applyConsoleAccessTokenReplacementRecordAtStartup,
+  createConsoleAccessTokenReplacementStore,
   defaultConsoleAccessTokenReplacementRecordFilePath,
 } from '../console/consoleAccessTokenReplacementRecord';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
@@ -1657,6 +1658,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     currentToken: accessToken,
     now: startupTime,
     reportError: reportReplacementRecordError,
+    revokedTokenSha256s: config.revokedConsoleAccessTokenSha256,
+  });
+  const replacementStore = createConsoleAccessTokenReplacementStore({
+    filePath: replacementRecordFilePath,
+    record: replacementRecord,
+    now: () => new Date(),
+    reportError: reportReplacementRecordError,
   });
 
   const hasHttpsPort = options.httpsPort !== undefined;
@@ -2052,6 +2060,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     previousAccessToken: previousResolution.previous,
     previousAccessTokens: previousListResolution.previous,
     consoleAccessTokenReplacementRecord: replacementRecord,
+    consoleAccessTokenReplacementStore: replacementStore,
     revokedConsoleAccessTokenSha256: config.revokedConsoleAccessTokenSha256,
     uiDistDir,
     consoleDataOutputDir,

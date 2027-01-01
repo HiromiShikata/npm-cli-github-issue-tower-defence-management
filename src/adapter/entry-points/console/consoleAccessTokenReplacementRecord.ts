@@ -3,10 +3,17 @@ import * as path from 'path';
 import { createHash } from 'crypto';
 
 export const CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS = 7 * 24 * 60 * 60 * 1000;
+export const CONSOLE_ACCESS_TOKEN_RECORD_WRITE_INTERVAL_MS = 60 * 60 * 1000;
+
+export type ConsoleAccessTokenReplacedEntry = {
+  tokenSha256: string;
+  replacedAt: Date;
+  lastAcceptedAt?: Date;
+};
 
 export type ConsoleAccessTokenReplacementRecord = {
   currentTokenSha256: string | null;
-  replacedTokens: ReadonlyArray<{ tokenSha256: string; replacedAt: Date }>;
+  replacedTokens: ReadonlyArray<ConsoleAccessTokenReplacedEntry>;
 };
 
 const emptyRecord = (): ConsoleAccessTokenReplacementRecord => ({
@@ -17,21 +24,37 @@ const emptyRecord = (): ConsoleAccessTokenReplacementRecord => ({
 export const sha256Hex = (value: string): string =>
   createHash('sha256').update(value, 'utf8').digest('hex');
 
+const graceStartOf = (entry: ConsoleAccessTokenReplacedEntry): Date =>
+  entry.lastAcceptedAt !== undefined &&
+  entry.lastAcceptedAt.getTime() > entry.replacedAt.getTime()
+    ? entry.lastAcceptedAt
+    : entry.replacedAt;
+
+const isWithinGrace = (
+  entry: ConsoleAccessTokenReplacedEntry,
+  now: Date,
+): boolean =>
+  now.getTime() - graceStartOf(entry).getTime() <=
+  CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS;
+
 export const updateConsoleAccessTokenReplacementRecord = (input: {
   record: ConsoleAccessTokenReplacementRecord;
   currentToken: string;
   now: Date;
+  revokedTokenSha256s?: readonly string[];
 }): ConsoleAccessTokenReplacementRecord => {
   const currentTokenSha256 = sha256Hex(input.currentToken);
+  const revoked = new Set(input.revokedTokenSha256s ?? []);
   const replacedTokens = input.record.replacedTokens.filter(
-    ({ tokenSha256, replacedAt }) =>
-      tokenSha256 !== currentTokenSha256 &&
-      input.now.getTime() - replacedAt.getTime() <=
-        CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS,
+    (entry) =>
+      entry.tokenSha256 !== currentTokenSha256 &&
+      !revoked.has(entry.tokenSha256) &&
+      isWithinGrace(entry, input.now),
   );
   if (
     input.record.currentTokenSha256 !== null &&
-    input.record.currentTokenSha256 !== currentTokenSha256
+    input.record.currentTokenSha256 !== currentTokenSha256 &&
+    !revoked.has(input.record.currentTokenSha256)
   ) {
     replacedTokens.push({
       tokenSha256: input.record.currentTokenSha256,
@@ -46,10 +69,10 @@ export const isConsoleAccessTokenInReplacementGrace = (input: {
   presentedTokenSha256: string;
   now: Date;
 }): boolean =>
-  input.record.replacedTokens.some(({ tokenSha256, replacedAt }) => {
-    const age = input.now.getTime() - replacedAt.getTime();
+  input.record.replacedTokens.some((entry) => {
+    const age = input.now.getTime() - graceStartOf(entry).getTime();
     return (
-      tokenSha256 === input.presentedTokenSha256 &&
+      entry.tokenSha256 === input.presentedTokenSha256 &&
       age >= 0 &&
       age <= CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS
     );
@@ -60,6 +83,17 @@ const isDigest = (value: unknown): value is string =>
 
 const isUtcTimestamp = (value: string): boolean =>
   /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(value);
+
+const parseUtcTimestamp = (value: string): Date => {
+  if (!isUtcTimestamp(value)) {
+    throw new Error('invalid replacement record date');
+  }
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) {
+    throw new Error('invalid replacement record date');
+  }
+  return date;
+};
 
 const readRecord = (
   filePath: string,
@@ -79,23 +113,28 @@ const readRecord = (
       !isRecord(entry) ||
       !isDigest(entry.tokenSha256) ||
       typeof entry.replacedAt !== 'string' ||
-      !isUtcTimestamp(entry.replacedAt)
+      !(
+        entry.lastAcceptedAt === undefined ||
+        entry.lastAcceptedAt === null ||
+        typeof entry.lastAcceptedAt === 'string'
+      )
     ) {
       throw new Error('invalid replacement record entry');
     }
-    const replacedAt = new Date(entry.replacedAt);
-    if (!Number.isFinite(replacedAt.getTime())) {
-      throw new Error('invalid replacement record date');
-    }
-    return { tokenSha256: entry.tokenSha256, replacedAt };
+    const replacedAt = parseUtcTimestamp(entry.replacedAt);
+    const lastAcceptedAt =
+      typeof entry.lastAcceptedAt === 'string'
+        ? parseUtcTimestamp(entry.lastAcceptedAt)
+        : undefined;
+    return {
+      tokenSha256: entry.tokenSha256,
+      replacedAt,
+      lastAcceptedAt,
+    };
   });
   return {
     currentTokenSha256: parsed.currentTokenSha256,
-    replacedTokens: replacedTokens.filter(
-      ({ replacedAt }) =>
-        now.getTime() - replacedAt.getTime() <=
-        CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS,
-    ),
+    replacedTokens: replacedTokens.filter((entry) => isWithinGrace(entry, now)),
   };
 };
 
@@ -140,9 +179,10 @@ export const saveConsoleAccessTokenReplacementRecord = (input: {
         JSON.stringify({
           currentTokenSha256: input.record.currentTokenSha256,
           replacedTokens: input.record.replacedTokens.map(
-            ({ tokenSha256, replacedAt }) => ({
+            ({ tokenSha256, replacedAt, lastAcceptedAt }) => ({
               tokenSha256,
               replacedAt: replacedAt.toISOString(),
+              lastAcceptedAt: lastAcceptedAt?.toISOString() ?? null,
             }),
           ),
         }),
@@ -165,20 +205,109 @@ export const saveConsoleAccessTokenReplacementRecord = (input: {
   }
 };
 
+const keepLaterLastAcceptedAt = (
+  loaded: ConsoleAccessTokenReplacementRecord,
+  inMemory: ConsoleAccessTokenReplacementRecord,
+): ConsoleAccessTokenReplacementRecord => {
+  const inMemoryByToken = new Map(
+    inMemory.replacedTokens.map((entry) => [entry.tokenSha256, entry]),
+  );
+  const loadedTokens = new Set(
+    loaded.replacedTokens.map((entry) => entry.tokenSha256),
+  );
+  const merged = loaded.replacedTokens.map((entry) => {
+    const memoryEntry = inMemoryByToken.get(entry.tokenSha256);
+    if (
+      memoryEntry?.lastAcceptedAt === undefined ||
+      (entry.lastAcceptedAt !== undefined &&
+        entry.lastAcceptedAt.getTime() >= memoryEntry.lastAcceptedAt.getTime())
+    ) {
+      return entry;
+    }
+    return { ...entry, lastAcceptedAt: memoryEntry.lastAcceptedAt };
+  });
+  const memoryOnly = inMemory.replacedTokens.filter(
+    (entry) => !loadedTokens.has(entry.tokenSha256),
+  );
+  return {
+    currentTokenSha256: loaded.currentTokenSha256,
+    replacedTokens: [...merged, ...memoryOnly],
+  };
+};
+
+export type ConsoleAccessTokenReplacementStore = {
+  snapshot: () => ConsoleAccessTokenReplacementRecord;
+  recordAcceptance: (tokenSha256: string) => void;
+};
+
+export const createConsoleAccessTokenReplacementStore = (input: {
+  filePath: string;
+  record: ConsoleAccessTokenReplacementRecord;
+  now: () => Date;
+  reportError: (message: string) => void;
+}): ConsoleAccessTokenReplacementStore => {
+  let record = input.record;
+  const lastWriteAttemptAtByTokenSha256 = new Map<string, Date>();
+  return {
+    snapshot: () => record,
+    recordAcceptance: (tokenSha256) => {
+      const now = input.now();
+      const existing = record.replacedTokens.some(
+        (entry) => entry.tokenSha256 === tokenSha256,
+      );
+      record = {
+        ...record,
+        replacedTokens: existing
+          ? record.replacedTokens.map((entry) =>
+              entry.tokenSha256 === tokenSha256
+                ? { ...entry, lastAcceptedAt: now }
+                : entry,
+            )
+          : [
+              ...record.replacedTokens,
+              { tokenSha256, replacedAt: now, lastAcceptedAt: now },
+            ],
+      };
+      const lastWriteAttemptAt =
+        lastWriteAttemptAtByTokenSha256.get(tokenSha256);
+      if (
+        lastWriteAttemptAt !== undefined &&
+        now.getTime() - lastWriteAttemptAt.getTime() <
+          CONSOLE_ACCESS_TOKEN_RECORD_WRITE_INTERVAL_MS
+      ) {
+        return;
+      }
+      lastWriteAttemptAtByTokenSha256.set(tokenSha256, now);
+      saveConsoleAccessTokenReplacementRecord({
+        filePath: input.filePath,
+        record,
+        reportError: input.reportError,
+      });
+    },
+  };
+};
+
 export const applyConsoleAccessTokenReplacementRecordAtStartup = (input: {
   filePath: string;
   currentToken: string;
   now: Date;
   reportError: (message: string) => void;
+  revokedTokenSha256s?: readonly string[];
+  inMemoryRecord?: ConsoleAccessTokenReplacementRecord;
 }): ConsoleAccessTokenReplacementRecord => {
+  const loaded = loadConsoleAccessTokenReplacementRecord({
+    filePath: input.filePath,
+    now: input.now,
+    reportError: input.reportError,
+  });
   const record = updateConsoleAccessTokenReplacementRecord({
-    record: loadConsoleAccessTokenReplacementRecord({
-      filePath: input.filePath,
-      now: input.now,
-      reportError: input.reportError,
-    }),
+    record:
+      input.inMemoryRecord === undefined
+        ? loaded
+        : keepLaterLastAcceptedAt(loaded, input.inMemoryRecord),
     currentToken: input.currentToken,
     now: input.now,
+    revokedTokenSha256s: input.revokedTokenSha256s,
   });
   saveConsoleAccessTokenReplacementRecord({
     filePath: input.filePath,
