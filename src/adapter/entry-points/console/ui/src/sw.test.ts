@@ -527,6 +527,169 @@ describe('sw.js image proxy cache', () => {
   });
 });
 
+describe('sw.js cached-first navigation contract', () => {
+  const navigationCases: { name: string; path: string }[] = [
+    { name: 'the root route', path: '/' },
+    { name: 'a project route', path: '/projects/some-project' },
+  ];
+
+  it.each(navigationCases)(
+    '$name returns the cached shell without waiting for an unanswered network request',
+    async ({ path: navigationPath }) => {
+      const harness = createSwHarness();
+      const cachedShellResponse = new UndiciResponse('cached-shell');
+      harness.seedCacheEntry(SHELL_CACHE_NAME, '/', cachedShellResponse);
+      harness.mockFetch.mockImplementation(() => new Promise(() => {}));
+      const event = createFetchEvent(
+        {
+          method: 'GET',
+          url: `${ORIGIN}${navigationPath}`,
+          mode: 'navigate',
+        },
+        [],
+      );
+      const handler = harness.listeners.fetch;
+      if (handler === undefined) {
+        throw new Error('sw.js did not register a fetch listener');
+      }
+      handler(event);
+
+      const responsePromise = event.respondWith.mock.calls[0][0] as Promise<
+        unknown
+      >;
+      const timeoutMarker = Symbol('network-timeout');
+      const resolvedResponse = await Promise.race([
+        responsePromise,
+        new Promise<symbol>((resolve) =>
+          setTimeout(() => resolve(timeoutMarker), 100),
+        ),
+      ]);
+
+      expect(resolvedResponse).toBe(cachedShellResponse);
+    },
+  );
+
+  const bundleRefreshCases: {
+    name: string;
+    failedBundlePath: string | null;
+    expectedShellBody: string;
+  }[] = [
+    {
+      name: 'all referenced bundles are fetched successfully',
+      failedBundlePath: null,
+      expectedShellBody:
+        '<!doctype html><script src="/assets/index-NEWHASH1.js"></script><script src="/assets/index-NEWHASH2.js"></script>',
+    },
+    {
+      name: 'one referenced bundle fails to fetch',
+      failedBundlePath: '/assets/index-NEWHASH2.js',
+      expectedShellBody: 'previous-shell',
+    },
+  ];
+
+  it.each(bundleRefreshCases)(
+    'updates the shell atomically when $name',
+    async ({ failedBundlePath, expectedShellBody }) => {
+      const harness = createSwHarness();
+      const previousShell = new UndiciResponse('previous-shell');
+      harness.seedCacheEntry(SHELL_CACHE_NAME, '/', previousShell);
+      harness.seedCacheEntry(
+        SHELL_CACHE_NAME,
+        '/assets/previous.js',
+        new UndiciResponse('previous-bundle'),
+      );
+      const refreshedShellBody =
+        '<!doctype html><script src="/assets/index-NEWHASH1.js"></script><script src="/assets/index-NEWHASH2.js"></script>';
+      const bundleResponses = new Map<string, UndiciResponse>([
+        [`${ORIGIN}/assets/index-NEWHASH1.js`, new UndiciResponse('new-a')],
+        [`${ORIGIN}/assets/index-NEWHASH2.js`, new UndiciResponse('new-b')],
+      ]);
+      harness.mockFetch.mockImplementation((input: unknown) => {
+        const requestUrl = String(input);
+        if (
+          requestUrl === `${ORIGIN}/assets/index-NEWHASH2.js` &&
+          failedBundlePath !== null
+        ) {
+          return Promise.reject(new Error('bundle fetch failed'));
+        }
+        const bundleResponse = bundleResponses.get(requestUrl);
+        if (bundleResponse !== undefined) {
+          return Promise.resolve(bundleResponse);
+        }
+        return Promise.resolve(
+          new UndiciResponse(refreshedShellBody, { status: 200 }),
+        );
+      });
+
+      const event = dispatchFetchEvent(harness, {
+        method: 'GET',
+        url: `${ORIGIN}/projects/some-project`,
+        mode: 'navigate',
+      });
+      await event.respondWith.mock.calls[0][0];
+      await Promise.allSettled(
+        event.waitUntil.mock.calls.map((call: unknown[]) => call[0]),
+      );
+      await flushMicrotasks();
+
+      const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+      const storedShell = shellCache.get('/') as UndiciResponse | undefined;
+      expect(storedShell).toBeDefined();
+      await expect(storedShell?.text()).resolves.toBe(expectedShellBody);
+      if (failedBundlePath === null) {
+        expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(true);
+        expect(shellCache.has('/assets/index-NEWHASH2.js')).toBe(true);
+      } else {
+        expect(shellCache.has('/assets/previous.js')).toBe(true);
+        expect(shellCache.has('/assets/index-NEWHASH1.js')).toBe(false);
+        expect(shellCache.has('/assets/index-NEWHASH2.js')).toBe(false);
+      }
+    },
+  );
+
+  it.each([401, 503])(
+    'does not store a non-ok navigation response with status %s as the shell',
+    async (status) => {
+      const harness = createSwHarness();
+      const networkResponse = new UndiciResponse('not-shell', { status });
+      harness.mockFetch.mockResolvedValue(networkResponse);
+
+      const event = dispatchFetchEvent(harness, {
+        method: 'GET',
+        url: `${ORIGIN}/projects/some-project`,
+        mode: 'navigate',
+      });
+
+      await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+        networkResponse,
+      );
+      await flushMicrotasks();
+      expect(harness.getCacheEntry(SHELL_CACHE_NAME).store.has('/')).toBe(false);
+    },
+  );
+
+  it('returns the network response on the first visit when no shell is cached', async () => {
+    const harness = createSwHarness();
+    const networkResponse = new UndiciResponse('first-network-shell');
+    harness.mockFetch.mockImplementation(
+      () =>
+        new Promise((resolve) =>
+          setTimeout(() => resolve(networkResponse), 25),
+        ),
+    );
+
+    const event = dispatchFetchEvent(harness, {
+      method: 'GET',
+      url: `${ORIGIN}/`,
+      mode: 'navigate',
+    });
+
+    await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+      networkResponse,
+    );
+  });
+});
+
 describe('sw.js window count message', () => {
   it('replies with the count of controlled and uncontrolled windows', async () => {
     const harness = createSwHarness();
