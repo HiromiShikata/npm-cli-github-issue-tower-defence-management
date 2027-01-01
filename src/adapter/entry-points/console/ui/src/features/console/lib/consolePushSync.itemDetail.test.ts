@@ -186,6 +186,172 @@ describe('handleConsolePush updated item detail copies', () => {
     );
   });
 
+  it('fetches the body and comments only for items changed in a tab the owner acts on', async () => {
+    const projectCode = 'push-item-detail-owner-tabs-only';
+    const ownerActedItem: Item = {
+      id: 301,
+      itemUrl: 'https://github.com/example/repo/issues/301',
+      title: 'Owner acted item',
+      body: 'Body 301',
+      commentBody: 'Comment 301',
+    };
+    const otherTabItem: Item = {
+      id: 302,
+      itemUrl: 'https://github.com/example/repo/issues/302',
+      title: 'Agent queued item',
+      body: 'Body 302',
+      commentBody: 'Comment 302',
+    };
+    await writeStoredConsoleLists(storedLists(projectCode, 3, []));
+    const itemUrlsRequested: string[] = [];
+    const fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const requestUrl = String(input);
+      if (requestUrl.startsWith(`/projects/${projectCode}/lists?since=`)) {
+        return new Response(
+          JSON.stringify({
+            revision: 4,
+            mode: 'delta',
+            tabs: {
+              prs: {
+                document: {},
+                order: [String(ownerActedItem.id)],
+                upserts: [
+                  {
+                    id: ownerActedItem.id,
+                    row: { url: ownerActedItem.itemUrl },
+                  },
+                ],
+              },
+              queued: {
+                document: {},
+                order: [String(otherTabItem.id)],
+                upserts: [
+                  {
+                    id: otherTabItem.id,
+                    row: { url: otherTabItem.itemUrl },
+                  },
+                ],
+              },
+            },
+            removedTabs: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      const item = [ownerActedItem, otherTabItem].find((candidate) =>
+        requestUrl.endsWith(encodeURIComponent(candidate.itemUrl)),
+      );
+      if (item === undefined)
+        throw new Error(`unexpected request: ${requestUrl}`);
+      itemUrlsRequested.push(item.itemUrl);
+      return itemResponse(item, requestUrl);
+    });
+    const showNotification = jest.fn(async () => undefined);
+    installFakeCaches();
+
+    await handleConsolePush({ indexedDb: indexedDB, fetch, showNotification });
+
+    expect(itemUrlsRequested).toContain(ownerActedItem.itemUrl);
+    expect(itemUrlsRequested).not.toContain(otherTabItem.itemUrl);
+    await expect(
+      readLocalItemDetailCopies(otherTabItem.itemUrl),
+    ).resolves.toBeNull();
+  });
+
+  it('fetches an owner-acted item only when its stored row changed apart from createdAt, or it is new', async () => {
+    const projectCode = 'push-item-detail-changed-rows-only';
+    const row = (number: number, title: string, createdAt: string) => ({
+      projectItemId: `project-item-${number}`,
+      itemId: number,
+      url: `https://github.com/example/repo/issues/${number}`,
+      title,
+      createdAt,
+      updatedAt: '2026-12-27T16:46:26Z',
+    });
+    const stored = {
+      pjcode: projectCode,
+      revision: 3,
+      tabs: {
+        prs: {
+          document: { statusOptions: [] },
+          hasItems: true,
+          order: ['401', '402'],
+          rows: {
+            '401': row(401, 'Unchanged', '2026-12-20T00:00:00Z'),
+            '402': row(402, 'Old title', '2026-12-21T00:00:00Z'),
+          },
+        },
+      },
+    };
+    await writeStoredConsoleLists(stored);
+    const fetch = jest.fn(async (input: RequestInfo | URL) => {
+      const requestUrl = String(input);
+      if (requestUrl.startsWith(`/projects/${projectCode}/lists?since=`)) {
+        return new Response(
+          JSON.stringify({
+            revision: 4,
+            mode: 'delta',
+            tabs: {
+              prs: {
+                document: {},
+                order: ['401', '402', '403'],
+                upserts: [
+                  // Same content, but the server recreated the createdAt value.
+                  {
+                    id: '401',
+                    row: row(401, 'Unchanged', '2026-12-31T22:48:53.165Z'),
+                  },
+                  {
+                    id: '402',
+                    row: row(402, 'New title', '2026-12-21T00:00:00Z'),
+                  },
+                  {
+                    id: '403',
+                    row: row(403, 'New item', '2026-12-30T00:00:00Z'),
+                  },
+                ],
+              },
+            },
+            removedTabs: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      const number = Number(
+        requestUrl.match(/issues%2F(\d+)/)?.[1] ?? Number.NaN,
+      );
+      const url = `https://github.com/example/repo/issues/${number}`;
+      if (!requestUrl.endsWith(encodeURIComponent(url)))
+        throw new Error(`unexpected request: ${requestUrl}`);
+      return itemResponse(
+        {
+          id: number,
+          itemUrl: url,
+          title: '',
+          body: `Body ${number}`,
+          commentBody: `Comment ${number}`,
+        },
+        requestUrl,
+      );
+    });
+    const requestedItemNumbers = new Set<string>();
+    const countingFetch = jest.fn(async (input: RequestInfo | URL) => {
+      const requestUrl = String(input);
+      const match = requestUrl.match(/issues%2F(\d+)/);
+      if (match) requestedItemNumbers.add(match[1]);
+      return fetch(input);
+    });
+    installFakeCaches();
+
+    await handleConsolePush({
+      indexedDb: indexedDB,
+      fetch: countingFetch,
+      showNotification: jest.fn(async () => undefined),
+    });
+
+    expect([...requestedItemNumbers].sort()).toEqual(['402', '403']);
+  });
+
   it('stores no failed item copy, stores other items, shows the notification, and rejects', async () => {
     const projectCode = 'push-item-detail-failure';
     const items: Item[] = [
