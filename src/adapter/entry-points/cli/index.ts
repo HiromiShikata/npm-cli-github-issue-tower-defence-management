@@ -41,6 +41,7 @@ import {
 } from './ingestInboundMessages';
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import {
+  inboundOutcomeRecorderOfFiles,
   persistInboundIngestRecords,
   askWrittenByPersonFnOf,
   inboundStatusWakeUseCaseOf,
@@ -111,8 +112,6 @@ import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunne
 import { SlackWebApiInboundSourceRepository } from '../../repositories/SlackWebApiInboundSourceRepository';
 import { SlackWebApiInboundUserSourceRepository } from '../../repositories/SlackWebApiInboundUserSourceRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
-import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
-import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import {
   clearWorkerHostCredentialAlert,
   writeWorkerHostCredentialAlert,
@@ -2992,11 +2991,6 @@ program
     const operationsConfig = readInboundOperationsConfig(
       options.configFilePath,
     );
-    const ingestConfig = operationsConfig.ingest;
-    const deferredProcessedStateRepository =
-      new DeferredInboundProcessedStateRepository(
-        new NodeFileInboundProcessedStateRepository(ingestConfig.stateFilePath),
-      );
     const commandRunner = new NodeLocalCommandRunner();
     const inboundStatusWake = inboundStatusWakeUseCaseOf({
       projectUrl: projectOf(operationsConfig, options.projectCode).operations
@@ -3011,6 +3005,13 @@ program
         tokenListJsonPath: inboundTriageTokenListJsonPathOf(options),
       }),
     });
+    const nowIso = new Date().toISOString();
+    const recorder = inboundOutcomeRecorderOfFiles({
+      configFilePath: options.configFilePath,
+      projectCode: options.projectCode,
+      messagesFilePath: options.messagesFilePath,
+      nowIso,
+    });
     const result = await ingestInboundMessages(
       {
         configFilePath: options.configFilePath,
@@ -3019,9 +3020,10 @@ program
         tokenConfigFilePath: options.tokenConfigFilePath,
       },
       new NodeLocalCommandRunner(),
-      deferredProcessedStateRepository,
+      undefined,
       undefined,
       inboundStatusWake,
+      recorder.recordBeforeMark,
     );
     process.stdout.write(
       `${JSON.stringify({ outcomes: result.outcomes, triageUsages: result.triageUsages }, null, 2)}\n`,
@@ -3030,10 +3032,9 @@ program
       configFilePath: options.configFilePath,
       projectCode: options.projectCode,
       messagesFilePath: options.messagesFilePath,
-      outcomes: result.outcomes,
-      nowIso: new Date().toISOString(),
+      outcomes: recorder.unrecordedOutcomesOf(result.outcomes),
+      nowIso,
     });
-    await deferredProcessedStateRepository.flush();
     process.exitCode = ingestExitCodeOf(result.outcomes);
   });
 

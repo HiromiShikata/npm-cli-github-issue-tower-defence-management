@@ -54,11 +54,12 @@ type VideoDownload = {
   chunks: Uint8Array[];
   receivedBytes: number;
   totalBytes: number | null;
+  responseEndBytes: number | null;
   contentType: string;
   responses: number;
 };
 
-const CONTENT_RANGE_PATTERN = /^bytes (\d+)-\d+\/(\d+)$/;
+const CONTENT_RANGE_PATTERN = /^bytes (\d+)-(\d+)\/(\d+)$/;
 
 const storeAssembledVideoCopy = async (
   cacheKey: string,
@@ -90,12 +91,14 @@ const acceptVideoResponse = (
       response.headers.get('content-range') ?? '',
     );
     const start = match === null ? null : Number(match[1]);
+    const end = match === null ? null : Number(match[2]);
     if (start !== download.receivedBytes) {
       throw new Error(
         `Resumed video starts at byte ${start ?? 'unknown'}, expected ${download.receivedBytes}`,
       );
     }
-    download.totalBytes = match === null ? null : Number(match[2]);
+    download.responseEndBytes = end === null ? null : end + 1;
+    download.totalBytes = match === null ? null : Number(match[3]);
     return;
   }
   download.chunks = [];
@@ -105,6 +108,7 @@ const acceptVideoResponse = (
     Number.isSafeInteger(contentLength) && contentLength > 0
       ? contentLength
       : null;
+  download.responseEndBytes = null;
 };
 
 const readVideoBody = async (
@@ -139,6 +143,7 @@ const downloadVideo = async (
     chunks: [],
     receivedBytes: 0,
     totalBytes: null,
+    responseEndBytes: null,
     contentType: 'video/mp4',
     responses: 0,
   };
@@ -177,17 +182,25 @@ const downloadVideo = async (
         throw cause;
       }
       await readVideoBody(response, download);
-      if (
-        download.totalBytes !== null &&
-        download.receivedBytes !== download.totalBytes
-      ) {
-        sizeMismatch = true;
-        throw new Error(
-          `Video ended at ${download.receivedBytes} of ${download.totalBytes} bytes`,
-        );
+      const hasCompleteVideo =
+        download.totalBytes === null ||
+        download.receivedBytes === download.totalBytes;
+      if (!hasCompleteVideo && download.totalBytes !== null) {
+        if (
+          download.responseEndBytes === null ||
+          download.receivedBytes !== download.responseEndBytes ||
+          download.receivedBytes > download.totalBytes
+        ) {
+          sizeMismatch = true;
+          throw new Error(
+            `Video ended at ${download.receivedBytes} of ${download.totalBytes} bytes`,
+          );
+        }
       }
-      completed = true;
-      if (download.responses > 1 && cacheKey !== null) {
+      if (hasCompleteVideo) {
+        completed = true;
+      }
+      if (completed && download.responses > 1 && cacheKey !== null) {
         await storeAssembledVideo(
           cacheKey,
           download.chunks,

@@ -4786,8 +4786,8 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
     '<tt>🟢ac&nbsp;&nbsp;1&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;4&nbsp;&nbsp;1&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟢in&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;2&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt></tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
     '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;-</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
     '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;-&nbsp;&nbsp;&nbsp;-</tt><br>\n';
 
   const staticDashboardRaw =
@@ -7789,6 +7789,29 @@ describe('webServer HTTPS certificate handling', () => {
       request.end();
     });
 
+  const waitForEffect = async (effect: () => boolean): Promise<void> => {
+    while (!effect())
+      await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+
+  const waitForCompletedLegoCall = async (
+    runLegoCommand: jest.Mock,
+    callNumber: number,
+  ): Promise<void> => {
+    await waitForEffect(() => runLegoCommand.mock.calls.length >= callNumber);
+    const result = runLegoCommand.mock.results[callNumber - 1];
+    if (result?.type !== 'return') {
+      throw new Error(`Lego call ${callNumber} did not return a promise`);
+    }
+    await Promise.resolve(result.value).catch(() => undefined);
+    await Promise.resolve();
+    await new Promise<void>((resolve) =>
+      jest
+        .requireActual<typeof import('timers')>('timers')
+        .setImmediate(resolve),
+    );
+  };
+
   it('binds the HTTPS server to listenHost', async () => {
     const tmpDir = fs.mkdtempSync(
       path.join(os.tmpdir(), 'console-https-host-'),
@@ -7913,6 +7936,7 @@ describe('webServer HTTPS certificate handling', () => {
         runLegoCommand,
       });
       try {
+        await waitForCompletedLegoCall(runLegoCommand, 2);
         expect(runLegoCommand).toHaveBeenCalledTimes(2);
         expect(runLegoCommand).toHaveBeenLastCalledWith(
           buildLegoChownDockerArgs({
@@ -7971,6 +7995,7 @@ describe('webServer HTTPS certificate handling', () => {
         runLegoCommand,
       });
       try {
+        await waitForCompletedLegoCall(runLegoCommand, 2);
         expect(runLegoCommand).toHaveBeenCalledTimes(2);
         expect(consoleErrorSpy).toHaveBeenCalledWith(
           expect.stringContaining(expectedLog),
@@ -8017,6 +8042,7 @@ describe('webServer HTTPS certificate handling', () => {
       runLegoCommand,
     });
     try {
+      await waitForCompletedLegoCall(runLegoCommand, 1);
       const response = await new Promise<http.IncomingMessage>(
         (resolve, reject) => {
           const request = https.request(
@@ -8099,6 +8125,7 @@ describe('webServer HTTPS certificate handling', () => {
       runLegoCommand,
     });
     try {
+      await waitForCompletedLegoCall(runLegoCommand, 2);
       expect(intervalSpy).toHaveBeenCalledWith(
         expect.any(Function),
         CERTIFICATE_RENEWAL_INTERVAL_MS,
@@ -8147,6 +8174,7 @@ describe('webServer HTTPS certificate handling', () => {
       runLegoCommand,
     });
     try {
+      await waitForEffect(() => directoryExistsAtCommand.mock.calls.length > 0);
       expect(directoryExistsAtCommand).toHaveBeenCalledWith();
       expect(directoryExistsAtCommand).toHaveReturnedWith(true);
     } finally {
@@ -8182,6 +8210,7 @@ describe('webServer HTTPS certificate handling', () => {
       runLegoCommand,
     });
     try {
+      await waitForCompletedLegoCall(runLegoCommand, 2);
       setSecureContextSpy.mockClear();
       const renewalCallback = intervalSpy.mock.calls[0][0];
       if (typeof renewalCallback !== 'function') {
@@ -8250,6 +8279,7 @@ describe('webServer HTTPS certificate handling', () => {
       runLegoCommand,
     });
     try {
+      await waitForCompletedLegoCall(runLegoCommand, 2);
       const renewalCallback = intervalSpy.mock.calls[0][0];
       if (typeof renewalCallback !== 'function') {
         throw new Error('renewal callback was not registered');
@@ -8345,6 +8375,7 @@ describe('webServer HTTPS certificate handling', () => {
       runLegoCommand,
     });
     try {
+      await waitForCompletedLegoCall(runLegoCommand, 2);
       expect(consoleErrorSpy).toHaveBeenCalledWith('startup failed');
       const httpsResponse = await new Promise<http.IncomingMessage>(
         (resolve, reject) => {
@@ -8399,6 +8430,7 @@ describe('webServer HTTPS certificate handling', () => {
         runLegoCommand,
       });
       try {
+        await waitForCompletedLegoCall(runLegoCommand, 1);
         if (renewArguments) {
           expect(runLegoCommand).toHaveBeenCalledWith(
             expect.arrayContaining(['--renew-days', '3']),
@@ -8455,6 +8487,7 @@ describe('webServer HTTPS certificate handling', () => {
       runLegoCommand,
     });
     try {
+      await waitForCompletedLegoCall(runLegoCommand, 2);
       const renewalCallback = intervalSpy.mock.calls[0][0];
       if (typeof renewalCallback !== 'function') {
         throw new Error('renewal callback was not registered');

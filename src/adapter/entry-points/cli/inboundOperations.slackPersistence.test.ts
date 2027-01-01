@@ -14,6 +14,7 @@ import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInbo
 import type { InboundNextActionRepository } from '../../../domain/usecases/adapter-interfaces/InboundNextActionRepository';
 import { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
 import {
+  inboundOutcomeRecorderOf,
   persistInboundRecords,
   persistInboundIngestRecords,
   runIngestSlackInboundMessages,
@@ -44,6 +45,16 @@ jest.mock('../../../domain/usecases/InboundMessageStatusWakeUseCase', () => ({
 }));
 
 const issueUrl = 'https://github.com/example-org/example-tasks/issues/7';
+
+type CommandRunnerMock = jest.MockedFunction<LocalCommandRunner['runCommand']>;
+
+const postedCommentCallsOf = (runCommand: CommandRunnerMock) =>
+  runCommand.mock.calls.filter(
+    ([, args]) =>
+      args.includes('-X') &&
+      args.includes('POST') &&
+      args.some((argument) => argument.endsWith('/comments')),
+  );
 
 type TestPaths = {
   root: string;
@@ -196,9 +207,24 @@ const createCommandRunner = (
       }
       if (
         program === 'gh' &&
-        args.some((argument) => argument.endsWith('/comments'))
+        args[0] === 'api' &&
+        args[1] === 'repos/example-org/example-tasks/issues/7'
       ) {
-        return { stdout: '{}', stderr: '', exitCode: 0 };
+        return {
+          stdout: JSON.stringify({ title: 'Existing task', body: '' }),
+          stderr: '',
+          exitCode: 0,
+        };
+      }
+      if (
+        program === 'gh' &&
+        args[0] === 'api' &&
+        args.some(
+          (argument) =>
+            argument === 'repos/example-org/example-tasks/issues/7/comments',
+        )
+      ) {
+        return { stdout: '[]', stderr: '', exitCode: 0 };
       }
       if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       throw new Error(`unexpected command: ${program} ${args.join(' ')}`);
@@ -350,7 +376,11 @@ describe('runIngestSlackInboundMessages persistence', () => {
       ),
     ).rejects.toThrow('wake-pending persistence failed');
 
-    expect(fs.existsSync(paths.stateFilePath)).toBe(false);
+    expect(await readJson(paths.stateFilePath)).toEqual({
+      processedMessageKeys: [
+        'inbound-body-commented:slack:C1EXAMPLE/1797175800.000000:https://github.com/example-org/example-tasks/issues/7',
+      ],
+    });
     rename.mockRestore();
 
     const secondRun = await runIngestSlackInboundMessages(
@@ -368,11 +398,13 @@ describe('runIngestSlackInboundMessages persistence', () => {
     );
 
     expect(secondRun.outcomes).toHaveLength(1);
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(2);
+    expect(await readJson(paths.stateFilePath)).toEqual({
+      processedMessageKeys: [
+        'inbound-body-commented:slack:C1EXAMPLE/1797175800.000000:https://github.com/example-org/example-tasks/issues/7',
+        'slack:C1EXAMPLE/1797175800.000000',
+      ],
+    });
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(1);
   });
 
   test('does not duplicate triage or wake records when processed-key flush fails', async () => {
@@ -426,7 +458,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
       },
     );
 
-    expect(secondRun.outcomes).toHaveLength(1);
+    expect(secondRun.outcomes).toEqual([]);
     const triageRecords = recordsWithIssueUrls(
       await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
     ).records;
@@ -454,11 +486,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
       triageRecordsForMessage: 1,
       wakeEntriesForMessage: 1,
     });
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(2);
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(1);
   });
 
   test('recovers processed keys after persistence succeeds but cursor writing fails', async () => {
@@ -510,11 +538,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
     );
 
     expect(secondRun.outcomes).toEqual([]);
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(1);
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(1);
   });
 
   test.each([
@@ -559,11 +583,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
         env: { CLAUDE_CODE_OAUTH_TOKEN: 'TRIAGE-OAUTH-TOKEN' },
       }),
     );
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(dryRun ? 0 : 1);
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(dryRun ? 0 : 1);
 
     const stateFileExists = fs.existsSync(paths.stateFilePath);
     const triageLogPath = path.join(
@@ -592,6 +612,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
     expect(stateFileExists).toBe(true);
     expect(await readJson(paths.stateFilePath)).toEqual({
       processedMessageKeys: [
+        'inbound-body-commented:slack:C1EXAMPLE/1797175800.000000:https://github.com/example-org/example-tasks/issues/7',
         inboundMessageKeyOf({
           messageId: 'C1EXAMPLE/1797175800.000000',
           channel: 'slack',
@@ -644,11 +665,7 @@ describe('runIngestSlackInboundMessages persistence', () => {
     expect(
       runCommand.mock.calls.filter(([program]) => program === 'claude'),
     ).toHaveLength(1);
-    expect(
-      runCommand.mock.calls.filter(([, args]) =>
-        args.some((argument) => argument.endsWith('/comments')),
-      ),
-    ).toHaveLength(1);
+    expect(postedCommentCallsOf(runCommand)).toHaveLength(1);
   });
 });
 
@@ -932,10 +949,18 @@ test('AC-J a Slack run that would create more than 5 new tasks in 10 minutes cre
         stderr: '',
         exitCode: 0,
       };
-    if (program === 'gh' && args[0] === 'issue' && args[1] === 'create') {
+    if (
+      program === 'gh' &&
+      args[0] === 'api' &&
+      args[3] === 'repos/example-org/example-tasks/issues'
+    ) {
       const issueUrl = `https://github.com/example-org/example-tasks/issues/${100 + createdIssueUrls.length + 1}`;
       createdIssueUrls.push(issueUrl);
-      return { stdout: issueUrl, stderr: '', exitCode: 0 };
+      return {
+        stdout: JSON.stringify({ html_url: issueUrl }),
+        stderr: '',
+        exitCode: 0,
+      };
     }
     if (
       program === 'gh' &&
@@ -1003,9 +1028,13 @@ test('keeps a rate-limited Slack message unread for the next poll', async () => 
         stderr: '',
         exitCode: 0,
       };
-    if (program === 'gh' && args[0] === 'issue' && args[1] === 'create')
+    if (
+      program === 'gh' &&
+      args[0] === 'api' &&
+      args[3] === 'repos/example-org/example-tasks/issues'
+    )
       return {
-        stdout: `${issueUrl}\n`,
+        stdout: JSON.stringify({ html_url: issueUrl }),
         stderr: '',
         exitCode: 0,
       };
@@ -1353,6 +1382,50 @@ describe('persistInboundRecords', () => {
           `https://github.com/example-org/example-tasks/issues/${index + 1}`,
       ).sort(),
     );
+  });
+});
+
+describe('inboundOutcomeRecorderOf', () => {
+  it('appends each recorded outcome once and returns only the outcomes it did not record', async () => {
+    const paths = await createTestPaths();
+    const message: InboundMessage = {
+      messageId: 'slack:C1EXAMPLE/1797175800.000000',
+      channel: 'slack',
+      conversationId: 'C1EXAMPLE/1797175800.000000',
+      senderAddress: 'slack:U1EXAMPLE',
+      sentAtIso: '2026-12-13T15:30:00.000Z',
+      subject: 'Please review this existing matter',
+      body: 'Please review this existing matter',
+      labelIds: [],
+      isSentByMailbox: false,
+      senderDisplayName: null,
+    };
+    const recordedOutcome: InboundMessageOutcome = {
+      messageKey: inboundMessageKeyOf(message),
+      outcome: 'actionOnExistingTask',
+      issueUrl,
+    };
+    const failedOutcome: InboundMessageOutcome = {
+      messageKey: 'slack:C1EXAMPLE/1797175801.000000',
+      outcome: 'failed',
+      reason: 'comment write failed',
+    };
+    const recorder = inboundOutcomeRecorderOf({
+      stateDirectoryPath: paths.stateDirectoryPath,
+      messages: [message],
+      nowIso: '2026-12-13T16:00:00.000Z',
+    });
+
+    await recorder.recordBeforeMark([recordedOutcome]);
+
+    expect(
+      recorder.unrecordedOutcomesOf([recordedOutcome, failedOutcome]),
+    ).toEqual([failedOutcome]);
+    expect(
+      await readJson(path.join(paths.stateDirectoryPath, 'triage-log.json')),
+    ).toEqual({
+      records: [expect.objectContaining({ category: 'action', issueUrl })],
+    });
   });
 });
 

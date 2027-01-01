@@ -6,6 +6,7 @@ import {
 import {
   AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS,
   isAgentCommentWakeRateLimited,
+  isMessageWakeCommentKey,
 } from '../../domain/usecases/agentCommentWakeRateLimit';
 import { withInboundStateFileLock } from './inboundStateFileLock';
 import {
@@ -67,13 +68,18 @@ export class FileSystemAgentCommentWakeLogRepository implements AgentCommentWake
         const cutoffMs = atMs - AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS;
         const kept: Record<string, AgentCommentWake[]> = {};
         for (const [url, wakes] of Object.entries(await this.readWakes())) {
-          const recent = wakes.filter((wake) => wake.atMs >= cutoffMs);
+          const recent = wakes.filter(
+            (wake) =>
+              isMessageWakeCommentKey(wake.commentKey) || wake.atMs >= cutoffMs,
+          );
           if (recent.length > 0) kept[url] = recent;
         }
         const issueWakes = kept[issueUrl] ?? [];
         if (issueWakes.some((wake) => wake.commentKey === commentKey))
           return { kind: 'alreadyClaimed' };
-        const wakeTimesMs = issueWakes.map((wake) => wake.atMs);
+        const wakeTimesMs = issueWakes
+          .filter((wake) => wake.atMs >= cutoffMs)
+          .map((wake) => wake.atMs);
         if (isAgentCommentWakeRateLimited(wakeTimesMs, atMs))
           return {
             kind: 'rateLimited',
@@ -87,6 +93,14 @@ export class FileSystemAgentCommentWakeLogRepository implements AgentCommentWake
         return { kind: 'claimed' };
       },
     );
+
+  hasWake = async (params: {
+    issueUrl: string;
+    commentKey: string;
+  }): Promise<boolean> =>
+    (await this.readWakes())[params.issueUrl]?.some(
+      (wake) => wake.commentKey === params.commentKey,
+    ) ?? false;
 
   releaseWake = async (params: {
     issueUrl: string;

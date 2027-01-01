@@ -45,6 +45,8 @@ export type ComposeDashboardMachineStatus = {
   capturedAtMs?: number | null;
   runqueue?: ComposeDashboardRunqueue | null;
   ioPressureSome60?: number | null;
+  workerCpuPct?: number | null;
+  workerToolCallCount?: number | null;
 };
 
 export type ComposeDashboardRunqueue = {
@@ -66,6 +68,8 @@ export type ComposeDashboardRemoteMachine = {
   capturedAtMs?: number | null;
   runqueue?: ComposeDashboardRunqueue | null;
   ioPressureSome60?: number | null;
+  workerCpuPct?: number | null;
+  workerToolCallCount?: number | null;
 };
 
 export type ComposeDashboardInput = {
@@ -145,6 +149,7 @@ const MACHINE_MEMORY_INDEX = 0;
 const MACHINE_DISK_INDEX = 1;
 const MACHINE_SYSTEM_DISK_INDEX = 2;
 const MACHINE_RUNQUEUE_AVERAGE_INDEX = 7;
+const MACHINE_WORKER_TOOL_CALL_INDEX = 10;
 const RUNQUEUE_BASE_SLICE_MS = 2.8;
 const RUNQUEUE_YELLOW_DRAIN_MS = 5000;
 const RUNQUEUE_RED_DRAIN_MS = 10000;
@@ -261,15 +266,35 @@ export const formatMachineStatusLines = (
     ),
   ];
   const nameWidth = Math.max(4, ...rowNames.map((name) => [...name].length));
+  const showWorkerColumns =
+    machineStatus?.workerCpuPct !== undefined ||
+    machineStatus?.workerToolCallCount !== undefined ||
+    remoteRows.some(
+      (remote) =>
+        remote.workerCpuPct !== undefined ||
+        remote.workerToolCallCount !== undefined,
+    );
+  const machineColumnWidth = (index: number): number => {
+    if (!showWorkerColumns) return index >= 3 && index <= 5 ? 3 : 2;
+    if (index >= 3 && index <= 5) return 3;
+    if (index === 6) return 1;
+    return index === MACHINE_WORKER_TOOL_CALL_INDEX ? 3 : 2;
+  };
   const header =
     padEndByCodePoint(
       formatComposedAtStamp(composedAtMs),
       STATUS_DOT_DISPLAY_WIDTH + nameWidth,
     ) +
-    ['M', 'D', 'S', 'LA', '', '', 'rn', 'ra', 'io']
+    (showWorkerColumns
+      ? ['M', 'D', 'S', 'LA', '', '', 'rn', 'ra', 'io', 'wk', 'tl']
+      : ['M', 'D', 'S', 'LA', '', '', 'rn', 'ra', 'io']
+    )
       .map(
         (label, index) =>
-          ` ${padStart(label, index >= 3 && index <= 5 ? 3 : 2)}`,
+          `${showWorkerColumns && index === 6 ? '' : ' '}${padStart(
+            label,
+            machineColumnWidth(index),
+          )}`,
       )
       .join('');
   const formatValue = (
@@ -279,16 +304,21 @@ export const formatMachineStatusLines = (
   ): string => {
     if (value === null) return padStart('?', width);
     const displayValue = rounded ? roundHalfToEven(value) : value;
-    const maximum = width === 3 ? 999 : 99;
+    const maximum = width === 1 ? 9 : width === 3 ? 999 : 99;
     return padStart(
       String(Math.min(Math.max(displayValue, 0), maximum)),
       width,
     );
   };
+  const formatToolCallCount = (value: number | null): string => {
+    if (value === null) return padStart('?', 3);
+    const thousands = Math.min(Math.round(value / 1000), 99);
+    return padStart(`${thousands}K`, 3);
+  };
   const formatRow = (
     name: string,
     values: Array<number | string | null>,
-    forcedRed: boolean,
+    statusMark: string | null,
   ): string => {
     const percentValues = [
       values[MACHINE_MEMORY_INDEX],
@@ -305,23 +335,28 @@ export const formatMachineStatusLines = (
         ? runqueueAverage * RUNQUEUE_BASE_SLICE_MS
         : null;
     const red =
-      forcedRed ||
-      hasPercentAtLeast(PERCENT_RED_LIMIT) ||
-      (queueDrainTimeMs !== null && queueDrainTimeMs >= RUNQUEUE_RED_DRAIN_MS);
+      statusMark === null &&
+      (hasPercentAtLeast(PERCENT_RED_LIMIT) ||
+        (queueDrainTimeMs !== null &&
+          queueDrainTimeMs >= RUNQUEUE_RED_DRAIN_MS));
     const yellow =
+      statusMark === null &&
       !red &&
       (hasPercentAtLeast(PERCENT_YELLOW_LIMIT) ||
         (queueDrainTimeMs !== null &&
           queueDrainTimeMs >= RUNQUEUE_YELLOW_DRAIN_MS));
-    const statusDot = red ? '🔴' : yellow ? '🟡' : '🟢';
+    const statusDot = statusMark ?? (red ? '🔴' : yellow ? '🟡' : '🟢');
     const paddedName = padEndByCodePoint(name, nameWidth);
-    const formattedValues = values
+    const visibleValues = showWorkerColumns ? values : values.slice(0, 9);
+    const formattedValues = visibleValues
       .map((value, index) => {
-        const width = index >= 3 && index <= 5 ? 3 : 2;
+        const width = machineColumnWidth(index);
         const text =
-          typeof value === 'string'
-            ? padStart(value, width)
-            : formatValue(value, width, index >= 3);
+          index === MACHINE_WORKER_TOOL_CALL_INDEX
+            ? formatToolCallCount(typeof value === 'number' ? value : null)
+            : typeof value === 'string'
+              ? padStart(value, width)
+              : formatValue(value, width, index >= 3);
         return ` ${text}`;
       })
       .join('');
@@ -344,7 +379,7 @@ export const formatMachineStatusLines = (
     machineStatus === null ? null : freshRunqueue(machineStatus);
   const mainValues =
     machineStatus === null
-      ? [null, null, null, null, null, null, '-', '-', '-']
+      ? [null, null, null, null, null, null, '-', '-', '-', null, null]
       : [
           machineStatus.memPct,
           machineStatus.diskPct,
@@ -353,29 +388,48 @@ export const formatMachineStatusLines = (
           mainRunqueue?.minPerCpu ?? '-',
           mainRunqueue?.avgPerCpu ?? '-',
           machineStatus.ioPressureSome60 ?? '-',
+          machineStatus.workerCpuPct ?? null,
+          machineStatus.workerToolCallCount ?? null,
         ];
   const lines = [
     header,
-    formatRow(rowNames[0], mainValues, machineStatus === null),
+    formatRow(rowNames[0], mainValues, machineStatus === null ? '🔴' : null),
   ];
   for (const [index, remote] of remoteRows.entries()) {
-    lines.push(
-      formatRow(
-        rowNames[index + 1],
-        remote.reachable
-          ? [
-              remote.memPct,
-              remote.diskPct,
-              '-',
-              ...(remote.load ?? [null, null, null]),
-              freshRunqueue(remote)?.minPerCpu ?? '-',
-              freshRunqueue(remote)?.avgPerCpu ?? '-',
-              remote.ioPressureSome60 ?? '-',
-            ]
-          : [null, null, null, null, null, null, '-', '-', '-'],
-        !remote.reachable,
-      ),
-    );
+    const capturedAtMs = remote.capturedAtMs ?? null;
+    const ageMs = capturedAtMs === null ? null : composedAtMs - capturedAtMs;
+    const isFreshStale =
+      showWorkerColumns &&
+      !remote.reachable &&
+      ageMs !== null &&
+      ageMs >= 0 &&
+      ageMs <= 10 * 60000;
+    const hasUsableValues = remote.reachable || isFreshStale;
+    const remoteValues = hasUsableValues
+      ? [
+          remote.memPct,
+          remote.diskPct,
+          '-',
+          ...(remote.load ?? [null, null, null]),
+          freshRunqueue(remote)?.minPerCpu ?? '-',
+          freshRunqueue(remote)?.avgPerCpu ?? '-',
+          remote.ioPressureSome60 ?? '-',
+          remote.workerCpuPct ?? null,
+          remote.workerToolCallCount ?? null,
+        ]
+      : showWorkerColumns
+        ? [null, null, '-', null, null, null, null, null, null, null, null]
+        : [null, null, null, null, null, null, '-', '-', '-'];
+    const remoteStatusMark = showWorkerColumns
+      ? isFreshStale
+        ? padStart(String(Math.min(Math.floor((ageMs ?? 0) / 60000), 99)), 2)
+        : hasUsableValues
+          ? null
+          : '🔴'
+      : remote.reachable
+        ? null
+        : '🔴';
+    lines.push(formatRow(rowNames[index + 1], remoteValues, remoteStatusMark));
   }
   return lines;
 };
@@ -789,15 +843,15 @@ export class ComposeDashboardUseCase {
           ' ',
         );
         return [
-          formatTokenSectionHeaderLine(),
           aggrPadded + sessionTotalLine.slice(TOKEN_SESSION_COLUMN_START),
+          formatTokenSectionHeaderLine(),
         ];
       }
       if (aggregateLine !== null) {
-        return [formatTokenSectionHeaderLine(), aggregateLine];
+        return [aggregateLine, formatTokenSectionHeaderLine()];
       }
       if (sessionTotalLine !== null) {
-        return ['', formatTokenSectionHeaderLine(), sessionTotalLine];
+        return ['', sessionTotalLine, formatTokenSectionHeaderLine()];
       }
       return [''];
     })();

@@ -1,4 +1,5 @@
 import type { Project } from '../../../domain/entities/Project';
+import type { InboundWakePending } from '../../../domain/entities/inboundMessage/InboundTriageRecord';
 import { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
 import fs from 'fs';
 import path from 'path';
@@ -68,9 +69,9 @@ import {
 } from '../../../domain/services/inboundMessage/newTaskReservation';
 import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTaskRepository';
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
-import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
+import { messageWakeCommentKeyOf } from '../../../domain/usecases/agentCommentWakeRateLimit';
 import { FileSystemInboundStatusWakePendingRepository } from '../../repositories/FileSystemInboundStatusWakePendingRepository';
 import { askWrittenByPersonOf } from '../../../domain/usecases/askWrittenByPersonOf';
 import {
@@ -407,6 +408,7 @@ export const runWakeInboundRecordedIssues = async (
     projectRepository: deps.projectRepository,
     issueRepository: deps.issueRepository,
     issueCommentRepository: deps.issueCommentRepository,
+    isWokenForMessage: immediateWakeRecordedFor(),
   }).execute({
     projectUrl: operations.projectUrl,
     nowIso: options.nowIso,
@@ -515,6 +517,23 @@ export const runInboundTriageCheck = async (
     checkFingerprint,
   });
 };
+export const inboundOutcomeRecorderOfFiles = (options: {
+  configFilePath: string;
+  projectCode: string;
+  messagesFilePath: string;
+  nowIso: string;
+}): InboundOutcomeRecorder => {
+  const config = readInboundOperationsConfig(options.configFilePath);
+  projectOf(config, options.projectCode);
+  return inboundOutcomeRecorderOf({
+    stateDirectoryPath: config.operations.stateDirectoryPath,
+    messages: parseInboundMessages(
+      JSON.parse(fs.readFileSync(options.messagesFilePath, 'utf8')),
+    ),
+    nowIso: options.nowIso,
+  });
+};
+
 export const persistInboundIngestRecords = async (options: {
   configFilePath: string;
   projectCode: string;
@@ -530,11 +549,72 @@ export const persistInboundIngestRecords = async (options: {
   );
   await persistInboundRecords({
     stateDirectoryPath: config.operations.stateDirectoryPath,
+    isWokenForMessage: immediateWakeRecordedFor(),
     messages,
     outcomes: options.outcomes,
     nowIso: options.nowIso,
     mayAlreadyBeRecorded: options.mayAlreadyBeRecorded,
   });
+};
+export type InboundOutcomeRecorder = {
+  recordBeforeMark: (
+    messageOutcomes: readonly InboundMessageOutcome[],
+  ) => Promise<void>;
+  unrecordedOutcomesOf: (
+    outcomes: readonly InboundMessageOutcome[],
+  ) => InboundMessageOutcome[];
+};
+export const inboundOutcomeRecorderOf = (input: {
+  stateDirectoryPath: string;
+  messages: InboundMessage[];
+  nowIso: string;
+}): InboundOutcomeRecorder => {
+  const recorded = new Set<InboundMessageOutcome>();
+  return {
+    recordBeforeMark: async (messageOutcomes) => {
+      if (messageOutcomes.length > 0)
+        await persistInboundRecords({
+          stateDirectoryPath: input.stateDirectoryPath,
+          isWokenForMessage: immediateWakeRecordedFor(),
+          messages: input.messages,
+          outcomes: [...messageOutcomes],
+          nowIso: input.nowIso,
+        });
+      for (const outcome of messageOutcomes) recorded.add(outcome);
+    },
+    unrecordedOutcomesOf: (outcomes) =>
+      outcomes.filter((outcome) => !recorded.has(outcome)),
+  };
+};
+
+const immediateWakeRecordedFor = (): ((
+  issueUrl: string,
+  messageId: string,
+) => Promise<boolean>) => {
+  const wakeLog = new FileSystemAgentCommentWakeLogRepository();
+  return (issueUrl, messageId) =>
+    wakeLog.hasWake({
+      issueUrl,
+      commentKey: messageWakeCommentKeyOf(messageId),
+    });
+};
+const withoutAlreadyWokenEntries = async (
+  entries: InboundWakePending[],
+  isWokenForMessage:
+    ((issueUrl: string, messageId: string) => Promise<boolean>) | undefined,
+): Promise<InboundWakePending[]> => {
+  if (isWokenForMessage === undefined) return entries;
+  const kept: InboundWakePending[] = [];
+  for (const entry of entries) {
+    const messageId = entry.messageSource?.messageId;
+    if (
+      messageId !== undefined &&
+      (await isWokenForMessage(entry.issueUrl, messageId))
+    )
+      continue;
+    kept.push(entry);
+  }
+  return kept;
 };
 export const persistInboundRecords = async (input: {
   stateDirectoryPath: string;
@@ -542,6 +622,7 @@ export const persistInboundRecords = async (input: {
   outcomes: InboundMessageOutcome[];
   nowIso: string;
   mayAlreadyBeRecorded?: boolean;
+  isWokenForMessage?: (issueUrl: string, messageId: string) => Promise<boolean>;
 }): Promise<void> => {
   await withInboundStateDirectoryLock(input.stateDirectoryPath, async () => {
     const triageLogRepository = new NodeFileInboundTriageLogRepository(
@@ -573,11 +654,14 @@ export const persistInboundRecords = async (input: {
       messages,
       recordedAtIso: input.nowIso,
     });
-    const wakeEntries = inboundWakePendingOf({
-      outcomes,
-      messages,
-      recordedAtIso: input.nowIso,
-    });
+    const wakeEntries = await withoutAlreadyWokenEntries(
+      inboundWakePendingOf({
+        outcomes,
+        messages,
+        recordedAtIso: input.nowIso,
+      }),
+      input.isWokenForMessage,
+    );
     await wakeStateRepository.appendPending(wakeEntries);
     await triageLogRepository.append(triageRecords);
   });
@@ -612,7 +696,11 @@ export const createServeIngestRecorder =
   }): Promise<void> => {
     const stateDirectoryPath =
       readInboundOperationsConfig(configFilePath).operations.stateDirectoryPath;
-    await persistInboundRecords({ stateDirectoryPath, ...input });
+    await persistInboundRecords({
+      stateDirectoryPath,
+      isWokenForMessage: immediateWakeRecordedFor(),
+      ...input,
+    });
   };
 const baselineIsoByChannelOf = (
   initialCursors: SlackCursorMap,
@@ -712,8 +800,6 @@ export const runIngestSlackInboundMessages = async (
   const processedStateRepository = new NodeFileInboundProcessedStateRepository(
     config.ingest.stateFilePath,
   );
-  const deferredProcessedStateRepository =
-    new DeferredInboundProcessedStateRepository(processedStateRepository);
   const tasks = options.dryRun
     ? new DryRunInboundTaskRepository({ reader: taskReader, intendedActions })
     : taskReader;
@@ -777,6 +863,14 @@ export const runIngestSlackInboundMessages = async (
     }));
     reservationState = nextState.recentNewTaskCreatedAtIso;
   };
+  const polledMessages = polled.entries.flatMap((entry) =>
+    entry.message === null ? [] : [entry.message],
+  );
+  const outcomeRecorder = inboundOutcomeRecorderOf({
+    stateDirectoryPath: config.operations.stateDirectoryPath,
+    messages: polledMessages,
+    nowIso: options.nowIso,
+  });
   const inboundStatusWake = options.dryRun
     ? undefined
     : inboundStatusWakeUseCaseOf({
@@ -848,7 +942,7 @@ export const runIngestSlackInboundMessages = async (
     taskRepository: tasks,
     processedStateRepository: options.dryRun
       ? new ReadOnlyInboundProcessedStateRepository(processedStateRepository)
-      : deferredProcessedStateRepository,
+      : processedStateRepository,
     issueStatusRepository: issueStatusRepositoryOf(
       projectOf(config, options.projectCode).operations.projectUrl,
       inboundReadTokenSourceOf(options),
@@ -877,23 +971,25 @@ export const runIngestSlackInboundMessages = async (
     project: ingest,
     triageModel: config.ingest.triageModel,
     criteriaText: fs.readFileSync(ingest.criteriaFilePath, 'utf8'),
-    messages: polled.entries.flatMap((entry) =>
-      entry.message === null ? [] : [entry.message],
-    ),
+    messages: polledMessages,
     reserveNewTask,
     releaseNewTaskReservation,
     ownerSenderIds: config.ownerSenderIds,
+    ...(options.dryRun
+      ? {}
+      : {
+          onBeforeProcessedMark: (_messageKey, messageOutcomes) =>
+            outcomeRecorder.recordBeforeMark(messageOutcomes),
+        }),
   });
   if (!options.dryRun) {
     await persistInboundRecords({
       stateDirectoryPath: config.operations.stateDirectoryPath,
-      outcomes: result.outcomes,
-      messages: polled.entries.flatMap((entry) =>
-        entry.message === null ? [] : [entry.message],
-      ),
+      isWokenForMessage: immediateWakeRecordedFor(),
+      outcomes: outcomeRecorder.unrecordedOutcomesOf(result.outcomes),
+      messages: polledMessages,
       nowIso: options.nowIso,
     });
-    await deferredProcessedStateRepository.flush();
     const outcomeKindByKey = new Map(
       result.outcomes.map((outcome) => [outcome.messageKey, outcome.outcome]),
     );

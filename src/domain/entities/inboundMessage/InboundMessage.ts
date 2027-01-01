@@ -22,6 +22,7 @@ export type InboundMessage = {
   chatSpaceName?: string;
   origin?: 'calendarDecline';
   forwardedSmsOrigin?: string;
+  category?: 'action';
 };
 
 export type CounterpartySendRecordRank =

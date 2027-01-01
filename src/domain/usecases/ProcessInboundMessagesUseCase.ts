@@ -523,6 +523,9 @@ const withMatchedKey = (tasks: CandidateTask[], key: string): CandidateTask[] =>
   }));
 
 export class ProcessInboundMessagesUseCase {
+  private readonly retryMarkerKeys = new Set<string>();
+  private readonly pendingRetryMarkerWrites = new Set<Promise<void>>();
+
   private readonly gateWrittenByPersonByKey = new Map<string, boolean>();
 
   private withGateAnswer(
@@ -558,30 +561,40 @@ export class ProcessInboundMessagesUseCase {
     issueUrl: string,
     message: InboundMessage,
   ): Promise<void> {
-    const writeCommentUnlessWritten = async (): Promise<void> => {
-      const taskText =
-        (await this.dependencies.taskRepository.findTaskTextByIssueUrl?.(
+    const markerKey = `inbound-body-commented:${inboundMessageKeyOf(message)}:${issueUrl}`;
+    if (!(await this.isRetryMarkerProcessed(markerKey))) {
+      const writeCommentUnlessWritten = async (): Promise<void> => {
+        const taskText =
+          (await this.dependencies.taskRepository.findTaskTextByIssueUrl?.(
+            issueUrl,
+            { rethrowOnError: true },
+          )) ?? null;
+        const headerOfMessage = inboundTaskCommentHeaderOf(message);
+        const alreadyWritten =
+          taskText?.inboundWrittenComments.some((comment) =>
+            comment.startsWith(headerOfMessage),
+          ) === true;
+        if (alreadyWritten) return;
+        await this.dependencies.taskRepository.commentOnTask(
           issueUrl,
-          { rethrowOnError: true },
-        )) ?? null;
-      const headerOfMessage = inboundTaskCommentHeaderOf(message);
-      const alreadyWritten =
-        taskText?.inboundWrittenComments.some((comment) =>
-          comment.startsWith(headerOfMessage),
-        ) === true;
-      if (alreadyWritten) return;
-      await this.dependencies.taskRepository.commentOnTask(
-        issueUrl,
-        inboundTaskCommentBodyOf(message),
+          inboundTaskCommentBodyOf(message),
+        );
+      };
+      if (this.dependencies.commentLock === undefined)
+        await writeCommentUnlessWritten();
+      else
+        await this.dependencies.commentLock.withLock(
+          issueUrl,
+          writeCommentUnlessWritten,
+        );
+      const markerWrite = this.markRetryMarkers([markerKey]);
+      this.pendingRetryMarkerWrites.add(markerWrite);
+      void markerWrite.then(
+        () => this.pendingRetryMarkerWrites.delete(markerWrite),
+        () => undefined,
       );
-    };
-    if (this.dependencies.commentLock === undefined)
-      await writeCommentUnlessWritten();
-    else
-      await this.dependencies.commentLock.withLock(
-        issueUrl,
-        writeCommentUnlessWritten,
-      );
+      await markerWrite.catch(() => undefined);
+    }
     const statusWake = this.dependencies.inboundStatusWake;
     if (statusWake === undefined) return;
     const gateAnswer = this.gateAnswerByMessage.get(message);
@@ -674,7 +687,7 @@ export class ProcessInboundMessagesUseCase {
       'ignore' | 'record'
     >();
     const ownerReplyTaskUrlByThread = new Map<string, string>();
-    const deferredProcessedMessageKeys = new Set<string>();
+    const threadAnswerMessageKeys = new Set<string>();
     let searchRateLimitError: InboundSearchRateLimitError | null = null;
     let recentInboundTaskSearchError: unknown = null;
     const state = this.dependencies.processedStateRepository;
@@ -1029,6 +1042,9 @@ export class ProcessInboundMessagesUseCase {
         }
         const bodyDoneKey = `inbound-body-done:${messageKey}`;
         if (await this.isRetryMarkerProcessed(bodyDoneKey)) {
+          let retrySentRecordResult: Awaited<
+            ReturnType<typeof this.postSentRecordComments>
+          >;
           try {
             const sentRecordTasks = await this.sentRecordTasksOf(
               message,
@@ -1046,53 +1062,53 @@ export class ProcessInboundMessagesUseCase {
             if (partyResult.usage !== null)
               triageUsages.push(partyResult.usage);
             sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
-            const retrySentRecordResult = await this.postSentRecordComments(
+            retrySentRecordResult = await this.postSentRecordComments(
               message,
               partyResult.tasks,
               new Set(),
               onGithubWritten,
             );
             outcomes.push(...retrySentRecordResult.outcomes);
-            if (
-              !retrySentRecordResult.rateLimited &&
-              retrySentRecordResult.failures.length === 0
-            ) {
-              if (retrySentRecordResult.outcomes.length === 0)
-                outcomes.push(
-                  completedBodyRetryOutcomeOf(
-                    messageKey,
-                    retrySentRecordResult.succeededIssueUrls,
-                  ),
-                );
-              await input.onBeforeProcessedMark?.(
-                messageKey,
-                outcomesOfMessage(outcomes, messageKey),
-              );
-              await state.markProcessed([messageKey]);
-              notifyMessageSucceeded(messageKey);
-            } else {
-              await this.markSentRecordFailureMarkers(
-                messageKey,
-                new Set(),
-                retrySentRecordResult.succeededIssueUrls,
-              );
-              if (retrySentRecordResult.rateLimited)
-                outcomes.push({
-                  messageKey,
-                  outcome: 'searchRateLimited',
-                  reason: retrySentRecordResult.reason,
-                  resetAtEpochSeconds:
-                    retrySentRecordResult.resetAtEpochSeconds,
-                });
-              else
-                outcomes.push({
-                  messageKey,
-                  outcome: 'failed',
-                  reason: retrySentRecordResult.failures.join('\n'),
-                });
-            }
           } catch (error) {
             this.pushFailureOutcome(outcomes, messageKey, error);
+            continue;
+          }
+          if (
+            !retrySentRecordResult.rateLimited &&
+            retrySentRecordResult.failures.length === 0
+          ) {
+            if (retrySentRecordResult.outcomes.length === 0)
+              outcomes.push(
+                completedBodyRetryOutcomeOf(
+                  messageKey,
+                  retrySentRecordResult.succeededIssueUrls,
+                ),
+              );
+            await input.onBeforeProcessedMark?.(
+              messageKey,
+              outcomesOfMessage(outcomes, messageKey),
+            );
+            await state.markProcessed([messageKey]);
+            notifyMessageSucceeded(messageKey);
+          } else {
+            await this.markSentRecordFailureMarkers(
+              messageKey,
+              new Set(),
+              retrySentRecordResult.succeededIssueUrls,
+            );
+            if (retrySentRecordResult.rateLimited)
+              outcomes.push({
+                messageKey,
+                outcome: 'searchRateLimited',
+                reason: retrySentRecordResult.reason,
+                resetAtEpochSeconds: retrySentRecordResult.resetAtEpochSeconds,
+              });
+            else
+              outcomes.push({
+                messageKey,
+                outcome: 'failed',
+                reason: retrySentRecordResult.failures.join('\n'),
+              });
           }
           continue;
         }
@@ -1149,8 +1165,8 @@ export class ProcessInboundMessagesUseCase {
                 continue;
               }
               answerRecorded = true;
+              threadAnswerMessageKeys.add(messageKey);
             }
-            deferredProcessedMessageKeys.add(messageKey);
           }
           if (threadAnswer !== null && !answerRecorded) {
             try {
@@ -1163,6 +1179,7 @@ export class ProcessInboundMessagesUseCase {
               });
               continue;
             }
+            threadAnswerMessageKeys.add(messageKey);
           }
         }
         if (isSkippedInboundMessage(message, input.project.skipLabelIds)) {
@@ -1226,6 +1243,7 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
+        let trustedCounterpartyOwnerUrlToMark: string | undefined;
         if (message.origin === 'calendarDecline') {
           try {
             const existingIssueUrl =
@@ -1270,21 +1288,28 @@ export class ProcessInboundMessagesUseCase {
               onGithubWritten,
             );
             outcomes.push({ messageKey, ...body });
-            if (body.outcome === 'rateLimited') continue;
+            if (
+              body.outcome === 'failed' ||
+              body.outcome === 'rateLimited' ||
+              body.outcome === 'searchRateLimited' ||
+              body.outcome === 'unjudged'
+            )
+              continue;
             if ('issueUrl' in body && message.conversationId !== '')
               calendarDeclineTaskUrlByConversationId.set(
                 message.conversationId,
                 body.issueUrl,
               );
-            await input.onBeforeProcessedMark?.(
-              messageKey,
-              outcomesOfMessage(outcomes, messageKey),
-            );
-            await state.markProcessed([messageKey]);
-            notifyMessageSucceeded(messageKey);
           } catch (error) {
             this.pushFailureOutcome(outcomes, messageKey, error);
+            continue;
           }
+          await input.onBeforeProcessedMark?.(
+            messageKey,
+            outcomesOfMessage(outcomes, messageKey),
+          );
+          await state.markProcessed([messageKey]);
+          notifyMessageSucceeded(messageKey);
           continue;
         }
         try {
@@ -1377,50 +1402,52 @@ export class ProcessInboundMessagesUseCase {
               issueUrl: candidateResult.trustedCounterpartyOwnerUrl,
               createdTask: false,
             });
-            continue;
+            trustedCounterpartyOwnerUrlToMark =
+              candidateResult.trustedCounterpartyOwnerUrl;
+          } else {
+            const noWorkCounterpartyTasks =
+              noWorkCounterpartyTasksByMessageKey.get(messageKey);
+            aiItems.push(
+              noWorkCounterpartyTasks === undefined
+                ? candidateItemWithLinkedTask
+                : {
+                    ...candidateItemWithLinkedTask,
+                    candidates: mergeCandidateTasks(
+                      candidateItemWithLinkedTask.candidates,
+                      noWorkCounterpartyTasks,
+                    ),
+                  },
+            );
+
+            if (
+              linkedTask === undefined &&
+              candidateResult.singleThreadMatchUrl !== null
+            )
+              threadTaskByMessageKey.set(
+                messageKey,
+                candidateResult.singleThreadMatchUrl,
+              );
+            threadMatchIsActualByMessageKey.set(
+              messageKey,
+              candidateResult.singleThreadMatchIsActual &&
+                linkedTask === undefined,
+            );
+            trustedSentThreadMatchByMessageKey.set(
+              messageKey,
+              candidateResult.trustedSentThreadMatch &&
+                linkedTask === undefined,
+            );
+            if (candidateResult.phoneMatchUrls.length > 0)
+              phoneTaskUrlsByMessageKey.set(
+                messageKey,
+                candidateResult.phoneMatchUrls,
+              );
+            sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
+            rankedCounterpartyTasksByMessageKey.set(
+              messageKey,
+              candidateResult.rankedCounterpartyTasks,
+            );
           }
-
-          const noWorkCounterpartyTasks =
-            noWorkCounterpartyTasksByMessageKey.get(messageKey);
-          aiItems.push(
-            noWorkCounterpartyTasks === undefined
-              ? candidateItemWithLinkedTask
-              : {
-                  ...candidateItemWithLinkedTask,
-                  candidates: mergeCandidateTasks(
-                    candidateItemWithLinkedTask.candidates,
-                    noWorkCounterpartyTasks,
-                  ),
-                },
-          );
-
-          if (
-            linkedTask === undefined &&
-            candidateResult.singleThreadMatchUrl !== null
-          )
-            threadTaskByMessageKey.set(
-              messageKey,
-              candidateResult.singleThreadMatchUrl,
-            );
-          threadMatchIsActualByMessageKey.set(
-            messageKey,
-            candidateResult.singleThreadMatchIsActual &&
-              linkedTask === undefined,
-          );
-          trustedSentThreadMatchByMessageKey.set(
-            messageKey,
-            candidateResult.trustedSentThreadMatch && linkedTask === undefined,
-          );
-          if (candidateResult.phoneMatchUrls.length > 0)
-            phoneTaskUrlsByMessageKey.set(
-              messageKey,
-              candidateResult.phoneMatchUrls,
-            );
-          sentRecordTasksByMessageKey.set(messageKey, partyResult.tasks);
-          rankedCounterpartyTasksByMessageKey.set(
-            messageKey,
-            candidateResult.rankedCounterpartyTasks,
-          );
         } catch (error) {
           if (error instanceof InboundSearchRateLimitError) {
             searchRateLimitError = error;
@@ -1437,6 +1464,15 @@ export class ProcessInboundMessagesUseCase {
             outcome: 'failed',
             reason: errorReasonOf(error),
           });
+        }
+        if (trustedCounterpartyOwnerUrlToMark !== undefined) {
+          await input.onBeforeProcessedMark?.(
+            messageKey,
+            outcomesOfMessage(outcomes, messageKey),
+          );
+          await state.markProcessed([messageKey]);
+          notifyMessageSucceeded(messageKey);
+          continue;
         }
       }
       const triageBatches = chunkInboundItems(
@@ -1467,7 +1503,7 @@ export class ProcessInboundMessagesUseCase {
             ownerReplyTaskUrlByThread,
             input.reserveNewTask,
             input.releaseNewTaskReservation,
-            deferredProcessedMessageKeys,
+            threadAnswerMessageKeys,
             notifyMessageSucceeded,
             input.onTriageStarted,
             input.onTriageEnded,
@@ -1488,36 +1524,9 @@ export class ProcessInboundMessagesUseCase {
           releaseTurn();
         }
       });
-      const deferredKeysForBatch = new Set(deferredProcessedMessageKeys);
       const previousBatchReport = previousBatchCompletion;
       const batchCompletion = Promise.all(triagePromises).then(async () => {
         await previousBatchReport;
-        const retryableOutcomes = new Set([
-          'failed',
-          'rateLimited',
-          'searchRateLimited',
-          'unjudged',
-        ]);
-        const processedMessageKeys = [...deferredKeysForBatch].filter(
-          (messageKey) =>
-            !outcomes.some(
-              (outcome) =>
-                outcome.messageKey === messageKey &&
-                retryableOutcomes.has(outcome.outcome),
-            ),
-        );
-        if (processedMessageKeys.length > 0) {
-          for (const messageKey of processedMessageKeys)
-            await input.onBeforeProcessedMark?.(
-              messageKey,
-              outcomesOfMessage(outcomes, messageKey),
-            );
-          await state.markProcessed(processedMessageKeys);
-          for (const messageKey of processedMessageKeys)
-            notifyMessageSucceeded(messageKey);
-        }
-        for (const messageKey of deferredKeysForBatch)
-          deferredProcessedMessageKeys.delete(messageKey);
         await input.onBatchOutcomes?.({
           messages: messageBatch,
           outcomes: outcomes
@@ -1584,8 +1593,14 @@ export class ProcessInboundMessagesUseCase {
       if (nextActionRepository?.beginCycle !== undefined)
         nextActionRepository.beginCycle();
       this.dependencies.taskRepository.beginSearchCycle?.();
-      const result = await this.executeWithinCycle(input);
-      return result;
+      try {
+        const result = await this.executeWithinCycle(input);
+        await this.awaitPendingRetryMarkerWrites();
+        return result;
+      } catch (error) {
+        await this.awaitPendingRetryMarkerWrites().catch(() => undefined);
+        throw error;
+      }
     } finally {
       if (issueStatusRepository?.endCycle !== undefined)
         issueStatusRepository.endCycle();
@@ -3018,7 +3033,7 @@ export class ProcessInboundMessagesUseCase {
     ownerReplyTaskUrlByThread: Map<string, string>,
     reserveNewTask: () => boolean,
     releaseNewTaskReservation?: () => void,
-    deferredProcessedMessageKeys: Set<string> = new Set(),
+    threadAnswerMessageKeys: Set<string> = new Set(),
     notifyMessageSucceeded: (messageKey: string) => void = () => undefined,
     onTriageStarted: (messageKeys: string[]) => void = () => undefined,
     onTriageEnded: (messageKeys: string[]) => void = () => undefined,
@@ -3106,21 +3121,19 @@ export class ProcessInboundMessagesUseCase {
       onTriageEnded(triageMessageKeys);
     }
     if (unjudgedMessageIds.length > 0 && !skipUnjudgedRetry) {
-      const deferredUnjudgedMessageIds = unjudgedMessageIds.filter(
+      const threadAnswerUnjudgedMessageIds = unjudgedMessageIds.filter(
         (messageId) =>
           aiItems.some(
             (item) =>
               item.message.messageId === messageId &&
-              deferredProcessedMessageKeys.has(
-                inboundMessageKeyOf(item.message),
-              ),
+              threadAnswerMessageKeys.has(inboundMessageKeyOf(item.message)),
           ),
       );
       const unjudgedItems: InboundTriageBatchItem[] = [];
       for (const item of aiItems) {
         if (
           !unjudgedMessageIds.includes(item.message.messageId) ||
-          deferredProcessedMessageKeys.has(inboundMessageKeyOf(item.message))
+          threadAnswerMessageKeys.has(inboundMessageKeyOf(item.message))
         )
           continue;
         if (await state.isProcessed(inboundMessageKeyOf(item.message))) {
@@ -3143,14 +3156,12 @@ export class ProcessInboundMessagesUseCase {
         }
         unjudgedMessageIds = [];
       } else {
-        for (const messageId of deferredUnjudgedMessageIds) {
+        for (const messageId of threadAnswerUnjudgedMessageIds) {
           const item = aiItems.find(
             (candidate) => candidate.message.messageId === messageId,
           );
           if (item !== undefined)
-            deferredProcessedMessageKeys.delete(
-              inboundMessageKeyOf(item.message),
-            );
+            threadAnswerMessageKeys.delete(inboundMessageKeyOf(item.message));
         }
         onTriageStarted(
           unjudgedItems.map((item) => inboundMessageKeyOf(item.message)),
@@ -3178,7 +3189,7 @@ export class ProcessInboundMessagesUseCase {
           unjudgedMessageIds = [
             ...new Set([
               ...retryResult.unjudgedMessageIds,
-              ...deferredUnjudgedMessageIds,
+              ...threadAnswerUnjudgedMessageIds,
             ]),
           ];
         } catch (error) {
@@ -3242,6 +3253,12 @@ export class ProcessInboundMessagesUseCase {
             issueUrl: threadTaskUrl,
             category: 'record',
           });
+        await input.onBeforeProcessedMark?.(
+          messageKey,
+          outcomesOfMessage(outcomes, messageKey),
+        );
+        await state.markProcessed([messageKey]);
+        notifyMessageSucceeded(messageKey);
         continue;
       }
       if (
@@ -3259,6 +3276,12 @@ export class ProcessInboundMessagesUseCase {
           issueUrl: threadTaskUrl,
           createdTask: false,
         });
+        await input.onBeforeProcessedMark?.(
+          messageKey,
+          outcomesOfMessage(outcomes, messageKey),
+        );
+        await state.markProcessed([messageKey]);
+        notifyMessageSucceeded(messageKey);
         continue;
       }
       await this.settleWithoutJudgement(
@@ -3430,6 +3453,7 @@ export class ProcessInboundMessagesUseCase {
       if (message === undefined) continue;
       if (failedContinuationMessageIds.has(judgement.messageId)) continue;
       const messageKey = inboundMessageKeyOf(message);
+      let completedMessageKey: string | null = null;
       try {
         const candidateItem = aiItems.find(
           (item) => item.message.messageId === judgement.messageId,
@@ -3615,12 +3639,7 @@ export class ProcessInboundMessagesUseCase {
           });
           continue;
         }
-        await input.onBeforeProcessedMark?.(
-          messageKey,
-          outcomesOfMessage(outcomes, messageKey),
-        );
-        await state.markProcessed([messageKey]);
-        notifyMessageSucceeded(messageKey);
+        completedMessageKey = messageKey;
       } catch (error) {
         if (error instanceof InboundSearchRateLimitError) {
           outcomes.push({
@@ -3636,6 +3655,14 @@ export class ProcessInboundMessagesUseCase {
           outcome: 'failed',
           reason: errorReasonOf(error),
         });
+      }
+      if (completedMessageKey !== null) {
+        await input.onBeforeProcessedMark?.(
+          completedMessageKey,
+          outcomesOfMessage(outcomes, completedMessageKey),
+        );
+        await state.markProcessed([completedMessageKey]);
+        notifyMessageSucceeded(completedMessageKey);
       }
     }
     releaseGithubTurn?.();
@@ -3846,10 +3873,21 @@ export class ProcessInboundMessagesUseCase {
   }
 
   private async isRetryMarkerProcessed(key: string): Promise<boolean> {
+    if (this.retryMarkerKeys.has(key)) return true;
     return this.dependencies.processedStateRepository.isProcessed(key);
   }
 
+  private async awaitPendingRetryMarkerWrites(): Promise<void> {
+    const writes = [...this.pendingRetryMarkerWrites];
+    try {
+      await Promise.all(writes);
+    } finally {
+      for (const write of writes) this.pendingRetryMarkerWrites.delete(write);
+    }
+  }
+
   private async markRetryMarkers(keys: string[]): Promise<void> {
+    for (const key of keys) this.retryMarkerKeys.add(key);
     await this.dependencies.processedStateRepository.markProcessed(keys);
   }
 

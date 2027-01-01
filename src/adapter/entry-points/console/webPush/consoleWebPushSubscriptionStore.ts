@@ -7,7 +7,8 @@ export type ConsoleWebPushSubscription = {
 };
 
 export type ConsoleWebPushSubscriptionRecord = ConsoleWebPushSubscription & {
-  lastSentRevision: number;
+  lastSentOwnerActedFingerprint: string | null;
+  lastSentOtherFingerprint: string | null;
   lastSentAt: number | null;
 };
 
@@ -27,8 +28,11 @@ export class FileSystemConsoleWebPushSubscriptionStore implements ConsoleWebPush
       const parsed: unknown = JSON.parse(
         await fs.promises.readFile(this.filePath, 'utf8'),
       );
-      return Array.isArray(parsed) && parsed.every(isSubscriptionRecord)
-        ? parsed
+      return Array.isArray(parsed)
+        ? parsed.flatMap((entry) => {
+            const record = toSubscriptionRecord(entry);
+            return record === null ? [] : [record];
+          })
         : [];
     } catch (error) {
       if (
@@ -100,12 +104,31 @@ export const getConsoleWebPushSubscriptionStore = (input: {
   return store;
 };
 
-const isSubscriptionRecord = (
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null && !Array.isArray(value);
+
+const stringOrNull = (value: unknown): string | null =>
+  typeof value === 'string' ? value : null;
+
+const toSubscriptionRecord = (
   value: unknown,
-): value is ConsoleWebPushSubscriptionRecord =>
-  typeof value === 'object' &&
-  value !== null &&
-  'endpoint' in value &&
-  'keys' in value &&
-  'lastSentRevision' in value &&
-  'lastSentAt' in value;
+): ConsoleWebPushSubscriptionRecord | null => {
+  if (
+    !isRecord(value) ||
+    typeof value.endpoint !== 'string' ||
+    !isRecord(value.keys) ||
+    typeof value.keys.p256dh !== 'string' ||
+    typeof value.keys.auth !== 'string' ||
+    (typeof value.lastSentAt !== 'number' && value.lastSentAt !== null)
+  )
+    return null;
+  return {
+    endpoint: value.endpoint,
+    keys: { p256dh: value.keys.p256dh, auth: value.keys.auth },
+    lastSentOwnerActedFingerprint: stringOrNull(
+      value.lastSentOwnerActedFingerprint,
+    ),
+    lastSentOtherFingerprint: stringOrNull(value.lastSentOtherFingerprint),
+    lastSentAt: value.lastSentAt,
+  };
+};

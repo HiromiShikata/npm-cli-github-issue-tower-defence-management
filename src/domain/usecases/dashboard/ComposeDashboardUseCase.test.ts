@@ -974,10 +974,10 @@ describe('ComposeDashboardUseCase', () => {
     '<tt>&nbsp;&nbsp;in&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;--&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟣um&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0&nbsp;&nbsp;0</tt><br>\n' +
     '<tt></tt><br>\n' +
-    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
     '<tt>' +
     '&nbsp;'.repeat(TOKEN_SESSION_COLUMN_START) +
     '&nbsp;&nbsp;3&nbsp;1&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
+    '<tt>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;7d&nbsp;&nbsp;&nbsp;reset&nbsp;&nbsp;pp&nbsp;h&nbsp;&nbsp;sa&nbsp;&nbsp;sx</tt><br>\n' +
     '<tt>⚪ob&nbsp;95&nbsp;0d02h00&nbsp;&nbsp;&nbsp;0&nbsp;0&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟢ce&nbsp;12&nbsp;5d00h00&nbsp;&nbsp;&nbsp;2&nbsp;1&nbsp;&nbsp;&nbsp;0&nbsp;&nbsp;&nbsp;0</tt><br>\n' +
     '<tt>🟡xx&nbsp;&nbsp;?&nbsp;?' +
@@ -1315,7 +1315,7 @@ describe('ComposeDashboardUseCase seven day window aggregate line', () => {
           .replace(/&nbsp;/g, ' '),
       );
 
-  it('places the aggregate and session total on the same line, with project rows before and token rows after', () => {
+  it('places the combined total above the header, with project rows before and token rows after', () => {
     const lines = unwrappedLines(
       new ComposeDashboardUseCase().run(
         aggregateInput({
@@ -1330,15 +1330,15 @@ describe('ComposeDashboardUseCase seven day window aggregate line', () => {
       line.startsWith(aggregatePart),
     );
     expect(combinedIndex).toBeGreaterThan(-1);
-    expect(lines[combinedIndex - 2]).toBe(
+    expect(lines[combinedIndex - 1]).toBe(
       formatProjectRowLine({
         code: 'ac',
         row: projectRow({ todo: 1 }),
         closeEventCounts: noCloseEvents,
       }),
     );
-    expect(lines[combinedIndex - 1]).toBe('     7d   reset  pp h  sa  sx');
-    expect(lines[combinedIndex + 1]).toContain('ce');
+    expect(lines[combinedIndex + 1]).toBe('     7d   reset  pp h  sa  sx');
+    expect(lines[combinedIndex + 2]).toContain('ce');
   });
 
   it('shows the seven-day aggregate percentage on the same line as the session total', () => {
@@ -1567,7 +1567,7 @@ describe('per-token subagent dashboard columns', () => {
     ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + '  5 0 152   7');
   });
 
-  it('places the header immediately above a non-empty aggregate block', () => {
+  it('places a non-empty aggregate block immediately above the header', () => {
     const output = new ComposeDashboardUseCase().run({
       projects: [],
       machineStatus: null,
@@ -1588,7 +1588,7 @@ describe('per-token subagent dashboard columns', () => {
     const totalIndex = lines.findIndex(
       (line) => line.includes('43') && line.includes(' 1 0   0   0'),
     );
-    expect(lines[totalIndex - 1]).toBe('     7d   reset  pp h  sa  sx');
+    expect(lines[totalIndex + 1]).toBe('     7d   reset  pp h  sa  sx');
   });
 
   it('omits the header when the aggregate block is empty', () => {

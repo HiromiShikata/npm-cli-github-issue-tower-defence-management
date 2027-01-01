@@ -2,6 +2,7 @@ import { execFile } from 'child_process';
 import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
+import * as os from 'os';
 import YAML from 'yaml';
 import {
   cpuUsedPercentFromSamples,
@@ -18,6 +19,21 @@ import {
   countRunningSubagentsByWorkerKey,
   ProcessFact,
 } from '../../../domain/usecases/dashboard/CountRunningSubagentsUseCase';
+import {
+  readWorkerToolCallCounts,
+  workerToolCallCountForHostname,
+} from '../../repositories/FileSystemWorkerToolCallRepository';
+import { withExclusiveFileLock } from '../../repositories/fileLock';
+import {
+  measureWorkerCpu,
+  parseWorkerCpuMeasurement,
+  type WorkerCpuSample,
+  parseCgroupUserUsec,
+} from '../../repositories/workerCpuUsage';
+import {
+  SshControlSocket,
+  type SshInvocation,
+} from '../../repositories/sshControlSocket';
 
 export type WorkerHost = {
   name: string;
@@ -202,7 +218,7 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
 }
 `;
 export const REMOTE_SUBAGENT_FACTS_COMMAND = `if command -v perl >/dev/null 2>&1; then exec perl -e '${REMOTE_SUBAGENT_FACTS_PERL_PROGRAM}'; else echo ${REMOTE_SUBAGENT_FACTS_PERL_MISSING_MARKER}; fi`;
-export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat "\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state" 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/pressure/io 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; hostname`;
+export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^cpu ' /proc/stat; sleep 0.4; grep '^cpu ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/loadavg; echo '${REMOTE_METRICS_SEPARATOR}'; stat -f -c '%b %f %a' /; echo '${REMOTE_METRICS_SEPARATOR}'; grep '^procs_blocked ' /proc/stat; echo '${REMOTE_METRICS_SEPARATOR}'; cat "\${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/cpu-runqueue.state" 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; cat /proc/pressure/io 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; hostname; echo '${REMOTE_METRICS_SEPARATOR}'; cat /sys/fs/cgroup/user.slice/user-$(id -u).slice/user@$(id -u).service/aiagents.slice/cpu.stat 2>/dev/null; echo '${REMOTE_METRICS_SEPARATOR}'; nproc --all`;
 
 export type RemoteMachineMetrics = {
   memPct: number;
@@ -212,6 +228,8 @@ export type RemoteMachineMetrics = {
   swapUsedPercent: number | null;
   load: [number, number, number];
   hostname: string | null;
+  workerCpuUserUsec: number | null;
+  logicalCpuCount: number | null;
   runqueue: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60: number | null;
 };
@@ -223,7 +241,7 @@ export type RemoteSubagentCounts = {
 
 const parseRemoteMetricsOutputSections = (stdout: string): string[] => {
   const sections = stdout.split(/^(?:#TDPM-SEP)\s*$/m);
-  if (sections.length !== 8)
+  if (sections.length !== 10)
     throw new Error('remote metrics sections are malformed');
   return sections;
 };
@@ -253,6 +271,10 @@ export const parseRemoteMetricsOutput = (
     swapUsedPercent: parseSwapUsedPercent(sections[0]),
     load: [load.oneMinute, load.fiveMinute, load.fifteenMinute],
     hostname: sections[7].trim() || null,
+    workerCpuUserUsec: parseCgroupUserUsec(sections[8]),
+    logicalCpuCount: Number.isInteger(Number(sections[9].trim()))
+      ? Number(sections[9].trim())
+      : null,
     runqueue: parseCpuRunqueueStateLine(sections[5]),
     ioPressureSome60: parseIoPressureSome60(sections[6]),
   };
@@ -362,13 +384,28 @@ export const parseRemoteSubagentFactsOutput = (
 export const buildSshInvocation = (
   host: WorkerHost,
   command: string,
-): { file: string; args: string[] } => ({
+  controlSocketPath: string | null = null,
+): SshInvocation => ({
   file: 'ssh',
   args: [
     '-o',
     'BatchMode=yes',
     '-o',
     'ConnectTimeout=5',
+    ...(controlSocketPath === null
+      ? []
+      : [
+          '-o',
+          'ControlMaster=auto',
+          '-o',
+          'ControlPersist=600',
+          '-o',
+          `ControlPath=${controlSocketPath}`,
+          '-o',
+          'ServerAliveInterval=4',
+          '-o',
+          'ServerAliveCountMax=2',
+        ]),
     '-p',
     String(host.port),
     `${host.user}@${host.address}`,
@@ -377,8 +414,9 @@ export const buildSshInvocation = (
 });
 
 export type RemoteCommandRunner = (
-  invocation: { file: string; args: string[] },
+  invocation: SshInvocation,
   timeoutMs: number,
+  reportWarning?: (stderr: string) => void,
 ) => Promise<string>;
 
 export const REMOTE_COMMAND_MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -407,6 +445,7 @@ export const describeRemoteCommandFailure = (
 export const defaultRemoteCommandRunner: RemoteCommandRunner = (
   invocation,
   timeoutMs,
+  reportWarning,
 ) =>
   new Promise((resolve, reject) => {
     execFile(
@@ -420,6 +459,8 @@ export const defaultRemoteCommandRunner: RemoteCommandRunner = (
           );
           return;
         }
+        const warning = stderr.trim();
+        if (warning !== '') reportWarning?.(warning);
         resolve(stdout);
       },
     );
@@ -437,7 +478,7 @@ export type RemoteMachineStatusEntry = {
   diskWaitProcessCount: number | null;
   swapUsedPercent: number | null;
   load: [number, number, number] | null;
-  capturedAt: string;
+  capturedAt: string | null;
   hostname?: string | null;
   runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60?: number | null;
@@ -446,6 +487,9 @@ export type RemoteMachineStatusEntry = {
     codexByIssueUrl: Record<string, number>;
   } | null;
   unmeasuredClaudeIssueUrls?: string[];
+  workerCpuPct?: number | null;
+  workerCpuSample?: WorkerCpuSample | null;
+  workerToolCallCount?: number | null;
 };
 export type RemoteMachineStatusFile = {
   capturedAt: string;
@@ -477,6 +521,62 @@ const writeJsonAtomically = (
   }
 };
 
+const isRemoteMachineStatusEntry = (
+  value: unknown,
+): value is RemoteMachineStatusEntry =>
+  isRecord(value) &&
+  typeof value.name === 'string' &&
+  typeof value.reachable === 'boolean' &&
+  (value.capturedAt === null || typeof value.capturedAt === 'string') &&
+  (value.memPct === null || typeof value.memPct === 'number');
+
+const readRemoteMachineStatusFile = (
+  outputPath: string,
+  capturedAt: string,
+  reportError: (message: string) => void,
+): RemoteMachineStatusFile | null => {
+  let content: string;
+  try {
+    content = fs.readFileSync(outputPath, 'utf8');
+  } catch (error) {
+    if (isRecord(error) && error.code === 'ENOENT') {
+      return { capturedAt, machines: [] };
+    }
+    reportError(
+      `Could not read remote machine status file ${outputPath}: ${
+        error instanceof Error ? error.message : String(error)
+      }`,
+    );
+    return null;
+  }
+  try {
+    const parsed: unknown = JSON.parse(content);
+    if (isRecord(parsed) && Array.isArray(parsed.machines)) {
+      return {
+        capturedAt:
+          typeof parsed.capturedAt === 'string'
+            ? parsed.capturedAt
+            : capturedAt,
+        machines: parsed.machines.filter(isRemoteMachineStatusEntry),
+      };
+    }
+  } catch {
+    reportError(`Could not parse remote machine status file ${outputPath}`);
+    return { capturedAt, machines: [] };
+  }
+  reportError(`Could not parse remote machine status file ${outputPath}`);
+  return { capturedAt, machines: [] };
+};
+
+const markRemoteMachineFailed = (
+  previous: RemoteMachineStatusEntry,
+): RemoteMachineStatusEntry => ({
+  ...previous,
+  reachable: false,
+  subagentCounts: null,
+  unmeasuredClaudeIssueUrls: [],
+});
+
 export const writeRemoteMachineStatus = async (params: {
   dashboardDataDir: string | null | undefined;
   workerHostsPath: string | null | undefined;
@@ -484,8 +584,11 @@ export const writeRemoteMachineStatus = async (params: {
   runRemoteCommand?: RemoteCommandRunner;
   now?: Date;
   reportError?: (message: string) => void;
+  workerLogDirectory?: string;
+  sshControlSocketDirectory?: string;
 }): Promise<void> => {
   if (!params.dashboardDataDir) return;
+  const dashboardDataDir = params.dashboardDataDir;
   const reportError =
     params.reportError ?? ((message: string) => console.error(message));
   const outputPath = path.join(
@@ -512,90 +615,117 @@ export const writeRemoteMachineStatus = async (params: {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     reportError(`could not read or parse worker hosts: ${message}`);
-    let previousNames: string[] = [];
-    try {
-      const previousText = fs.readFileSync(outputPath, 'utf8');
-      const extractMachines = (value: unknown): unknown =>
-        isRecord(value) ? value.machines : null;
-      const previousMachines = extractMachines(JSON.parse(previousText));
-      if (Array.isArray(previousMachines)) {
-        previousNames = previousMachines.flatMap((machine: unknown) =>
-          isRecord(machine) && typeof machine.name === 'string'
-            ? [machine.name]
-            : [],
-        );
-      }
-    } catch {
-      previousNames = [];
-    }
-    const machines = previousNames.map((name) => ({
-      name,
-      reachable: false,
-      memPct: null,
-      cpuPct: null,
-      diskPct: null,
-      diskWaitProcessCount: null,
-      swapUsedPercent: null,
-      load: null,
-      subagentCounts: null,
-      capturedAt,
-    }));
     fs.mkdirSync(params.dashboardDataDir, { recursive: true });
-    writeJsonAtomically(
-      outputPath,
-      JSON.stringify({
-        capturedAt,
-        machines,
-      } satisfies RemoteMachineStatusFile),
-      reportError,
+    await withExclusiveFileLock(
+      path.join(params.dashboardDataDir, 'remote-machine-status.lock'),
+      async () => {
+        const previous = readRemoteMachineStatusFile(
+          outputPath,
+          capturedAt,
+          reportError,
+        );
+        if (previous === null) return;
+        writeJsonAtomically(
+          outputPath,
+          JSON.stringify({
+            capturedAt,
+            machines: previous.machines.map(markRemoteMachineFailed),
+          }),
+          reportError,
+        );
+      },
     );
     return;
   }
   const runRemoteCommand =
     params.runRemoteCommand ?? defaultRemoteCommandRunner;
-  const machines: RemoteMachineStatusEntry[] = [];
+  const sshControlSocket = new SshControlSocket(
+    params.sshControlSocketDirectory ??
+      path.join(os.tmpdir(), `tdpm-ssh-${process.getuid?.() ?? 0}`),
+    runRemoteCommand,
+    buildSshInvocation,
+    reportError,
+  );
+  fs.mkdirSync(params.dashboardDataDir, { recursive: true });
+  const workerToolCallCounts = await readWorkerToolCallCounts({
+    logDirectory:
+      params.workerLogDirectory ?? path.join(os.homedir(), 'logs-aw'),
+    stateFilePath: path.join(dashboardDataDir, 'worker-tool-call-state.json'),
+    nowMs: (params.now ?? new Date()).getTime(),
+    reportError,
+  });
+  type MeasuredRemoteMachine = {
+    entry: RemoteMachineStatusEntry;
+    attemptStartedAtMs: number;
+  };
+  const machines: MeasuredRemoteMachine[] = [];
   for (const host of hosts) {
-    let machineCapturedAt: string;
+    const attemptStartedAtMs = (params.now ?? new Date()).getTime();
+    let controlSocketPath = sshControlSocket.controlSocketPathForHost(host);
     let metrics: RemoteMachineMetrics;
     try {
-      const metricsOutput = await runRemoteCommand(
-        buildSshInvocation(host, REMOTE_METRICS_COMMAND),
+      const metricsResult = await sshControlSocket.run(
+        host,
+        REMOTE_METRICS_COMMAND,
         REMOTE_COMMAND_TIMEOUT_MS,
+        controlSocketPath,
       );
-      machineCapturedAt = (params.now ?? new Date()).toISOString();
-      metrics = parseRemoteMetricsOutput(metricsOutput);
+      controlSocketPath = metricsResult.controlSocketPath;
+      metrics = parseRemoteMetricsOutput(metricsResult.output);
     } catch (error) {
-      machineCapturedAt = (params.now ?? new Date()).toISOString();
       const message = error instanceof Error ? error.message : String(error);
       reportError(
         `remote machine ${host.name} could not be measured: ${message}`,
       );
       machines.push({
-        name: host.name,
-        reachable: false,
-        memPct: null,
-        cpuPct: null,
-        diskPct: null,
-        diskWaitProcessCount: null,
-        swapUsedPercent: null,
-        load: null,
-        subagentCounts: null,
-        capturedAt: machineCapturedAt,
-        hostname: null,
-        runqueue: null,
-        ioPressureSome60: null,
+        entry: {
+          name: host.name,
+          reachable: false,
+          memPct: null,
+          cpuPct: null,
+          diskPct: null,
+          diskWaitProcessCount: null,
+          swapUsedPercent: null,
+          load: null,
+          subagentCounts: null,
+          unmeasuredClaudeIssueUrls: [],
+          capturedAt: null,
+          hostname: null,
+          runqueue: null,
+          ioPressureSome60: null,
+          workerCpuPct: null,
+          workerCpuSample: null,
+          workerToolCallCount: null,
+        },
+        attemptStartedAtMs,
       });
       continue;
     }
+    const {
+      workerCpuUserUsec,
+      logicalCpuCount,
+      memPct,
+      cpuPct,
+      diskPct,
+      diskWaitProcessCount,
+      swapUsedPercent,
+      load,
+      hostname,
+      runqueue,
+      ioPressureSome60,
+    } = metrics;
+    const machineCapturedAt = (params.now ?? new Date()).toISOString();
     let subagentCounts: RemoteSubagentCounts | null = null;
     let unmeasuredClaudeIssueUrls: string[] = [];
     try {
-      const measured = parseRemoteSubagentFactsOutput(
-        await runRemoteCommand(
-          buildSshInvocation(host, REMOTE_SUBAGENT_FACTS_COMMAND),
-          REMOTE_SUBAGENT_FACTS_TIMEOUT_MS,
-        ),
+      const factsResult = await sshControlSocket.run(
+        host,
+        REMOTE_SUBAGENT_FACTS_COMMAND,
+        REMOTE_SUBAGENT_FACTS_TIMEOUT_MS,
+        controlSocketPath,
       );
+      controlSocketPath = factsResult.controlSocketPath;
+      const measured = parseRemoteSubagentFactsOutput(factsResult.output);
       for (const pid of measured.unreadableWorkerPids) {
         reportError(
           `remote machine ${host.name} has unreadable Claude worker subagent count for pid ${pid}`,
@@ -610,21 +740,87 @@ export const writeRemoteMachineStatus = async (params: {
       );
     }
     machines.push({
-      name: host.name,
-      reachable: true,
-      ...metrics,
-      subagentCounts,
-      unmeasuredClaudeIssueUrls,
-      capturedAt: machineCapturedAt,
-      hostname: metrics.hostname,
-      runqueue: metrics.runqueue,
-      ioPressureSome60: metrics.ioPressureSome60,
+      entry: {
+        name: host.name,
+        reachable: true,
+        memPct,
+        cpuPct,
+        diskPct,
+        diskWaitProcessCount,
+        swapUsedPercent,
+        load,
+        subagentCounts,
+        unmeasuredClaudeIssueUrls,
+        capturedAt: machineCapturedAt,
+        hostname,
+        runqueue,
+        ioPressureSome60,
+        workerCpuPct: null,
+        workerCpuSample:
+          workerCpuUserUsec === null || logicalCpuCount === null
+            ? null
+            : {
+                userUsec: workerCpuUserUsec,
+                capturedAtMs: Date.parse(machineCapturedAt),
+                logicalCpuCount,
+              },
+        workerToolCallCount: workerToolCallCountForHostname(
+          workerToolCallCounts,
+          hostname,
+        ),
+      },
+      attemptStartedAtMs,
     });
   }
   fs.mkdirSync(params.dashboardDataDir, { recursive: true });
-  writeJsonAtomically(
-    outputPath,
-    JSON.stringify({ capturedAt, machines } satisfies RemoteMachineStatusFile),
-    reportError,
+  await withExclusiveFileLock(
+    path.join(params.dashboardDataDir, 'remote-machine-status.lock'),
+    async () => {
+      const previous = readRemoteMachineStatusFile(
+        outputPath,
+        capturedAt,
+        reportError,
+      );
+      if (previous === null) return;
+      const merged: RemoteMachineStatusEntry[] = machines.map((measured) => {
+        const old = previous.machines.find(
+          (entry) => entry.name === measured.entry.name,
+        );
+        if (
+          old !== undefined &&
+          old.reachable &&
+          old.capturedAt !== null &&
+          Date.parse(old.capturedAt) >= measured.attemptStartedAtMs
+        ) {
+          return old;
+        }
+        if (
+          !measured.entry.reachable &&
+          old !== undefined &&
+          old.memPct !== null
+        ) {
+          return markRemoteMachineFailed(old);
+        }
+        if (measured.entry.reachable) {
+          const worker = measureWorkerCpu(
+            old === undefined
+              ? { percent: null, sample: null }
+              : parseWorkerCpuMeasurement(old),
+            measured.entry.workerCpuSample ?? null,
+          );
+          return {
+            ...measured.entry,
+            workerCpuPct: worker.percent,
+            workerCpuSample: worker.sample,
+          };
+        }
+        return measured.entry;
+      });
+      writeJsonAtomically(
+        outputPath,
+        JSON.stringify({ capturedAt, machines: merged }),
+        reportError,
+      );
+    },
   );
 };

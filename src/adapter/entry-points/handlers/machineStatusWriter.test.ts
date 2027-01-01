@@ -22,10 +22,12 @@ const buildHostMetricsRepository = (
   );
   const statPath = path.join(procDirectory, 'stat');
   fs.writeFileSync(statPath, 'cpu  600 0 0 400 0 0 0 0 0 0\nprocs_blocked 7\n');
+  let sampleIndex = 0;
   const sleep = async (): Promise<void> => {
+    sampleIndex += 1;
     fs.writeFileSync(
       statPath,
-      'cpu  660 0 0 440 0 0 0 0 0 0\nprocs_blocked 7\n',
+      `cpu  ${600 + sampleIndex * 60} 0 0 ${400 + sampleIndex * 40} 0 0 0 0 0 0\nprocs_blocked 7\n`,
     );
   };
   const readDiskBlocks = (): {
@@ -38,6 +40,11 @@ const buildHostMetricsRepository = (
       procDirectory,
       sleep,
       readDiskBlocks,
+      '/',
+      path.join(procDirectory, 'runqueue.state'),
+      () => '202601.example',
+      path.join(procDirectory, 'cpu.stat'),
+      () => 1,
     ),
   };
 };
@@ -45,15 +52,20 @@ const buildHostMetricsRepository = (
 describe('writeMachineStatus', () => {
   let dir: string;
   let procDirectory: string;
+  let workerLogDirectory: string;
 
   beforeEach(() => {
     dir = fs.mkdtempSync(path.join(os.tmpdir(), 'machine-status-'));
     procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'machine-proc-'));
+    workerLogDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'machine-worker-logs-'),
+    );
   });
 
   afterEach(() => {
     fs.rmSync(dir, { recursive: true, force: true });
     fs.rmSync(procDirectory, { recursive: true, force: true });
+    fs.rmSync(workerLogDirectory, { recursive: true, force: true });
   });
 
   it('writes machine-status.json with mem, cpu, disk, load and cycle minutes derived from lastFetchedAt', async () => {
@@ -88,6 +100,7 @@ describe('writeMachineStatus', () => {
       dashboardDataDir: dir,
       allIssuesCacheDir: cacheDir,
       hostMetricsRepository: repository,
+      workerLogDirectory,
       now: new Date('2026-06-26T12:00:00.000Z'),
     });
 
@@ -106,8 +119,57 @@ describe('writeMachineStatus', () => {
       configuredName: null,
       runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
       ioPressureSome60: 32.95,
+      workerCpuPct: null,
+      workerCpuSample: null,
+      workerToolCallCount: 0,
     };
     expect(written).toEqual(expected);
+  });
+
+  it('writes worker CPU and tool call metrics using the supplied log directory', async () => {
+    const { repository } = buildHostMetricsRepository(procDirectory);
+    fs.writeFileSync(
+      path.join(workerLogDirectory, 'worker.log'),
+      'aw phase log-opened run 202601.example\n' +
+        JSON.stringify({
+          written_at: '2026-12-30T11:30:00.000Z',
+          tool_result: true,
+        }) +
+        '\n',
+    );
+    Object.assign(repository, {
+      readHostname: jest.fn(() => '202601.example'),
+      readWorkerCpuUserUsec: jest
+        .fn()
+        .mockReturnValueOnce(1000)
+        .mockReturnValueOnce(3000),
+      readLogicalCpuCount: jest.fn(() => 2),
+    });
+
+    await writeMachineStatus({
+      dashboardDataDir: dir,
+      allIssuesCacheDir: null,
+      hostMetricsRepository: repository,
+      workerLogDirectory,
+      now: new Date('2026-12-30T11:30:00.000Z'),
+    });
+    await writeMachineStatus({
+      dashboardDataDir: dir,
+      allIssuesCacheDir: null,
+      hostMetricsRepository: repository,
+      workerLogDirectory,
+      now: new Date('2026-12-30T11:30:10.000Z'),
+    });
+
+    expect(readJson(path.join(dir, 'machine-status.json'))).toMatchObject({
+      workerCpuPct: 0.01,
+      workerToolCallCount: 1,
+      workerCpuSample: {
+        userUsec: 3000,
+        capturedAtMs: Date.parse('2026-12-30T11:30:10.000Z'),
+        logicalCpuCount: 2,
+      },
+    });
   });
 
   it('writes the configured local host name', async () => {
@@ -118,6 +180,7 @@ describe('writeMachineStatus', () => {
       allIssuesCacheDir: null,
       configuredName: 'local.example.test',
       hostMetricsRepository: repository,
+      workerLogDirectory,
       now: new Date('2026-06-26T12:00:00.000Z'),
     });
 
@@ -157,6 +220,11 @@ describe('writeMachineStatus', () => {
       procDirectory,
       sleep,
       (mountpoint) => blocksByMountpoint[mountpoint],
+      '/',
+      path.join(procDirectory, 'runqueue.state'),
+      () => '202601.example',
+      path.join(procDirectory, 'cpu.stat'),
+      () => 1,
     );
 
     await writeMachineStatus({
@@ -167,6 +235,7 @@ describe('writeMachineStatus', () => {
         { title: 'S', mountpoint: '/mountpoint-secondary' },
       ],
       hostMetricsRepository: repository,
+      workerLogDirectory,
       now: new Date('2026-06-26T12:00:00.000Z'),
     });
 
@@ -186,6 +255,7 @@ describe('writeMachineStatus', () => {
       dashboardDataDir: dir,
       allIssuesCacheDir: null,
       hostMetricsRepository: repository,
+      workerLogDirectory,
       now: new Date('2026-06-26T12:00:00.000Z'),
     });
     const written = readJson(path.join(dir, 'machine-status.json'));
@@ -211,6 +281,7 @@ describe('writeMachineStatus', () => {
       dashboardDataDir: dir,
       allIssuesCacheDir: cacheDir,
       hostMetricsRepository: repository,
+      workerLogDirectory,
     });
 
     const written = readJson(path.join(dir, 'machine-status.json'));
@@ -226,7 +297,32 @@ describe('writeMachineStatus', () => {
       dashboardDataDir: null,
       allIssuesCacheDir: null,
       hostMetricsRepository: repository,
+      workerLogDirectory,
     });
     expect(fs.readdirSync(dir)).toEqual([]);
+  });
+
+  it('reports a corrupt previous worker sample and leaves the worker measurement unavailable', async () => {
+    const { repository } = buildHostMetricsRepository(procDirectory);
+    const machineStatusPath = path.join(dir, 'machine-status.json');
+    fs.writeFileSync(machineStatusPath, '{not-json');
+    const reportError = jest.fn<void, [string]>();
+
+    await writeMachineStatus({
+      dashboardDataDir: dir,
+      allIssuesCacheDir: null,
+      hostMetricsRepository: repository,
+      workerLogDirectory,
+      reportError,
+      now: new Date('2026-06-26T12:00:00.000Z'),
+    });
+
+    expect(reportError).toHaveBeenCalledWith(
+      expect.stringContaining(machineStatusPath),
+    );
+    expect(readJson(machineStatusPath)).toMatchObject({
+      workerCpuPct: null,
+      workerCpuSample: null,
+    });
   });
 });

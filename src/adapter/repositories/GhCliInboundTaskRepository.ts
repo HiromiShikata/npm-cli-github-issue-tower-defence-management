@@ -1590,8 +1590,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       'api',
       `repos/${repository}/issues/${number}`,
     ]);
-    if (result.exitCode !== 0)
+    if (result.exitCode !== 0) {
+      if (isSearchRateLimitStderr(result.stderr))
+        throw await this.rateLimitErrorOf('gh issue lookup', result, 'core');
       throw new Error(failureMessageOf('gh issue lookup', result));
+    }
     const parsed: unknown = JSON.parse(result.stdout);
     if (
       typeof parsed !== 'object' ||
@@ -2146,7 +2149,13 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   async commentOnTask(issueUrl: string, body: string): Promise<void> {
-    const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
+    let repository: string;
+    let number: string;
+    try {
+      ({ repository, number } = issueRepositoryAndNumberOf(issueUrl));
+    } catch (error) {
+      throw new Error(`${String(error)}: ${issueUrl}`, { cause: error });
+    }
     for (const bodyPart of inboundTaskBodyPartsOf(body)) {
       const bodyFilePath = temporaryBodyFileOf(bodyPart);
       try {
@@ -2175,22 +2184,25 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     body: string;
     labelNames: string[];
   }): Promise<CandidateTask> {
-    const labelArgs = input.labelNames.flatMap((label) => ['--label', label]);
-    const bodyParts = inboundTaskBodyPartsOf(input.body);
-    const bodyFilePath = temporaryBodyFileOf(bodyParts[0]);
+    const labelArgs = input.labelNames.flatMap((label) => [
+      '-f',
+      `labels[]=${label}`,
+    ]);
+    const issueBodyParts = inboundTaskBodyPartsOf(input.body);
+    const bodyFilePath = temporaryBodyFileOf(issueBodyParts[0]);
     let result: Awaited<ReturnType<LocalCommandRunner['runCommand']>>;
     try {
       result = await this.commandRunner.runCommand('gh', [
-        'issue',
-        'create',
-        '-R',
-        input.taskRepository,
-        '--title',
-        input.title,
-        '--body-file',
-        bodyFilePath,
-        '--assignee',
-        this.assigneeLogin,
+        'api',
+        '-X',
+        'POST',
+        `repos/${input.taskRepository}/issues`,
+        '-f',
+        `title=${input.title}`,
+        '-F',
+        `body=@${bodyFilePath}`,
+        '-f',
+        `assignees[]=${this.assigneeLogin}`,
         ...labelArgs,
       ]);
     } finally {
@@ -2201,9 +2213,37 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         throw await this.rateLimitErrorOf('gh issue create', result, 'core');
       throw new Error(failureMessageOf('gh issue create', result));
     }
-    const issueUrl = result.stdout.trim().split('\n').pop() ?? '';
-    issueRepositoryAndNumberOf(issueUrl);
-    for (const bodyPart of bodyParts.slice(1))
+    const responseContent = result.stdout.trim();
+    let response: unknown;
+    try {
+      response = JSON.parse(responseContent);
+    } catch (error) {
+      throw new Error(
+        `gh issue create returned an unexpected response: ${responseContent}`,
+        { cause: error },
+      );
+    }
+    const issueUrl =
+      typeof response === 'object' &&
+      response !== null &&
+      'html_url' in response &&
+      typeof response.html_url === 'string'
+        ? response.html_url
+        : null;
+    if (issueUrl === null) {
+      throw new Error(
+        `gh issue create returned an unexpected response: ${responseContent}`,
+      );
+    }
+    try {
+      issueRepositoryAndNumberOf(issueUrl);
+    } catch (error) {
+      throw new Error(
+        `gh issue create returned an unexpected response: ${responseContent}; ${String(error)}`,
+        { cause: error },
+      );
+    }
+    for (const bodyPart of issueBodyParts.slice(1))
       await this.commentOnTask(issueUrl, bodyPart);
     this.recentOpenIssueItemsCache.clear();
     return { issueUrl, title: input.title };

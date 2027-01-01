@@ -63,9 +63,11 @@ describe('ProcessInboundMessagesUseCase cycle task listing', () => {
           exitCode: 0,
         };
       }
-      if (args[0] === 'issue' && args[1] === 'create')
+      if (args[0] === 'api' && args[3] === 'repos/o/r/issues')
         return {
-          stdout: 'https://github.com/o/r/issues/9\n',
+          stdout: JSON.stringify({
+            html_url: 'https://github.com/o/r/issues/9',
+          }),
           stderr: '',
           exitCode: 0,
         };
