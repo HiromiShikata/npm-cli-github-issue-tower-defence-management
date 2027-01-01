@@ -209,26 +209,32 @@ describe('board item image protection', () => {
     });
 
     prefetcher.enqueue('alpha-item', [`![alpha](${asset('alpha')})`]);
+    prefetcher.enqueue('alpha-next', [`![next](${asset('alpha-next')})`]);
     prefetcher.enqueue('beta-item', [`![beta](${asset('beta')})`]);
     prefetcher.enqueue('gamma-item', [`![gamma](${asset('gamma')})`]);
-    prefetcher.protectItems([], [
-      { boardKey: 'alpha', itemUrls: ['alpha-item'] },
-      { boardKey: 'beta', itemUrls: ['beta-item'] },
-      { boardKey: 'gamma', itemUrls: ['gamma-item'] },
-    ]);
+    prefetcher.protectItems(
+      ['gamma-item'],
+      [
+        { boardKey: 'alpha', itemUrls: ['alpha-item'] },
+        { boardKey: 'beta', itemUrls: ['beta-item'] },
+        { boardKey: 'gamma', itemUrls: ['gamma-item'] },
+      ],
+    );
 
-    prefetcher.enqueue('alpha-item', [`![alpha](${asset('alpha-new')})`]);
-    prefetcher.protectItems([], [
-      { boardKey: 'alpha', itemUrls: ['alpha-item'] },
-      { boardKey: 'gamma', itemUrls: ['gamma-item'] },
-    ]);
+    prefetcher.protectItems(
+      ['gamma-item'],
+      [
+        { boardKey: 'alpha', itemUrls: ['alpha-next'] },
+        { boardKey: 'gamma', itemUrls: ['gamma-item'] },
+      ],
+    );
 
     expect(protectImages).toHaveBeenLastCalledWith(
-      [`alpha-item:${asset('alpha-new')}`],
+      [`gamma-item:${asset('gamma')}`],
       [
         {
           boardKey: 'alpha',
-          imageProxyUrls: [`alpha-item:${asset('alpha-new')}`],
+          imageProxyUrls: [`alpha-next:${asset('alpha-next')}`],
           releasedImageProxyUrls: [`alpha-item:${asset('alpha')}`],
         },
         {

@@ -244,6 +244,44 @@ describe('service worker board image pins', () => {
     ).toBe(true);
   });
 
+  it.each([
+    ['carries no board', []],
+    [
+      'carries only another board',
+      [boardGroup('board-b', [imageUrl('unrelated')])],
+    ],
+  ])(
+    'writes a failed pin again when a later message %s',
+    async (_description, laterBoardGroups) => {
+      const harness = createHarness(new Map<string, CacheStore>(), [
+        new Error('pin write failed'),
+      ]);
+      const source = imageUrl('retry-unchanged-board');
+
+      await sendBoardProtection(harness, [boardGroup('board-a', [source])]);
+      await sendBoardProtection(harness, laterBoardGroups);
+
+      expect(
+        harness.stores.get(pinCacheName)?.has(pinKey('board-a', source)),
+      ).toBe(true);
+    },
+  );
+
+  it('does not write a failed pin again once the board released it', async () => {
+    const harness = createHarness(new Map<string, CacheStore>(), [
+      new Error('pin write failed'),
+    ]);
+    const source = imageUrl('retry-released');
+
+    await sendBoardProtection(harness, [boardGroup('board-a', [source])]);
+    await sendBoardProtection(harness, [boardGroup('board-a', [], [source])]);
+    await sendBoardProtection(harness, []);
+
+    expect(
+      harness.stores.get(pinCacheName)?.has(pinKey('board-a', source)),
+    ).toBe(false);
+  });
+
   it('releases a pin after a failed delete on a later message', async () => {
     const harness = createHarness(
       new Map<string, CacheStore>(),
