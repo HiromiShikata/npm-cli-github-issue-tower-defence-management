@@ -59,18 +59,27 @@ test.describe('operation delivery through an unresponsive connection', () => {
     });
   }
   test('delivers while slow image and video reads are active', async ({ page }) => {
-    const harness = await startConsoleE2eHarness({ mediaResponse: { contentType: 'video/webm', body: Buffer.concat([readFileSync(join(__dirname, 'fixtures/csp-sample.webm')), Buffer.alloc(400000)]) }, mediaTcpProxy: { bytesPerSecond: 30000 }, openedItemPriorityLoad: { itemCount: 0, commentDelayMs: 0, bodyDelayMs: 0, imagesPerItem: 2, videosPerItem: 1, imageDelayMs: 0, compactBody: true } });
+    const harness = await startConsoleE2eHarness({ commentBody: 'https://github.com/user-attachments/assets/priority-video-0', mediaResponse: { contentType: 'video/webm', body: Buffer.concat([readFileSync(join(__dirname, 'fixtures/csp-sample.webm')), Buffer.alloc(400000)]) }, mediaTcpProxy: { bytesPerSecond: 30000 }, openedItemPriorityLoad: { itemCount: 0, commentDelayMs: 0, bodyDelayMs: 0, imagesPerItem: 2, videosPerItem: 1, imageDelayMs: 0, compactBody: true } });
     const activeRequests = new Set<string>();
     page.on('request', (request) => activeRequests.add(request.url()));
     page.on('requestfinished', (request) => activeRequests.delete(request.url()));
     page.on('requestfailed', (request) => activeRequests.delete(request.url()));
     try {
+      await page.route('**/api/attachment-kind**', async (route) => {
+        const url = new URL(route.request().url());
+        await route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify({
+            kind: url.searchParams.get('url')?.includes('video-') ? 'video' : 'image',
+          }),
+        });
+      });
       await page.goto(harness.appRootUrl, { waitUntil: 'domcontentloaded' });
       await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
       await page.locator('.console-item-row', { hasText: 'Resolve the shared GitHub token rate-limit exhaustion blocker' }).click();
       await expect(page.locator('.console-comment-list .console-comment')).toHaveCount(1);
       await page.locator('.console-detail .console-panel-toggle', { hasText: 'Description' }).click();
-      await page.locator('.console-detail-body video').first().scrollIntoViewIfNeeded();
+      await page.locator('.console-comment video').first().scrollIntoViewIfNeeded();
       await page.getByTitle('Change agent or story').click();
       await expect.poll(() => [...activeRequests].some((url) => url.includes('/api/img?'))).toBe(true);
       await expect.poll(() => [...activeRequests].some((url) => url.includes('video-'))).toBe(true);
