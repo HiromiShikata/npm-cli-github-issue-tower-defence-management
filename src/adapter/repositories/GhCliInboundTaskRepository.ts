@@ -65,6 +65,7 @@ import type { InboundTaskText } from '../../domain/entities/inboundMessage/Inbou
 import type { InboundCounterpartyKeyRules } from '../../domain/entities/inboundMessage/InboundCounterpartyKeyRules';
 
 const SENT_RECORD_SEARCH_BATCH_SIZE = 5;
+const ISSUE_LOOKUP_BATCH_SIZE = 20;
 const GITHUB_SEARCH_MAX_PAGES = 10;
 const MAX_CONCURRENT_COMMENT_LOOKUPS = 4;
 const SEARCH_QUERY_MAX_TERMS = 6;
@@ -553,6 +554,22 @@ type BatchedIssueLookup = {
   comments: SearchComment[] | undefined;
   bodyEdits: IssueBodyEditsFetch | undefined;
 };
+type BatchedIssuePageLookup = {
+  issueUrl: string;
+  commentsPage:
+    | {
+        comments: SearchComment[];
+        hasNextPage: boolean;
+        endCursor: string | null;
+      }
+    | undefined;
+  bodyEditsPage:
+    | {
+        fetch: IssueBodyEditsFetch;
+        needsFallback: boolean;
+      }
+    | undefined;
+};
 type IssueBodyEditsPage = {
   totalCount: number;
   hasNextPage: boolean;
@@ -951,7 +968,19 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     }
     const matchingCandidates: CandidateTask[] = [];
     const commentsByUrl = await this.lookUpComments(
-      candidates.map((candidate) => ({ htmlUrl: candidate.issueUrl })),
+      candidates
+        .filter(
+          (candidate) =>
+            !hasConversationRecordLine(
+              candidate.body ?? null,
+              conversationId,
+            ) &&
+            !hasConversationSpaceRecordLine(
+              candidate.body ?? null,
+              conversationId,
+            ),
+        )
+        .map((candidate) => ({ htmlUrl: candidate.issueUrl })),
     );
     for (const candidate of candidates) {
       const hasBodyRecord =
@@ -1642,11 +1671,21 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           : undefined;
       return { issueUrl: item.htmlUrl, comments, bodyEdits };
     };
-    if (missing.length === 1)
-      return new Map([[missing[0].htmlUrl, await fetchOne(missing[0])]]);
+    if (missing.length === 1) {
+      const result = await runWithConcurrencyLimit(missing, 1, fetchOne, {
+        stopLaunchingOnFailure: true,
+      });
+      const lookup = result[0];
+      if (lookup === undefined) throw new Error('lookup did not start');
+      return new Map([[missing[0].htmlUrl, valueOfSettledLookup(lookup)]]);
+    }
     const batches: (typeof missing)[] = [];
-    for (let index = 0; index < missing.length; index += 40)
-      batches.push(missing.slice(index, index + 40));
+    for (
+      let index = 0;
+      index < missing.length;
+      index += ISSUE_LOOKUP_BATCH_SIZE
+    )
+      batches.push(missing.slice(index, index + ISSUE_LOOKUP_BATCH_SIZE));
     const batchResults = await runWithConcurrencyLimit(
       batches,
       GITHUB_LOOKUP_MAX_CONCURRENT_REQUESTS,
@@ -1659,11 +1698,91 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         ),
       { stopLaunchingOnFailure: true },
     );
-    const result = new Map<string, BatchedIssueLookup>();
+    const pageLookups: BatchedIssuePageLookup[] = [];
     for (const batchResult of batchResults) {
       if (batchResult === undefined) continue;
-      for (const lookup of valueOfSettledLookup(batchResult))
-        result.set(lookup.issueUrl, lookup);
+      pageLookups.push(...valueOfSettledLookup(batchResult));
+    }
+    const commentPages = pageLookups.filter(
+      (lookup) => lookup.commentsPage?.hasNextPage === true,
+    );
+    const commentResults = await runWithConcurrencyLimit(
+      commentPages,
+      GITHUB_LOOKUP_MAX_CONCURRENT_REQUESTS,
+      async (lookup) => {
+        const initialPage = lookup.commentsPage;
+        if (initialPage === undefined)
+          throw new Error(`comments lookup is missing for ${lookup.issueUrl}`);
+        let comments = initialPage.comments;
+        let cursor = initialPage.endCursor;
+        let hasNextPage = initialPage.hasNextPage;
+        while (hasNextPage) {
+          if (cursor === null)
+            throw new Error(
+              `gh batched comments lookup returned an invalid cursor for ${lookup.issueUrl}`,
+            );
+          const page = await this.batchedIssueCommentsPageOf(
+            lookup.issueUrl,
+            cursor,
+          );
+          comments = [...comments, ...page.comments];
+          lookup.commentsPage = page;
+          cursor = page.endCursor;
+          hasNextPage = page.hasNextPage;
+        }
+        return { issueUrl: lookup.issueUrl, comments };
+      },
+      { stopLaunchingOnFailure: true },
+    );
+    const resolvedCommentsByUrl = new Map<string, SearchComment[]>();
+    for (const lookup of pageLookups) {
+      const commentsPage = lookup.commentsPage;
+      if (commentsPage !== undefined && !commentsPage.hasNextPage) {
+        resolvedCommentsByUrl.set(lookup.issueUrl, commentsPage.comments);
+      }
+    }
+    for (const result of commentResults) {
+      if (result !== undefined) {
+        const commentLookup = valueOfSettledLookup(result);
+        resolvedCommentsByUrl.set(
+          commentLookup.issueUrl,
+          commentLookup.comments,
+        );
+      }
+    }
+    const bodyEditFallbacks = pageLookups.filter(
+      (lookup) => lookup.bodyEditsPage?.needsFallback === true,
+    );
+    const bodyEditResults = await runWithConcurrencyLimit(
+      bodyEditFallbacks,
+      GITHUB_LOOKUP_MAX_CONCURRENT_REQUESTS,
+      async (lookup) => ({
+        issueUrl: lookup.issueUrl,
+        bodyEdits: await this.issueBodyEditsOf(lookup.issueUrl),
+      }),
+      { stopLaunchingOnFailure: true },
+    );
+    const bodyEditsByUrl = new Map<string, IssueBodyEditsFetch>();
+    for (const lookup of pageLookups) {
+      if (
+        lookup.bodyEditsPage !== undefined &&
+        !lookup.bodyEditsPage.needsFallback
+      )
+        bodyEditsByUrl.set(lookup.issueUrl, lookup.bodyEditsPage.fetch);
+    }
+    for (const result of bodyEditResults) {
+      if (result !== undefined) {
+        const bodyEditLookup = valueOfSettledLookup(result);
+        bodyEditsByUrl.set(bodyEditLookup.issueUrl, bodyEditLookup.bodyEdits);
+      }
+    }
+    const result = new Map<string, BatchedIssueLookup>();
+    for (const lookup of pageLookups) {
+      result.set(lookup.issueUrl, {
+        issueUrl: lookup.issueUrl,
+        comments: resolvedCommentsByUrl.get(lookup.issueUrl),
+        bodyEdits: bodyEditsByUrl.get(lookup.issueUrl),
+      });
     }
     return result;
   }
@@ -1673,7 +1792,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     commentsByUrl: ReadonlyMap<string, SearchComment[]>,
     mentionDecidingBodiesByUrl: ReadonlyMap<string, string[]>,
     includeBodyEdits: boolean,
-  ): Promise<BatchedIssueLookup[]> {
+  ): Promise<BatchedIssuePageLookup[]> {
     const aliases = items.map((item, index) => {
       const { repository, number } = issueRepositoryAndNumberOf(item.htmlUrl);
       const [owner, repo] = repository.split('/');
@@ -1685,7 +1804,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         item.body !== null &&
         item.body !== undefined &&
         !mentionDecidingBodiesByUrl.has(item.htmlUrl)
-          ? 'userContentEdits(first:100){totalCount pageInfo{hasNextPage endCursor} nodes{createdAt diff}}'
+          ? 'userContentEdits(last:1){totalCount nodes{createdAt diff}}'
           : '',
       ]
         .filter((selection) => selection !== '')
@@ -1722,60 +1841,103 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       parsed.data === null
     )
       throw new Error('gh batched issue lookup returned an unexpected shape');
-    const data = parsed.data as Record<string, unknown>;
-    return Promise.all(
-      items.map(async (item, index) => {
-        const alias = data[`i${index}`];
-        if (
-          typeof alias !== 'object' ||
-          alias === null ||
-          !('issue' in alias) ||
-          typeof alias.issue !== 'object' ||
-          alias.issue === null
-        )
-          throw new Error(
-            `gh batched issue lookup returned no issue for ${item.htmlUrl}`,
-          );
-        const issue = alias.issue as Record<string, unknown>;
-        let comments: SearchComment[] | undefined;
-        if (!commentsByUrl.has(item.htmlUrl)) {
-          const commentsPage = this.batchedCommentsOf(
-            issue.comments,
-            item.htmlUrl,
-          );
-          comments = commentsPage.hasNextPage
-            ? await this.issueCommentsOf(item.htmlUrl)
-            : commentsPage.comments;
-        }
-        let bodyEdits: IssueBodyEditsFetch | undefined;
-        if (
-          includeBodyEdits &&
-          item.body !== null &&
-          item.body !== undefined &&
-          !mentionDecidingBodiesByUrl.has(item.htmlUrl)
-        ) {
-          const editsPage = this.batchedBodyEditsOf(
-            issue.userContentEdits,
-            item.htmlUrl,
-          );
-          bodyEdits = editsPage.hasNextPage
-            ? await this.issueBodyEditsOf(item.htmlUrl, editsPage)
-            : editsPage.fetch;
-        }
-        return { issueUrl: item.htmlUrl, comments, bodyEdits };
-      }),
-    );
+    const data = recordOf(parsed.data, 'gh batched issue lookup data');
+    return items.map((item, index) => {
+      const alias = recordOf(
+        data[`i${index}`],
+        `gh batched issue ${item.htmlUrl}`,
+      );
+      if (
+        !('issue' in alias) ||
+        typeof alias.issue !== 'object' ||
+        alias.issue === null
+      )
+        throw new Error(
+          `gh batched issue lookup returned no issue for ${item.htmlUrl}`,
+        );
+      const issue = recordOf(alias.issue, `gh batched issue ${item.htmlUrl}`);
+      let commentsPage:
+        | {
+            comments: SearchComment[];
+            hasNextPage: boolean;
+            endCursor: string | null;
+          }
+        | undefined;
+      if (!commentsByUrl.has(item.htmlUrl)) {
+        commentsPage = this.batchedCommentsOf(issue.comments, item.htmlUrl);
+      }
+      let bodyEditsPage:
+        { fetch: IssueBodyEditsFetch; needsFallback: boolean } | undefined;
+      if (
+        includeBodyEdits &&
+        item.body !== null &&
+        item.body !== undefined &&
+        !mentionDecidingBodiesByUrl.has(item.htmlUrl)
+      ) {
+        bodyEditsPage = this.batchedBodyEditsOf(
+          issue.userContentEdits,
+          item.htmlUrl,
+        );
+      }
+      return { issueUrl: item.htmlUrl, commentsPage, bodyEditsPage };
+    });
+  }
+
+  private async batchedIssueCommentsPageOf(
+    issueUrl: string,
+    cursor: string,
+  ): Promise<{
+    comments: SearchComment[];
+    hasNextPage: boolean;
+    endCursor: string | null;
+  }> {
+    const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
+    const [owner, repo] = repository.split('/');
+    const result = await this.commandRunner.runCommand('gh', [
+      'api',
+      'graphql',
+      '-f',
+      `query={i0: repository(owner:"${owner}",name:"${repo}"){issue(number:${number}){comments(first:100,after:"${cursor}"){totalCount pageInfo{hasNextPage endCursor} nodes{body createdAt}}}}}`,
+    ]);
+    if (result.exitCode !== 0) {
+      const message = failureMessageOf('gh batched comments lookup', result);
+      if (isSearchRateLimitStderr(result.stderr))
+        throw new InboundSearchRateLimitError(
+          message,
+          rateLimitResetEpochSecondsOf(result.stderr) ??
+            (await this.rateLimitResetEpochSeconds('graphql')),
+        );
+      throw new Error(message);
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(result.stdout);
+    } catch {
+      throw new Error('gh batched comments lookup returned malformed JSON');
+    }
+    if (typeof parsed !== 'object' || parsed === null || !('data' in parsed))
+      throw new Error(
+        'gh batched comments lookup returned an unexpected shape',
+      );
+    const data = recordOf(parsed.data, 'gh batched comments lookup data');
+    const alias = recordOf(data.i0, 'gh batched comments lookup alias');
+    const issue = recordOf(alias.issue, 'gh batched comments lookup issue');
+    return this.batchedCommentsOf(issue.comments, issueUrl);
   }
 
   private batchedCommentsOf(
     value: unknown,
     issueUrl: string,
-  ): { comments: SearchComment[]; hasNextPage: boolean } {
+  ): {
+    comments: SearchComment[];
+    hasNextPage: boolean;
+    endCursor: string | null;
+  } {
     if (typeof value !== 'object' || value === null)
       throw new Error(
         `gh batched comments lookup returned an unexpected shape for ${issueUrl}`,
       );
-    const comments = value as Record<string, unknown>;
+    const comments = recordOf(value, `comments for ${issueUrl}`);
     const pageInfo = comments.pageInfo;
     if (
       typeof comments.totalCount !== 'number' ||
@@ -1786,7 +1948,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       throw new Error(
         `gh batched comments lookup returned an unexpected shape for ${issueUrl}`,
       );
-    const info = pageInfo as Record<string, unknown>;
+    const info = recordOf(pageInfo, `comment pageInfo for ${issueUrl}`);
     if (
       typeof info.hasNextPage !== 'boolean' ||
       (typeof info.endCursor !== 'string' && info.endCursor !== null)
@@ -1794,69 +1956,68 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       throw new Error(
         `gh batched comments lookup returned an unexpected pageInfo for ${issueUrl}`,
       );
-    const nodes = comments.nodes.map((node) => {
+    const nodes = comments.nodes.map((node: unknown) => {
+      const comment = recordOf(node, `comment node for ${issueUrl}`);
       if (
-        typeof node !== 'object' ||
-        node === null ||
-        !('body' in node) ||
-        typeof node.body !== 'string' ||
-        !('createdAt' in node) ||
-        typeof node.createdAt !== 'string'
+        typeof comment.body !== 'string' ||
+        typeof comment.createdAt !== 'string'
       )
         throw new Error(
           `gh batched comments lookup returned a malformed node for ${issueUrl}`,
         );
-      return { body: node.body, createdAtIso: node.createdAt };
+      return { body: comment.body, createdAtIso: comment.createdAt };
     });
-    return { comments: nodes, hasNextPage: info.hasNextPage };
+    return {
+      comments: nodes,
+      hasNextPage: info.hasNextPage,
+      endCursor: info.endCursor,
+    };
   }
 
   private batchedBodyEditsOf(
     value: unknown,
     issueUrl: string,
-  ): {
-    fetch: IssueBodyEditsFetch;
-    hasNextPage: boolean;
-    endCursor: string | null;
-  } {
+  ): { fetch: IssueBodyEditsFetch; needsFallback: boolean } {
     if (value === null)
       return {
         fetch: { edits: [], firstPageTotalCount: 0, oldest: null },
-        hasNextPage: false,
-        endCursor: null,
+        needsFallback: false,
       };
-    const page = issueBodyEditsPageOfResponse(
-      JSON.stringify({
-        data: { repository: { issue: { userContentEdits: value } } },
-      }),
-    );
-    if (page === null)
+    if (
+      typeof value !== 'object' ||
+      value === null ||
+      !('totalCount' in value) ||
+      typeof value.totalCount !== 'number'
+    )
       throw new Error(
         `gh batched body edits lookup returned an unexpected shape for ${issueUrl}`,
       );
-    const oldest = page.nodes.reduce<IssueBodyEdit | null>(
-      (current, edit) =>
-        current === null || edit.createdAtIso < current.createdAtIso
-          ? edit
-          : current,
-      null,
-    );
-    if (page.hasNextPage && page.endCursor === null)
+    if (value.totalCount === 0)
+      return {
+        fetch: { edits: [], firstPageTotalCount: 0, oldest: null },
+        needsFallback: false,
+      };
+    if (!('nodes' in value) || !Array.isArray(value.nodes))
       throw new Error(
-        `gh batched body edits lookup returned an invalid cursor for ${issueUrl}`,
+        `gh batched body edits lookup returned an unexpected shape for ${issueUrl}`,
       );
-    if (!page.hasNextPage && page.totalCount !== 0 && page.rawNodeCount === 0)
-      throw new Error(
-        `gh issue body edit lookup of ${issueUrl} returned no edit nodes for a non-zero totalCount`,
-      );
+    const nodes = value.nodes.map((node: unknown) => {
+      const edit = issueBodyEditNodeOf(node);
+      if (edit === null)
+        throw new Error(
+          `gh batched body edits lookup returned a malformed node for ${issueUrl}`,
+        );
+      return edit;
+    });
+    const oldest = nodes[0] ?? null;
     return {
       fetch: {
-        edits: page.nodes,
-        firstPageTotalCount: page.totalCount,
+        edits: nodes,
+        firstPageTotalCount: value.totalCount,
         oldest,
       },
-      hasNextPage: page.hasNextPage,
-      endCursor: page.endCursor,
+      needsFallback:
+        value.totalCount > 1000 || oldest?.diff === null || oldest === null,
     };
   }
 
@@ -1894,8 +2055,16 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         '-F',
         `cursor=${cursor ?? 'null'}`,
       ]);
-      if (result.exitCode !== 0)
-        throw new Error(failureMessageOf('gh issue body edit lookup', result));
+      if (result.exitCode !== 0) {
+        const message = failureMessageOf('gh issue body edit lookup', result);
+        if (isSearchRateLimitStderr(result.stderr))
+          throw new InboundSearchRateLimitError(
+            message,
+            rateLimitResetEpochSecondsOf(result.stderr) ??
+              (await this.rateLimitResetEpochSeconds('graphql')),
+          );
+        throw new Error(message);
+      }
       const editsPage = issueBodyEditsPageOfResponse(result.stdout);
       if (editsPage === null)
         throw new Error(
