@@ -98,8 +98,7 @@ export const sendConsoleOperationOverStaggeredSockets = (input: {
     let settled = false;
     let interval: ReturnType<typeof setInterval> | undefined;
     const isVisible = (): boolean =>
-      typeof document === 'undefined' ||
-      document.visibilityState !== 'hidden';
+      typeof document === 'undefined' || document.visibilityState !== 'hidden';
     const startAttempt = (): void => {
       if (settled || !isVisible()) return;
       if (openAttempts >= CONSOLE_SOCKET_MAX_OPEN_ATTEMPTS) return;
@@ -120,7 +119,10 @@ export const sendConsoleOperationOverStaggeredSockets = (input: {
       if (isVisible()) startAttempt();
     };
     const abort = (): void => finish();
-    const finish = (result?: { statusCode: number; payload: unknown }): void => {
+    const finish = (result?: {
+      statusCode: number;
+      payload: unknown;
+    }): void => {
       if (settled) return;
       settled = true;
       clearInterval(interval);

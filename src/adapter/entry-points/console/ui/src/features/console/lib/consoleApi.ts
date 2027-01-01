@@ -1274,7 +1274,8 @@ const postConsoleOperationPayload = async (
       finished ||
       controller.signal.aborted ||
       secondStarted ||
-      (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      (typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible')
     )
       return;
     secondStarted = true;

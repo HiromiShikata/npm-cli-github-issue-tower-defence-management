@@ -1159,8 +1159,10 @@ export const deliverConsoleAction = async (
         finished ||
         secondStarted ||
         controller.signal.aborted ||
-        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
-      ) return;
+        (typeof document !== 'undefined' &&
+          document.visibilityState !== 'visible')
+      )
+        return;
       secondStarted = true;
       startRequest(true);
     };
