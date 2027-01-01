@@ -105,6 +105,7 @@ import type { WebServerOptions } from './webServer';
 import {
   buildTokenCookie,
   authorizeConsoleRequest,
+  rejectRevokedConsoleV2Requests,
   CONSOLE_TOKEN_COOKIE,
   CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
   CONSOLE_TOKEN_HEADER,
@@ -9661,6 +9662,61 @@ describe('authorizeConsoleRequest acceptance callback', () => {
       expect(onPreviousAccepted.mock.calls).toEqual(
         expectedCalls.map((tokenSha256) => [tokenSha256]),
       );
+    },
+  );
+});
+
+describe('rejectRevokedConsoleV2Requests', () => {
+  const currentToken = 'v2-gate-current-token';
+  const otherToken = 'v2-gate-other-token';
+
+  it.each([
+    {
+      name: 'a revoked current token in the header on a v2 API path',
+      url: '/v2/api/projects',
+      headers: { 'x-pv-token': currentToken },
+      revoked: [sha256Hex(currentToken)],
+      expectedStatus: 401,
+    },
+    {
+      name: 'a revoked current token in the cookie on a v2 API path',
+      url: '/v2/api/projects',
+      headers: { cookie: `pv_token=${currentToken}` },
+      revoked: [sha256Hex(currentToken)],
+      expectedStatus: 401,
+    },
+    {
+      name: 'a revoked current token in the query on a v2 API path',
+      url: `/v2/api/projects?k=${currentToken}`,
+      headers: {},
+      revoked: [sha256Hex(currentToken)],
+      expectedStatus: 401,
+    },
+    {
+      name: 'a token that is not revoked on a v2 API path',
+      url: '/v2/api/projects',
+      headers: { 'x-pv-token': currentToken },
+      revoked: [sha256Hex(otherToken)],
+      expectedStatus: null,
+    },
+    {
+      name: 'a revoked token on a path that is not a v2 API path',
+      url: `/v2/ui?k=${currentToken}`,
+      headers: {},
+      revoked: [sha256Hex(currentToken)],
+      expectedStatus: null,
+    },
+  ])(
+    'returns $expectedStatus for $name',
+    ({ url, headers, revoked, expectedStatus }) => {
+      const handle = jest.fn();
+      const response = { writeHead: jest.fn(), end: jest.fn() };
+      rejectRevokedConsoleV2Requests(revoked, handle)(
+        { method: 'GET', url, headers },
+        response,
+      );
+      expect(response.writeHead.mock.calls[0]?.[0] ?? null).toBe(expectedStatus);
+      expect(handle).toHaveBeenCalledTimes(expectedStatus === null ? 1 : 0);
     },
   );
 });
