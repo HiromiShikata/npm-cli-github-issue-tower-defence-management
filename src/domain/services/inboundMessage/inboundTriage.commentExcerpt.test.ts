@@ -7,28 +7,44 @@ describe('latest comment excerpt before a notice', () => {
     {
       title: 'picks the newest record before the notice that contains the name',
       records: [
-        { createdAtIso: '2026-12-25T08:00:00Z', body: 'Sample Shop asked for a visit' },
-        { createdAtIso: '2026-12-25T08:20:00Z', body: 'Sample Shop asked for a visit today' },
-        { createdAtIso: '2026-12-25T08:40:00Z', body: 'Sample Shop after the notice' },
+        {
+          createdAtIso: '2026-12-25T08:00:00Z',
+          body: 'Sample Shop asked for a visit',
+        },
+        {
+          createdAtIso: '2026-12-25T08:20:00Z',
+          body: 'Sample Shop asked for a visit today',
+        },
+        {
+          createdAtIso: '2026-12-25T08:40:00Z',
+          body: 'Sample Shop after the notice',
+        },
         { createdAtIso: '2026-12-25T08:25:00Z', body: 'unrelated record' },
       ],
       name: 'Sample Shop',
-      expected: 'comment recorded at 2026-12-25T08:20:00Z: Sample Shop asked for a visit today',
+      expected:
+        'comment recorded at 2026-12-25T08:20:00Z: Sample Shop asked for a visit today',
     },
     {
       title: 'matches a name whose whitespace differs in the record',
-      records: [{ createdAtIso: '2026-12-25T08:10:00Z', body: 'Sample   Shop asked' }],
+      records: [
+        { createdAtIso: '2026-12-25T08:10:00Z', body: 'Sample   Shop asked' },
+      ],
       name: 'Sample Shop',
       expected: 'comment recorded at 2026-12-25T08:10:00Z: Sample   Shop asked',
     },
     {
       title: 'returns null when no record before the notice contains the name',
-      records: [{ createdAtIso: '2026-12-25T08:40:00Z', body: 'Sample Shop later' }],
+      records: [
+        { createdAtIso: '2026-12-25T08:40:00Z', body: 'Sample Shop later' },
+      ],
       name: 'Sample Shop',
       expected: null,
     },
   ])('$title', ({ records, name, expected }) => {
-    expect(latestCommentExcerptBeforeNoticeOf(records, name, noticeSentAtIso)).toEqual(expected);
+    expect(
+      latestCommentExcerptBeforeNoticeOf(records, name, noticeSentAtIso),
+    ).toEqual(expected);
   });
 
   it('keeps at most 400 characters of the record around the name', () => {

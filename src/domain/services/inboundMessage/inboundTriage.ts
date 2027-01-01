@@ -95,9 +95,7 @@ export const latestCommentExcerptBeforeNoticeOf = (
         Date.parse(record.createdAtIso) < noticeMilliseconds &&
         removeWhitespaceLowerCase(record.body).includes(needle),
     )
-    .sort(
-      (a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso),
-    )[0];
+    .sort((a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso))[0];
   if (latest === undefined) return null;
   const nameIndex = latest.body.toLowerCase().indexOf(name.toLowerCase());
   const start =

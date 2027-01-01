@@ -32,7 +32,8 @@ export const isCallNoticeInboundMessage = (message: InboundMessage): boolean =>
   firstPhoneNumberOf(message) !== null &&
   /(?:着信|留守電)/.test(message.subject);
 
-const CALL_NOTICE_FOOTER_LINE_PATTERN = /^[ \t]*(?:-{3,}|上記はスマート留守電)/m;
+const CALL_NOTICE_FOOTER_LINE_PATTERN =
+  /^[ \t]*(?:-{3,}|上記はスマート留守電)/m;
 
 export const callNoticeTranscriptOf = (message: InboundMessage): string => {
   const footerIndex = message.body.search(CALL_NOTICE_FOOTER_LINE_PATTERN);

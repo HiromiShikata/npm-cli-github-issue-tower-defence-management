@@ -24,7 +24,8 @@ const message = (
 
 describe('inbound distinctive names', () => {
   describe('voicemail call notice', () => {
-    const footer = '\n--------------------\n上記はスマート留守電によって音声を自動認識したものです。\n2026/12/25 17:31';
+    const footer =
+      '\n--------------------\n上記はスマート留守電によって音声を自動認識したものです。\n2026/12/25 17:31';
     const callNotice = (transcript: string) =>
       message(
         '(09090458685)さんから留守電メッセージ(17:31)',
@@ -65,7 +66,9 @@ describe('inbound distinctive names', () => {
           JSON.stringify({
             names: ['Sample Cleaning Shop North', 'Sample Cleaning Shop'],
           }),
-          callNotice('Caller said Sample Cleaning\nShop North needs a callback.'),
+          callNotice(
+            'Caller said Sample Cleaning\nShop North needs a callback.',
+          ),
         ),
       ).toEqual(['Sample Cleaning Shop North', 'Sample Cleaning Shop']);
     });
