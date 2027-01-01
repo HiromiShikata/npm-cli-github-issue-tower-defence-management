@@ -57,7 +57,8 @@ export const consoleSetStatusValueOf = (body: string): string | null => {
     if (typeof fields !== 'object' || fields === null) {
       return null;
     }
-    const { action, value } = fields as Record<string, unknown>;
+    const action = 'action' in fields ? fields.action : undefined;
+    const value = 'value' in fields ? fields.value : undefined;
     return action === 'set_status' && typeof value === 'string' ? value : null;
   } catch {
     return null;
