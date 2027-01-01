@@ -3376,8 +3376,9 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         .spyOn(console, 'warn')
         .mockImplementation(() => {});
 
-      await expect(
-        program.parseAsync([
+      let finished = false;
+      const running = program
+        .parseAsync([
           'node',
           'test',
           'notifyFinishedIssuePreparation',
@@ -3385,13 +3386,22 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           configFilePath,
           '--issueUrl',
           'https://github.com/test/repo/issues/1',
-        ]),
-      ).resolves.toBeDefined();
+        ])
+        .then((value) => {
+          finished = true;
+          return value;
+        });
+      while (!finished) {
+        await jest.advanceTimersByTimeAsync(10000);
+      }
 
+      await expect(running).resolves.toBeDefined();
+      expect(mockRun).toHaveBeenCalledTimes(66);
       expect(consoleWarnSpy).toHaveBeenCalledWith(
         expect.stringContaining('rate-limited'),
       );
       consoleWarnSpy.mockRestore();
+      jest.useRealTimers();
     });
 
     describe('fleet config validation', () => {
@@ -3792,7 +3802,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         ).toEqual([]);
       });
 
-      it('ends without an error and without a retry when run rejects with GitHubRateLimitError and --sessionLogFilePath is absent', async () => {
+      it('waits for an unknown rate-limit reset and runs again until the cap, then ends without a fatal error when --sessionLogFilePath is absent', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');
@@ -3817,7 +3827,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           );
 
           expect(handleFatalError).not.toHaveBeenCalled();
-          expect(mockRun).toHaveBeenCalledTimes(1);
+          expect(mockRun).toHaveBeenCalledTimes(66);
           expect(consoleWarnSpy).toHaveBeenCalledWith(
             expect.stringContaining('rate-limited'),
           );
@@ -3826,7 +3836,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         }
       });
 
-      it('ends without the notify run and without a fatal error when reading the session-end comments rejects with GitHubRateLimitError', async () => {
+      it('waits out a rate-limited session-end comment read, then runs the notify without a fatal error', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');
@@ -3861,8 +3871,8 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           );
 
           expect(handleFatalError).not.toHaveBeenCalled();
-          expect(mockRun).not.toHaveBeenCalled();
-          expect(consoleWarnSpy).toHaveBeenCalledWith(
+          expect(mockRun).toHaveBeenCalledTimes(1);
+          expect(consoleWarnSpy).not.toHaveBeenCalledWith(
             expect.stringContaining('will retry next cycle'),
           );
         } finally {
@@ -4554,7 +4564,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         },
       );
 
-      it('ends without an error and without a retry when run rejects with GitHubRateLimitError after classifying a session log', async () => {
+      it('waits for an unknown rate-limit reset after classifying a session log, then ends without a fatal error', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');

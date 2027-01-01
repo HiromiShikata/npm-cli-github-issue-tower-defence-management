@@ -174,7 +174,11 @@ import {
   rateLimitedStopMessage,
   readUnlessRateLimited,
 } from './commentReadRateLimit';
-import { notifyFinishedIssuePreparationRunWithRetry } from './notifyFinishedIssuePreparationRetry';
+import {
+  createRateLimitWaitBudget,
+  createRateLimitWaitRunner,
+  notifyFinishedIssuePreparationRunWithRetry,
+} from './notifyFinishedIssuePreparationRetry';
 import {
   checkStoryGate,
   setIssueStoryIfUnset,
@@ -1190,18 +1194,27 @@ program
           .map((s) => s.trim())
           .filter(Boolean)
       : null;
+    const rateLimitWaitBudget = createRateLimitWaitBudget();
+    const runSessionEndReadWithRateLimitWait = createRateLimitWaitRunner({
+      sleep: realSleep,
+      now: () => Date.now(),
+      writeLine: (line) => console.log(line),
+      budget: rateLimitWaitBudget,
+    });
     const sessionEndFlagsRead = await readUnlessRateLimited(() =>
-      notifyFinishedSessionEndFlagsResolve(options, {
-        token,
-        readTokenSource: createGithubAppReadTokenSource(
-          config.githubAppPrivateKeyPaths ?? [],
-        ),
-        isTrustedAuthor: (author: string) =>
-          isAuthorAuthorizedForAutoStatusCheck(
-            author,
-            notifyAllowedIssueAuthors,
+      runSessionEndReadWithRateLimitWait(() =>
+        notifyFinishedSessionEndFlagsResolve(options, {
+          token,
+          readTokenSource: createGithubAppReadTokenSource(
+            config.githubAppPrivateKeyPaths ?? [],
           ),
-      }),
+          isTrustedAuthor: (author: string) =>
+            isAuthorAuthorizedForAutoStatusCheck(
+              author,
+              notifyAllowedIssueAuthors,
+            ),
+        }),
+      ),
     );
     if (sessionEndFlagsRead.deferred) {
       console.warn(
@@ -1335,69 +1348,68 @@ program
           consoleTabsRepository,
         );
 
-        try {
-          await useCase.run({
-            projectUrl,
-            issueUrl: options.issueUrl,
-            thresholdForAutoReject,
-            thresholdForDispatchLoop,
-            workflowBlockerResolvedWebhookUrl,
-            allowedIssueAuthors,
-            labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
-            labelsNotRequiringPullRequest:
-              config.labelsNotRequiringPullRequest ?? null,
-            changeTargetPathAliases: config.changeTargetPathAliases ?? null,
-            agents: config.agents ?? null,
-            missingAgentName: options.missingAgentName ?? null,
-            sessionErrorLine: sessionEndFlags.sessionErrorLine,
-            manager: config.manager ?? null,
-            developerAgentNames: config.developerAgentNames ?? null,
-            defaultAgentName: config.defaultAgentName ?? null,
-            deferPreparation: options.deferPreparation ?? null,
-            rateLimitRejected: sessionEndFlags.rateLimitRejected,
-            promptTooLongOnResume: sessionEndFlags.promptTooLongOnResume,
-            moveToFailedPreparation: sessionEndFlags.moveToFailedPreparation,
-            sessionEndedWithoutCompletingTurn: sessionEndFlags.turnNotCompleted,
-            sessionTerminatedBySignal:
-              sessionEndFlags.sessionTerminatedBySignal,
-            apiErrorEnded: sessionEndFlags.apiErrorEnded,
-            readDispatchTokenFingerprint: (sessionName: string) =>
-              readPreviousDispatchRecord(
-                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
-                sessionName,
-              ).tokenFingerprint,
-            markDispatchApiErrorToken: (sessionName: string) => {
-              const markDiagnostic = markApiErrorTokenFingerprint(
-                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
-                sessionName,
-                Math.floor(Date.now() / 1000),
-              );
-              if (markDiagnostic !== null) {
-                console.warn(markDiagnostic);
-              }
-            },
-            tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
-            projectName: config.projectName ?? null,
-            dispatchStartedAt,
-            noWorkerAdmitted: options.noWorkerAdmitted === true,
-          });
-        } catch (e) {
-          if (e instanceof GitHubRateLimitError) {
-            console.warn(
-              `notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${e.message}`,
+        await useCase.run({
+          projectUrl,
+          issueUrl: options.issueUrl,
+          thresholdForAutoReject,
+          thresholdForDispatchLoop,
+          workflowBlockerResolvedWebhookUrl,
+          allowedIssueAuthors,
+          labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
+          labelsNotRequiringPullRequest:
+            config.labelsNotRequiringPullRequest ?? null,
+          changeTargetPathAliases: config.changeTargetPathAliases ?? null,
+          agents: config.agents ?? null,
+          missingAgentName: options.missingAgentName ?? null,
+          sessionErrorLine: sessionEndFlags.sessionErrorLine,
+          manager: config.manager ?? null,
+          developerAgentNames: config.developerAgentNames ?? null,
+          defaultAgentName: config.defaultAgentName ?? null,
+          deferPreparation: options.deferPreparation ?? null,
+          rateLimitRejected: sessionEndFlags.rateLimitRejected,
+          promptTooLongOnResume: sessionEndFlags.promptTooLongOnResume,
+          moveToFailedPreparation: sessionEndFlags.moveToFailedPreparation,
+          sessionEndedWithoutCompletingTurn: sessionEndFlags.turnNotCompleted,
+          sessionTerminatedBySignal: sessionEndFlags.sessionTerminatedBySignal,
+          apiErrorEnded: sessionEndFlags.apiErrorEnded,
+          readDispatchTokenFingerprint: (sessionName: string) =>
+            readPreviousDispatchRecord(
+              previousDispatchRecordPathOf(resolveCacheDirectory(null)),
+              sessionName,
+            ).tokenFingerprint,
+          markDispatchApiErrorToken: (sessionName: string) => {
+            const markDiagnostic = markApiErrorTokenFingerprint(
+              previousDispatchRecordPathOf(resolveCacheDirectory(null)),
+              sessionName,
+              Math.floor(Date.now() / 1000),
             );
-            return;
-          }
-          throw e;
-        }
+            if (markDiagnostic !== null) {
+              console.warn(markDiagnostic);
+            }
+          },
+          tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
+          projectName: config.projectName ?? null,
+          dispatchStartedAt,
+          noWorkerAdmitted: options.noWorkerAdmitted === true,
+        });
       },
       {
         sleep: realSleep,
+        now: () => Date.now(),
         writeLine: (line) => console.log(line),
+        budget: rateLimitWaitBudget,
         writeAttemptFailure: (error) =>
           console.error(sanitizeErrorForLogging(error)),
       },
-    );
+    ).catch((error: unknown) => {
+      if (error instanceof GitHubRateLimitError) {
+        console.warn(
+          `notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${error.message}`,
+        );
+        return;
+      }
+      throw error;
+    });
   });
 
 program
