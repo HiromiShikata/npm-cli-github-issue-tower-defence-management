@@ -75,6 +75,16 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
+.console-tabbar-top-measuring > :not(.console-tab-version-selector):not(.console-tab-held-slot) {
+  flex: 0 0 auto;
+  min-width: max-content;
+  width: max-content;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
 .console-tab-version-selector {
   margin-left: auto;
   flex: none;
@@ -190,6 +200,18 @@ body {
   padding: 0 8px;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.console-tabbar-tabrow {
+  display: flex;
+  min-width: 0;
+}
+
+.console-tab-version-slot {
+  flex: 0 0 56px;
+  width: 56px;
 }
 
 .console-tab {
@@ -4482,16 +4504,6 @@ body {
   align-items: center;
   box-sizing: border-box;
   max-width: var(--held-slot-available-width, 100%);
-}
-
-.console-tab-scroll {
-  display: flex;
-  flex-wrap: nowrap;
-  align-items: stretch;
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
 }
 
 .console-tab-held-slot .console-offline-bar {

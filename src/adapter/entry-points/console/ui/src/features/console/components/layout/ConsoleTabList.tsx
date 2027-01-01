@@ -69,7 +69,9 @@ export const ConsoleTabList = ({
   const dropdownRef = useRef<HTMLDivElement>(null);
   const previousPjcodeRef = useRef(pjcode);
   const topBarRef = useRef<HTMLDivElement>(null);
-  useConsoleHeldSlotAvailableWidth(topBarRef, heldIndicator !== undefined);
+  const hasHeldIndicator = heldIndicator !== undefined;
+  const hasVersionSelector = versionSelector !== undefined;
+  useConsoleHeldSlotAvailableWidth(topBarRef, hasHeldIndicator);
   const bottomBarRef = useRef<HTMLDivElement>(null);
   const heldSlot =
     heldIndicator === undefined ? null : (
@@ -77,47 +79,32 @@ export const ConsoleTabList = ({
     );
 
   useLayoutEffect(() => {
-    if (versionSelector === undefined) return undefined;
+    if (!hasVersionSelector) return undefined;
     const measurePlacement = () => {
-      if (heldIndicator !== undefined || topBarRef.current === null) {
+      if (hasHeldIndicator || topBarRef.current === null) {
         setIsVersionSelectorInBottomRow(true);
         return;
       }
       const topBar = topBarRef.current;
-      const selector = (
-        isVersionSelectorInBottomRow ? bottomBarRef.current : topBar
-      )?.querySelector<HTMLElement>('.console-tab-version-selector');
+      const selector = topBar.parentElement?.querySelector<HTMLElement>(
+        '.console-tab-version-selector',
+      );
       if (selector === null || selector === undefined) return;
       const topStyle = getComputedStyle(topBar);
       const gap = Number.parseFloat(topStyle.columnGap);
       const padding =
         Number.parseFloat(topStyle.paddingLeft) +
         Number.parseFloat(topStyle.paddingRight);
+      topBar.classList.add('console-tabbar-top-measuring');
       const children = [...topBar.children].filter(
-        (child) =>
-          !child.classList.contains('console-tab-version-selector') &&
-          !child.classList.contains('console-tab-held-slot'),
+        (child) => !child.classList.contains('console-tab-held-slot'),
       ) as HTMLElement[];
-      const originalStyles = children.map((child) =>
-        child.getAttribute('style'),
-      );
-      children.forEach((child) => {
-        child.style.flex = '0 0 auto';
-        child.style.minWidth = 'max-content';
-        child.style.width = 'max-content';
-        child.style.maxWidth = 'none';
-        child.style.overflow = 'visible';
-        child.style.textOverflow = 'clip';
-        child.style.whiteSpace = 'nowrap';
-      });
-      const naturalWidths = children.map(
-        (child) => child.getBoundingClientRect().width,
-      );
-      children.forEach((child, index) => {
-        const originalStyle = originalStyles[index];
-        if (originalStyle === null) child.removeAttribute('style');
-        else child.setAttribute('style', originalStyle);
-      });
+      const naturalWidths = children
+        .filter(
+          (child) => !child.classList.contains('console-tab-version-selector'),
+        )
+        .map((child) => child.getBoundingClientRect().width);
+      topBar.classList.remove('console-tabbar-top-measuring');
       const mainWidth =
         padding +
         naturalWidths.reduce((total, width) => total + width, 0) +
@@ -133,8 +120,19 @@ export const ConsoleTabList = ({
     const observer = new ResizeObserver(measurePlacement);
     if (topBarRef.current !== null) observer.observe(topBarRef.current);
     if (bottomBarRef.current !== null) observer.observe(bottomBarRef.current);
-    return () => observer.disconnect();
-  }, [heldIndicator, isVersionSelectorInBottomRow, versionSelector]);
+    const mutationObserver = new MutationObserver(measurePlacement);
+    if (topBarRef.current !== null) {
+      mutationObserver.observe(topBarRef.current, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+    return () => {
+      observer.disconnect();
+      mutationObserver.disconnect();
+    };
+  }, [hasHeldIndicator, hasVersionSelector]);
 
   useEffect(() => {
     if (!isDropdownOpen) return;
@@ -300,8 +298,8 @@ export const ConsoleTabList = ({
           <div className="console-tab-version-selector">{versionSelector}</div>
         )}
       </div>
-      <div className="console-tabbar-bottom" ref={bottomBarRef}>
-        <div className="console-tab-scroll">
+      <div className="console-tabbar-tabrow">
+        <div className="console-tabbar-bottom" ref={bottomBarRef}>
           {CONSOLE_TABS.filter((tab) => {
             const count = counts[tab.name] ?? 0;
             return (
@@ -347,8 +345,14 @@ export const ConsoleTabList = ({
             );
           })}
         </div>
-        {versionSelector !== undefined && isVersionSelectorInBottomRow && (
-          <div className="console-tab-version-selector">{versionSelector}</div>
+        {versionSelector !== undefined && (
+          <div className="console-tab-version-slot">
+            {isVersionSelectorInBottomRow && (
+              <div className="console-tab-version-selector">
+                {versionSelector}
+              </div>
+            )}
+          </div>
         )}
       </div>
     </nav>
