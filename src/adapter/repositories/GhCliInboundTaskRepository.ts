@@ -828,6 +828,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
           commentBodies: comments
             .map((comment) => comment.body)
             .filter((body) => !isInboundTaskCommentBody(body)),
+          commentRecords: comments.map((comment) => ({
+            createdAtIso: comment.createdAtIso,
+            body: comment.body,
+          })),
         };
       }),
     );

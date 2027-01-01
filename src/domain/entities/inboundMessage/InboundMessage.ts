@@ -28,13 +28,25 @@ export type InboundMessage = {
 export type CounterpartySendRecordRank =
   'latestBeforeReceipt' | 'earlierBeforeReceipt';
 
+export type CandidateTaskCommentRecord = {
+  createdAtIso: string;
+  body: string;
+};
+
+export type SharedNameCommentExcerpt = {
+  name: string;
+  excerpt: string;
+};
+
 export type CandidateTask = {
   issueUrl: string;
   title: string;
   body?: string;
   commentBodies?: string[];
+  commentRecords?: CandidateTaskCommentRecord[];
   summary?: string;
   sharedNames?: string[];
+  sharedNameCommentExcerpts?: SharedNameCommentExcerpt[];
   sharedNamesReadAs?: string[];
   matchedKeys?: string[];
   waitsForSenderFollowUp?: boolean;

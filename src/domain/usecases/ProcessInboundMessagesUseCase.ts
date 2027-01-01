@@ -3,6 +3,7 @@ import type {
   InboundMessage,
   InboundTaskCommentLookupFailure,
   InboundTriageJudgement,
+  SharedNameCommentExcerpt,
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import {
@@ -45,6 +46,7 @@ import {
   chunkInboundItems,
   INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
   INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+  latestCommentExcerptBeforeNoticeOf,
   parseInboundTriageOutput,
   type InboundTriageBatchItem,
 } from '../services/inboundMessage/inboundTriage';
@@ -1669,19 +1671,39 @@ export class ProcessInboundMessagesUseCase {
       ),
     );
     const sharedNamesByUrl = new Map<string, string[]>();
+    const commentExcerptsByUrl = new Map<string, SharedNameCommentExcerpt[]>();
     for (const [nameIndex, matches] of matchesByName.entries()) {
       for (const match of matches) {
         const sharedNames = sharedNamesByUrl.get(match.issueUrl) ?? [];
         if (!sharedNames.includes(names[nameIndex]))
           sharedNames.push(names[nameIndex]);
         sharedNamesByUrl.set(match.issueUrl, sharedNames);
+        const excerpt = latestCommentExcerptBeforeNoticeOf(
+          match.commentRecords ?? [],
+          names[nameIndex],
+          message.sentAtIso,
+        );
+        if (excerpt !== null)
+          commentExcerptsByUrl.set(match.issueUrl, [
+            ...(commentExcerptsByUrl.get(match.issueUrl) ?? []),
+            { name: names[nameIndex], excerpt },
+          ]);
       }
     }
     const candidates = item.candidates.map((candidate) => {
       const sharedNames = sharedNamesByUrl.get(candidate.issueUrl);
+      const sharedNameCommentExcerpts = commentExcerptsByUrl.get(
+        candidate.issueUrl,
+      );
       return sharedNames === undefined
         ? candidate
-        : { ...candidate, sharedNames };
+        : {
+            ...candidate,
+            sharedNames,
+            ...(sharedNameCommentExcerpts === undefined
+              ? {}
+              : { sharedNameCommentExcerpts }),
+          };
     });
     const addedIssueUrls = new Set(
       candidates.map((candidate) => candidate.issueUrl),

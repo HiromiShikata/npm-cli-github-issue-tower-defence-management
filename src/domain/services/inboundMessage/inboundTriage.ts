@@ -1,8 +1,10 @@
 import type {
   CandidateTask,
+  CandidateTaskCommentRecord,
   InboundNonSameEventDestination,
   InboundMessage,
   InboundTriageJudgement,
+  SharedNameCommentExcerpt,
 } from '../../entities/inboundMessage/InboundMessage';
 import { trackerKeyOf } from './inboundCandidateSearchTerms';
 import { eligibleCandidatesOf } from './inboundCandidateTaskMatch';
@@ -75,12 +77,53 @@ const matchExcerptOf = (task: CandidateTask, name: string): string | null => {
   return null;
 };
 
+export const INBOUND_TRIAGE_COMMENT_EXCERPT_MAX_CHARACTERS = 400;
+
+const removeWhitespaceLowerCase = (text: string): string =>
+  text.replace(/\s+/g, '').toLowerCase();
+
+export const latestCommentExcerptBeforeNoticeOf = (
+  records: readonly CandidateTaskCommentRecord[],
+  name: string,
+  noticeSentAtIso: string,
+): SharedNameCommentExcerpt['excerpt'] | null => {
+  const noticeMilliseconds = Date.parse(noticeSentAtIso);
+  const needle = removeWhitespaceLowerCase(name);
+  const latest = records
+    .filter(
+      (record) =>
+        Date.parse(record.createdAtIso) < noticeMilliseconds &&
+        removeWhitespaceLowerCase(record.body).includes(needle),
+    )
+    .sort(
+      (a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso),
+    )[0];
+  if (latest === undefined) return null;
+  const nameIndex = latest.body.toLowerCase().indexOf(name.toLowerCase());
+  const start =
+    nameIndex === -1
+      ? 0
+      : Math.max(
+          0,
+          nameIndex -
+            Math.floor(
+              (INBOUND_TRIAGE_COMMENT_EXCERPT_MAX_CHARACTERS - name.length) / 2,
+            ),
+        );
+  const snippet = latest.body
+    .slice(start, start + INBOUND_TRIAGE_COMMENT_EXCERPT_MAX_CHARACTERS)
+    .trim();
+  return `comment recorded at ${latest.createdAtIso}: ${snippet}`;
+};
+
 export const matchedNameExcerptTextOf = (
   task: CandidateTask,
 ): string | null => {
   if (task.sharedNames === undefined) return null;
   const excerpts = task.sharedNames.flatMap((name) => {
-    const excerpt = matchExcerptOf(task, name);
+    const excerpt =
+      task.sharedNameCommentExcerpts?.find((entry) => entry.name === name)
+        ?.excerpt ?? matchExcerptOf(task, name);
     return excerpt === null ? [] : [`${name}: ${JSON.stringify(excerpt)}`];
   });
   return excerpts.length === 0

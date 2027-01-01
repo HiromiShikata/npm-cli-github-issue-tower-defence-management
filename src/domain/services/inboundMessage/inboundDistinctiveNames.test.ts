@@ -23,6 +23,54 @@ const message = (
 });
 
 describe('inbound distinctive names', () => {
+  describe('voicemail call notice', () => {
+    const footer = '\n--------------------\n上記はスマート留守電によって音声を自動認識したものです。\n2026/12/25 17:31';
+    const callNotice = (transcript: string) =>
+      message(
+        '(09090458685)さんから留守電メッセージ(17:31)',
+        `${transcript}\n09090458685${footer}`,
+        'gmail',
+      );
+
+    it('does not pass the service footer to the name extraction prompt', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Sample Cleaning Shop needs a callback.'),
+      );
+
+      expect(prompt).toContain('Sample Cleaning Shop needs a callback.');
+      expect(prompt).not.toContain('スマート留守電');
+      expect(prompt).not.toContain('---');
+    });
+
+    it('asks for the combined shop and branch name in the prompt', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Sample Cleaning Shop North branch needs a callback.'),
+      );
+
+      expect(prompt).toContain('also output that combined name as one name');
+    });
+
+    it('rejects a name that occurs only in the service footer', () => {
+      expect(
+        parseInboundDistinctiveNames(
+          JSON.stringify({ names: ['スマート留守電'] }),
+          callNotice('Caller said Sample Cleaning Shop needs a callback.'),
+        ),
+      ).toEqual([]);
+    });
+
+    it('accepts the combined shop and branch name when the transcript splits it', () => {
+      expect(
+        parseInboundDistinctiveNames(
+          JSON.stringify({
+            names: ['Sample Cleaning Shop North', 'Sample Cleaning Shop'],
+          }),
+          callNotice('Caller said Sample Cleaning\nShop North needs a callback.'),
+        ),
+      ).toEqual(['Sample Cleaning Shop North', 'Sample Cleaning Shop']);
+    });
+  });
+
   it.each([
     {
       name: 'call notice accepts a transcript name split by a newline',
