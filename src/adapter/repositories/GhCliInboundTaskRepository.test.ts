@@ -16,6 +16,13 @@ import {
   searchTermOf,
 } from './GhCliInboundTaskRepository';
 import { GitHubSearchPacer } from './GitHubSearchPacer';
+import { withBatchedGraphqlFallback } from './batchedGraphqlTestRunner';
+
+const runnerFor = (runCommand: LocalCommandRunner['runCommand']) =>
+  withBatchedGraphqlFallback({
+    runCommand,
+    spawnInteractive: () => undefined,
+  });
 
 const noWaitGitHubSearchPacer = new GitHubSearchPacer({
   now: () => 0,
@@ -237,7 +244,7 @@ describe('GhCliInboundTaskRepository', () => {
       return { stdout: '[]', stderr: '', exitCode: 0 };
     });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -281,7 +288,7 @@ describe('GhCliInboundTaskRepository', () => {
       };
     });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -353,7 +360,7 @@ describe('GhCliInboundTaskRepository', () => {
       return { stdout: '[]', stderr: '', exitCode: 0 };
     });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -382,7 +389,7 @@ describe('GhCliInboundTaskRepository', () => {
       return { stdout: '[]', stderr: '', exitCode: 0 };
     });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -411,7 +418,7 @@ describe('GhCliInboundTaskRepository', () => {
       return { stdout: '[]', stderr: '', exitCode: 0 };
     });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -459,7 +466,7 @@ describe('GhCliInboundTaskRepository', () => {
       exitCode: 0,
     }));
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -495,7 +502,7 @@ describe('GhCliInboundTaskRepository', () => {
       },
     ]);
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -558,7 +565,7 @@ describe('GhCliInboundTaskRepository', () => {
       pageTwoItems,
     ]);
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -626,7 +633,7 @@ describe('GhCliInboundTaskRepository', () => {
       ],
     ]);
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -654,7 +661,7 @@ describe('GhCliInboundTaskRepository', () => {
     );
     const runCommand = pagedRepositorySearchRunner(searchItemsByPage);
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -737,7 +744,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -781,7 +788,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -899,7 +906,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -951,7 +958,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -990,7 +997,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -1071,7 +1078,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -1116,7 +1123,7 @@ describe('GhCliInboundTaskRepository', () => {
     const runCommand = pagedRepositorySearchRunner(searchItemsByPage);
 
     const tasks = await new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -1221,7 +1228,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -1265,7 +1272,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -1307,7 +1314,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -1355,7 +1362,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -1403,7 +1410,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -1449,7 +1456,7 @@ describe('GhCliInboundTaskRepository', () => {
         { '1': [{ body: comment, created_at: '2026-12-20T00:01:00Z' }] },
       );
       const repository = new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -1570,7 +1577,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -1666,7 +1673,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -1789,7 +1796,7 @@ describe('GhCliInboundTaskRepository', () => {
           },
     );
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -1889,7 +1896,7 @@ describe('GhCliInboundTaskRepository', () => {
     });
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         () => new Date('2026-12-19T15:00:00Z'),
         noWaitGitHubSearchPacer,
@@ -1958,7 +1965,7 @@ describe('GhCliInboundTaskRepository', () => {
     });
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         () => new Date('2026-12-19T15:00:00Z'),
         noWaitGitHubSearchPacer,
@@ -2009,7 +2016,7 @@ describe('GhCliInboundTaskRepository', () => {
     });
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         () => new Date('2026-12-19T15:00:00Z'),
         noWaitGitHubSearchPacer,
@@ -2055,7 +2062,7 @@ describe('GhCliInboundTaskRepository', () => {
     });
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         () => new Date('2026-12-19T15:00:00Z'),
         noWaitGitHubSearchPacer,
@@ -2088,7 +2095,7 @@ describe('GhCliInboundTaskRepository', () => {
       return { stdout: '[]', stderr: '', exitCode: 0 };
     });
     await new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       () => new Date('2026-12-19T15:00:00Z'),
       noWaitGitHubSearchPacer,
@@ -2133,7 +2140,7 @@ describe('GhCliInboundTaskRepository', () => {
       return { stdout: '[]', stderr: '', exitCode: 0 };
     });
     const error = await new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       () => new Date('2026-12-19T15:00:00Z'),
       noWaitGitHubSearchPacer,
@@ -2166,7 +2173,7 @@ describe('GhCliInboundTaskRepository', () => {
       return { stdout: '[]', stderr: '', exitCode: 0 };
     });
     const error = await new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       () => new Date('2026-12-19T15:00:00Z'),
       noWaitGitHubSearchPacer,
@@ -2199,7 +2206,7 @@ describe('GhCliInboundTaskRepository', () => {
     });
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         () => new Date('2026-12-19T15:00:00Z'),
         noWaitGitHubSearchPacer,
@@ -2305,7 +2312,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -2346,7 +2353,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -2764,7 +2771,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -2830,7 +2837,7 @@ describe('GhCliInboundTaskRepository', () => {
       };
     });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -2930,7 +2937,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -3007,7 +3014,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -3086,7 +3093,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -3181,7 +3188,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -3222,7 +3229,7 @@ describe('GhCliInboundTaskRepository', () => {
     ];
     const runCommand = repositorySearchRunner(searchItems, { '6': [] });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -3299,7 +3306,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -3467,7 +3474,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -3545,7 +3552,7 @@ describe('GhCliInboundTaskRepository', () => {
     });
 
     const result = await new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -3639,7 +3646,7 @@ describe('GhCliInboundTaskRepository', () => {
       );
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -3708,7 +3715,7 @@ describe('GhCliInboundTaskRepository', () => {
     );
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -3766,7 +3773,7 @@ describe('GhCliInboundTaskRepository', () => {
     );
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4125,7 +4132,7 @@ describe('GhCliInboundTaskRepository', () => {
         return { stdout: '[]', stderr: '', exitCode: 0 };
       });
       const tasks = await new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4254,7 +4261,7 @@ describe('GhCliInboundTaskRepository', () => {
           return { stdout: '[]', stderr: '', exitCode: 0 };
         });
         const tasks = await new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -4379,7 +4386,7 @@ describe('GhCliInboundTaskRepository', () => {
           return { stdout: '[]', stderr: '', exitCode: 0 };
         });
         const tasks = await new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -4424,7 +4431,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4462,7 +4469,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4499,7 +4506,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4535,7 +4542,7 @@ describe('GhCliInboundTaskRepository', () => {
     });
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4582,7 +4589,7 @@ describe('GhCliInboundTaskRepository', () => {
     });
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4656,7 +4663,7 @@ describe('GhCliInboundTaskRepository', () => {
     );
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4733,7 +4740,7 @@ describe('GhCliInboundTaskRepository', () => {
     );
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4786,7 +4793,7 @@ describe('GhCliInboundTaskRepository', () => {
     );
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4825,7 +4832,7 @@ describe('GhCliInboundTaskRepository', () => {
     });
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -4864,7 +4871,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5086,7 +5093,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5109,7 +5116,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5161,7 +5168,7 @@ describe('GhCliInboundTaskRepository', () => {
       return { stdout: '{}', stderr: '', exitCode: 0 };
     });
     await new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -5193,7 +5200,7 @@ describe('GhCliInboundTaskRepository', () => {
       };
     });
     const created = await new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -5229,7 +5236,7 @@ describe('GhCliInboundTaskRepository', () => {
         return { stdout: '', stderr: 'failed', exitCode: 1 };
       });
       const repository = new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5270,7 +5277,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5309,7 +5316,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -5354,7 +5361,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -5395,7 +5402,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -5431,7 +5438,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5488,7 +5495,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -5524,7 +5531,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5558,7 +5565,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5590,7 +5597,7 @@ describe('GhCliInboundTaskRepository', () => {
       throw new Error(`unexpected command: ${args.join(' ')}`);
     });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -5663,7 +5670,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5734,7 +5741,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5793,7 +5800,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5852,7 +5859,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -5945,7 +5952,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -6010,7 +6017,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -6069,7 +6076,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -6123,7 +6130,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -6184,7 +6191,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -6237,7 +6244,7 @@ describe('GhCliInboundTaskRepository', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -6295,7 +6302,7 @@ describe('GhCliInboundTaskRepository', () => {
 
       await expect(
         new GhCliInboundTaskRepository(
-          { runCommand, spawnInteractive: () => undefined },
+          runnerFor(runCommand),
           assigneeLogin,
           undefined,
           noWaitGitHubSearchPacer,
@@ -6386,7 +6393,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         searchPacer,
@@ -6454,7 +6461,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         searchPacer,
@@ -6513,7 +6520,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
             : { stdout: '', stderr: recentRateLimitStderr, exitCode: 1 },
     );
     const error = await new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -6548,7 +6555,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
             : { stdout: '', stderr: 'gh: Not Found (HTTP 404)', exitCode: 1 },
     );
     const error = await new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -6615,7 +6622,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
       };
     });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -6663,7 +6670,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
         exitCode: 1,
       }));
       const repository = new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -6692,7 +6699,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
         exitCode: 0,
       });
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -6717,7 +6724,7 @@ describe('GhCliInboundTaskRepository search failures', () => {
       exitCode: 1,
     }));
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       assigneeLogin,
       undefined,
       noWaitGitHubSearchPacer,
@@ -6771,7 +6778,7 @@ describe('GhCliInboundTaskRepository sent-record comment lookup failures', () =>
         return { stdout: '', stderr: lookup.stderr, exitCode: lookup.exitCode };
       return { stdout: '[]', stderr: '', exitCode: 0 };
     });
-    return { runCommand, spawnInteractive: () => undefined };
+    return runnerFor(runCommand);
   };
 
   it.each([
@@ -6833,7 +6840,7 @@ describe('GhCliInboundTaskRepository sent-record search batching', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
@@ -6887,7 +6894,7 @@ describe('GhCliInboundTaskRepository sent-record search paging', () => {
     const runCommand = pagedRunner((page) => (page === 1 ? 100 : 3));
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
@@ -6910,7 +6917,7 @@ describe('GhCliInboundTaskRepository sent-record search paging', () => {
     const runCommand = pagedRunner(() => 100);
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
@@ -6952,7 +6959,7 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -6980,7 +6987,7 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -7001,7 +7008,7 @@ describe('GhCliInboundTaskRepository root sent-message records', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         assigneeLogin,
         undefined,
         noWaitGitHubSearchPacer,
@@ -7089,7 +7096,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
@@ -7212,7 +7219,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
@@ -7255,7 +7262,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
 
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
@@ -7276,7 +7283,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
   it('uses the board qualifier for every open-task search method', async () => {
     const runCommand = repositorySearchRunner([]);
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       'hs-test-login',
       undefined,
       noWaitGitHubSearchPacer,
@@ -7325,7 +7332,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
   it('derives the board qualifier from an organization project URL', async () => {
     const runCommand = repositorySearchRunner([]);
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       'hs-test-login',
       undefined,
       noWaitGitHubSearchPacer,
@@ -7361,7 +7368,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
       },
     );
     const repository = new GhCliInboundTaskRepository(
-      { runCommand, spawnInteractive: () => undefined },
+      runnerFor(runCommand),
       'hs-test-login',
       undefined,
       noWaitGitHubSearchPacer,
@@ -7420,7 +7427,7 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     const runCommand = repositorySearchRunner([]);
     await expect(
       new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
+        runnerFor(runCommand),
         'hs-test-login',
         undefined,
         noWaitGitHubSearchPacer,
@@ -7487,7 +7494,7 @@ describe('GhCliInboundTaskRepository conversation record search in comments', ()
         };
       return { stdout: '[]', stderr: '', exitCode: 0 };
     });
-    const runner = { runCommand, spawnInteractive: () => undefined };
+    const runner = runnerFor(runCommand);
     const result = await new GhCliInboundTaskRepository(
       runner,
       assigneeLogin,

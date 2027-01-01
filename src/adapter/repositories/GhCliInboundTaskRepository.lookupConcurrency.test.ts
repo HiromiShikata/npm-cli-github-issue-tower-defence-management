@@ -268,11 +268,18 @@ const twoIssueSearchRunner = (batchResult: {
   },
 });
 
-const paginatedBatchRunner = (batchResult: {
-  stdout: string;
-  stderr: string;
-  exitCode: number;
-}) => {
+const paginatedBatchRunner = (
+  batchResult: {
+    stdout: string;
+    stderr: string;
+    exitCode: number;
+  },
+  nextBatchResult?: {
+    stdout: string;
+    stderr: string;
+    exitCode: number;
+  },
+) => {
   const calls: string[][] = [];
   const runner: LocalCommandRunner = {
     spawnInteractive: () => undefined,
@@ -292,8 +299,11 @@ const paginatedBatchRunner = (batchResult: {
           stderr: '',
           exitCode: 0,
         };
-      if (args.find((arg) => arg.startsWith('query='))?.includes('i0:'))
-        return batchResult;
+      const query = args.find((arg) => arg.startsWith('query='));
+      if (query?.includes('i0:'))
+        return query.includes('after:"comments-cursor"')
+          ? (nextBatchResult ?? batchResult)
+          : batchResult;
       if (args.some((arg) => arg.endsWith('/comments')))
         return {
           stdout: JSON.stringify([
@@ -333,7 +343,7 @@ describe('GhCliInboundTaskRepository candidate lookups', () => {
     expect(issueNumbersOf(candidates)).toEqual([1, 2, 3, 4, 5]);
   });
 
-  it('fetches candidate comments and body edits in batches of at most 40 without per-issue lookups', async () => {
+  it('fetches candidate comments and body edits in batches of at most 20 without per-issue lookups', async () => {
     const recorder = recorderFor(101, () => 0);
 
     await repositoryWith(recorder.runner).searchOpenTasksMentioningSentMessages(
@@ -341,8 +351,8 @@ describe('GhCliInboundTaskRepository candidate lookups', () => {
       sentMessages.slice(0, 1),
     );
 
-    expect(recorder.batchLookups()).toHaveLength(3);
-    expect(recorder.batchLookups().every((batch) => batch.length <= 40)).toBe(
+    expect(recorder.batchLookups()).toHaveLength(6);
+    expect(recorder.batchLookups().every((batch) => batch.length <= 20)).toBe(
       true,
     );
     expect(
@@ -404,44 +414,84 @@ describe('GhCliInboundTaskRepository candidate lookups', () => {
     ).rejects.toThrow();
   });
 
-  it('uses per-issue pagination fallbacks after the first batched page', async () => {
-    const paginated = paginatedBatchRunner({
-      stdout: JSON.stringify({
-        data: {
-          i0: {
-            issue: {
-              comments: {
-                totalCount: 101,
-                pageInfo: { hasNextPage: true, endCursor: 'comments-cursor' },
-                nodes: [
-                  {
-                    body: 'sent-message-1',
-                    createdAt: '2026-12-25T00:00:00Z',
-                  },
-                ],
-              },
-              userContentEdits: null,
-            },
-          },
-          i1: {
-            issue: {
-              comments: {
-                totalCount: 1,
-                pageInfo: { hasNextPage: false, endCursor: null },
-                nodes: [],
-              },
-              userContentEdits: {
-                totalCount: 101,
-                pageInfo: { hasNextPage: true, endCursor: 'edits-cursor' },
-                nodes: [],
+  it('paginates comments in batched requests and falls back for oversized edit histories', async () => {
+    const paginated = paginatedBatchRunner(
+      {
+        stdout: JSON.stringify({
+          data: {
+            i0: {
+              issue: {
+                comments: {
+                  totalCount: 101,
+                  pageInfo: { hasNextPage: true, endCursor: 'comments-cursor' },
+                  nodes: [
+                    {
+                      body: 'sent-message-1',
+                      createdAt: '2026-12-25T00:00:00Z',
+                    },
+                  ],
+                },
+                userContentEdits: null,
               },
             },
+            i1: {
+              issue: {
+                comments: {
+                  totalCount: 1,
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [],
+                },
+                userContentEdits: {
+                  totalCount: 1001,
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [
+                    {
+                      createdAt: '2026-12-25T00:00:00Z',
+                      diff: 'diff',
+                    },
+                  ],
+                },
+              },
+            },
           },
-        },
-      }),
-      stderr: '',
-      exitCode: 0,
-    });
+        }),
+        stderr: '',
+        exitCode: 0,
+      },
+      {
+        stdout: JSON.stringify({
+          data: {
+            i0: {
+              issue: {
+                comments: {
+                  totalCount: 101,
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [
+                    {
+                      body: 'sent-message-2',
+                      createdAt: '2025-12-25T00:00:00Z',
+                    },
+                  ],
+                },
+                userContentEdits: null,
+              },
+            },
+            i1: {
+              issue: {
+                comments: {
+                  totalCount: 1,
+                  pageInfo: { hasNextPage: false, endCursor: null },
+                  nodes: [],
+                },
+                userContentEdits: null,
+              },
+            },
+          },
+        }),
+        stderr: '',
+        exitCode: 0,
+      },
+    );
 
     await repositoryWith(
       paginated.runner,
@@ -454,13 +504,17 @@ describe('GhCliInboundTaskRepository candidate lookups', () => {
       paginated.calls.filter((args) =>
         args.some((arg) => arg.endsWith('/comments')),
       ),
-    ).toHaveLength(1);
+    ).toHaveLength(0);
     expect(
-      paginated.calls.some((args) => args.includes('comments-cursor')),
+      paginated.calls.filter((args) =>
+        args.some((arg) => arg.startsWith('query=') && arg.includes('i0:')),
+      ),
+    ).toHaveLength(2);
+    expect(
+      paginated.calls.some((args) =>
+        args.some((arg) => arg.includes('after:"comments-cursor"')),
+      ),
     ).toBe(true);
-    expect(paginated.calls.some((args) => args.includes('edits-cursor'))).toBe(
-      true,
-    );
   });
 
   it('rejects a batched response with malformed nodes instead of using partial data', async () => {
@@ -512,7 +566,7 @@ describe('GhCliInboundTaskRepository candidate lookups', () => {
   });
 
   it(`keeps up to ${LOOKUP_CONCURRENCY_LIMIT} candidate lookups in flight at the same time and never more`, async () => {
-    const recorder = recorderFor(16, () => 1);
+    const recorder = recorderFor(641, () => 1);
 
     await repositoryWith(recorder.runner).searchOpenTasksMentioningSentMessages(
       searchScope,

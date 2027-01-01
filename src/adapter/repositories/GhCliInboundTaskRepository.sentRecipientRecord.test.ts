@@ -180,8 +180,10 @@ describe('GhCliInboundTaskRepository sent recipient record uniqueness', () => {
     ]);
     const result = await new GhCliInboundTaskRepository(
       {
-        runCommand: runner,
-        spawnInteractive: () => undefined,
+        ...withBatchedGraphqlFallback({
+          runCommand: runner,
+          spawnInteractive: () => undefined,
+        }),
       } satisfies LocalCommandRunner,
       'hs-test-login',
     ).searchOpenTasksMentioningSentMessages(
@@ -260,8 +262,10 @@ describe('GhCliInboundTaskRepository sent recipient record owner resolution', ()
   const lookup = (items: Parameters<typeof recordingRunner>[0]) =>
     new GhCliInboundTaskRepository(
       {
-        runCommand: recordingRunner(items),
-        spawnInteractive: () => undefined,
+        ...withBatchedGraphqlFallback({
+          runCommand: recordingRunner(items),
+          spawnInteractive: () => undefined,
+        }),
       } satisfies LocalCommandRunner,
       'hs-test-login',
     ).searchOpenTasksMentioningSentMessages(
@@ -365,8 +369,10 @@ describe('GhCliInboundTaskRepository sent record search query limits', () => {
 
     await new GhCliInboundTaskRepository(
       {
-        runCommand: runner,
-        spawnInteractive: () => undefined,
+        ...withBatchedGraphqlFallback({
+          runCommand: runner,
+          spawnInteractive: () => undefined,
+        }),
       } satisfies LocalCommandRunner,
       'hs-test-login',
     ).searchOpenTasksMentioningSentMessages(

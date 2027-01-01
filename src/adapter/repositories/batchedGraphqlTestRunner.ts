@@ -17,6 +17,11 @@ const ownerAndRepositoryOf = (query: string): [string, string] | null => {
   return match === null ? null : [match[1], match[2]];
 };
 
+const commentsAfterOffsetOf = (query: string): number => {
+  const cursor = query.match(/comments\(first:100,after:"comments-(\d+)"\)/);
+  return cursor === null ? 0 : Number(cursor[1]);
+};
+
 const responseFor = (
   issueNumbers: number[],
   responses: Map<number, { comments?: unknown; userContentEdits?: unknown }>,
@@ -38,14 +43,16 @@ export const withBatchedGraphqlFallback = (
 ): LocalCommandRunner => ({
   spawnInteractive: runner.spawnInteractive,
   runCommand: async (program, args, options) => {
+    const runOriginal = () =>
+      options === undefined
+        ? runner.runCommand(program, args)
+        : runner.runCommand(program, args, options);
     const query = queryArgumentOf(args);
-    if (program !== 'gh' || query === null)
-      return runner.runCommand(program, args, options);
+    if (program !== 'gh' || query === null) return runOriginal();
     const issueNumbers = issueNumbersOf(query);
-    if (issueNumbers.length < 2)
-      return runner.runCommand(program, args, options);
+    if (issueNumbers.length < 2) return runOriginal();
     const repository = ownerAndRepositoryOf(query);
-    if (repository === null) return runner.runCommand(program, args, options);
+    if (repository === null) return runOriginal();
     const [owner, repo] = repository;
     const responses = new Map<
       number,
@@ -56,17 +63,34 @@ export const withBatchedGraphqlFallback = (
         comments?: unknown;
         userContentEdits?: unknown;
       } = {};
-      if (query.includes('comments(first:100)')) {
+      if (query.includes('comments(first:100')) {
         const comments = await runner.runCommand('gh', [
           'api',
           '--paginate',
           `repos/${owner}/${repo}/issues/${issueNumber}/comments`,
         ]);
         if (comments.exitCode !== 0) return comments;
+        const parsedComments = JSON.parse(comments.stdout);
+        if (!Array.isArray(parsedComments))
+          throw new Error(
+            'Expected the per-issue comments fake to return an array',
+          );
+        const commentsOffset = commentsAfterOffsetOf(query);
+        const commentsPage = parsedComments.slice(
+          commentsOffset,
+          commentsOffset + 100,
+        );
         response.comments = {
-          totalCount: 0,
-          pageInfo: { hasNextPage: false, endCursor: null },
-          nodes: JSON.parse(comments.stdout).map(
+          totalCount: parsedComments.length,
+          pageInfo: {
+            hasNextPage:
+              commentsOffset + commentsPage.length < parsedComments.length,
+            endCursor:
+              commentsOffset + commentsPage.length < parsedComments.length
+                ? `comments-${commentsOffset + commentsPage.length}`
+                : null,
+          },
+          nodes: commentsPage.map(
             (comment: { body: string; created_at: string }) => ({
               body: comment.body,
               createdAt: comment.created_at,
@@ -74,7 +98,10 @@ export const withBatchedGraphqlFallback = (
           ),
         };
       }
-      if (query.includes('userContentEdits(first:100)')) {
+      if (
+        query.includes('userContentEdits(last:1)') ||
+        query.includes('userContentEdits(first:100)')
+      ) {
         const edits = await runner.runCommand('gh', [
           'api',
           'graphql',
