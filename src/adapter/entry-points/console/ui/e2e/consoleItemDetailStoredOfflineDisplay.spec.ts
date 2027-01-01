@@ -154,12 +154,35 @@ const waitForSyncedDetail = (
     { timeout: 10_000 },
   );
 
-const readStoredRevision = (harness: ConsoleE2eHarness): number => {
-  const detail = JSON.parse(
-    fs.readFileSync(detailFilePath(harness), 'utf8'),
-  ) as {
-    revision: number;
-  };
+/** Reads the revision of the item detail the device itself has stored in IndexedDB. */
+const readDeviceDetailRevision = (page: Page): Promise<number> =>
+  page.evaluate(
+    async ({ pjcode, projectItemId, databaseName }) => {
+      const database = await new Promise<IDBDatabase>((resolve, reject) => {
+        const request = indexedDB.open(databaseName);
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      const record = await new Promise<{ revision: number } | undefined>(
+        (resolve, reject) => {
+          const transaction = database.transaction('projectDetails', 'readonly');
+          const request = transaction
+            .objectStore('projectDetails')
+            .get([pjcode, projectItemId]);
+          request.onsuccess = () => resolve(request.result);
+          request.onerror = () => reject(request.error);
+        },
+      );
+      database.close();
+      return record?.revision ?? -1;
+    },
+    {
+      pjcode: CONSOLE_E2E_PJCODE,
+      projectItemId: PROJECT_ITEM_ID,
+      databaseName: SYNC_DATABASE_NAME,
+    },
+  );
+
   return detail.revision;
 };
 
@@ -168,14 +191,17 @@ const expectDetailShownWithoutLoading = async (
   page: Page,
   expectedComment: string,
 ): Promise<void> => {
-  await expect(page.locator(DETAIL_BODY)).toContainText(STORED_BODY);
-  await expect(page.locator(DETAIL_BODY)).toContainText(expectedComment);
-  await expect(page.locator(DETAIL_BODY)).not.toContainText(
-    'Loading description...',
-  );
-  await expect(page.locator(DETAIL_BODY)).not.toContainText(
-    'Loading comments...',
-  );
+  const detail = page.locator(DETAIL_BODY);
+  await expect(detail).toContainText(expectedComment);
+  await expect(detail).not.toContainText('Loading comments...');
+  const descriptionToggle = detail
+    .getByRole('button', { name: 'Description' })
+    .first();
+  await expect(descriptionToggle).toHaveAttribute('aria-expanded', 'false');
+  await descriptionToggle.click();
+  await expect(descriptionToggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(detail).toContainText(STORED_BODY);
+  await expect(detail).not.toContainText('Loading description...');
 };
 
 test('a never-opened task from the Awaiting Owner tab shows stored description and comments offline', async ({
@@ -270,12 +296,13 @@ test('a task updated just now shows its newly delivered detail offline when open
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);
     await waitForSyncedDetail(page, PROJECT_ITEM_ID, -1);
-    const firstRevision = readStoredRevision(harness);
+    const deviceRevisionBeforeUpdate = await readDeviceDetailRevision(page);
 
     harness.addServerComment(UPDATED_COMMENT);
+    startRealDetailWriter(harness);
     await waitForWrittenDetail(harness, UPDATED_COMMENT);
     await page.reload();
-    await waitForSyncedDetail(page, PROJECT_ITEM_ID, firstRevision);
+    await waitForSyncedDetail(page, PROJECT_ITEM_ID, deviceRevisionBeforeUpdate);
 
     await context.setOffline(true);
     await page.locator('.console-tab', { hasText: 'Awaiting Owner' }).click();
