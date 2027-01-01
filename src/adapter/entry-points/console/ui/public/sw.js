@@ -1,5 +1,18 @@
 const SHELL_CACHE = 'console-shell-v1';
 const IMAGE_CACHE = 'console-image-v1';
+let imageCachePromise;
+
+const openImageCache = () => {
+  if (imageCachePromise === undefined) {
+    const openingPromise = caches.open(IMAGE_CACHE);
+    imageCachePromise = openingPromise.catch((cause) => {
+      imageCachePromise = undefined;
+      throw cause;
+    });
+  }
+  return imageCachePromise;
+};
+
 const VIDEO_RANGE_CACHE = 'console-video-range-v1';
 const VIDEO_RANGE_CHUNK_SIZE = 256 * 1024;
 const VIDEO_RANGE_CHUNK_PATH = '/__console-video-range';
@@ -288,7 +301,7 @@ const readResponseByteRange = async (response, start, end) => {
 };
 
 const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
-  caches.open(IMAGE_CACHE).then(async (cache) => {
+  openImageCache().then(async (cache) => {
     const cached = await cache.match(cacheKey);
     if (cached === undefined || !isVideoResponse(cached)) {
       return fetchImageWithTimeout(request);
@@ -350,7 +363,7 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
   });
 
 const answerMediaFromCacheOrNetwork = (event, cacheKey) => {
-  return caches.open(IMAGE_CACHE).then(async (cache) => {
+  return openImageCache().then(async (cache) => {
     const cached = await cache.match(cacheKey);
     if (cached !== undefined && isVideoResponse(cached)) {
       return cached;
@@ -1176,7 +1189,7 @@ self.addEventListener('fetch', (event) => {
           if (cacheKey === null) {
             return fetchImageWithTimeout(event.request);
           }
-          const cachePromise = caches.open(IMAGE_CACHE);
+          const cachePromise = openImageCache();
           if (isImmutableImageUrl(imageUrl)) {
             return cachePromise.then(async (cache) => {
               const cached = await cache.match(cacheKey);
