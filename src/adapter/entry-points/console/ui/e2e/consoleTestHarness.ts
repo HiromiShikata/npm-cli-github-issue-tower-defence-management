@@ -2047,6 +2047,7 @@ export type ConsoleE2eHarness = {
   certificatePem: string | null;
   imageReadsInFlight: () => number;
   actionArrivalAt: () => number | null;
+  actionArrivalAtById: (actionId: string) => number | null;
   proxyMediaActivity: () => { images: number; videos: number };
   proxyMediaActivityAtAction: () => { images: number; videos: number };
   releaseImageReads: () => void;
@@ -2144,6 +2145,7 @@ const installGatedSyncWrites = (
 
 export const startConsoleE2eHarness = async (options?: {
   https?: boolean;
+  extraWorkflowBlockerItemCount?: number;
   itemBody?: string;
   commentBody?: string;
   mediaResponse?: { body: Buffer; contentType: string };
@@ -2208,6 +2210,34 @@ export const startConsoleE2eHarness = async (options?: {
     options?.relatedPullRequestBodyImage === true,
     options?.offlineFirstListLayout === true,
   );
+  if ((options?.extraWorkflowBlockerItemCount ?? 0) > 0) {
+    const extras = Array.from(
+      { length: options?.extraWorkflowBlockerItemCount ?? 0 },
+      (_, index) =>
+        issueItem(
+          730 + index,
+          `Extra workflow blocker ${index + 1}`,
+          `WFB${730 + index}`,
+          'regular / WORKFLOW BLOCKER',
+          '2026-06-11T08:30:00.000Z',
+        ),
+    );
+    fs.writeFileSync(
+      path.join(
+        consoleDataOutputDir,
+        CONSOLE_E2E_PJCODE,
+        'workflow-blocker',
+        'list.json',
+      ),
+      JSON.stringify(
+        buildSnapshot(
+          [...CONSOLE_E2E_TAB_ITEMS['workflow-blocker'], ...extras],
+          [],
+          [],
+        ),
+      ),
+    );
+  }
   const productionScale = options?.productionScaleTaskDetail;
   const projectStoryOptions =
     productionScale === undefined
@@ -2543,6 +2573,7 @@ export const startConsoleE2eHarness = async (options?: {
   const load = createConsoleE2eLoadCounter();
   let imageReadsInFlight = 0;
   let actionArrivalAt: number | null = null;
+  const actionArrivals = new Map<string, number>();
   let releaseImageReads = (): void => {};
   const imageReadsGate = new Promise<void>((resolve) => {
     releaseImageReads = resolve;
@@ -2552,6 +2583,7 @@ export const startConsoleE2eHarness = async (options?: {
   let certificatePem: string | null = null;
   let httpsPort: number | undefined;
   const originalConsoleInfo = console.info;
+  const originalConsoleLog = console.log;
   if (options?.https === true) {
     const certificateDirectory = path.join(tmpRoot, 'acme', 'certificates');
     fs.mkdirSync(certificateDirectory, { recursive: true });
@@ -2594,6 +2626,23 @@ export const startConsoleE2eHarness = async (options?: {
       probe.close((error) => (error ? reject(error) : resolve())),
     );
   }
+  console.log = (...args: Parameters<typeof console.log>): void => {
+    originalConsoleLog(...args);
+    const message = args[0];
+    const prefix = '[console-action-receipt] ';
+    if (typeof message !== 'string' || !message.startsWith(prefix)) return;
+    const receipt = JSON.parse(message.slice(prefix.length)) as {
+      outcome: string;
+      actionId: string;
+      receivedAt: string;
+    };
+    if (
+      receipt.outcome === 'received' &&
+      !actionArrivals.has(receipt.actionId)
+    ) {
+      actionArrivals.set(receipt.actionId, Date.parse(receipt.receivedAt));
+    }
+  };
   console.info = (...args: Parameters<typeof console.info>): void => {
     originalConsoleInfo(...args);
     const message = args[0];
@@ -2824,6 +2873,7 @@ export const startConsoleE2eHarness = async (options?: {
     });
   } catch (error) {
     console.info = originalConsoleInfo;
+    console.log = originalConsoleLog;
     throw error;
   }
   server.on('request', load.observeRequest);
@@ -3066,6 +3116,7 @@ export const startConsoleE2eHarness = async (options?: {
     certificatePem,
     imageReadsInFlight: () => imageReadsInFlight,
     actionArrivalAt: () => actionArrivalAt,
+    actionArrivalAtById: (actionId) => actionArrivals.get(actionId) ?? null,
     proxyMediaActivity: () => ({
       images: proxyInFlightImages,
       videos: proxyInFlightVideos,
@@ -3212,6 +3263,7 @@ export const startConsoleE2eHarness = async (options?: {
     },
     stop: async (): Promise<void> => {
       console.info = originalConsoleInfo;
+      console.log = originalConsoleLog;
       restoreBlockedSyncWrites?.();
       if (proxyServer !== null) {
         for (const socket of proxySockets) socket.destroy();
