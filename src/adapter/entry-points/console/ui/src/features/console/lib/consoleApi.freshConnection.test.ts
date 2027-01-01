@@ -94,7 +94,7 @@ describe('operation delivery on fresh connections', () => {
     expect(await outcome).toBeInstanceOf(ConsoleOperationTimeoutError);
   });
 
-  it('sends the second HTTP attempt after two seconds with the same action ID', async () => {
+  it('sends the second HTTP attempt after two seconds and opens a socket after another 500 ms', async () => {
     const outcome = postConsoleOperation('/api/triage', {
       actionId: 'same-action',
       action: 'close',
@@ -108,8 +108,10 @@ describe('operation delivery on fresh connections', () => {
       'same-action',
       'same-action',
     ]);
+    expect(TestSocket.instances).toHaveLength(0);
+    await jest.advanceTimersByTimeAsync(500);
     expect(TestSocket.instances).toHaveLength(1);
-    await jest.advanceTimersByTimeAsync(13000);
+    await jest.advanceTimersByTimeAsync(12500);
     await outcome;
   });
 
