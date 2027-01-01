@@ -4,6 +4,7 @@ import {
   readStoredConsoleVersionValue,
   writeStoredConsoleVersionValue,
 } from '../../adapter/repository/browserConsoleVersionStorage';
+import { browserScreenUrl } from '../../adapter/repository/browserScreenUrl';
 import { useRejectedOperationCount } from '../../adapter/repository/useRejectedOperationCount';
 import { useRejectedOperationList } from '../../adapter/repository/useRejectedOperationList';
 import { parseConsoleVersionPreference } from '../../domain/ConsoleVersion';
@@ -20,7 +21,7 @@ export const AppShell = () => {
     projectItemId?: string;
   };
   const pjcode = params.pjcode ?? '';
-  const screenUrl = useLocation({ select: (location) => location.pathname });
+  const screenUrl = useLocation({ select: () => browserScreenUrl() });
   const parsedTabName = parseProjectTabName(params.tabSegment ?? '');
   const tabName = parsedTabName ?? 'TodoByHuman';
   const isKnownTab = params.tabSegment === undefined || parsedTabName !== null;
