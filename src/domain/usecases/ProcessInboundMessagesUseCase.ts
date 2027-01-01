@@ -564,6 +564,14 @@ export class ProcessInboundMessagesUseCase {
     const markerKey = `inbound-body-commented:${inboundMessageKeyOf(message)}:${issueUrl}`;
     if (!(await this.isRetryMarkerProcessed(markerKey))) {
       const writeCommentUnlessWritten = async (): Promise<void> => {
+        const alreadyRecorded =
+          this.dependencies.taskRepository.inboundMessageRecordedOn !==
+            undefined &&
+          (await this.dependencies.taskRepository.inboundMessageRecordedOn(
+            issueUrl,
+            message,
+          ));
+        if (alreadyRecorded) return;
         const taskText =
           (await this.dependencies.taskRepository.findTaskTextByIssueUrl?.(
             issueUrl,
