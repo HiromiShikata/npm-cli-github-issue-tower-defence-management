@@ -98,10 +98,7 @@ const createHarness = (): Harness => {
   return { cacheHome, cache, projectItems, repository };
 };
 
-const issueFromItem = (
-  harness: Harness,
-  overrides: Partial<Issue>,
-): Issue => ({
+const issueFromItem = (harness: Harness, overrides: Partial<Issue>): Issue => ({
   ...harness.repository.convertProjectItemToIssue(item),
   ...overrides,
 });
@@ -176,7 +173,12 @@ describe('ApiV3CheerioRestIssueRepository full-read save', () => {
   it('keeps a Status written by another writer during the full read and stores the read time after a retry in the same sync', async () => {
     await seedCache(
       harness,
-      [issueFromItem(harness, { title: 'Previous title', updatedAt: new Date(now) })],
+      [
+        issueFromItem(harness, {
+          title: 'Previous title',
+          updatedAt: new Date(now),
+        }),
+      ],
       staleFullFetchAt,
     );
     const writeSpy = jest.spyOn(
@@ -186,7 +188,8 @@ describe('ApiV3CheerioRestIssueRepository full-read save', () => {
     writeSpy.mockImplementationOnce(async () => {
       const stored = readStored(harness.cacheHome);
       const issues = stored.issues;
-      if (!Array.isArray(issues)) throw new Error('stored issues are not an array');
+      if (!Array.isArray(issues))
+        throw new Error('stored issues are not an array');
       const otherWriterIssues = issues.map((issue: unknown) => ({
         ...(typeof issue === 'object' && issue !== null ? issue : {}),
         status: 'Done',
@@ -229,7 +232,12 @@ describe('ApiV3CheerioRestIssueRepository full-read save', () => {
     async ({ arrange, expectedRejection }) => {
       await seedCache(
         harness,
-        [issueFromItem(harness, { title: 'Previous title', updatedAt: new Date(now) })],
+        [
+          issueFromItem(harness, {
+            title: 'Previous title',
+            updatedAt: new Date(now),
+          }),
+        ],
         staleFullFetchAt,
       );
       arrange();
@@ -269,11 +277,19 @@ describe('ApiV3CheerioRestIssueRepository full-read save', () => {
       if (seed !== null) {
         const issue =
           seed.issues === 'matching'
-            ? issueFromItem(harness, { title: item.title, updatedAt: new Date(now) })
-            : issueFromItem(harness, { title: item.title, updatedAt: undefined });
+            ? issueFromItem(harness, {
+                title: item.title,
+                updatedAt: new Date(now),
+              })
+            : issueFromItem(harness, {
+                title: item.title,
+                updatedAt: undefined,
+              });
         await seedCache(harness, [issue], seed.lastFullFetchAt);
       }
-      const logSpy = jest.spyOn(console, 'log').mockImplementation(() => undefined);
+      const logSpy = jest
+        .spyOn(console, 'log')
+        .mockImplementation(() => undefined);
 
       await harness.repository.getAllIssues(project.id);
 
