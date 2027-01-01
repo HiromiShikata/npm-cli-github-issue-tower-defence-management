@@ -140,4 +140,36 @@ describe('useConsoleItemDetailData with a copy the sync stored later', () => {
 
     await waitFor(() => expect(result.current.comments).toEqual([newComment]));
   });
+
+  it('keeps a newer live comment when an older stored copy arrives later', async () => {
+    const pjcode = 'acme-older-copy-late';
+    const liveItem = {
+      ...pullRequestItem,
+      updatedAt: '2026-01-02T00:00:00.000Z',
+    } as ConsoleListItem;
+    seedConsoleItemDetailMemory(liveItem.url, 'new body', [newComment]);
+    const caches = buildCachesWithFailingNetwork();
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, liveItem, 'todo-by-human', pjcode),
+    );
+    await waitFor(() => expect(result.current.comments).toEqual([newComment]));
+
+    await act(async () => {
+      await writeConsoleDetails(pjcode, [
+        {
+          projectItemId: liveItem.projectItemId,
+          revision: 1,
+          detail: {
+            sourceUpdatedAt: '2026-01-01T00:00:00.000Z',
+            payloads: commentsPayload([oldComment]),
+          },
+        },
+      ]);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(result.current.comments).toEqual([newComment]);
+  });
 });
