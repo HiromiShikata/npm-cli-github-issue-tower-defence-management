@@ -796,7 +796,7 @@ export const createImagePrefetcher = (options: {
   let lastPostedBoardGroups: Map<string, Set<string>> | undefined;
   const pendingBoards = new Map<
     string,
-    { sequence: number; released: Set<string> }
+    { sequence: number; released: Set<string>; failed: boolean }
   >();
   let boardSequence = 0;
   let protectedImagesReportTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1135,6 +1135,7 @@ export const createImagePrefetcher = (options: {
       .filter(
         (boardKey) =>
           lastPostedBoardGroups === undefined ||
+          pendingBoards.get(boardKey)?.failed === true ||
           !sameSet(
             lastPostedBoardGroups.get(boardKey) ?? new Set<string>(),
             nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>(),
@@ -1150,20 +1151,27 @@ export const createImagePrefetcher = (options: {
           if (!next.has(proxyUrl)) released.add(proxyUrl);
         for (const proxyUrl of next) released.delete(proxyUrl);
         const sequence = ++boardSequence;
-        pendingBoards.set(boardKey, { sequence, released });
+        pendingBoards.set(boardKey, { sequence, released, failed: false });
         return {
           boardKey,
           imageProxyUrls: Array.from(next),
           releasedImageProxyUrls: Array.from(released),
         };
       });
+    const sentSequences = payload.map(
+      ({ boardKey }) =>
+        [boardKey, pendingBoards.get(boardKey)?.sequence] as const,
+    );
     const result = options.protectImages(proxyUrls, payload);
     Promise.resolve(result)
       .then((written) => {
-        if (written === undefined || !written) return;
-        for (const [boardKey, pending] of pendingBoards)
-          if (pending.sequence === pending.sequence)
-            pendingBoards.delete(boardKey);
+        if (written === undefined) return;
+        for (const [boardKey, sequence] of sentSequences) {
+          const pending = pendingBoards.get(boardKey);
+          if (pending === undefined || pending.sequence !== sequence) continue;
+          if (written) pendingBoards.delete(boardKey);
+          else pending.failed = true;
+        }
       })
       .catch(() => undefined);
     lastPostedProxyUrls = proxyUrlSet;
