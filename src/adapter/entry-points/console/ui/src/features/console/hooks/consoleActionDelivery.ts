@@ -23,6 +23,11 @@ import {
   subscribeConsoleActionAccepted,
   unregisterConsoleOperationHedge,
 } from '../lib/consoleApi';
+import {
+  CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS,
+  CONSOLE_SOCKET_RETRY_DELAY_MS,
+  sendConsoleOperationOverNewSocket,
+} from '../lib/consoleOperationSocket';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
   durableAcceptedConsoleActionStore,
@@ -850,13 +855,15 @@ const askServerActionState = async (
   signal?: AbortSignal,
 ): Promise<ConsoleActionStateResponse> => {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SUBMIT_REQUEST_TIMEOUT_MS);
+  const timer = setTimeout(
+    () => controller.abort(),
+    CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS,
+  );
   const abort = (): void => controller.abort();
   signal?.addEventListener('abort', abort, { once: true });
   let response: Response;
-  let requestStartedAt: number;
+  const requestStartedAt = performance.now();
   try {
-    requestStartedAt = performance.now();
     response = await fetch(CONSOLE_ACTION_STATUS_PATH, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -864,9 +871,21 @@ const askServerActionState = async (
       signal: controller.signal,
     });
   } catch (cause: unknown) {
-    throw new ConsoleNetworkError(
-      cause instanceof Error ? cause.message : String(cause),
-    );
+    if (typeof WebSocket !== 'undefined' && !signal?.aborted) {
+      const result = await sendConsoleOperationOverNewSocket({
+        apiPath: CONSOLE_ACTION_STATUS_PATH,
+        body: { actionId },
+        signal,
+      });
+      response = {
+        ok: result.statusCode >= 200 && result.statusCode < 300,
+        status: result.statusCode,
+        text: async () => JSON.stringify(result.payload),
+      } as Response;
+    } else
+      throw new ConsoleNetworkError(
+        cause instanceof Error ? cause.message : String(cause),
+      );
   } finally {
     clearTimeout(timer);
     signal?.removeEventListener('abort', abort);
@@ -902,27 +921,44 @@ const deliverConsoleActionRequest = async (
   keepalive: boolean,
   signal: AbortSignal,
   requestBody: Record<string, unknown>,
+  useSocket = false,
 ): Promise<unknown> => {
   let response: Response;
   let requestStartedAt: number;
   try {
     requestStartedAt = performance.now();
-    response = await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
-      fetch(action.apiPath, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(action.predecessorActionId === undefined
-            ? {}
-            : {
-                'x-console-predecessor-action-id': action.predecessorActionId,
-              }),
-        },
-        body: JSON.stringify(requestBody),
-        signal,
-        ...(keepalive ? { keepalive: true } : {}),
-      }),
-    );
+    const result = useSocket
+      ? await sendConsoleOperationOverNewSocket({
+          apiPath: action.apiPath,
+          body: requestBody,
+          predecessorActionId: action.predecessorActionId,
+          signal,
+        })
+      : null;
+    response =
+      result !== null
+        ? ({
+            ok: result.statusCode >= 200 && result.statusCode < 300,
+            status: result.statusCode,
+            text: async () => JSON.stringify(result.payload),
+          } as Response)
+        : await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
+            fetch(action.apiPath, {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                ...(action.predecessorActionId === undefined
+                  ? {}
+                  : {
+                      'x-console-predecessor-action-id':
+                        action.predecessorActionId,
+                    }),
+              },
+              body: JSON.stringify(requestBody),
+              signal,
+              ...(keepalive ? { keepalive: true } : {}),
+            }),
+          );
   } catch (cause: unknown) {
     throw new ConsoleNetworkError(
       cause instanceof Error ? cause.message : String(cause),
@@ -1047,9 +1083,12 @@ export const deliverConsoleAction = async (
         ? { enqueuedAgeMs: Date.now() - deliveredAction.enqueuedAt }
         : {}),
     };
-    const timeoutTimer = setTimeout(() => {
-      controller.abort();
-    }, SUBMIT_REQUEST_TIMEOUT_MS);
+    const socketAvailable = typeof WebSocket !== 'undefined' && held === null;
+    const timeoutTimer = socketAvailable
+      ? undefined
+      : setTimeout(() => {
+          controller.abort();
+        }, SUBMIT_REQUEST_TIMEOUT_MS);
     let payload: unknown;
     let secondStarted = false;
     let failedRequestCount = 0;
@@ -1060,20 +1099,31 @@ export const deliverConsoleAction = async (
       resolveOutcome = resolve;
       rejectOutcome = reject;
     });
-    const startRequest = (): void => {
+    let retryTimer: ReturnType<typeof setTimeout> | undefined;
+    let finished = false;
+    const startRequest = (useSocket = false): void => {
       void deliverConsoleActionRequest(
         deliveredAction,
         keepalive,
         controller.signal,
         requestBody,
+        useSocket && socketAvailable,
       ).then(
         (requestPayload) => {
           resolveOutcome(requestPayload);
           controller.abort();
         },
         (cause: unknown) => {
+          if (finished) return;
           if (cause instanceof ConsoleOperationRejectedError) {
             rejectOutcome(cause);
+            return;
+          }
+          if (socketAvailable) {
+            if (useSocket) {
+              secondStarted = false;
+              retryTimer = setTimeout(hedge, CONSOLE_SOCKET_RETRY_DELAY_MS);
+            } else if (!secondStarted) hedge();
             return;
           }
           failedRequestCount += 1;
@@ -1084,9 +1134,14 @@ export const deliverConsoleAction = async (
       );
     };
     const hedge = (): void => {
-      if (secondStarted || controller.signal.aborted) return;
+      if (
+        finished ||
+        secondStarted ||
+        controller.signal.aborted ||
+        (typeof document !== 'undefined' && document.visibilityState !== 'visible')
+      ) return;
       secondStarted = true;
-      startRequest();
+      startRequest(true);
     };
     registerConsoleOperationHedge(action.id, hedge);
     const hedgeTimer = setTimeout(() => {
@@ -1110,6 +1165,8 @@ export const deliverConsoleAction = async (
       }
       throw cause;
     } finally {
+      finished = true;
+      clearTimeout(retryTimer);
       clearTimeout(timeoutTimer);
       clearTimeout(hedgeTimer);
       unregisterConsoleOperationHedge(action.id, hedge);

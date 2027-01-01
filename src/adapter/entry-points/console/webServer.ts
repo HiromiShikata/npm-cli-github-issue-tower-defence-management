@@ -34,6 +34,29 @@ import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
+type OperationWebSocket = {
+  readonly OPEN: number;
+  readonly readyState: number;
+  on(event: 'error', listener: (error: Error) => void): void;
+  once(
+    event: 'message',
+    listener: (data: Buffer, isBinary: boolean) => void,
+  ): void;
+  send(data: string): void;
+  close(code?: number): void;
+};
+// The ws package does not provide TypeScript declarations in this installation.
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/consistent-type-assertions
+const { WebSocketServer } = require('ws') as {
+  WebSocketServer: new (options: { noServer: boolean; maxPayload: number }) => {
+    handleUpgrade(
+      request: http.IncomingMessage,
+      socket: net.Socket,
+      head: Buffer,
+      callback: (socket: OperationWebSocket) => void,
+    ): void;
+  };
+};
 import { getConsoleWebPushSubscriptionStore } from './webPush/consoleWebPushSubscriptionStore';
 import {
   handleConsoleWebPushSubscriptionRequest,
@@ -3794,6 +3817,118 @@ const createSecureConsoleServer = (
     Reflect.apply(handler, undefined, [request, response]);
   };
   server.on('request', invokeHttp2CompatibilityHandler);
+  const operationSockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: options.requestBodyMaxBytes ?? 10 * 1024 * 1024,
+  });
+  server.on('upgrade', (request: http.IncomingMessage, socket: net.Socket, head: Buffer) => {
+    const rejectUpgrade = (status: number): void => {
+      socket.end(
+        `HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : 'Not Found'}\r\nConnection: close\r\n\r\n`,
+      );
+    };
+    if (request.url !== '/api/operations/ws') {
+      rejectUpgrade(404);
+      return;
+    }
+    if (request.headers.origin !== undefined) {
+      try {
+        if (
+          new URL(request.headers.origin).origin !==
+          `https://${request.headers.host}`
+        ) {
+          rejectUpgrade(403);
+          return;
+        }
+      } catch {
+        rejectUpgrade(403);
+        return;
+      }
+    }
+    const authorization = authorizeConsoleRequest({
+      accessToken: options.accessToken,
+      previousAccessToken: options.previousAccessToken ?? null,
+      previousAccessTokens: options.previousAccessTokens,
+      secure: true,
+      now: new Date(),
+      queryToken: null,
+      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+      cookieToken: extractCookieToken(request.headers.cookie, true),
+    });
+    if (authorization.outcome === 'rejected') {
+      rejectUpgrade(401);
+      return;
+    }
+    operationSockets.handleUpgrade(request, socket, head, (ws) => {
+      ws.on('error', () => undefined);
+      ws.once('message', (data, isBinary) => {
+        void (async () => {
+          const envelope = isBinary ? null : parseRequestBody(data.toString());
+          const apiPath = envelope?.apiPath;
+          const body = envelope?.body;
+          if (
+            typeof apiPath !== 'string' ||
+            (!pressedOperationPaths.has(apiPath) &&
+              ![
+                '/api/actionstatus',
+                '/api/timer',
+                '/api/createworkflowissue',
+                '/api/createtaskstatus',
+                CONSOLE_TIMER_SETTINGS_REQUEST_PATH,
+              ].includes(apiPath)) ||
+            !isRecord(body)
+          ) {
+            ws.send(
+              JSON.stringify({
+                statusCode: 400,
+                payload: { error: 'invalid request' },
+              }),
+            );
+            ws.close();
+            return;
+          }
+          const parsedBody = body;
+          if (
+            typeof envelope?.predecessorActionId === 'string' &&
+            envelope.predecessorActionId.length > 0
+          )
+            parsedBody.predecessorActionId = envelope.predecessorActionId;
+          const startedAt = new Date();
+          const result = await handleOperationApi(
+            options,
+            apiPath,
+            parsedBody,
+            null,
+            pressedOperationsByServerOptions.get(options),
+          );
+          console.info(
+            formatConsoleRequestLogLine({
+              startedAt,
+              method: 'POST',
+              pathname: apiPath,
+              statusCode: result?.statusCode ?? 404,
+              bytesSent: 0,
+              durationMs: Date.now() - startedAt.getTime(),
+              remoteAddress: request.socket.remoteAddress,
+              outcome: 'completed',
+            }),
+          );
+          if (ws.readyState === ws.OPEN) {
+            ws.send(
+              JSON.stringify(
+                result === null
+                  ? { statusCode: 404, payload: { error: 'Not Found' } }
+                  : { statusCode: result.statusCode, payload: result.body },
+              ),
+            );
+            ws.close();
+          }
+        })().catch(() => {
+          ws.close(1011);
+        });
+      });
+    });
+  });
   const sockets = new Set<net.Socket>();
   secureServerSockets.set(server, sockets);
   server.on('connection', (socket) => {
