@@ -17,6 +17,35 @@ const isSocketReply = (
   'payload' in value;
 
 describe('operation WebSocket endpoint', () => {
+  it.each([false, true])(
+    'upgrades the operation WebSocket at the console origin (https: %s)',
+    async (https) => {
+      const harness = await startConsoleE2eHarness({ https });
+      const base = new URL(harness.appRootUrl);
+      const socketUrl = `${https ? 'wss' : 'ws'}://${base.host}/api/operations/ws`;
+      try {
+        const status = await new Promise<number>((resolve, reject) => {
+          const socket = new WebSocket(socketUrl, {
+            rejectUnauthorized: false,
+            headers: { Cookie: authCookie, Origin: base.origin },
+          });
+          socket.on('open', () => {
+            socket.close();
+            resolve(101);
+          });
+          socket.on('unexpected-response', (_request, response) => {
+            response.resume();
+            resolve(response.statusCode ?? 0);
+          });
+          socket.on('error', reject);
+        });
+        expect(status).toBe(101);
+      } finally {
+        await harness.stop();
+      }
+    },
+  );
+
   it('enforces upgrade authentication and same-origin and matches POST validation', async () => {
     const harness = await startConsoleE2eHarness({ https: true });
     const base = new URL(harness.appRootUrl);
