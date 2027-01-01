@@ -29,10 +29,10 @@ test('the selector remains visible and clickable at supported viewport widths', 
   const harness = await startConsoleE2eHarness();
   try {
     for (const viewport of [
-      { width: 360, height: 850, selectorInBottomRow: true },
-      { width: 411, height: 850, selectorInBottomRow: true },
-      { width: 412, height: 850, selectorInBottomRow: true },
-      { width: 1280, height: 800, selectorInBottomRow: false },
+      { width: 360, height: 850 },
+      { width: 411, height: 850 },
+      { width: 412, height: 850 },
+      { width: 1280, height: 800 },
     ]) {
       await page.setViewportSize(viewport);
       await page.goto(harness.appUrl);
@@ -58,8 +58,8 @@ test('the selector does not overlap top row status text at narrow viewport width
   const harness = await startConsoleE2eHarness();
   try {
     for (const viewport of [
-      { width: 360, height: 850 },
-      { width: 412, height: 850 },
+      { width: 360, height: 850, selectorInBottomRow: true },
+      { width: 412, height: 850, selectorInBottomRow: true },
     ]) {
       await page.setViewportSize(viewport);
       await page.goto(harness.appUrl);
