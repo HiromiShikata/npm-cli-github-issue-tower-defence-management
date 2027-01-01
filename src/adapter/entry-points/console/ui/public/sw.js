@@ -1379,8 +1379,6 @@ self.addEventListener('fetch', (event) => {
       console.warn('Shell cache read failed:', cause);
       return undefined;
     });
-  // Keep the refresh in the service-worker lifetime, but never let a stalled
-  // connection hold the cached navigation response for more than a short tick.
   const refreshInBackground = cachedShell.then((shell) =>
     shell === undefined
       ? undefined
