@@ -1,4 +1,5 @@
 import type { Project } from '../../../domain/entities/Project';
+import type { InboundWakePending } from '../../../domain/entities/inboundMessage/InboundTriageRecord';
 import { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/InboundMessageStatusWakeUseCase';
 import fs from 'fs';
 import path from 'path';
@@ -70,6 +71,7 @@ import { DryRunInboundTaskRepository } from '../../repositories/DryRunInboundTas
 import { ReadOnlyInboundProcessedStateRepository } from '../../repositories/ReadOnlyInboundProcessedStateRepository';
 import { OauthTokenSelectForTriage } from '../../repositories/OauthTokenSelectForTriage';
 import { FileSystemAgentCommentWakeLogRepository } from '../../repositories/FileSystemAgentCommentWakeLogRepository';
+import { messageWakeCommentKeyOf } from '../../../domain/usecases/agentCommentWakeRateLimit';
 import { FileSystemInboundStatusWakePendingRepository } from '../../repositories/FileSystemInboundStatusWakePendingRepository';
 import { askWrittenByPersonOf } from '../../../domain/usecases/askWrittenByPersonOf';
 import {
@@ -405,6 +407,7 @@ export const runWakeInboundRecordedIssues = async (
     projectRepository: deps.projectRepository,
     issueRepository: deps.issueRepository,
     issueCommentRepository: deps.issueCommentRepository,
+    isWokenForMessage: immediateWakeRecordedFor(),
   }).execute({
     projectUrl: operations.projectUrl,
     nowIso: options.nowIso,
@@ -545,6 +548,7 @@ export const persistInboundIngestRecords = async (options: {
   );
   await persistInboundRecords({
     stateDirectoryPath: config.operations.stateDirectoryPath,
+    isWokenForMessage: immediateWakeRecordedFor(),
     messages,
     outcomes: options.outcomes,
     nowIso: options.nowIso,
@@ -570,6 +574,7 @@ export const inboundOutcomeRecorderOf = (input: {
       if (messageOutcomes.length > 0)
         await persistInboundRecords({
           stateDirectoryPath: input.stateDirectoryPath,
+          isWokenForMessage: immediateWakeRecordedFor(),
           messages: input.messages,
           outcomes: [...messageOutcomes],
           nowIso: input.nowIso,
@@ -581,12 +586,42 @@ export const inboundOutcomeRecorderOf = (input: {
   };
 };
 
+const immediateWakeRecordedFor = (): ((
+  issueUrl: string,
+  messageId: string,
+) => Promise<boolean>) => {
+  const wakeLog = new FileSystemAgentCommentWakeLogRepository();
+  return (issueUrl, messageId) =>
+    wakeLog.hasWake({
+      issueUrl,
+      commentKey: messageWakeCommentKeyOf(messageId),
+    });
+};
+const withoutAlreadyWokenEntries = async (
+  entries: InboundWakePending[],
+  isWokenForMessage:
+    ((issueUrl: string, messageId: string) => Promise<boolean>) | undefined,
+): Promise<InboundWakePending[]> => {
+  if (isWokenForMessage === undefined) return entries;
+  const kept: InboundWakePending[] = [];
+  for (const entry of entries) {
+    const messageId = entry.messageSource?.messageId;
+    if (
+      messageId !== undefined &&
+      (await isWokenForMessage(entry.issueUrl, messageId))
+    )
+      continue;
+    kept.push(entry);
+  }
+  return kept;
+};
 export const persistInboundRecords = async (input: {
   stateDirectoryPath: string;
   messages: InboundMessage[];
   outcomes: InboundMessageOutcome[];
   nowIso: string;
   mayAlreadyBeRecorded?: boolean;
+  isWokenForMessage?: (issueUrl: string, messageId: string) => Promise<boolean>;
 }): Promise<void> => {
   await withInboundStateDirectoryLock(input.stateDirectoryPath, async () => {
     const triageLogRepository = new NodeFileInboundTriageLogRepository(
@@ -618,11 +653,14 @@ export const persistInboundRecords = async (input: {
       messages,
       recordedAtIso: input.nowIso,
     });
-    const wakeEntries = inboundWakePendingOf({
-      outcomes,
-      messages,
-      recordedAtIso: input.nowIso,
-    });
+    const wakeEntries = await withoutAlreadyWokenEntries(
+      inboundWakePendingOf({
+        outcomes,
+        messages,
+        recordedAtIso: input.nowIso,
+      }),
+      input.isWokenForMessage,
+    );
     await wakeStateRepository.appendPending(wakeEntries);
     await triageLogRepository.append(triageRecords);
   });
@@ -657,7 +695,11 @@ export const createServeIngestRecorder =
   }): Promise<void> => {
     const stateDirectoryPath =
       readInboundOperationsConfig(configFilePath).operations.stateDirectoryPath;
-    await persistInboundRecords({ stateDirectoryPath, ...input });
+    await persistInboundRecords({
+      stateDirectoryPath,
+      isWokenForMessage: immediateWakeRecordedFor(),
+      ...input,
+    });
   };
 const baselineIsoByChannelOf = (
   initialCursors: SlackCursorMap,
@@ -936,6 +978,7 @@ export const runIngestSlackInboundMessages = async (
   if (!options.dryRun) {
     await persistInboundRecords({
       stateDirectoryPath: config.operations.stateDirectoryPath,
+      isWokenForMessage: immediateWakeRecordedFor(),
       outcomes: outcomeRecorder.unrecordedOutcomesOf(result.outcomes),
       messages: polledMessages,
       nowIso: options.nowIso,

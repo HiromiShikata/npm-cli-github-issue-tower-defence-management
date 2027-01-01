@@ -1588,8 +1588,11 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       'api',
       `repos/${repository}/issues/${number}`,
     ]);
-    if (result.exitCode !== 0)
+    if (result.exitCode !== 0) {
+      if (isSearchRateLimitStderr(result.stderr))
+        throw await this.rateLimitErrorOf('gh issue lookup', result, 'core');
       throw new Error(failureMessageOf('gh issue lookup', result));
+    }
     const parsed: unknown = JSON.parse(result.stdout);
     if (
       typeof parsed !== 'object' ||
