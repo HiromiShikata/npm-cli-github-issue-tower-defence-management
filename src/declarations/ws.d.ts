@@ -1,8 +1,18 @@
 declare module 'ws' {
-  import type { IncomingMessage } from 'http';
+  import type { ClientRequest, IncomingMessage } from 'http';
   import type { Duplex } from 'stream';
 
-  export interface WebSocket {
+  export class WebSocket {
+    constructor(
+      url: string,
+      options: { rejectUnauthorized: boolean; headers: Record<string, string> },
+    );
+    on(
+      event: 'unexpected-response',
+      listener: (request: ClientRequest, response: IncomingMessage) => void,
+    ): this;
+    on(event: 'open', listener: () => void): this;
+    on(event: 'message', listener: (data: Buffer) => void): this;
     readonly OPEN: number;
     readonly readyState: number;
     on(event: 'error', listener: (error: Error) => void): this;
