@@ -9,7 +9,6 @@ import type { RestIssueRepository } from './RestIssueRepository';
 import type { Project } from '../../../domain/entities/Project';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { ProjectIssuesCacheDependencies } from '../ProjectIssuesCacheRepository';
-import { ProjectIssuesCacheRepository } from '../ProjectIssuesCacheRepository';
 import { buildConsoleListRows } from '../../../adapter/entry-points/console/ui/src/features/console/logic/grouping';
 import type { ConsoleListItem } from '../../../adapter/entry-points/console/ui/src/features/console/logic/types';
 
@@ -77,6 +76,12 @@ const cachedIssue = (story: string | null, storyOptionId?: string): Issue => ({
   agent: null,
   stateReason: null,
 });
+
+const isCachedIssue = (value: unknown): value is Issue =>
+  typeof value === 'object' &&
+  value !== null &&
+  'itemId' in value &&
+  'story' in value;
 
 const buildCache = (issue: Issue) => {
   let raw: unknown = {
@@ -216,7 +221,11 @@ describe('ApiV3CheerioRestIssueRepository.updateStory cache fields', () => {
     ) {
       throw new Error('expected the cache body to contain issues');
     }
-    const cachedUpdatedIssue = stored.issues[0] as Issue;
+    const storedIssues: unknown = stored.issues;
+    if (!Array.isArray(storedIssues)) throw new Error('expected issue array');
+    const cachedUpdatedIssue: unknown = storedIssues[0];
+    if (!isCachedIssue(cachedUpdatedIssue))
+      throw new Error('expected a cached issue');
     const existingCacheIssue = cachedIssue('Story B', 'story-b-id');
     const rows = buildConsoleListRows(
       [cachedUpdatedIssue, existingCacheIssue].map(toConsoleListItem),
