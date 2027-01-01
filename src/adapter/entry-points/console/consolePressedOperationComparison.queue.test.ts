@@ -178,12 +178,12 @@ describe('console pressed operation queue with a comparison', () => {
 
     for (
       let attempt = 0;
-      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS * 2;
       attempt += 1
     )
       await resend();
 
-    expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+    expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(2);
     expect(issueRepository.createCommentByUrl.mock.calls[0]?.[0]).toBe(
       issueUrl,
     );
@@ -192,12 +192,84 @@ describe('console pressed operation queue with a comparison', () => {
         /queued operation was not sent because it could not be checked.*Route: \/api\/renameissue.*intended request.*press time.*HTTP 403 Forbidden/s,
       ),
     );
-    expect(dispatched).toEqual(['/api/issuebody']);
+    expect(issueRepository.createCommentByUrl.mock.calls[1]?.[1]).toEqual(
+      expect.stringMatching(
+        /queued operation was not sent because it could not be checked.*Route: \/api\/issuebody.*intended request.*press time.*HTTP 403 Forbidden/s,
+      ),
+    );
+    expect(dispatched).toEqual([]);
     expect(queue.list()).toHaveLength(0);
+  });
 
-    await resend();
-    expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
-    expect(dispatched).toEqual(['/api/issuebody']);
+  it('compares a later operation on another item after an earlier operation reaches the attempt cap', async () => {
+    const otherIssueUrl = 'https://github.com/example/repository/issues/43';
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueByUrl.mockImplementation(async (url) => {
+      if (url === issueUrl) throw new Error('HTTP 403 Forbidden');
+      return {
+        url: otherIssueUrl,
+        nameWithOwner: 'example/repository',
+        number: 43,
+        title: 'changed later',
+        body: '',
+        state: 'OPEN',
+        labels: [],
+        assignees: [],
+        org: 'example',
+        repo: 'repository',
+        itemId: 'item-43',
+        isPr: false,
+        isInProgress: false,
+        isClosed: false,
+        createdAt: new Date(resetAt),
+        author: 'example',
+        closingIssueReferenceUrls: [],
+        agent: null,
+        stateReason: null,
+        plainCrossRepoIssueReferenceUrls: [],
+        estimationMinutes: null,
+        completionDate50PercentConfidence: null,
+        status: 'Preparation',
+        story: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        dependedIssueUrls: [],
+      };
+    });
+    issueRepository.createCommentByUrl.mockResolvedValue({
+      id: 1,
+      author: 'example',
+      body: '',
+      createdAt: new Date(resetAt),
+    });
+    const comparison = createConsolePressedOperationComparison({
+      resolveIssueRepository: () => issueRepository,
+      resolveProject: async () => null,
+      readLiveProject: async (project) => project,
+      readMaxPreparingIssuesCount: async () => null,
+      log: () => undefined,
+    });
+    const { run, resend, queue } = create(comparison);
+    await run('/api/renameissue', { issueUrl, newTitle: 'B', seenTitle: 'A' });
+    await run('/api/renameissue', {
+      issueUrl: otherIssueUrl,
+      newTitle: 'B',
+      seenTitle: 'A',
+    });
+    release();
+
+    for (
+      let attempt = 0;
+      attempt < RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS;
+      attempt += 1
+    )
+      await resend();
+
+    expect(dispatched).toEqual([]);
+    expect(
+      issueRepository.createCommentByUrl.mock.calls.map((call) => call[0]),
+    ).toEqual([issueUrl, otherIssueUrl]);
+    expect(queue.list()).toHaveLength(0);
   });
 
   it('stops retrying a record post failure at the cap and sends later operations', async () => {
