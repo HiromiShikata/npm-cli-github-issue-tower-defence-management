@@ -31,7 +31,11 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: src/adapter/entry-points/console/v2/ui/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            src/adapter/entry-points/console/v2/ui/package-lock.json
+      - name: Install root dependencies
+        run: npm ci
       - name: Install dependencies
         working-directory: src/adapter/entry-points/console/v2/ui
         run: npm ci
@@ -63,3 +67,5 @@ jobs:
       - name: Run e2e tests
         working-directory: src/adapter/entry-points/console/v2/ui
         run: npm run e2e
+        env:
+          GH_TOKEN: ${{ secrets.TEST_GH_TOKEN }}

@@ -26,9 +26,6 @@ export const DEFAULT_CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS: ConsoleAwa
 export const CONSOLE_COMMENT_FOLD_SETTINGS_STORAGE_KEY =
   'tdpm-console-v2-comment-fold-settings';
 
-export const CONSOLE_AWAITING_OWNER_LIST_VISIBILITY_SETTINGS_STORAGE_KEY =
-  'tdpm-console-v2-awaiting-owner-list-visibility-settings';
-
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
