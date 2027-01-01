@@ -183,9 +183,6 @@ const readDeviceDetailRevision = (page: Page): Promise<number> =>
     },
   );
 
-  return detail.revision;
-};
-
 /** Asserts the never-opened task detail is shown with its text and no loading state. */
 const expectDetailShownWithoutLoading = async (
   page: Page,
