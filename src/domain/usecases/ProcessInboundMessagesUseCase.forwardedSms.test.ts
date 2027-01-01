@@ -156,6 +156,7 @@ const executeWith = async (options: {
   processedKeys?: Set<string>;
   commentLock?: InboundCommentLock;
   commentDelayMilliseconds?: number;
+  taskLookupError?: Error;
 }) => {
   const recordedTasksFor = options.recordedTasksFor ?? recordedTasksOfDefault;
   const writtenComments =
@@ -185,6 +186,7 @@ const executeWith = async (options: {
   const createTask = jest.fn(async () => createdTask);
   const findTaskTextByIssueUrl = jest.fn(
     async (issueUrl: string): Promise<InboundTaskText | null> => {
+      if (options.taskLookupError !== undefined) throw options.taskLookupError;
       const fixed = options.taskTexts?.[issueUrl];
       if (fixed !== undefined) return fixed;
       const comments = writtenComments.get(issueUrl);
@@ -414,5 +416,21 @@ describe('duplicate comment guard', () => {
       firstRun.commentOnTask.mock.calls.length +
         secondRun.commentOnTask.mock.calls.length,
     ).toBe(1);
+  });
+});
+
+describe('duplicate comment lookup failure', () => {
+  it('does not write a message when the task lookup that guards against duplicates fails', async () => {
+    const writtenComments = new Map<string, string[]>();
+
+    await executeWith({
+      message: smsMessage,
+      triageCategory: 'record',
+      triageIssueUrl: originRecordedTaskUrl,
+      writtenComments,
+      taskLookupError: new Error('lookup failed'),
+    }).catch(() => undefined);
+
+    expect(writtenComments.has(originRecordedTaskUrl)).toBe(false);
   });
 });

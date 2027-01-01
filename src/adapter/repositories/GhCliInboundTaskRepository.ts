@@ -746,7 +746,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         `GhCliInboundTaskRepository: could not read task text ${issueUrl}`,
         error,
       );
-      return null;
+      throw error;
     }
   }
 
