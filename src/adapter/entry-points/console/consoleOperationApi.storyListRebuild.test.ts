@@ -345,7 +345,7 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
     const lockPath = path.join(lockDirectory, '.console-list-write.lock');
     fs.mkdirSync(lockDirectory, { recursive: true });
     fs.writeFileSync(lockPath, 'worker holds the lock');
-    jest.useFakeTimers();
+    jest.useFakeTimers({ doNotFake: ['Date'] });
 
     try {
       const response = await handleStoryColor(
