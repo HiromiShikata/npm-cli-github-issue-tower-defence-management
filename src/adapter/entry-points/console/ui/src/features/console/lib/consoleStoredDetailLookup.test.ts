@@ -26,6 +26,10 @@ class StoredResponse {
 }
 
 describe('readStoredConsolePayload', () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory();
   });
