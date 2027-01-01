@@ -76,7 +76,7 @@ for (const viewport of [
         expect(harness.commentCalls[0]?.body).toContain(COMMENT_TEXT);
         expect(harness.commentCalls[0]?.body).toMatch(
           new RegExp(
-            `\\(attachment upload pending: ${FILE_NAME}; image will be attached later; server-attachment:[0-9a-f-]+\\)`,
+            `\\(attachment upload pending: ${FILE_NAME}; image will be attached later\\)<!-- server-attachment:[0-9a-f-]+ -->`,
           ),
         );
         expect(harness.commentCalls).toHaveLength(1);

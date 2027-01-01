@@ -1557,7 +1557,7 @@ const createStubIssueRepository = (
   findPullRequestReviewIdByBodyContaining: async (): Promise<null> => null,
   updatePullRequestReviewBody: async (): Promise<void> => undefined,
   updateIssueCommentBody: async (comment, newBody): Promise<void> => {
-    const issueUrl = `https://github.com/${comment.org}/${comment.repo}`;
+    const issueUrl = commentSync?.itemUrl ?? '';
     updateIssueCommentBodyCalls.push({
       issueUrl,
       commentId: comment.commentId,
@@ -3169,7 +3169,7 @@ export const startConsoleE2eHarness = async (options?: {
                 response.on('end', () =>
                   resolve({
                     statusCode: response.statusCode ?? 500,
-                    body: Buffer.concat(chunks).toString('utf8'),
+                    body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
                   }),
                 );
               },

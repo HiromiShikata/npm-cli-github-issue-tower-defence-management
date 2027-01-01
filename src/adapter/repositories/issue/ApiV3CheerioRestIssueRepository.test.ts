@@ -21973,6 +21973,18 @@ const createStandaloneApiV3CheerioRestIssueRepository = () => {
 };
 
 describe('findPullRequestReviewIdByBodyContaining', () => {
+  it('returns null without requesting reviews when no search text is supplied', async () => {
+    const fetchSpy = jest.spyOn(global, 'fetch');
+    const repository = createStandaloneApiV3CheerioRestIssueRepository();
+    await expect(
+      repository.findPullRequestReviewIdByBodyContaining(
+        'https://github.com/test-owner/test-repository/pull/42',
+        [],
+      ),
+    ).resolves.toBeNull();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('finds the first review containing every requested text', async () => {
     const fetchSpy = jest
       .spyOn(global, 'fetch')

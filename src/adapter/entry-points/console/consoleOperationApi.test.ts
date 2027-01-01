@@ -85,6 +85,7 @@ import {
   handleIntmux,
   handleIssueBodyUpdate,
   handleIssueCommentBodyUpdate,
+  postTextWithAttachmentUpdates,
   handleProjectMaxPreparingUpdate,
   handleIssueRename,
   handleReorderStory,
@@ -20844,5 +20845,224 @@ describe('consoleOperationApi', () => {
         fs.rmSync(directory, { recursive: true, force: true });
       }
     });
+  });
+
+  it('keeps held attachment writes when posting fails with an unknown outcome', async () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-unknown-post-outbox-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({ directory });
+      const uploadAttachment = jest.fn(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => {}),
+      );
+      const stored = await outbox.storeUpload(
+        {
+          issueOrPullRequestUrl: issue.url,
+          fileName: 'image.png',
+          content: new Uint8Array([1]),
+        },
+        uploadAttachment,
+      );
+      await expect(
+        postTextWithAttachmentUpdates(
+          { ...context, attachmentOutbox: outbox },
+          issue.url,
+          `See ${stored.markdown}`,
+          [{ kind: 'issue', id: 7 }],
+          async () => {
+            throw new Error('network disconnected after the request');
+          },
+        ),
+      ).rejects.toThrow('network disconnected after the request');
+      expect(fs.readdirSync(path.join(directory, 'writes'))).toHaveLength(1);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('discards held attachment writes when posting is definitely rejected', async () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-rejected-post-outbox-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({ directory });
+      const uploadAttachment = jest.fn(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => {}),
+      );
+      const stored = await outbox.storeUpload(
+        {
+          issueOrPullRequestUrl: issue.url,
+          fileName: 'image.png',
+          content: new Uint8Array([1]),
+        },
+        uploadAttachment,
+      );
+      const rejected = Object.assign(new Error('bad request'), { status: 400 });
+      await expect(
+        postTextWithAttachmentUpdates(
+          { ...context, attachmentOutbox: outbox },
+          issue.url,
+          `See ${stored.markdown}`,
+          [{ kind: 'issue', id: 7 }],
+          async () => {
+            throw rejected;
+          },
+        ),
+      ).rejects.toThrow('bad request');
+      expect(fs.readdirSync(path.join(directory, 'writes'))).toHaveLength(0);
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('re-reads a deferred comment body immediately before replacing its attachment notice', async () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-deferred-comment-reread-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const uploadAttachment = jest.fn(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => {}),
+      );
+      const stored = await outbox.storeUpload(
+        {
+          issueOrPullRequestUrl: issue.url,
+          fileName: 'image.png',
+          content: new Uint8Array([1]),
+        },
+        uploadAttachment,
+      );
+      const pendingBody = `Before ${stored.markdown}`;
+      const latestBody = `Latest edit ${stored.markdown}`;
+      issueRepository.getIssueByUrl.mockResolvedValue(issue);
+      let commentReadCount = 0;
+      issueRepository.getIssueOrPullRequestComments.mockImplementation(
+        async () => {
+          commentReadCount += 1;
+          return [
+            {
+              id: 7,
+              author: 'user',
+              body: commentReadCount === 1 ? pendingBody : latestBody,
+              createdAt: new Date(0),
+            },
+          ];
+        },
+      );
+      await handleIssueCommentBodyUpdate(
+        { ...context, attachmentOutbox: outbox },
+        {
+          issueUrl: issue.url,
+          commentBodyUpdateFromOutbox: true,
+          attachmentIds: await outbox.referencedIds(stored.markdown),
+        },
+      );
+      expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+        { org: 'o', repo: 'r', commentId: 7 },
+        expect.stringContaining('Latest edit'),
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('re-reads a deferred issue body immediately before replacing its attachment notice', async () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-deferred-issue-body-reread-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const uploadAttachment = jest.fn(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => {}),
+      );
+      const stored = await outbox.storeUpload(
+        {
+          issueOrPullRequestUrl: issue.url,
+          fileName: 'image.png',
+          content: new Uint8Array([1]),
+        },
+        uploadAttachment,
+      );
+      const pendingBody = `Before ${stored.markdown}`;
+      const latestBody = `Latest edit ${stored.markdown}`;
+      let issueReadCount = 0;
+      issueRepository.getIssueByUrl.mockImplementation(async () => {
+        issueReadCount += 1;
+        return {
+          ...issue,
+          body: issueReadCount < 3 ? pendingBody : latestBody,
+        };
+      });
+      await handleIssueBodyUpdate(
+        { ...context, attachmentOutbox: outbox },
+        {
+          issueUrl: issue.url,
+          issueBodyUpdateFromOutbox: true,
+          attachmentIds: await outbox.referencedIds(stored.markdown),
+          body: pendingBody,
+        },
+      );
+      expect(issueRepository.updateIssueBody.mock.calls[0]?.[1]).toContain(
+        'Latest edit',
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('re-reads a deferred review body immediately before replacing its attachment notice', async () => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-deferred-review-body-reread-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 0,
+      });
+      const uploadAttachment = jest.fn(
+        () => new Promise<IssueAttachmentUploadResult[]>(() => {}),
+      );
+      const stored = await outbox.storeUpload(
+        {
+          issueOrPullRequestUrl: issue.url,
+          fileName: 'image.png',
+          content: new Uint8Array([1]),
+        },
+        uploadAttachment,
+      );
+      const prUrl = 'https://github.com/o/r/pull/1';
+      const pendingBody = `Before ${stored.markdown}`;
+      const latestBody = `Latest edit ${stored.markdown}`;
+      issueRepository.findPullRequestReviewIdByBodyContaining.mockResolvedValue(
+        7,
+      );
+      issueRepository.getPullRequestReviewBody
+        .mockResolvedValueOnce(pendingBody)
+        .mockResolvedValueOnce(latestBody);
+      await handleReview(
+        { ...context, attachmentOutbox: outbox },
+        {
+          action: 'replace_review_body',
+          prUrl,
+          commentBodyUpdateFromOutbox: true,
+          attachmentIds: await outbox.referencedIds(stored.markdown),
+          commentBody: pendingBody,
+        },
+      );
+      expect(issueRepository.updatePullRequestReviewBody).toHaveBeenCalledWith(
+        prUrl,
+        7,
+        expect.stringContaining('Latest edit'),
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 });

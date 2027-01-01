@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { promises as fs } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -46,6 +46,12 @@ const markdownFromUploadResponse = (
   if (!isUploadResponseBody(response.body))
     throw new Error('upload response has no markdown');
   return response.body.results[0].markdown;
+};
+
+const placeholderIdOf = (text: string): string => {
+  const id = text.match(/server-attachment:([0-9a-f-]+)/)?.[1];
+  if (id === undefined) throw new Error('attachment id missing');
+  return id;
 };
 
 const waitForPersistedAttachmentRecord = async (
@@ -215,8 +221,10 @@ describe('console attachment outbox', () => {
       expect(commentResponse.body).toMatchObject({ ok: true });
       expect(commentResponse.body).not.toHaveProperty('deferred');
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
-      expect(issueRepository.createCommentByUrl.mock.calls[0]?.[1]).toContain(
-        markdown,
+      const postedBody = issueRepository.createCommentByUrl.mock.calls[0]?.[1];
+      const attachmentId = placeholderIdOf(markdown);
+      expect(postedBody).toBe(
+        `See (attachment upload pending: image.png; image will be attached later)<!-- server-attachment:${attachmentId} -->`,
       );
       expect(uploadAttachment).toHaveBeenCalledTimes(1);
 
@@ -243,6 +251,68 @@ describe('console attachment outbox', () => {
       expect(uploadAttachment).toHaveBeenCalledTimes(2);
     } finally {
       renameSpy?.mockRestore();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test.each([
+    '(attachment upload pending: image.png; image will be attached later)<!-- server-attachment:{id} -->',
+    '(attachment upload pending: image.png; image will be attached later; server-attachment:{id})',
+  ])('replaces the pending notice form %s after upload', async (notice) => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({ directory });
+      const id = 'aaaaaaaa-0000-4000-8000-000000000001';
+      await mkdir(join(directory, 'attachments'), { recursive: true });
+      await writeFile(
+        join(directory, 'attachments', `${id}.json`),
+        JSON.stringify({
+          id,
+          issueOrPullRequestUrl: issueUrl,
+          fileName: 'image.png',
+          filePath: join(directory, 'data', id),
+          attempt: 0,
+          nextAttemptAt: 0,
+          markdown: '![image.png](https://github.com/user-attachments/image)',
+          permanent: false,
+        }),
+      );
+      const resolved = await outbox.resolveText(notice.replace('{id}', id));
+      expect(resolved.text).toBe(
+        '![image.png](https://github.com/user-attachments/image)',
+      );
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('turns a pending notice into failure text when its attachment record is gone', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({ directory, now: () => 0 });
+      const write = executeWrite();
+      await outbox.deferWrite(
+        '/api/comment',
+        {
+          body: '(attachment upload pending: image.png; image will be attached later)<!-- server-attachment:aaaaaaaa-0000-4000-8000-000000000001 -->',
+        },
+        ['aaaaaaaa-0000-4000-8000-000000000001'],
+      );
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: write,
+      });
+      expect(write).toHaveBeenCalledWith(
+        '/api/comment',
+        expect.objectContaining({
+          body: '(attachment upload failed: image.png)',
+        }),
+      );
+    } finally {
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -370,12 +440,13 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('completes immediately when the original comment was deleted', async () => {
+  test('removes a comment write without an identity after ten not-found attempts', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
     try {
-      const outbox = new ConsoleAttachmentOutbox({ directory });
+      let now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({ directory, now: () => now });
       await outbox.deferWrite(
         '/api/comment',
         { body: 'comment whose image is ready' },
@@ -386,16 +457,114 @@ describe('console attachment outbox', () => {
         body: { ok: false, error: 'comment not found' },
       });
 
-      await outbox.processDue({
-        uploadAttachment: uploadMock(),
-        executeWrite: write,
-      });
-      await outbox.processDue({
-        uploadAttachment: uploadMock(),
-        executeWrite: write,
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await outbox.processDue({
+          uploadAttachment: uploadMock(),
+          executeWrite: write,
+        });
+        now += Math.min(30_000 * 2 ** attempt, 3_600_000);
+      }
+
+      expect(write).toHaveBeenCalledTimes(10);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('removes a review write without an identity after ten not-found attempts', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      let now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({ directory, now: () => now });
+      await outbox.deferWrite(
+        '/api/review',
+        { action: 'replace_review_body', commentBody: 'review body' },
+        [],
+      );
+      const write = executeWrite().mockResolvedValue({
+        statusCode: 404,
+        body: { ok: false, error: 'review not found' },
       });
 
-      expect(write).toHaveBeenCalledTimes(1);
+      for (let attempt = 0; attempt < 10; attempt += 1) {
+        await outbox.processDue({
+          uploadAttachment: uploadMock(),
+          executeWrite: write,
+        });
+        now += Math.min(30_000 * 2 ** attempt, 3_600_000);
+      }
+
+      expect(write).toHaveBeenCalledTimes(10);
+      expect(await fs.readdir(join(directory, 'writes'))).toHaveLength(0);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('updates a stale comment at most once across repeated due passes', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    try {
+      const outbox = new ConsoleAttachmentOutbox({ directory });
+      const upload = uploadMock();
+      const issueRepository = mock<IssueRepository>();
+      const attachmentId = 'aaaaaaaa-0000-4000-8000-000000000001';
+      await mkdir(join(directory, 'attachments'), { recursive: true });
+      await writeFile(
+        join(directory, 'attachments', `${attachmentId}.json`),
+        JSON.stringify({
+          id: attachmentId,
+          issueOrPullRequestUrl: issueUrl,
+          fileName: 'image.png',
+          filePath: join(directory, 'data', attachmentId),
+          attempt: 0,
+          nextAttemptAt: 0,
+          markdown: '![image.png](https://github.com/user-attachments/image)',
+          permanent: false,
+        }),
+      );
+      issueRepository.getIssueByUrl.mockResolvedValue({
+        id: 1,
+        url: issueUrl,
+        org: 'o',
+        repo: 'r',
+        number: 1,
+        title: 'Issue',
+        body: '',
+        labels: [],
+        assignees: [],
+        state: 'OPEN',
+        itemId: 'item',
+      } as unknown as Issue);
+      const pending = `(attachment upload pending: image.png; image will be attached later; server-attachment:${attachmentId})`;
+      issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+        { id: 7, author: 'user', body: pending, createdAt: new Date(0) },
+      ]);
+      const context = makeContext(outbox, upload, issueRepository);
+      await outbox.deferCommentBodyUpdate({
+        issueUrl,
+        commentId: 7,
+        body: pending,
+        attachmentIds: [attachmentId],
+      });
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: (path, body) =>
+          path === '/api/comment'
+            ? handleComment(context, body)
+            : Promise.reject(new Error(`unexpected path: ${path}`)),
+      });
+      await outbox.processDue({
+        uploadAttachment: uploadMock(),
+        executeWrite: (path, body) =>
+          path === '/api/comment'
+            ? handleComment(context, body)
+            : Promise.reject(new Error(`unexpected path: ${path}`)),
+      });
+      expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledTimes(1);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
