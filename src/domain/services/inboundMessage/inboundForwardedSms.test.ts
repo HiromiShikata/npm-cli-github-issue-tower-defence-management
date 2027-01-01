@@ -3,6 +3,7 @@ import {
   forwardedSmsOriginOf,
   withForwardedSmsOrigin,
 } from './inboundForwardedSms';
+import { inboundOwnMailboxAddressesOfConfigDocument } from './inboundServeConfigParse';
 
 const OWNER_ADDRESS = 'owner-placeholder@gmail.com';
 const FORWARDING_ADDRESS = 'forwarding-placeholder@gmail.com';
@@ -164,5 +165,52 @@ describe('withForwardedSmsOrigin', () => {
     expect(
       withForwardedSmsOrigin(input, ownMailboxAddresses).forwardedSmsOrigin,
     ).toBe(expected.forwardedSmsOrigin);
+  });
+});
+
+describe('withForwardedSmsOrigin with the configured sender list', () => {
+  const configDocument = {
+    inboundMessageIngest: {
+      serve: {
+        gmail: {
+          mailboxAddress: MAILBOX_ADDRESS,
+          forwardingAddresses: [FORWARDING_ADDRESS],
+        },
+      },
+    },
+  };
+
+  it('takes the origin for a forwarding address read from the configuration', () => {
+    const ownMailboxAddresses =
+      inboundOwnMailboxAddressesOfConfigDocument(configDocument);
+
+    expect(
+      withForwardedSmsOrigin(
+        messageFrom(FORWARDING_ADDRESS, 'SMS from 191', 'From: 191\n\nnotice'),
+        ownMailboxAddresses,
+      ),
+    ).toMatchObject({
+      senderAddress: '191',
+      forwardedSmsOrigin: '191',
+    });
+  });
+
+  it('keeps the sender of a forwarded-looking mail whose address is not in the configured list', () => {
+    const ownMailboxAddresses =
+      inboundOwnMailboxAddressesOfConfigDocument(configDocument);
+
+    expect(
+      withForwardedSmsOrigin(
+        messageFrom(
+          'stranger-placeholder@gmail.com',
+          'SMS from 191',
+          'From: 191\n\nnotice',
+        ),
+        ownMailboxAddresses,
+      ),
+    ).toMatchObject({
+      senderAddress: 'stranger-placeholder@gmail.com',
+      forwardedSmsOrigin: undefined,
+    });
   });
 });

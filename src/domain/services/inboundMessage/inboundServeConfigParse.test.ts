@@ -1,4 +1,7 @@
-import { parseInboundServeConfig } from './inboundServeConfigParse';
+import {
+  inboundOwnMailboxAddressesOfConfigDocument,
+  parseInboundServeConfig,
+} from './inboundServeConfigParse';
 
 const valid = {
   stateFilePath: '/tmp/inbound-state.json',
@@ -246,5 +249,63 @@ describe('parseInboundServeConfig', () => {
         gmail: { ...valid.gmail, forwardingAddresses: [''] },
       }),
     ).toThrow('forwardingAddresses must be an array of non-empty strings');
+  });
+});
+
+describe('inboundOwnMailboxAddressesOfConfigDocument', () => {
+  const configDocumentWith = (gmail: Record<string, unknown>) => ({
+    inboundMessageIngest: { serve: { gmail } },
+  });
+
+  it('lists the mailbox address first, then the configured forwarding addresses', () => {
+    expect(
+      inboundOwnMailboxAddressesOfConfigDocument(
+        configDocumentWith({
+          mailboxAddress: 'mailbox-placeholder@example.com',
+          forwardingAddresses: ['forwarding-placeholder@gmail.com'],
+        }),
+      ),
+    ).toEqual([
+      'mailbox-placeholder@example.com',
+      'forwarding-placeholder@gmail.com',
+    ]);
+  });
+
+  it('lists only the mailbox address when no forwarding address is configured', () => {
+    expect(
+      inboundOwnMailboxAddressesOfConfigDocument(
+        configDocumentWith({ mailboxAddress: 'mailbox-placeholder@example.com' }),
+      ),
+    ).toEqual(['mailbox-placeholder@example.com']);
+  });
+
+  it('ignores forwarding entries that are not strings', () => {
+    expect(
+      inboundOwnMailboxAddressesOfConfigDocument(
+        configDocumentWith({
+          mailboxAddress: 'mailbox-placeholder@example.com',
+          forwardingAddresses: [42, 'forwarding-placeholder@gmail.com'],
+        }),
+      ),
+    ).toEqual([
+      'mailbox-placeholder@example.com',
+      'forwarding-placeholder@gmail.com',
+    ]);
+  });
+
+  it('lists nothing when the serve section or the mailbox address is absent', () => {
+    expect(inboundOwnMailboxAddressesOfConfigDocument({})).toEqual([]);
+    expect(
+      inboundOwnMailboxAddressesOfConfigDocument({
+        inboundMessageIngest: {},
+      }),
+    ).toEqual([]);
+    expect(
+      inboundOwnMailboxAddressesOfConfigDocument(
+        configDocumentWith({
+          forwardingAddresses: ['forwarding-placeholder@gmail.com'],
+        }),
+      ),
+    ).toEqual([]);
   });
 });
