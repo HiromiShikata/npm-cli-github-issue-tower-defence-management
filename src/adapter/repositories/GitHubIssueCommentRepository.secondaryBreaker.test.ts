@@ -61,7 +61,10 @@ const buildIssue = (): Issue => ({
   stateReason: null,
 });
 
-const sourceOf = (tokens: string[]): ReadTokenSource => async () => tokens;
+const sourceOf =
+  (tokens: string[]): ReadTokenSource =>
+  async () =>
+    tokens;
 
 const quotaByToken = (tokens: string[]) =>
   mockGet.mockImplementation(
@@ -161,8 +164,9 @@ describe('GitHubIssueCommentRepository App-token secondary breaker behavior', ()
     async ({ response, requiresSecondRead }) => {
       quotaByToken(['app-token-1', 'app-token-2']);
       const observedTokens: string[] = [];
-      const fetchSpy = jest.spyOn(global, 'fetch').mockImplementation(
-        async (_input, init) => {
+      const fetchSpy = jest
+        .spyOn(global, 'fetch')
+        .mockImplementation(async (_input, init) => {
           const token = new Headers(init?.headers).get('Authorization');
           observedTokens.push(token ?? '');
           if (token === 'Bearer app-token-1') return response();
@@ -170,8 +174,7 @@ describe('GitHubIssueCommentRepository App-token secondary breaker behavior', ()
             return successfulCommentResponse('app-token-2');
           }
           throw new Error(`unexpected token ${token}`);
-        },
-      );
+        });
       const repository = new GitHubIssueCommentRepository(
         OWNER_TOKEN,
         null,
@@ -190,9 +193,8 @@ describe('GitHubIssueCommentRepository App-token secondary breaker behavior', ()
       expect(fs.existsSync(secondaryRateLimitStateFilePath())).toBe(false);
 
       if (requiresSecondRead) {
-        const secondComments = await repository.getCommentsFromIssue(
-          buildIssue(),
-        );
+        const secondComments =
+          await repository.getCommentsFromIssue(buildIssue());
 
         expect(secondComments[0]?.content).toBe('Comment from app-token-2');
         expect(observedTokens).toEqual([
@@ -224,14 +226,14 @@ describe('GitHubIssueCommentRepository App-token secondary breaker behavior', ()
       noReadTokens,
     );
 
-    await expect(repository.getCommentsFromIssue(buildIssue())).rejects.toBeInstanceOf(
-      GitHubRateLimitError,
-    );
+    await expect(
+      repository.getCommentsFromIssue(buildIssue()),
+    ).rejects.toBeInstanceOf(GitHubRateLimitError);
     expect(fs.existsSync(secondaryRateLimitStateFilePath())).toBe(true);
 
-    await expect(repository.getCommentsFromIssue(buildIssue())).rejects.toBeInstanceOf(
-      GitHubRateLimitError,
-    );
+    await expect(
+      repository.getCommentsFromIssue(buildIssue()),
+    ).rejects.toBeInstanceOf(GitHubRateLimitError);
     expect(fetchSpy).toHaveBeenCalledTimes(1);
   });
 });

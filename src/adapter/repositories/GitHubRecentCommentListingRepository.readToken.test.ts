@@ -162,7 +162,8 @@ describe('GitHubRecentCommentListingRepository read token selection', () => {
         const token = new Headers(init?.headers).get('Authorization') ?? '';
         observedTokens.push(token);
         const response = responses[token.replace('Bearer ', '')];
-        if (response === undefined) throw new Error(`unexpected token ${token}`);
+        if (response === undefined)
+          throw new Error(`unexpected token ${token}`);
         return response.clone();
       };
       const repository = new GitHubRecentCommentListingRepository(
