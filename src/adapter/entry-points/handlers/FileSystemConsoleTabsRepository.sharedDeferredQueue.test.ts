@@ -145,11 +145,32 @@ describe('FileSystemConsoleTabsRepository shared deferred writes', () => {
     jest.useFakeTimers();
     const projectCode = 'board';
     const projectItemId = 'item-a';
-    const item = {
+    const item: ConsoleListItem = {
+      number: 1,
+      title: 'Issue A',
+      url: 'https://github.com/acme/one/issues/1',
+      repo: 'acme/one',
+      nameWithOwner: 'acme/one',
       projectItemId,
       itemId: projectItemId,
+      isPr: false,
+      story: 'Story A',
+      storyOptionId: 'story-a',
       status: 'W1',
-    } as ConsoleListItem;
+      agent: null,
+      agentOptionId: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      dependedIssueUrls: [],
+      labels: [],
+      createdAt: '2026-12-28T00:00:00.000Z',
+      updatedAt: '2026-12-28T00:00:00.000Z',
+      bodyDigest: '',
+      commentCount: 0,
+      lastCommentId: null,
+      lastCommentUpdatedAt: null,
+      relatedOpenPullRequestUrls: [],
+    };
     const queuedPath = path.join(directory, projectCode, 'queued', 'list.json');
     fs.mkdirSync(path.dirname(queuedPath), { recursive: true });
     fs.writeFileSync(queuedPath, JSON.stringify({ items: [] }));
