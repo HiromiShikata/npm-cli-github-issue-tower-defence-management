@@ -2983,7 +2983,7 @@ describe('sw.js cached-first navigation refresh (design N1)', () => {
       const warnSpy = jest
         .spyOn(console, 'warn')
         .mockImplementation(() => undefined);
-      const harness = createSwHarness();
+      const harness = createSwHarness({ consoleCachedFirstNavigation: true });
       const savedShell = seedShell(harness, [OLD_BUNDLE]);
       harness.seedCacheEntry(
         SHELL_CACHE_NAME,
