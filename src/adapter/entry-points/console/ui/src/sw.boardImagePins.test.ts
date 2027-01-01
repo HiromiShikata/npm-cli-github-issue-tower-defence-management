@@ -372,6 +372,27 @@ describe('service worker board image pins', () => {
     expect(stores.get(pinCacheName)?.has(pinKey('board-a', source))).toBe(true);
   });
 
+  it('warns when a board pin write fails and replies with written false', async () => {
+    const error = new Error('pin write failed');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const harness = createHarness(new Map<string, CacheStore>(), [error]);
+    const source = imageUrl('warn-on-failure');
+
+    try {
+      await expect(
+        sendBoardProtectionWithReply(harness, [
+          boardGroup('board-a', [source]),
+        ]),
+      ).resolves.toBe(false);
+      expect(warn).toHaveBeenCalledWith(
+        'Failed to write console board image pins:',
+        error,
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
   it('does not write a failed pin again once the board released it', async () => {
     const harness = createHarness(new Map<string, CacheStore>(), [
       new Error('pin write failed'),

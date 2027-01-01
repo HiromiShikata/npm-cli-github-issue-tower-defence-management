@@ -287,6 +287,43 @@ describe('board item image protection', () => {
     );
   });
 
+  it('warns and resends every board from a rejected protection report', async () => {
+    const error = new Error('protection failed');
+    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
+    const protectImages = jest
+      .fn()
+      .mockRejectedValueOnce(error)
+      .mockResolvedValue(true);
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src, itemUrl) => `${itemUrl}:${src}`,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    const groups = [
+      { boardKey: 'alpha', itemUrls: ['alpha'] },
+      { boardKey: 'beta', itemUrls: ['beta'] },
+    ];
+    prefetcher.enqueue('alpha', [`![alpha](${asset('alpha')})`]);
+    prefetcher.enqueue('beta', [`![beta](${asset('beta')})`]);
+    prefetcher.protectItems(['alpha', 'beta'], groups);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    prefetcher.protectItems(['alpha', 'beta'], groups);
+    await Promise.resolve();
+
+    expect(warn).toHaveBeenCalledWith(
+      'Failed to send console image protection:',
+      error,
+    );
+    expect(protectImages).toHaveBeenCalledTimes(2);
+    expect(protectImages.mock.calls[1]).toEqual(protectImages.mock.calls[0]);
+    warn.mockRestore();
+  });
+
   it('keeps unresolved boards and released keys in the next report', async () => {
     const asset = (name: string): string =>
       `https://github.com/user-attachments/assets/${name}`;
