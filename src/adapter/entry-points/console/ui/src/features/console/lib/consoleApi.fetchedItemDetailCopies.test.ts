@@ -1,9 +1,13 @@
+import type { ConsoleComment } from '../logic/types';
 import {
   consoleItemDetailCacheKeys,
   createConsoleApiClient,
-  storeFetchedItemDetailCopies,
+  storeLocalItemDetailCopies,
 } from './consoleApi';
-import type { ConsoleComment } from '../logic/types';
+import {
+  createItemDetailPrefetcher,
+  type ItemDetailPrefetchTarget,
+} from './consoleItemDetailPrefetch';
 
 class FakeResponse {
   readonly body: string;
@@ -91,7 +95,7 @@ const installItemDetailFetch = (): void => {
   }) as unknown as typeof fetch;
 };
 
-describe('storeFetchedItemDetailCopies', () => {
+describe('storeLocalItemDetailCopies', () => {
   const originalResponse = globalThis.Response;
   const originalFetch = globalThis.fetch;
 
@@ -129,7 +133,9 @@ describe('storeFetchedItemDetailCopies', () => {
     ]);
     await flushPromises();
 
-    const stored = storeFetchedItemDetailCopies(itemUrl, body, comments);
+    const stored = storeLocalItemDetailCopies(itemUrl, body, comments, {
+      reuseNetworkWrite: true,
+    });
     let settled = false;
     void stored.then(() => {
       settled = true;
@@ -144,7 +150,9 @@ describe('storeFetchedItemDetailCopies', () => {
     );
     expect(settled).toBe(false);
 
-    pendingPuts.forEach(({ finish }) => finish());
+    pendingPuts.forEach(({ finish }) => {
+      finish();
+    });
     await stored;
     expect(settled).toBe(true);
   });
@@ -152,7 +160,9 @@ describe('storeFetchedItemDetailCopies', () => {
   it('writes both copies when no network write exists', async () => {
     const { puts } = installFakeCaches();
 
-    await storeFetchedItemDetailCopies(itemUrl, body, comments);
+    await storeLocalItemDetailCopies(itemUrl, body, comments, {
+      reuseNetworkWrite: true,
+    });
 
     expect(puts).toEqual(
       consoleItemDetailCacheKeys(itemUrl, {
@@ -172,13 +182,66 @@ describe('storeFetchedItemDetailCopies', () => {
       client.fetchComments(itemUrl),
     ]);
     await flushPromises();
-    await storeFetchedItemDetailCopies(itemUrl, body, comments);
-    await storeFetchedItemDetailCopies(itemUrl, body, comments);
+    await storeLocalItemDetailCopies(itemUrl, body, comments, {
+      reuseNetworkWrite: true,
+    });
+    await storeLocalItemDetailCopies(itemUrl, body, comments, {
+      reuseNetworkWrite: true,
+    });
 
     const keys = consoleItemDetailCacheKeys(itemUrl, {
       isPr: false,
       loadsRelatedPullRequests: false,
     }).slice(0, 2);
     expect(puts).toEqual([...keys, ...keys]);
+  });
+
+  it('writes both copies without reusing unclaimed network writes', async () => {
+    const { puts } = installFakeCaches();
+    installItemDetailFetch();
+    const client = createConsoleApiClient({ localCopyFallback: false });
+
+    await Promise.all([
+      client.fetchItemBody(itemUrl),
+      client.fetchComments(itemUrl),
+    ]);
+    await flushPromises();
+    await storeLocalItemDetailCopies(itemUrl, body, comments);
+
+    const keys = consoleItemDetailCacheKeys(itemUrl, {
+      isPr: false,
+      loadsRelatedPullRequests: false,
+    }).slice(0, 2);
+    expect(puts).toEqual([...keys, ...keys]);
+  });
+
+  it('fetchItemEssentials reuses each network write once', async () => {
+    const { puts } = installFakeCaches();
+    installItemDetailFetch();
+    const target: ItemDetailPrefetchTarget = {
+      url: itemUrl,
+      isPr: false,
+      loadsRelatedPullRequests: false,
+      signature: 'signature',
+    };
+    const prefetcher = createItemDetailPrefetcher({
+      client: createConsoleApiClient({ localCopyFallback: false }),
+      signatureStore: { load: () => ({}), save: () => undefined },
+      hasLocalCopy: async () => false,
+      concurrency: 4,
+      onNetworkFailure: () => undefined,
+    });
+
+    await prefetcher.enqueue([target]);
+    while (prefetcher.pendingCount() > 0) {
+      await flushPromises();
+    }
+
+    expect(puts).toEqual(
+      consoleItemDetailCacheKeys(itemUrl, {
+        isPr: false,
+        loadsRelatedPullRequests: false,
+      }).slice(0, 2),
+    );
   });
 });
