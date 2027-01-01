@@ -3132,8 +3132,21 @@ export const startConsoleE2eHarness = async (options?: {
       outboxOffsetMs += offsetMs;
       await attachmentOutbox.processDue({
         uploadAttachment,
-        executeWrite: async (_path, body) => {
+        executeWrite: async (pathName, body) => {
           attachmentRetryWriteBodies.push(body);
+          if (
+            pathName === '/api/comment' &&
+            typeof body.issueUrl === 'string' &&
+            typeof body.body === 'string'
+          ) {
+            updateIssueCommentBodyCalls.push({
+              issueUrl: body.issueUrl,
+              commentId:
+                typeof body.commentId === 'number' ? body.commentId : 1,
+              newBody: body.body,
+            });
+            return { statusCode: 200, body: { ok: true } };
+          }
           throw new Error(
             'no deferred write is due while the upload keeps failing',
           );
