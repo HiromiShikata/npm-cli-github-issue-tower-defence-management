@@ -178,7 +178,9 @@ describe('SSH connection reuse', () => {
       controlSocketDirectory = link;
     } else if (reason === 'owned-by-another-user') {
       fs.mkdirSync(controlSocketDirectory);
-      jest.spyOn(process, 'getuid').mockReturnValue(process.getuid() + 1);
+      const getuid = process.getuid;
+      if (getuid === undefined) throw new Error('process.getuid is unavailable');
+      jest.spyOn(process, 'getuid').mockReturnValue(getuid() + 1);
     } else {
       fs.mkdirSync(controlSocketDirectory);
       if (reason === 'too-long') {
@@ -291,6 +293,7 @@ describe('SSH connection reuse', () => {
       );
 
       await runMeasurement(controlSocketDirectory, runner, reportError);
+      const socketExists = fs.existsSync(socketPath);
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
       );
@@ -304,7 +307,7 @@ describe('SSH connection reuse', () => {
         '2222',
         'worker-user@192.0.2.10',
       ]);
-      expect(fs.existsSync(socketPath)).toBe(checkSucceeds);
+      expect(socketExists).toBe(checkSucceeds);
       expect(reportError).toHaveBeenCalledWith(
         'remote machine worker-a could not be measured: remote command failed',
       );
