@@ -1,7 +1,7 @@
 import { createHash, X509Certificate } from 'node:crypto';
 import { readFileSync } from 'node:fs';
+import { type AddressInfo, connect, createServer, type Socket } from 'node:net';
 import { join } from 'node:path';
-import { createServer, connect, type AddressInfo, type Socket } from 'node:net';
 import { chromium, expect, test } from '@playwright/test';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 

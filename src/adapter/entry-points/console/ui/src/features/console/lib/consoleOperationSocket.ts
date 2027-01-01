@@ -1,7 +1,11 @@
 import { ConsoleNetworkError } from './consoleApi';
 
-export const CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS = 2000;
-export const CONSOLE_SOCKET_RETRY_DELAY_MS = 500;
+export const CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS = 15_000;
+export const CONSOLE_SOCKET_STAGGER_MS = 2_500;
+export const CONSOLE_SOCKET_MAX_OPEN_ATTEMPTS = 6;
+export const CONSOLE_STATUS_FETCH_TIMEOUT_MS = 2_000;
+
+export type ConsoleSocketReply = { statusCode: number; payload: unknown };
 
 export const sendConsoleOperationOverNewSocket = (input: {
   apiPath: string;
@@ -77,3 +81,119 @@ export const sendConsoleOperationOverNewSocket = (input: {
     socket.onerror = abort;
     socket.onclose = abort;
   });
+
+export const sendConsoleOperationOverStaggeredSockets = (input: {
+  apiPath: string;
+  body: Record<string, unknown>;
+  predecessorActionId?: string;
+  signal?: AbortSignal;
+}): Promise<{ statusCode: number; payload: unknown }> =>
+  new Promise((resolve, reject) => {
+    if (typeof WebSocket === 'undefined' || input.signal?.aborted === true) {
+      reject(new ConsoleNetworkError('WebSocket unavailable or aborted'));
+      return;
+    }
+    const attempts = new AbortController();
+    let openAttempts = 0;
+    let settled = false;
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const isVisible = (): boolean =>
+      typeof document === 'undefined' ||
+      document.visibilityState !== 'hidden';
+    const startAttempt = (): void => {
+      if (settled || !isVisible()) return;
+      if (openAttempts >= CONSOLE_SOCKET_MAX_OPEN_ATTEMPTS) return;
+      openAttempts += 1;
+      sendConsoleOperationOverNewSocket({
+        apiPath: input.apiPath,
+        body: input.body,
+        predecessorActionId: input.predecessorActionId,
+        signal: attempts.signal,
+      }).then(
+        (result) => finish(result),
+        () => {
+          openAttempts -= 1;
+        },
+      );
+    };
+    const onVisibilityChange = (): void => {
+      if (isVisible()) startAttempt();
+    };
+    const abort = (): void => finish();
+    const finish = (result?: { statusCode: number; payload: unknown }): void => {
+      if (settled) return;
+      settled = true;
+      clearInterval(interval);
+      input.signal?.removeEventListener('abort', abort);
+      if (typeof document !== 'undefined')
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      attempts.abort();
+      if (result === undefined)
+        reject(new ConsoleNetworkError('WebSocket request aborted'));
+      else resolve(result);
+    };
+    input.signal?.addEventListener('abort', abort, { once: true });
+    if (typeof document !== 'undefined')
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    startAttempt();
+    interval = setInterval(startAttempt, CONSOLE_SOCKET_STAGGER_MS);
+  });
+
+export const createStatusSocketFallback = (input: {
+  apiPath: string;
+  body: Record<string, unknown>;
+  signal?: AbortSignal;
+}): {
+  ask: (
+    fetchReply: () => Promise<ConsoleSocketReply | null>,
+  ) => Promise<ConsoleSocketReply | null>;
+} => {
+  let attempts = new AbortController();
+  let socketAttempt: Promise<ConsoleSocketReply | null> | undefined;
+  const stopAttempts = (): void => attempts.abort();
+  input.signal?.addEventListener('abort', stopAttempts, { once: true });
+  const ask = async (
+    fetchReply: () => Promise<ConsoleSocketReply | null>,
+  ): Promise<ConsoleSocketReply | null> => {
+    const reply =
+      socketAttempt === undefined
+        ? await fetchReply()
+        : await Promise.race([fetchReply(), socketAttempt]);
+    if (reply !== null) {
+      attempts.abort();
+      attempts = new AbortController();
+      socketAttempt = undefined;
+      return reply;
+    }
+    if (
+      socketAttempt === undefined &&
+      typeof WebSocket !== 'undefined' &&
+      input.signal?.aborted !== true
+    )
+      socketAttempt = sendConsoleOperationOverStaggeredSockets({
+        apiPath: input.apiPath,
+        body: input.body,
+        signal: attempts.signal,
+      }).then(
+        (result) => result,
+        () => null,
+      );
+    return null;
+  };
+  return { ask };
+};
+
+export const resolveBeforeDeadline = <T>(
+  work: Promise<T | null>,
+  deadlineMs: number,
+  controller: AbortController,
+): Promise<T | null> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const deadline = new Promise<null>((resolve) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      resolve(null);
+    }, deadlineMs);
+  });
+  return Promise.race([work, deadline]).finally(() => clearTimeout(timer));
+};

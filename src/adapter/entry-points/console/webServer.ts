@@ -34,29 +34,7 @@ import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
-type OperationWebSocket = {
-  readonly OPEN: number;
-  readonly readyState: number;
-  on(event: 'error', listener: (error: Error) => void): void;
-  once(
-    event: 'message',
-    listener: (data: Buffer, isBinary: boolean) => void,
-  ): void;
-  send(data: string): void;
-  close(code?: number): void;
-};
-// The ws package does not provide TypeScript declarations in this installation.
-// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/consistent-type-assertions
-const { WebSocketServer } = require('ws') as {
-  WebSocketServer: new (options: { noServer: boolean; maxPayload: number }) => {
-    handleUpgrade(
-      request: http.IncomingMessage,
-      socket: net.Socket,
-      head: Buffer,
-      callback: (socket: OperationWebSocket) => void,
-    ): void;
-  };
-};
+import { WebSocketServer } from 'ws';
 import { getConsoleWebPushSubscriptionStore } from './webPush/consoleWebPushSubscriptionStore';
 import {
   handleConsoleWebPushSubscriptionRequest,

@@ -1,7 +1,7 @@
 import { ConsoleNetworkError } from './consoleApi';
 
-const socketModule = require('./consoleOperationSocket') as { sendConsoleOperationOverNewSocket: (input: { apiPath: string; body: Record<string, unknown>; predecessorActionId?: string }) => Promise<unknown>; CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS: number; CONSOLE_SOCKET_RETRY_DELAY_MS: number };
-const { sendConsoleOperationOverNewSocket, CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS, CONSOLE_SOCKET_RETRY_DELAY_MS } = socketModule;
+const socketModule = require('./consoleOperationSocket') as { sendConsoleOperationOverNewSocket: (input: { apiPath: string; body: Record<string, unknown>; predecessorActionId?: string }) => Promise<unknown>; CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS: number; CONSOLE_SOCKET_STAGGER_MS: number };
+const { sendConsoleOperationOverNewSocket, CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS, CONSOLE_SOCKET_STAGGER_MS } = socketModule;
 
 class TestSocket {
   static instances: TestSocket[] = [];
@@ -73,7 +73,7 @@ describe('fresh operation socket', () => {
     await expect(sendConsoleOperationOverNewSocket({ apiPath: '/api/triage', body: {} })).rejects.toBeInstanceOf(ConsoleNetworkError);
   });
   it('exports the specified timing bounds', () => {
-    expect(CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS).toBe(2000);
-    expect(CONSOLE_SOCKET_RETRY_DELAY_MS).toBe(500);
+    expect(CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS).toBe(15000);
+    expect(CONSOLE_SOCKET_STAGGER_MS).toBe(2500);
   });
 });

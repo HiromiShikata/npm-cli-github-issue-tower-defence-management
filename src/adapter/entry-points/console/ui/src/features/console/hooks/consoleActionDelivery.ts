@@ -24,9 +24,11 @@ import {
   unregisterConsoleOperationHedge,
 } from '../lib/consoleApi';
 import {
-  CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS,
-  CONSOLE_SOCKET_RETRY_DELAY_MS,
-  sendConsoleOperationOverNewSocket,
+  CONSOLE_STATUS_FETCH_TIMEOUT_MS,
+  type ConsoleSocketReply,
+  createStatusSocketFallback,
+  resolveBeforeDeadline,
+  sendConsoleOperationOverStaggeredSockets,
 } from '../lib/consoleOperationSocket';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
@@ -850,50 +852,71 @@ type ConsoleActionStateResponse = {
   statusCode?: number;
 };
 
+const SUBMIT_STATUS_RETRY_PAUSE_MS = 500;
+
+const fetchActionStateReply = async (
+  actionId: string,
+  signal?: AbortSignal,
+): Promise<ConsoleSocketReply | null> => {
+  const controller = new AbortController();
+  const abort = (): void => controller.abort();
+  signal?.addEventListener('abort', abort, { once: true });
+  try {
+    return await resolveBeforeDeadline(
+      (async () => {
+        try {
+          const response = await fetch(CONSOLE_ACTION_STATUS_PATH, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ actionId }),
+            signal: controller.signal,
+          });
+          return {
+            statusCode: response.status,
+            payload: await readResponsePayload(response),
+          };
+        } catch {
+          return null;
+        }
+      })(),
+      CONSOLE_STATUS_FETCH_TIMEOUT_MS,
+      controller,
+    );
+  } finally {
+    signal?.removeEventListener('abort', abort);
+  }
+};
+
 const askServerActionState = async (
   actionId: string,
   signal?: AbortSignal,
 ): Promise<ConsoleActionStateResponse> => {
-  const controller = new AbortController();
-  const timer = setTimeout(
-    () => controller.abort(),
-    CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS,
-  );
-  const abort = (): void => controller.abort();
-  signal?.addEventListener('abort', abort, { once: true });
-  let response: Response;
   const requestStartedAt = performance.now();
-  try {
-    response = await fetch(CONSOLE_ACTION_STATUS_PATH, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actionId }),
-      signal: controller.signal,
-    });
-  } catch (cause: unknown) {
-    if (typeof WebSocket !== 'undefined' && !signal?.aborted) {
-      const result = await sendConsoleOperationOverNewSocket({
-        apiPath: CONSOLE_ACTION_STATUS_PATH,
-        body: { actionId },
-        signal,
-      });
-      response = {
-        ok: result.statusCode >= 200 && result.statusCode < 300,
-        status: result.statusCode,
-        text: async () => JSON.stringify(result.payload),
-      } as Response;
-    } else
-      throw new ConsoleNetworkError(
-        cause instanceof Error ? cause.message : String(cause),
+  const status = createStatusSocketFallback({
+    apiPath: CONSOLE_ACTION_STATUS_PATH,
+    body: { actionId },
+    signal,
+  });
+  let reply: ConsoleSocketReply | null = null;
+  while (reply === null) {
+    if (signal?.aborted === true)
+      throw new ConsoleNetworkError('The submit status request was aborted.');
+    reply = await status.ask(() => fetchActionStateReply(actionId, signal));
+    if (reply === null) {
+      if (typeof WebSocket === 'undefined')
+        throw new ConsoleNetworkError(
+          'The console could not confirm the submit status.',
+        );
+      await new Promise<void>((resolve) =>
+        setTimeout(resolve, SUBMIT_STATUS_RETRY_PAUSE_MS),
       );
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener('abort', abort);
+    }
   }
   announceServerReachable(requestStartedAt);
-  const payload = await readResponsePayload(response);
+  const payload = reply.payload;
   if (
-    !response.ok ||
+    reply.statusCode < 200 ||
+    reply.statusCode >= 300 ||
     typeof payload !== 'object' ||
     payload === null ||
     (payload as { ok?: unknown }).ok !== true ||
@@ -902,7 +925,7 @@ const askServerActionState = async (
     )
   ) {
     throw new ConsoleNetworkError(
-      `The console could not confirm the submit status (HTTP ${response.status}).`,
+      `The console could not confirm the submit status (HTTP ${reply.statusCode}).`,
     );
   }
   return payload as ConsoleActionStateResponse;
@@ -928,7 +951,7 @@ const deliverConsoleActionRequest = async (
   try {
     requestStartedAt = performance.now();
     const result = useSocket
-      ? await sendConsoleOperationOverNewSocket({
+      ? await sendConsoleOperationOverStaggeredSockets({
           apiPath: action.apiPath,
           body: requestBody,
           predecessorActionId: action.predecessorActionId,
@@ -1099,7 +1122,6 @@ export const deliverConsoleAction = async (
       resolveOutcome = resolve;
       rejectOutcome = reject;
     });
-    let retryTimer: ReturnType<typeof setTimeout> | undefined;
     let finished = false;
     const startRequest = (useSocket = false): void => {
       void deliverConsoleActionRequest(
@@ -1120,10 +1142,7 @@ export const deliverConsoleAction = async (
             return;
           }
           if (socketAvailable) {
-            if (useSocket) {
-              secondStarted = false;
-              retryTimer = setTimeout(hedge, CONSOLE_SOCKET_RETRY_DELAY_MS);
-            } else if (!secondStarted) hedge();
+            if (!useSocket && !secondStarted) hedge();
             return;
           }
           failedRequestCount += 1;
@@ -1166,8 +1185,7 @@ export const deliverConsoleAction = async (
       throw cause;
     } finally {
       finished = true;
-      clearTimeout(retryTimer);
-      clearTimeout(timeoutTimer);
+        clearTimeout(timeoutTimer);
       clearTimeout(hedgeTimer);
       unregisterConsoleOperationHedge(action.id, hedge);
       if (deliveryControllers.get(action.id) === controller)

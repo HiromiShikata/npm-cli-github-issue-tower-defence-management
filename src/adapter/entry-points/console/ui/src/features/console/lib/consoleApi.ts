@@ -15,9 +15,10 @@ import type {
   ConsoleStoryEntry,
 } from '../logic/types';
 import {
-  CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS,
-  CONSOLE_SOCKET_RETRY_DELAY_MS,
-  sendConsoleOperationOverNewSocket,
+  CONSOLE_STATUS_FETCH_TIMEOUT_MS,
+  createStatusSocketFallback,
+  resolveBeforeDeadline,
+  sendConsoleOperationOverStaggeredSockets,
 } from './consoleOperationSocket';
 import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
@@ -1061,6 +1062,10 @@ const waitForConsoleActionStatus = async (
 ): Promise<ConsoleActionStatusWaitResult> => {
   const startedAt = Date.now();
   let pollAgain = false;
+  const status = createStatusSocketFallback({
+    apiPath: '/api/actionstatus',
+    body: { actionId },
+  });
   for (;;) {
     if (pollAgain) {
       await new Promise<void>((resolve) =>
@@ -1068,31 +1073,33 @@ const waitForConsoleActionStatus = async (
       );
     }
     pollAgain = true;
-    let payload: unknown;
-    try {
-      payload = await runWithNetworkTimeout(async (signal) => {
-        const response = await fetch('/api/actionstatus', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ actionId }),
-          signal,
-        });
-        return JSON.parse(await readOperationRawBody(response)) as unknown;
-      }, CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS);
-    } catch {
-      if (typeof WebSocket !== 'undefined') {
-        try {
-          payload = (
-            await sendConsoleOperationOverNewSocket({
-              apiPath: '/api/actionstatus',
-              body: { actionId },
-            })
-          ).payload;
-        } catch {
-          continue;
-        }
-      } else continue;
-    }
+    const reply = await status.ask(() => {
+      const controller = new AbortController();
+      return resolveBeforeDeadline(
+        (async () => {
+          try {
+            const response = await fetch('/api/actionstatus', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({ actionId }),
+              signal: controller.signal,
+            });
+            return {
+              statusCode: response.status,
+              payload: JSON.parse(
+                await readOperationRawBody(response),
+              ) as unknown,
+            };
+          } catch {
+            return null;
+          }
+        })(),
+        CONSOLE_STATUS_FETCH_TIMEOUT_MS,
+        controller,
+      );
+    });
+    if (reply === null) continue;
+    const payload = reply.payload;
     if (!isRecord(payload)) return { state: 'legacy', payload };
     if (payload.state === 'completed' && 'result' in payload) {
       acceptedConsoleActionIds.delete(actionId);
@@ -1163,7 +1170,7 @@ const postConsoleOperationPayload = async (
     try {
       const socketResult =
         useSocket && socketAvailable
-          ? await sendConsoleOperationOverNewSocket({
+          ? await sendConsoleOperationOverStaggeredSockets({
               apiPath,
               body: requestBody,
               predecessorActionId,
@@ -1242,7 +1249,6 @@ const postConsoleOperationPayload = async (
     },
     { once: true },
   );
-  let retryTimer: ReturnType<typeof setTimeout> | undefined;
   let finished = false;
   const startRequest = (useSocket = false): void => {
     void sendRequest(useSocket).then(
@@ -1257,10 +1263,7 @@ const postConsoleOperationPayload = async (
           return;
         }
         if (socketAvailable) {
-          if (useSocket) {
-            secondStarted = false;
-            retryTimer = setTimeout(hedge, CONSOLE_SOCKET_RETRY_DELAY_MS);
-          } else if (!secondStarted) hedge();
+          if (!useSocket && !secondStarted) hedge();
           return;
         }
         failedRequestCount += 1;
@@ -1294,7 +1297,6 @@ const postConsoleOperationPayload = async (
     return await outcome;
   } finally {
     finished = true;
-    clearTimeout(retryTimer);
     clearTimeout(hedgeTimer);
     if (timeout !== undefined) clearTimeout(timeout);
     unregisterConsoleOperationHedge(actionId, hedge);
