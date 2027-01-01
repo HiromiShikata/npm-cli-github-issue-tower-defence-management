@@ -23,6 +23,7 @@ const PRESERVED_CACHES = [
 ];
 const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
+const CONSOLE_TOKEN_QUERY_PARAMETER = 'k';
 const NAVIGATION_NETWORK_TIMEOUT_MS = 1500;
 const IMAGE_NETWORK_TIMEOUT_MS = 20000;
 const isContentHashedAssetPathname = (pathname) =>
@@ -740,6 +741,78 @@ const precacheAppShell = async () => {
   await pruneStaleHashedBundles(cache, bundleUrls);
 };
 
+const refreshAppShell = async () => {
+  const cache = await caches.open(SHELL_CACHE);
+  const response = await fetch(SHELL_DOCUMENT_URL, { cache: 'no-store' });
+  if (!response.ok) {
+    throw new Error(`shell document responded ${response.status}`);
+  }
+  const html = await response.clone().text();
+  const storedShell = await cache.match(SHELL_DOCUMENT_URL);
+  const storedHtml =
+    storedShell === undefined ? null : await storedShell.clone().text();
+  if (storedHtml === html) {
+    return { updated: false, current: true };
+  }
+  const bundleUrls = new Set(
+    Array.from(html.matchAll(SHELL_BUNDLE_REFERENCE), (match) => match[1]),
+  );
+  const bundles = [];
+  let everyBundleFetched = true;
+  await Promise.all(
+    Array.from(bundleUrls, async (url) => {
+      try {
+        const bundle = await fetch(new URL(url, self.location.origin).href, {
+          cache: 'no-store',
+        });
+        if (!bundle.ok) {
+          throw new Error(`${url} responded ${bundle.status}`);
+        }
+        bundles.push({ url, bundle });
+      } catch (cause) {
+        everyBundleFetched = false;
+        console.warn('Shell bundle refresh failed:', cause);
+      }
+    }),
+  );
+  if (!everyBundleFetched) {
+    return { updated: false, current: false };
+  }
+  await cache.put(SHELL_DOCUMENT_URL, response);
+  for (const { url, bundle } of bundles) {
+    await cache.put(url, bundle);
+  }
+  const bundlesOfStoredShell = new Set(
+    storedHtml === null
+      ? []
+      : Array.from(
+          storedHtml.matchAll(SHELL_BUNDLE_REFERENCE),
+          (match) => match[1],
+        ),
+  );
+  await pruneStaleHashedBundles(
+    cache,
+    new Set([...bundleUrls, ...bundlesOfStoredShell]),
+  );
+  return { updated: true, current: true };
+};
+
+let shellRefreshRunning = null;
+
+const refreshShellOnce = () => {
+  if (shellRefreshRunning === null) {
+    shellRefreshRunning = refreshAppShell()
+      .catch((cause) => {
+        console.warn('Shell refresh failed:', cause);
+        return { updated: false, current: false };
+      })
+      .finally(() => {
+        shellRefreshRunning = null;
+      });
+  }
+  return shellRefreshRunning;
+};
+
 self.addEventListener('install', (event) => {
   event.waitUntil(precacheAppShell());
   self.skipWaiting();
@@ -791,6 +864,14 @@ const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
 
 self.addEventListener('message', (event) => {
   const data = event.data;
+  if (data?.type === 'refresh-console-shell') {
+    event.waitUntil(
+      refreshShellOnce().then((result) => {
+        event.ports[0]?.postMessage(result);
+      }),
+    );
+    return;
+  }
   if (data?.type === 'console-window-count') {
     event.waitUntil(
       self.clients
@@ -1208,7 +1289,7 @@ self.addEventListener('fetch', (event) => {
   }
   const isProjectRouteNavigation =
     event.request.mode === 'navigate' && url.pathname.startsWith('/projects/');
-  const fromNetwork = fetch(event.request).then((response) => {
+  const fromNetwork = () => fetch(event.request).then((response) => {
     if (response.ok) {
       const responseToCache = response.clone();
       const responseToPrune = response.clone();
@@ -1266,20 +1347,43 @@ self.addEventListener('fetch', (event) => {
     return Response.error();
   };
   const answerWithinBound = () => {
+    const network = fromNetwork();
     let fallbackTimer;
     const fallbackFromCachedShell = new Promise((resolve) => {
       fallbackTimer = setTimeout(resolve, NAVIGATION_NETWORK_TIMEOUT_MS);
     }).then(async () => {
       const shell = await caches.match(SHELL_DOCUMENT_URL);
-      return shell === undefined ? fromNetwork : shell;
+      return shell === undefined ? network : shell;
     });
     const stopFallbackTimer = () => clearTimeout(fallbackTimer);
-    fromNetwork.then(stopFallbackTimer, stopFallbackTimer);
-    return Promise.race([fromNetwork, fallbackFromCachedShell]);
+    network.then(stopFallbackTimer, stopFallbackTimer);
+    return Promise.race([network, fallbackFromCachedShell]);
   };
-  event.respondWith(
-    (isProjectRouteNavigation ? answerWithinBound() : fromNetwork).catch(
+  const answerFromNetwork = () =>
+    (isProjectRouteNavigation ? answerWithinBound() : fromNetwork()).catch(
       respondFromCache,
+    );
+  const isCachedFirstNavigation =
+    event.request.mode === 'navigate' &&
+    (url.pathname === '/' || isProjectRouteNavigation) &&
+    !url.searchParams.has(CONSOLE_TOKEN_QUERY_PARAMETER);
+  if (!isCachedFirstNavigation) {
+    event.respondWith(answerFromNetwork());
+    return;
+  }
+  const cachedShell = caches
+    .open(SHELL_CACHE)
+    .then((cache) => cache.match(SHELL_DOCUMENT_URL))
+    .catch((cause) => {
+      console.warn('Shell cache read failed:', cause);
+      return undefined;
+    });
+  event.waitUntil(
+    cachedShell.then((shell) =>
+      shell === undefined ? undefined : refreshShellOnce(),
     ),
+  );
+  event.respondWith(
+    cachedShell.then((shell) => shell ?? answerFromNetwork()),
   );
 });
