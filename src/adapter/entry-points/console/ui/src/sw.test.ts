@@ -69,6 +69,7 @@ type SwHarness = {
 };
 
 const CONSOLE_FEATURE_FLAGS_GLOBAL = '__CONSOLE_FEATURE_FLAGS__';
+let defaultConsoleCachedFirstNavigation = true;
 
 function cacheKeyFor(key: CacheKeyable): string {
   return typeof key === 'string' ? key : key.url;
@@ -186,7 +187,8 @@ function createSwHarness(options?: {
     ? undefined
     : {
         consoleCachedFirstNavigation:
-          options?.consoleCachedFirstNavigation ?? true,
+          options?.consoleCachedFirstNavigation ??
+          defaultConsoleCachedFirstNavigation,
       };
   const mockSelf = {
     addEventListener: (
@@ -1393,7 +1395,16 @@ it('clones a first-visit network response before its body is read', async () => 
   expect(operationOrder).not.toContain('body-read');
 });
 
-it('clones the network response synchronously, before caches.open(SHELL_CACHE) has any chance to resolve', async () => {
+describe('network path with cached-first navigation OFF', () => {
+  beforeEach(() => {
+    defaultConsoleCachedFirstNavigation = false;
+  });
+
+  afterEach(() => {
+    defaultConsoleCachedFirstNavigation = true;
+  });
+
+  it('clones the network response synchronously, before caches.open(SHELL_CACHE) has any chance to resolve', async () => {
   const harness = createSwHarness();
   const request: FakeFetchRequest = {
     method: 'GET',
@@ -1409,6 +1420,7 @@ it('clones the network response synchronously, before caches.open(SHELL_CACHE) h
 
   expect(resolvedResponse).toBe(mockResponse);
   expect(mockResponse.clone).toHaveBeenCalled();
+  });
 });
 
 describe('sw.js activate listener cache preservation', () => {
