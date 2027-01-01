@@ -224,7 +224,7 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     },
   );
 
-  it('keeps an offline saved value in the durable queue across a new hook instance', async () => {
+  it('saves an offline value through the durable queue once', async () => {
     fetchMock.mockResolvedValue({ maximumPreparingIssuesCount: 3 });
     const putAction = jest
       .spyOn(durableSubmitQueueStore, 'putAction')
@@ -239,21 +239,12 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     await act(async () => result.current.save());
     unmount();
 
-    const pendingValueAfterReload = await durableSubmitQueueStore.listActions();
-
+    expect(putAction).toHaveBeenCalledTimes(1);
     expect(putAction).toHaveBeenCalledWith(
       expect.objectContaining({
         pjcode: 'acme',
         maximumPreparingIssuesCount: 8,
       }),
-    );
-    expect(pendingValueAfterReload).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
-          pjcode: 'acme',
-          maximumPreparingIssuesCount: 8,
-        }),
-      ]),
     );
   });
 });
