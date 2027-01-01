@@ -68,7 +68,7 @@ describe('countRunningSubagentsByWorkerKey', () => {
     {
       name: 'drops Codex launchers without a worker ancestor',
       facts: [codex(12, 99)],
-      expected: { claude: [], codex: [], unreadable: [], unattributed: [] },
+      expected: { claude: [], codex: [], unreadable: [], unattributed: [12] },
     },
     {
       name: 'does not count timeout wrappers or native Codex processes',
@@ -87,7 +87,7 @@ describe('countRunningSubagentsByWorkerKey', () => {
     {
       name: 'ignores dead workers because they are absent from facts',
       facts: [codex(12, 10)],
-      expected: { claude: [], codex: [], unreadable: [], unattributed: [] },
+      expected: { claude: [], codex: [], unreadable: [], unattributed: [12] },
     },
     {
       name: 'reports unreadable worker counts without counting them',
@@ -102,7 +102,7 @@ describe('countRunningSubagentsByWorkerKey', () => {
     {
       name: 'terminates on a parent cycle or missing parent',
       facts: [codex(12, 13), other(13, 12), codex(14, 99)],
-      expected: { claude: [], codex: [], unreadable: [], unattributed: [] },
+      expected: { claude: [], codex: [], unreadable: [], unattributed: [12, 14] },
     },
   ])('$name', ({ facts, expected }) => {
     const result = countRunningSubagentsByWorkerKey(facts);
