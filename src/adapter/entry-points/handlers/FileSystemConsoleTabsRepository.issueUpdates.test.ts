@@ -429,29 +429,51 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     expect(fs.readFileSync(lockPath, 'utf8')).toBe('live holder');
   });
 
-  it('does not move an item while a live write lock is held', () => {
-    const listPath = path.join(directory, 'board', 'prs', 'list.json');
-    const lockPath = path.join(directory, 'board', '.console-list-write.lock');
-    fs.mkdirSync(path.dirname(listPath), { recursive: true });
-    const list = {
-      items: [
-        {
-          projectItemId: 'held',
-          url: 'https://github.com/acme/one/issues/1',
-          updatedAt: '2026-12-28T00:00:00.000Z',
-          commentCount: 1,
-        },
-      ],
-    };
-    fs.writeFileSync(listPath, JSON.stringify(list));
-    fs.writeFileSync(lockPath, 'live holder');
-    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+  it('defers a move while a live write lock is held and applies it once the lock is free', () => {
+    jest.useFakeTimers();
+    const consoleError = jest.spyOn(console, 'error').mockImplementation();
+    try {
+      const listPath = path.join(directory, 'board', 'prs', 'list.json');
+      const queuedPath = path.join(directory, 'board', 'queued', 'list.json');
+      const lockPath = path.join(
+        directory,
+        'board',
+        '.console-list-write.lock',
+      );
+      fs.mkdirSync(path.dirname(listPath), { recursive: true });
+      fs.mkdirSync(path.dirname(queuedPath), { recursive: true });
+      const item = {
+        projectItemId: 'held',
+        url: 'https://github.com/acme/one/issues/1',
+        updatedAt: '2026-12-28T00:00:00.000Z',
+        commentCount: 1,
+      };
+      fs.writeFileSync(listPath, JSON.stringify({ items: [item] }));
+      fs.writeFileSync(queuedPath, JSON.stringify({ items: [] }));
+      fs.writeFileSync(lockPath, 'live holder');
+      const repository = new FileSystemConsoleTabsRepository(
+        directory,
+        'board',
+      );
 
-    expect(() => repository.moveItemToQueuedTab('held', 'Todo')).toThrow(
-      /console list write lock/,
-    );
-    expect(readJsonRecord(listPath)).toEqual(list);
-    expect(fs.readFileSync(lockPath, 'utf8')).toBe('live holder');
+      repository.moveItemToQueuedTab('held', 'Todo');
+
+      expect(readJsonRecord(listPath).items).toEqual([item]);
+      expect(readJsonRecord(queuedPath).items).toEqual([]);
+      expect(consoleError).toHaveBeenCalled();
+
+      fs.unlinkSync(lockPath);
+      jest.advanceTimersByTime(5000);
+
+      expect(readJsonRecord(listPath).items).toEqual([item]);
+      expect(readJsonRecord(queuedPath).items).toEqual([
+        { ...item, status: 'Todo' },
+      ]);
+      expect(fs.existsSync(lockPath)).toBe(false);
+    } finally {
+      consoleError.mockRestore();
+      jest.useRealTimers();
+    }
   });
 
   it('logs an unreadable watermark file and treats it as missing', () => {
