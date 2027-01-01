@@ -1152,13 +1152,12 @@ const postConsoleOperationPayload = async (
   let rejectAtCeiling: ((cause: ConsoleOperationTimeoutError) => void) | null =
     null;
   const socketAvailable = typeof WebSocket !== 'undefined';
-  const timeout =
-    hasActionId && !socketAvailable
-      ? setTimeout(() => {
-          controller?.abort('timeout');
-          rejectAtCeiling?.(new ConsoleOperationTimeoutError());
-        }, SUBMIT_REQUEST_TIMEOUT_MS)
-      : undefined;
+  const timeout = hasActionId
+    ? setTimeout(() => {
+        controller?.abort('timeout');
+        rejectAtCeiling?.(new ConsoleOperationTimeoutError());
+      }, SUBMIT_REQUEST_TIMEOUT_MS)
+    : undefined;
   if (actionId !== undefined && controller !== undefined)
     inFlightConsoleOperationControllers.set(actionId, controller);
   const sendRequest = async (useSocket = false): Promise<unknown> => {
@@ -1250,18 +1249,14 @@ const postConsoleOperationPayload = async (
     void sendRequest(useSocket).then(
       (payload) => {
         resolveOutcome(payload);
-        controller.abort();
       },
       (cause: unknown) => {
-        if (finished || (socketAvailable && useSocket)) return;
+        if (finished) return;
         if (cause instanceof ConsoleOperationRejectedError) {
           rejectOutcome(cause);
           return;
         }
-        if (socketAvailable) {
-          if (!useSocket) rejectOutcome(cause);
-          return;
-        }
+        if (useSocket) return;
         failedRequestCount += 1;
         firstRequestError ??= cause;
         if (!secondStarted || failedRequestCount === 2)
@@ -1279,7 +1274,8 @@ const postConsoleOperationPayload = async (
     )
       return;
     secondStarted = true;
-    startRequest(true);
+    startRequest();
+    if (socketAvailable) startRequest(true);
   };
   registerConsoleOperationHedge(actionId, hedge);
   const hedgeTimer = setTimeout(() => {
@@ -1294,7 +1290,7 @@ const postConsoleOperationPayload = async (
     return await outcome;
   } finally {
     finished = true;
-    if (socketAvailable) controller.abort();
+    controller.abort();
     clearTimeout(hedgeTimer);
     if (timeout !== undefined) clearTimeout(timeout);
     unregisterConsoleOperationHedge(actionId, hedge);

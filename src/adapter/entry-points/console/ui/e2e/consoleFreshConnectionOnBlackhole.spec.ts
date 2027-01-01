@@ -96,6 +96,87 @@ test.describe('operation delivery through an unresponsive connection', () => {
       }
     });
   }
+  test('delivers once through a new connection when the page is reopened while the first send is blackholed', async () => {
+    const harness = await startConsoleE2eHarness({ https: true });
+    const target = new URL(harness.appRootUrl);
+    const targetPort = Number(target.port);
+    const pairs: { client: Socket; upstream: Socket; blocked: boolean }[] = [];
+    const relay = createServer((client) => {
+      const upstream = connect(targetPort, '127.0.0.1');
+      const pair = { client, upstream, blocked: false };
+      pairs.push(pair);
+      client.on('error', () => undefined);
+      upstream.on('error', () => undefined);
+      client.on('data', (bytes) => {
+        pair.blocked || upstream.write(bytes);
+      });
+      upstream.on('data', (bytes) => {
+        pair.blocked || client.write(bytes);
+      });
+      client.on('end', () => {
+        pair.blocked || upstream.end();
+      });
+      upstream.on('end', () => {
+        pair.blocked || client.end();
+      });
+    });
+    await new Promise<void>((resolve) => relay.listen(0, '127.0.0.1', resolve));
+    const address = relay.address() as AddressInfo;
+    const certificate = new X509Certificate(harness.certificatePem ?? '');
+    const publicKey = certificate.publicKey.export({
+      type: 'spki',
+      format: 'der',
+    });
+    const hash = createHash('sha256').update(publicKey).digest('base64');
+    const browser = await chromium.launch({
+      args: [`--ignore-certificate-errors-spki-list=${hash}`],
+    });
+    const updateStatusCount = (): number =>
+      harness.githubWriteOrder.filter(
+        (write) => write.method === 'updateStatus',
+      ).length;
+    try {
+      const page = await browser.newPage();
+      target.port = String(address.port);
+      await page.goto(target.href, { waitUntil: 'domcontentloaded' });
+      await page
+        .locator('.console-tab', { hasText: 'Workflow Blocker' })
+        .click();
+      await page
+        .locator('.console-item-row', {
+          hasText:
+            'Resolve the shared GitHub token rate-limit exhaustion blocker',
+        })
+        .click();
+      await expect(
+        page.locator('.console-comment-list .console-comment'),
+      ).toHaveCount(1);
+      await page.getByTitle('Change agent or story').click();
+      const pressedAt = Date.now();
+      await page
+        .getByRole('button', { name: 'Awaiting Workspace', exact: true })
+        .click();
+      await page.waitForTimeout(3000);
+      for (const pair of pairs) pair.blocked = true;
+      await page.waitForTimeout(5000);
+      await page.reload({ waitUntil: 'domcontentloaded' });
+      await expect.poll(() => updateStatusCount(), { timeout: 20000 }).toBe(1);
+      await page.waitForTimeout(3000);
+      expect(updateStatusCount()).toBe(1);
+      const arrived = harness.actionArrivalAt();
+      expect(arrived).not.toBeNull();
+      expect((arrived ?? Infinity) - pressedAt).toBeLessThanOrEqual(28000);
+    } finally {
+      await browser.close();
+      for (const pair of pairs) {
+        pair.client.destroy();
+        pair.upstream.destroy();
+      }
+      await new Promise<void>((resolve) => relay.close(() => resolve()));
+      await harness.stop();
+    }
+  });
+
   test('delivers while slow image and video reads are active', async ({
     page,
   }) => {
@@ -115,7 +196,7 @@ test.describe('operation delivery through an unresponsive connection', () => {
         bodyDelayMs: 0,
         imagesPerItem: 5,
         videosPerItem: 1,
-        imageDelayMs: 0,
+        imageDelayMs: 15000,
         imageBytes: 1048576,
         compactBody: true,
       },

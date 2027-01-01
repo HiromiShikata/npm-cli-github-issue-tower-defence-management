@@ -1,4 +1,10 @@
-import { postConsoleOperation, SUBMIT_HEDGE_DELAY_MS } from './consoleApi';
+import {
+  ConsoleOperationRejectedError,
+  ConsoleOperationTimeoutError,
+  postConsoleOperation,
+  SUBMIT_HEDGE_DELAY_MS,
+  SUBMIT_REQUEST_TIMEOUT_MS,
+} from './consoleApi';
 
 class TestSocket {
   static instances: TestSocket[] = [];
@@ -51,11 +57,11 @@ describe('operation delivery on fresh connections', () => {
       configurable: true,
       value: 'visible',
     });
-    let failFetch: (error: Error) => void = () => undefined;
+    const failFetch: Array<(error: Error) => void> = [];
     globalThis.fetch = jest.fn(
       () =>
         new Promise((_resolve, reject) => {
-          failFetch = reject;
+          failFetch.push(reject);
         }),
     ) as unknown as typeof fetch;
     const outcome = postConsoleOperation('/api/triage', {
@@ -65,13 +71,15 @@ describe('operation delivery on fresh connections', () => {
     await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
     expect(TestSocket.instances).toHaveLength(1);
     const error = new TypeError('network down');
-    failFetch(error);
+    failFetch[0](error);
+    await Promise.resolve();
+    failFetch[1](new TypeError('second failure'));
     expect(await outcome).toBe(error);
     expect(TestSocket.instances[0].close).toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(10000);
     expect(TestSocket.instances).toHaveLength(1);
   });
-  it('keeps retrying on new sockets after twenty seconds until the visible page receives a reply', async () => {
+  it('times out both transports after fifteen seconds', async () => {
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
       value: 'visible',
@@ -79,28 +87,49 @@ describe('operation delivery on fresh connections', () => {
     const outcome = postConsoleOperation('/api/triage', {
       actionId: 'fresh',
       action: 'close',
-    }).then(
-      (value) => value,
-      (error: unknown) => error,
-    );
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-    await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS + 20000);
-    expect(TestSocket.instances.length).toBeGreaterThanOrEqual(3);
-    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
-    const socket = TestSocket.instances[TestSocket.instances.length - 1];
-    socket.emit('open', new Event('open'));
-    expect(JSON.parse(socket.send.mock.calls[0][0])).toMatchObject({
-      apiPath: '/api/triage',
-      body: { actionId: 'fresh' },
-    });
-    socket.emit(
-      'message',
-      new MessageEvent('message', {
-        data: JSON.stringify({ statusCode: 200, payload: { ok: true } }),
-      }),
-    );
-    await expect(outcome).resolves.toMatchObject({ ok: true });
+    }).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(SUBMIT_REQUEST_TIMEOUT_MS);
+    expect(await outcome).toBeInstanceOf(ConsoleOperationTimeoutError);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    expect(TestSocket.instances.length).toBeGreaterThanOrEqual(1);
+    expect(TestSocket.instances[0].close).toHaveBeenCalled();
   });
+  it.each([
+    [200, { ok: true }, false],
+    [403, { ok: false, error: 'forbidden' }, true],
+    [200, { ok: false, error: 'rejected' }, true],
+  ])(
+    'settles from socket response %i',
+    async (statusCode, payload, rejected) => {
+      Object.defineProperty(document, 'visibilityState', {
+        configurable: true,
+        value: 'visible',
+      });
+      const outcome = postConsoleOperation('/api/triage', {
+        actionId: `socket-${statusCode}-${rejected}`,
+        action: 'close',
+      }).catch((error: unknown) => error);
+      await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      const socket = TestSocket.instances[0];
+      socket.emit('open', new Event('open'));
+      expect(JSON.parse(socket.send.mock.calls[0][0])).toMatchObject({
+        apiPath: '/api/triage',
+        body: { action: 'close' },
+      });
+      socket.emit(
+        'message',
+        new MessageEvent('message', {
+          data: JSON.stringify({ statusCode, payload }),
+        }),
+      );
+      const result = await outcome;
+      if (rejected)
+        expect(result).toBeInstanceOf(ConsoleOperationRejectedError);
+      else expect(result).toEqual(payload);
+      expect(socket.close).toHaveBeenCalled();
+    },
+  );
   it('retries a stalled action-status poll within five seconds', async () => {
     const jsonResponse = (payload: unknown): Response =>
       ({

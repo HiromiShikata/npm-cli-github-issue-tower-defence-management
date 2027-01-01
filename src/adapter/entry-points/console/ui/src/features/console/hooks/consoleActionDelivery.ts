@@ -1109,11 +1109,9 @@ export const deliverConsoleAction = async (
         : {}),
     };
     const socketAvailable = typeof WebSocket !== 'undefined' && held === null;
-    const timeoutTimer = socketAvailable
-      ? undefined
-      : setTimeout(() => {
-          controller.abort();
-        }, SUBMIT_REQUEST_TIMEOUT_MS);
+    const timeoutTimer = setTimeout(() => {
+      controller.abort();
+    }, SUBMIT_REQUEST_TIMEOUT_MS);
     let payload: unknown;
     let secondStarted = false;
     let failedRequestCount = 0;
@@ -1135,18 +1133,14 @@ export const deliverConsoleAction = async (
       ).then(
         (requestPayload) => {
           resolveOutcome(requestPayload);
-          controller.abort();
         },
         (cause: unknown) => {
-          if (finished || (socketAvailable && useSocket)) return;
+          if (finished) return;
           if (cause instanceof ConsoleOperationRejectedError) {
             rejectOutcome(cause);
             return;
           }
-          if (socketAvailable) {
-            if (!useSocket) rejectOutcome(cause);
-            return;
-          }
+          if (useSocket) return;
           failedRequestCount += 1;
           firstRequestError ??= cause;
           if (!secondStarted || failedRequestCount === 2)
@@ -1164,7 +1158,8 @@ export const deliverConsoleAction = async (
       )
         return;
       secondStarted = true;
-      startRequest(true);
+      startRequest();
+      if (socketAvailable) startRequest(true);
     };
     registerConsoleOperationHedge(action.id, hedge);
     const hedgeTimer = setTimeout(() => {
@@ -1189,7 +1184,7 @@ export const deliverConsoleAction = async (
       throw cause;
     } finally {
       finished = true;
-      if (socketAvailable) controller.abort();
+      controller.abort();
       clearTimeout(timeoutTimer);
       clearTimeout(hedgeTimer);
       unregisterConsoleOperationHedge(action.id, hedge);

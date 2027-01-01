@@ -9,18 +9,14 @@ const response = (): Response =>
 
 describe('direct operation confirmation', () => {
   let originalFetch: typeof fetch;
-  let originalWebSocket: typeof WebSocket;
 
   beforeEach(() => {
     originalFetch = global.fetch;
-    originalWebSocket = globalThis.WebSocket;
-    globalThis.WebSocket = undefined as unknown as typeof WebSocket;
     jest.useFakeTimers();
   });
 
   afterEach(() => {
     global.fetch = originalFetch;
-    globalThis.WebSocket = originalWebSocket;
     jest.useRealTimers();
   });
 

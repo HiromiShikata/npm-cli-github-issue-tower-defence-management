@@ -3701,7 +3701,7 @@ export const createWebServer = (
     http.createServer(createRequestHandler(options, false)),
     { consoleSyncService },
   );
-  server.on('upgrade', createOperationUpgradeHandler(options, false));
+  server.on('upgrade', createOperationUpgradeHandler(options, false, server));
   serverDrainStates.set(server, drainState);
   if (syncStateParent !== null) {
     const context = operationContextOf(options);
@@ -3783,6 +3783,7 @@ const secureServerSockets = new WeakMap<
 const createOperationUpgradeHandler = (
   options: WebServerOptions,
   secure: boolean,
+  server: http.Server | http2.Http2SecureServer,
 ): ((
   request: http.IncomingMessage,
   socket: net.Socket,
@@ -3803,7 +3804,11 @@ const createOperationUpgradeHandler = (
       );
     };
     if (request.url !== '/api/operations/ws') {
-      rejectUpgrade(404);
+      const response = new http.ServerResponse(request);
+      response.shouldKeepAlive = false;
+      response.once('finish', () => socket.end());
+      response.assignSocket(socket);
+      server.emit('request', request, response);
       return;
     }
     if (request.headers.origin !== undefined) {
@@ -3922,7 +3927,7 @@ const createSecureConsoleServer = (
     Reflect.apply(handler, undefined, [request, response]);
   };
   server.on('request', invokeHttp2CompatibilityHandler);
-  server.on('upgrade', createOperationUpgradeHandler(options, true));
+  server.on('upgrade', createOperationUpgradeHandler(options, true, server));
   const sockets = new Set<net.Socket>();
   secureServerSockets.set(server, sockets);
   server.on('connection', (socket) => {
