@@ -68,7 +68,9 @@ import {
   reserveNewTaskSlot,
 } from '../services/inboundMessage/newTaskReservation';
 import { isRecord } from './isRecord';
+import { resolveGmailCalendarDecline } from '../services/inboundMessage/inboundCalendarDeclineGmail';
 const ONE_HOUR_IN_MILLISECONDS = 60 * 60 * 1000;
+class GmailCalendarDeclineAttachmentFetchError extends Error {}
 type InboundStageTimingState = {
   pullStartedAtIso: string | null;
   pullEndedAtIso: string | null;
@@ -149,6 +151,60 @@ export class ServeInboundMessagesUseCase {
     this.chatConstructionTimeIso = this.d.clock.nowIso();
     this.namedState = namedServeStateRepository(this.d.stateRepository);
     this.namedStall = namedStallIssueRepository(this.d.stallIssueRepository);
+  }
+  private async gmailInboundMessageOf(
+    raw: GmailMessageResource,
+    messageId: string,
+  ): Promise<InboundMessage | null> {
+    let decline: InboundMessage | null;
+    try {
+      decline = await resolveGmailCalendarDecline({
+        gmailMessage: raw,
+        observedAtIso: this.d.clock.nowIso(),
+        config: this.d.config.calendarDecline ?? null,
+        fetchAttachment: async (attachmentMessageId, attachmentId) => {
+          try {
+            if (this.d.gmailApi.getAttachment === undefined)
+              throw new Error('Gmail attachment fetch unavailable');
+            return await this.d.gmailApi.getAttachment(
+              attachmentMessageId,
+              attachmentId,
+            );
+          } catch (error: unknown) {
+            const reason =
+              error instanceof Error ? error.message : String(error);
+            throw new GmailCalendarDeclineAttachmentFetchError(reason);
+          }
+        },
+      });
+    } catch (error: unknown) {
+      if (!(error instanceof GmailCalendarDeclineAttachmentFetchError))
+        throw error;
+      const reason = error instanceof Error ? error.message : String(error);
+      this.d.logWriter.write(
+        `Gmail calendar decline attachment fetch failed for ${messageId}: ${redactInboundReason(reason)}`,
+      );
+      if (!this.d.dryRun)
+        this.namedState.update((current) => {
+          const earlierRetry = (current.gmailPendingRetries ?? []).find(
+            (retry) => retry.messageId === messageId,
+          );
+          return {
+            gmailPendingRetries: [
+              ...(current.gmailPendingRetries ?? []).filter(
+                (retry) => retry.messageId !== messageId,
+              ),
+              {
+                messageId,
+                firstFailedAtIso:
+                  earlierRetry?.firstFailedAtIso ?? this.d.clock.nowIso(),
+              },
+            ],
+          };
+        });
+      return null;
+    }
+    return decline ?? gmailMessageToInboundMessageWithThreadHeaders(raw);
   }
   private processInbound(
     input: Parameters<ProcessInboundMessagesUseCase['execute']>[0],
@@ -287,7 +343,8 @@ export class ServeInboundMessagesUseCase {
             ],
           }));
       } else {
-        const message = gmailMessageToInboundMessageWithThreadHeaders(raw);
+        const message = await this.gmailInboundMessageOf(raw, id);
+        if (message === null) continue;
         const isOtherMessage = otherMessageIds.has(id);
         const isWithinOtherMessageThreshold =
           !isOtherMessage ||
@@ -735,10 +792,13 @@ export class ServeInboundMessagesUseCase {
                   (currentRetry) => currentRetry.messageId !== retry.messageId,
                 ),
               }));
-          } else
-            pendingMessages.push(
-              gmailMessageToInboundMessageWithThreadHeaders(raw),
+          } else {
+            const message = await this.gmailInboundMessageOf(
+              raw,
+              retry.messageId,
             );
+            if (message !== null) pendingMessages.push(message);
+          }
         }
         if (pendingMessages.length > 0) {
           const deliveryUnitIndex = units
@@ -1764,9 +1824,10 @@ export class ServeInboundMessagesUseCase {
         hold.messageId,
         () => this.d.gmailApi.getMessage(hold.messageId),
       );
-      if (raw !== null)
-        messages.push(gmailMessageToInboundMessageWithThreadHeaders(raw));
-      else if (!this.d.dryRun)
+      if (raw !== null) {
+        const message = await this.gmailInboundMessageOf(raw, hold.messageId);
+        if (message !== null) messages.push(message);
+      } else if (!this.d.dryRun)
         this.namedState.update((current) => ({
           consumedCodeHolds: (current.consumedCodeHolds ?? []).filter(
             (currentHold) => currentHold.messageId !== hold.messageId,

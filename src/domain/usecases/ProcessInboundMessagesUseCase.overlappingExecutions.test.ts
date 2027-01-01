@@ -312,7 +312,13 @@ describe('ProcessInboundMessagesUseCase overlapping executions', () => {
       createdTask.issueUrl,
       expect.any(String),
     );
-    expect(processed).toEqual(new Set(['gmail:m1', 'gmail:m2']));
+    expect(processed).toEqual(
+      new Set([
+        'gmail:m1',
+        'gmail:m2',
+        'inbound-body-commented:gmail:m2:https://github.com/example-owner/example-tasks/issues/1',
+      ]),
+    );
   });
 
   it('creates one task and records all three overlapping messages', async () => {
@@ -398,7 +404,15 @@ describe('ProcessInboundMessagesUseCase overlapping executions', () => {
     expect(executions).not.toContain(settlementTimeout);
     expect(createTask).toHaveBeenCalledTimes(1);
     expect(commentOnTask).toHaveBeenCalledTimes(2);
-    expect(processed).toEqual(new Set(['gmail:m1', 'gmail:m2', 'gmail:m3']));
+    expect(processed).toEqual(
+      new Set([
+        'gmail:m1',
+        'gmail:m2',
+        'gmail:m3',
+        'inbound-body-commented:gmail:m2:https://github.com/example-owner/example-tasks/issues/1',
+        'inbound-body-commented:gmail:m3:https://github.com/example-owner/example-tasks/issues/1',
+      ]),
+    );
   });
 
   it('lets a third execution finish after a later comment fails', async () => {

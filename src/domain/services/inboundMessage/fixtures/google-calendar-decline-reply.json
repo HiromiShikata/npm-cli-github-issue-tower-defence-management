@@ -1,0 +1,156 @@
+{
+  "internalDate": "1798732860000",
+  "payload": {
+    "partId": "",
+    "mimeType": "multipart/mixed",
+    "filename": "",
+    "headers": [
+      {
+        "name": "Authentication-Results",
+        "value": "mx.google.com;       dkim=pass header.i=@google.com header.s=20260707 header.b=SampleSig;       spf=pass (google.com: domain of sample-bounce@calendar-server.bounces.google.com designates 209.85.220.69 as permitted sender) smtp.mailfrom=sample-bounce@calendar-server.bounces.google.com;       dmarc=pass (p=REJECT sp=REJECT dis=NONE) header.from=google.com;       dara=neutral header.i=@example.com"
+      },
+      {
+        "name": "Reply-To",
+        "value": "guest@example.com"
+      },
+      {
+        "name": "X-Google-Calendar-Notification",
+        "value": "rsvpDeclined,rsvpWithNote"
+      },
+      {
+        "name": "Auto-Submitted",
+        "value": "auto-generated"
+      },
+      {
+        "name": "Message-ID",
+        "value": "<calendar-dfee1bb0-98eb-43ae-851a-a942ebcfa533@google.com>"
+      },
+      {
+        "name": "Date",
+        "value": "Thu, 31 Dec 2026 16:01:00 +0000"
+      },
+      {
+        "name": "Subject",
+        "value": "辞退: Sample planning meeting - 2027/01/21 (木) 03:00 ～ 03:15 (JST) (Sample planning meeting)"
+      },
+      {
+        "name": "From",
+        "value": "\"guest@example.com (Google カレンダー)\" <calendar-notification@google.com>"
+      },
+      {
+        "name": "To",
+        "value": "mailbox@example.com"
+      },
+      {
+        "name": "Content-Type",
+        "value": "multipart/mixed; boundary=\"00000000000030af280663f02187\""
+      }
+    ],
+    "body": {
+      "size": 0
+    },
+    "parts": [
+      {
+        "partId": "0",
+        "mimeType": "multipart/alternative",
+        "filename": "",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "multipart/alternative; boundary=\"00000000000030af270663f02185\""
+          }
+        ],
+        "body": {
+          "size": 0
+        },
+        "parts": [
+          {
+            "partId": "0.0",
+            "mimeType": "text/plain",
+            "filename": "",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "text/plain; charset=\"UTF-8\"; format=flowed; delsp=yes"
+              },
+              {
+                "name": "Content-Transfer-Encoding",
+                "value": "base64"
+              }
+            ],
+            "body": {
+              "size": 1107,
+              "hadInlineData": true,
+              "hadAttachmentId": false,
+              "text": "guest@example.com さんがこの招待を辞退しま \r\nした。このユーザーからのメッセージ:\r\n\"test\"\r\n\r\nSample planning meeting\r\n2027/01/21 (木曜日) ⋅ 03:00 ～ 03:15\r\n日本標準時\r\n\r\n\r\n\r\n~~//~~\r\nGoogle カレンダーからの招待状: https://calendar.google.com/calendar/\r\n\r\n本メールは、カレンダーの通知を受け取る設定にしている方にお送りしています。こ \r\nのようなメールを受信しないようにするには、 \r\nhttps://calendar.google.com/calendar/r/settings にアクセスし、このカレンダー \r\nを選択して [その他の通知] を変更してください。\r\n\r\nこの招待状を転送すると、転送先のユーザーも、主催者に出欠の返答を送信してゲス \r\nトリストに追加してもらったり、自分の招待ステータスに関係なく他のユーザーを招 \r\n待したり、出欠確認に対するあなたの返答を変更したりできるようになります。\r\n\r\n詳細 https://support.google.com/calendar/answer/37135#forwarding\r\n"
+            }
+          },
+          {
+            "partId": "0.1",
+            "mimeType": "text/html",
+            "filename": "",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "text/html; charset=\"UTF-8\""
+              },
+              {
+                "name": "Content-Transfer-Encoding",
+                "value": "quoted-printable"
+              }
+            ],
+            "body": {
+              "size": 17768
+            }
+          },
+          {
+            "partId": "0.2",
+            "mimeType": "text/calendar",
+            "filename": "invite.ics",
+            "headers": [
+              {
+                "name": "Content-Type",
+                "value": "text/calendar; charset=\"UTF-8\"; method=REPLY"
+              },
+              {
+                "name": "Content-Transfer-Encoding",
+                "value": "7bit"
+              }
+            ],
+            "body": {
+              "size": 957,
+              "hadInlineData": false,
+              "hadAttachmentId": true,
+              "text": "BEGIN:VCALENDAR\r\nPRODID:-//Google Inc//Google Calendar 70.9054//EN\r\nVERSION:2.0\r\nCALSCALE:GREGORIAN\r\nMETHOD:REPLY\r\nX-GOOGLE-CALID:sample-calendar@group.calendar.google.com\r\nBEGIN:VEVENT\r\nDTSTART:20270120T180000Z\r\nDTEND:20270120T181500Z\r\nDTSTAMP:20261231T160100Z\r\nORGANIZER;CN=Sample planning meeting:mailto:sample-calendar@group.calendar\r\n .google.com\r\nUID:sampleeventid0123456789abc@google.com\r\nATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED;CN=guest\r\n @example.com;X-NUM-GUESTS=0;X-RESPONSE-COMMENT=\"test\":mailto:guest@example\r\n .com\r\nINVITATION-TOKEN:0\r\nCREATED:20261231T160053Z\r\nDESCRIPTION:\r\nLAST-MODIFIED:20261231T160059Z\r\nLOCATION:\r\nSEQUENCE:0\r\nSTATUS:CONFIRMED\r\nSUMMARY:Sample planning meeting\r\nTRANSP:OPAQUE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+            }
+          }
+        ]
+      },
+      {
+        "partId": "1",
+        "mimeType": "application/ics",
+        "filename": "invite.ics",
+        "headers": [
+          {
+            "name": "Content-Type",
+            "value": "application/ics; name=\"invite.ics\""
+          },
+          {
+            "name": "Content-Disposition",
+            "value": "attachment; filename=\"invite.ics\""
+          },
+          {
+            "name": "Content-Transfer-Encoding",
+            "value": "base64"
+          }
+        ],
+        "body": {
+          "size": 957,
+          "hadInlineData": false,
+          "hadAttachmentId": true,
+          "text": "BEGIN:VCALENDAR\r\nPRODID:-//Google Inc//Google Calendar 70.9054//EN\r\nVERSION:2.0\r\nCALSCALE:GREGORIAN\r\nMETHOD:REPLY\r\nX-GOOGLE-CALID:sample-calendar@group.calendar.google.com\r\nBEGIN:VEVENT\r\nDTSTART:20270120T180000Z\r\nDTEND:20270120T181500Z\r\nDTSTAMP:20261231T160100Z\r\nORGANIZER;CN=Sample planning meeting:mailto:sample-calendar@group.calendar\r\n .google.com\r\nUID:sampleeventid0123456789abc@google.com\r\nATTENDEE;CUTYPE=INDIVIDUAL;ROLE=REQ-PARTICIPANT;PARTSTAT=DECLINED;CN=guest\r\n @example.com;X-NUM-GUESTS=0;X-RESPONSE-COMMENT=\"test\":mailto:guest@example\r\n .com\r\nINVITATION-TOKEN:0\r\nCREATED:20261231T160053Z\r\nDESCRIPTION:\r\nLAST-MODIFIED:20261231T160059Z\r\nLOCATION:\r\nSEQUENCE:0\r\nSTATUS:CONFIRMED\r\nSUMMARY:Sample planning meeting\r\nTRANSP:OPAQUE\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"
+        }
+      }
+    ]
+  }
+}

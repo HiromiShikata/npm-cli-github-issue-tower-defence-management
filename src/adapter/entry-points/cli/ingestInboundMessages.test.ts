@@ -8,6 +8,7 @@ import type {
   InboundServeStateRepository,
 } from '../../../domain/usecases/adapter-interfaces/InboundServeStateRepository';
 import { ingestInboundMessages } from './ingestInboundMessages';
+import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
 import * as processInboundModule from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 
 const isBoardRecentItemsCall = (args: string[]): boolean =>
@@ -598,10 +599,16 @@ describe('ingestInboundMessages', () => {
     );
     const runCommand = jest.fn(async (command: string, args: string[]) => {
       if (isBoardRecentItemsCall(args)) return boardEmptyResult;
-      if (command === 'gh' && args[0] === 'issue') {
+      if (
+        command === 'gh' &&
+        args[0] === 'api' &&
+        args[3] === 'repos/example-owner/example-tasks/issues'
+      ) {
         return {
           exitCode: 0,
-          stdout: 'https://github.com/example-owner/example-tasks/issues/1\n',
+          stdout: JSON.stringify({
+            html_url: 'https://github.com/example-owner/example-tasks/issues/1',
+          }),
           stderr: '',
         };
       }
@@ -768,10 +775,16 @@ describe('ingestInboundMessages', () => {
   ) => ({
     runCommand: jest.fn(async (command: string, args: string[]) => {
       if (isBoardRecentItemsCall(args)) return boardEmptyResult;
-      if (command === 'gh' && args[0] === 'issue')
+      if (
+        command === 'gh' &&
+        args[0] === 'api' &&
+        args[3] === 'repos/example-owner/example-tasks/issues'
+      )
         return {
           exitCode: 0,
-          stdout: 'https://github.com/example-owner/example-tasks/issues/1\n',
+          stdout: JSON.stringify({
+            html_url: 'https://github.com/example-owner/example-tasks/issues/1',
+          }),
           stderr: '',
         };
       if (
@@ -844,6 +857,88 @@ describe('ingestInboundMessages', () => {
     expect(
       result.outcomes.filter(({ outcome }) => outcome === 'rateLimited'),
     ).toHaveLength(1);
+  });
+
+  it('saves a finished message key to disk before the next message creates its task', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures([
+      newTaskMessage('m1'),
+      newTaskMessage('m2'),
+    ]);
+    const stateFilePath = path.join(directory, 'state.json');
+    const processedStateRepository =
+      new NodeFileInboundProcessedStateRepository(stateFilePath);
+    const base = commandRunnerForNewTasks(['m1', 'm2']);
+    let taskCreateCount = 0;
+    let firstMessageKeySavedWhenSecondTaskCreated: boolean | null = null;
+    const runner: LocalCommandRunner = {
+      runCommand: async (command: string, args: string[]) => {
+        if (
+          command === 'gh' &&
+          args[0] === 'api' &&
+          args[3] === 'repos/example-owner/example-tasks/issues'
+        ) {
+          taskCreateCount += 1;
+          if (taskCreateCount === 2)
+            firstMessageKeySavedWhenSecondTaskCreated =
+              await new NodeFileInboundProcessedStateRepository(
+                stateFilePath,
+              ).isProcessed('gmail:m1');
+        }
+        return base.runCommand(command, args);
+      },
+      spawnInteractive: () => undefined,
+    };
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      runner,
+      processedStateRepository,
+    );
+
+    expect(taskCreateCount).toBe(2);
+    expect(firstMessageKeySavedWhenSecondTaskCreated).toBe(true);
+  });
+
+  it('records each message outcome before its processed key is marked', async () => {
+    const { configFilePath, messagesFilePath } = writeTokenFixtures([
+      newTaskMessage('m1'),
+      newTaskMessage('m2'),
+    ]);
+    const stateFilePath = path.join(directory, 'state.json');
+    const stateRepository = new NodeFileInboundProcessedStateRepository(
+      stateFilePath,
+    );
+    const events: string[] = [];
+    const processedStateRepository: InboundProcessedStateRepository = {
+      isProcessed: (messageKey) => stateRepository.isProcessed(messageKey),
+      markProcessed: async (messageKeys) => {
+        events.push(`mark:${messageKeys.join(',')}`);
+        await stateRepository.markProcessed(messageKeys);
+      },
+    };
+    const recordBeforeMark = jest.fn(
+      async (messageOutcomes: readonly { messageKey: string }[]) => {
+        events.push(
+          `record:${messageOutcomes.map(({ messageKey }) => messageKey).join(',')}`,
+        );
+      },
+    );
+
+    await ingestInboundMessages(
+      { configFilePath, projectCode: 'example', messagesFilePath },
+      commandRunnerForNewTasks(['m1', 'm2']),
+      processedStateRepository,
+      undefined,
+      undefined,
+      recordBeforeMark,
+    );
+
+    expect(events).toEqual([
+      'record:gmail:m1',
+      'mark:gmail:m1',
+      'record:gmail:m2',
+      'mark:gmail:m2',
+    ]);
   });
 
   it('records the outcome label owed for a Gmail message whose processed key it commits', async () => {

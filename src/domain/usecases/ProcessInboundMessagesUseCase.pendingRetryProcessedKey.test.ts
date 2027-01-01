@@ -212,28 +212,27 @@ describe('ProcessInboundMessagesUseCase processed-key skips', () => {
       throw new Error('pre-mark save failed');
     });
 
-    const result = await new ProcessInboundMessagesUseCase({
-      taskRepository: repositories.taskRepository,
-      triageRepository: {
-        runTriage: actionOnExistingTaskTriage(),
-      },
-      processedStateRepository: repositories.processedStateRepository,
-      threadIdOfRfcMessageId: jest.fn(async () => null),
-      sentMessagesOfThread: jest.fn(async () => []),
-      skippedMessageLog: { append: jest.fn(async () => undefined) },
-    }).execute({
-      project,
-      triageModel: 'claude-haiku-5-5',
-      criteriaText: 'criteria',
-      messages: [message],
-      reserveNewTask: () => true,
-      onBeforeProcessedMark,
-    });
+    await expect(
+      new ProcessInboundMessagesUseCase({
+        taskRepository: repositories.taskRepository,
+        triageRepository: {
+          runTriage: actionOnExistingTaskTriage(),
+        },
+        processedStateRepository: repositories.processedStateRepository,
+        threadIdOfRfcMessageId: jest.fn(async () => null),
+        sentMessagesOfThread: jest.fn(async () => []),
+        skippedMessageLog: { append: jest.fn(async () => undefined) },
+      }).execute({
+        project,
+        triageModel: 'claude-haiku-5-5',
+        criteriaText: 'criteria',
+        messages: [message],
+        reserveNewTask: () => true,
+        onBeforeProcessedMark,
+      }),
+    ).rejects.toThrow('pre-mark save failed');
 
     expect(repositories.markProcessed).not.toHaveBeenCalledWith([key]);
-    expect(result.outcomes).toContainEqual(
-      expect.objectContaining({ messageKey: key, outcome: 'failed' }),
-    );
   });
 });
 
