@@ -107,6 +107,7 @@ jobs:
             files: >-
               consoleCommentDiffPhoneWidth.spec.ts
               consoleOfflineNeverOpenedTaskDetail.spec.ts
+              consoleItemDetailStoredOfflineDisplay.spec.ts
               consoleActionIdempotentReplay.spec.ts
               consoleStoriesSearchBoxLayout.spec.ts
               consoleOfflineProductionScaleImageStore.spec.ts
