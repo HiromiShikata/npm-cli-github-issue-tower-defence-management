@@ -22,6 +22,17 @@ const itemRowByText = (page: Page, text: string) =>
 
 const offlineBarRows = (page: Page) => page.locator('.console-offline-bar-row');
 
+const offlineBarSummary = (page: Page) =>
+  page.locator('.console-offline-bar-summary');
+
+const expandOfflineBar = async (page: Page): Promise<void> => {
+  const summary = offlineBarSummary(page);
+  await expect(summary).toBeVisible({ timeout: TRANSITION_TIMEOUT_MS });
+  if ((await summary.getAttribute('aria-expanded')) !== 'true') {
+    await summary.click({ timeout: TRANSITION_TIMEOUT_MS });
+  }
+};
+
 const commentButton = (page: Page) =>
   page.getByRole('button', { name: 'Comment', exact: true });
 
@@ -85,6 +96,7 @@ test.describe('held attachment shared by queued comments is kept until a comment
     const heldComposerValue = await composer.inputValue();
 
     await commentButton(page).click({ timeout: TRANSITION_TIMEOUT_MS });
+    await expandOfflineBar(page);
     await expect(offlineBarRows(page)).toHaveCount(1, {
       timeout: TRANSITION_TIMEOUT_MS,
     });
@@ -94,6 +106,7 @@ test.describe('held attachment shared by queued comments is kept until a comment
     await expect(commentAndCloseButton(page)).toBeEnabled({
       timeout: TRANSITION_TIMEOUT_MS,
     });
+    await expandOfflineBar(page);
     const rowsBeforeCommentAndClose = await offlineBarRows(page).count();
     await commentAndCloseButton(page).click({ timeout: TRANSITION_TIMEOUT_MS });
     await expect(offlineBarRows(page)).toHaveCount(
