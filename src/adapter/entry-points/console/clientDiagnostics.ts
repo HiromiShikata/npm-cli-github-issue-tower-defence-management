@@ -128,6 +128,19 @@ const FIELD_SPECS: Record<
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.activeTab,
   },
+  surface: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.surface,
+  },
+  outcome: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.outcome,
+  },
+  hiddenMs: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.hiddenMs,
+  },
+  online: { kind: 'boolean', maxLength: 0 },
 };
 
 export type ClientDiagnosticBatchParseResult =
