@@ -18,6 +18,8 @@ export { ServerGatewayContractError };
 
 type HttpServerGatewayDependencies = { baseUrl: string; fetch: typeof fetch };
 
+export const OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS = 1000;
+
 const contractError = (
   message: string,
   cause?: unknown,
@@ -186,6 +188,11 @@ export const createHttpServerGateway = ({
   },
   submitOperation: async (pjcode, operation: ServerOperationSubmitInput) => {
     let response: Response;
+    const abortController = new AbortController();
+    const timeout = setTimeout(
+      () => abortController.abort(),
+      OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS,
+    );
     try {
       response = await fetchRequest(urlFor(baseUrl, pjcode, 'operations'), {
         method: 'POST',
@@ -198,11 +205,18 @@ export const createHttpServerGateway = ({
           ...operation,
           kind: operation.value.kind,
         }),
+        signal: abortController.signal,
       });
-    } catch {
+    } catch (error) {
+      console.error('Operation request failed', error);
+      return { kind: 'notReached' };
+    } finally {
+      clearTimeout(timeout);
+    }
+    if (response.status === 503) {
+      console.error('Operation request returned not reached', response.status);
       return { kind: 'notReached' };
     }
-    if (response.status === 503) return { kind: 'notReached' };
     if ([400, 404, 409].includes(response.status)) {
       const body = await readJsonContract(response);
       if (isRecord(body)) {

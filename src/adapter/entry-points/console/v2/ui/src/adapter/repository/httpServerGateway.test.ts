@@ -1,10 +1,15 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { consoleV2SnapshotBodyOf } from '../../../../server/adapter/http/consoleV2HttpDto';
 import { ServerOperationUnsupportedKindError } from '../../usecase/adapter-interface/serverGateway';
 import {
   createHttpServerGateway,
+  OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS,
   ServerGatewayContractError,
 } from './httpServerGateway';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const response = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -415,6 +420,34 @@ describe('createHttpServerGateway submitOperation', () => {
         value: { kind: 'Close', isClosed: true },
       }),
     ).resolves.toEqual({ kind: 'notReached' });
+  });
+
+  it('aborts an unanswered operation request at the attempt timeout', async () => {
+    vi.useFakeTimers();
+    let request: Request | undefined;
+    let resolveFetch: ((value: Response) => void) | undefined;
+    const fetch = async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      request = new Request(input, init);
+      return new Promise((resolve) => {
+        resolveFetch = resolve;
+      });
+    };
+    const gateway = createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch,
+    });
+    const submission = gateway.submitOperation('P', {
+      operationId: 'op-1',
+      projectItemId: 'item-1',
+      value: { kind: 'Close', isClosed: true },
+    });
+    await vi.advanceTimersByTimeAsync(OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS);
+    expect(request?.signal.aborted).toBe(true);
+    resolveFetch?.(response(200, { kind: 'applied' }));
+    await expect(submission).resolves.toEqual({ kind: 'applied' });
   });
 
   it('returns notReached for a temporarily unavailable operation endpoint', async () => {

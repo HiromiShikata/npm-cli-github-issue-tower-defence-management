@@ -316,33 +316,62 @@ describe('pendingOperationSendQueue', () => {
       await localStore.pendingOperationRepository.find('p', 'b'),
     ).toBeUndefined();
   });
-  it('stops at notReached and leaves the current and later operations queued', async () => {
-    const localStore = createInMemoryLocalStore();
-    for (const id of ['a', 'b'])
-      await localStore.pendingOperationRepository.save('p', operation(id));
-    const gateway = createInMemoryServerGateway({
-      submissions: [{ kind: 'notReached' }],
-    });
-    const result = await pendingOperationSendQueue({
-      localStore,
-      serverGateway: gateway,
-      clock: sendQueueClock,
-    })('p');
-    expect(result).toEqual({
-      kind: 'sent',
-      appliedOperationIds: [],
-      rejectedOperationIds: [],
-      unreachedOperationId: 'a',
-    });
-    expect(
-      gateway.calls.submitOperation.map(([, sent]) => sent.operationId),
-    ).toEqual(['a']);
-    expect(
-      (await localStore.pendingOperationRepository.find('p', 'a'))?.state,
-    ).toBe('Queued');
-    expect(
-      (await localStore.pendingOperationRepository.find('p', 'b'))?.state,
-    ).toBe('Queued');
+  it('retries an unreached operation over fresh attempts with a bounded count', async () => {
+    const cases = [
+      {
+        submissions: [
+          { kind: 'notReached' as const },
+          { kind: 'applied' as const },
+        ],
+        expectedResult: {
+          kind: 'sent' as const,
+          appliedOperationIds: ['a'],
+          rejectedOperationIds: [],
+          unreachedOperationId: null,
+        },
+        expectedState: undefined,
+      },
+      {
+        submissions: [
+          { kind: 'notReached' as const },
+          { kind: 'notReached' as const },
+          { kind: 'notReached' as const },
+        ],
+        expectedResult: {
+          kind: 'sent' as const,
+          appliedOperationIds: [],
+          rejectedOperationIds: [],
+          unreachedOperationId: 'a',
+        },
+        expectedState: 'Queued' as const,
+      },
+    ];
+    for (const testCase of cases) {
+      const expectedAttemptCount = testCase.submissions.length;
+      const localStore = createInMemoryLocalStore();
+      await localStore.pendingOperationRepository.save('p', operation('a'));
+      const gateway = createInMemoryServerGateway({
+        submissions: testCase.submissions,
+      });
+      const waits: number[] = [];
+      const result = await pendingOperationSendQueue({
+        localStore,
+        serverGateway: gateway,
+        clock: sendQueueClock,
+        waitMilliseconds: async (milliseconds) => {
+          waits.push(milliseconds);
+        },
+      })('p');
+      expect(result).toEqual(testCase.expectedResult);
+      expect(gateway.calls.submitOperation).toHaveLength(expectedAttemptCount);
+      expect(
+        gateway.calls.submitOperation.map(([, sent]) => sent.operationId),
+      ).toEqual(Array.from({ length: expectedAttemptCount }, () => 'a'));
+      expect(waits).toHaveLength(expectedAttemptCount - 1);
+      expect(
+        (await localStore.pendingOperationRepository.find('p', 'a'))?.state,
+      ).toBe(testCase.expectedState);
+    }
   });
   it('returns a rejected operation to Queued and rethrows a gateway error', async () => {
     const localStore = createInMemoryLocalStore();

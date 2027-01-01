@@ -13,7 +13,10 @@ export type PendingOperationSendQueueDependencies = {
   localStore: LocalStoreRepositories;
   serverGateway: ServerGateway;
   clock: Clock;
+  waitMilliseconds?: (milliseconds: number) => Promise<void>;
 };
+export const OPERATION_SEND_ATTEMPT_COUNT = 3;
+export const OPERATION_SEND_RETRY_BACKOFF_MILLISECONDS = 100;
 export type PendingOperationSendQueueResult = {
   kind: 'sent';
   appliedOperationIds: string[];
@@ -31,7 +34,13 @@ const requireTransitioned = (
 export const pendingOperationSendQueue = (
   dependencies: PendingOperationSendQueueDependencies,
 ): ((pjcode: string) => Promise<PendingOperationSendQueueResult>) => {
-  const { localStore, serverGateway, clock } = dependencies;
+  const {
+    localStore,
+    serverGateway,
+    clock,
+    waitMilliseconds = (milliseconds) =>
+      new Promise((resolve) => setTimeout(resolve, milliseconds)),
+  } = dependencies;
   return async (pjcode: string): Promise<PendingOperationSendQueueResult> => {
     const operations =
       await localStore.pendingOperationRepository.listByProject(pjcode);
@@ -80,16 +89,26 @@ export const pendingOperationSendQueue = (
         transitionPendingOperation(operation, { type: 'Send' }),
       );
       await localStore.pendingOperationRepository.save(pjcode, sending);
-      let result: ServerOperationSubmitResult;
+      const submission = {
+        operationId: sending.operationId,
+        projectItemId: sending.projectItemId,
+        value: {
+          kind: sending.kind,
+          ...sending.value,
+        } as PendingOperationValue,
+      };
+      let result: ServerOperationSubmitResult | null = null;
       try {
-        result = await serverGateway.submitOperation(pjcode, {
-          operationId: sending.operationId,
-          projectItemId: sending.projectItemId,
-          value: {
-            kind: sending.kind,
-            ...sending.value,
-          } as PendingOperationValue,
-        });
+        for (
+          let attempt = 0;
+          attempt < OPERATION_SEND_ATTEMPT_COUNT;
+          attempt += 1
+        ) {
+          result = await serverGateway.submitOperation(pjcode, submission);
+          if (result.kind !== 'notReached') break;
+          if (attempt + 1 < OPERATION_SEND_ATTEMPT_COUNT)
+            await waitMilliseconds(OPERATION_SEND_RETRY_BACKOFF_MILLISECONDS);
+        }
       } catch (error) {
         if (error instanceof ServerOperationUnsupportedKindError) {
           const rejected = requireTransitioned(
@@ -111,6 +130,8 @@ export const pendingOperationSendQueue = (
         submissionErrors.push(error);
         continue;
       }
+      if (result === null)
+        throw new Error('Operation submission result missing');
       if (result.kind === 'applied') {
         const applied = transitionPendingOperation(sending, {
           type: 'ServerApplied',

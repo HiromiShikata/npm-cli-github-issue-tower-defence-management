@@ -35,7 +35,11 @@ describe('projectSyncRun', () => {
       lastFullSyncAt: new Date('2026-12-24T01:00:00Z'),
     });
     const gateway = createInMemoryServerGateway({
-      submissions: [{ kind: 'notReached' }],
+      submissions: [
+        { kind: 'notReached' },
+        { kind: 'notReached' },
+        { kind: 'notReached' },
+      ],
       changes: [{ kind: 'upToDate', latestRevision: 3 }],
       snapshots: [snapshot],
     });
