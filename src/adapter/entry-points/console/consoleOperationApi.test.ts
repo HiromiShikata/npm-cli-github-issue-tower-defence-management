@@ -641,7 +641,6 @@ describe('consoleOperationApi', () => {
     it.each([
       { action: 'close', changedFilePath: undefined },
       { action: 'unnecessary', changedFilePath: undefined },
-      { action: 'approve_and_merge', changedFilePath: undefined },
       { action: 'request_changes', changedFilePath: 'src/index.ts' },
       { action: 'request_changes', changedFilePath: undefined },
     ] as const)(
@@ -728,12 +727,6 @@ describe('consoleOperationApi', () => {
               changedFilePath ?? null,
               markdown,
               changedFilePath ? { line: 3, side: 'RIGHT' } : null,
-            );
-          else if (action === 'approve_and_merge')
-            expect(issueRepository.approvePullRequest).toHaveBeenCalledWith(
-              prUrl,
-              undefined,
-              markdown,
             );
           else
             expect(issueRepository.createCommentByUrl).toHaveBeenCalledWith(
@@ -19821,7 +19814,7 @@ describe('consoleOperationApi', () => {
       }
     });
 
-    it('posts a pending approve_and_merge image once and replaces it after restart', async () => {
+    it('ignores a pending approve_and_merge commentBody like an omitted commentBody', async () => {
       const directory = fs.mkdtempSync(
         path.join(os.tmpdir(), 'console-pending-approve-restart-'),
       );
@@ -19830,36 +19823,50 @@ describe('consoleOperationApi', () => {
         inlineUploadWaitMs: 0,
       });
       const url = 'https://github.com/o/r/pull/1';
-      const upload = await createPendingAttachment(first, url);
-      const body = `before\n${upload.markdown}\nafter`;
       issueRepository.getAllIssues.mockResolvedValueOnce({
         issues: [projectItemFor('PVTI_pending_approve', url, true)],
         project,
         cacheUsed: false,
       });
       try {
-        const response = await handleReview(
+        const request = {
+          pjcode: 'acme',
+          action: 'approve_and_merge' as const,
+          prUrl: url,
+          projectItemId: 'PVTI_pending_approve',
+        };
+        const withoutCommentBody = await handleReview(
           { ...context, attachmentOutbox: first },
-          {
-            pjcode: 'acme',
-            action: 'approve_and_merge',
-            prUrl: url,
-            projectItemId: 'PVTI_pending_approve',
-            commentBody: body,
-          },
+          request,
         );
-        expect(response.statusCode).toBe(200);
-        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
-        upload.resolveUpload([
-          {
-            fileName: 'image.png',
-            status: 'uploaded',
-            markdown: '![image](https://github.com/user-attachments/approve)',
-          },
-        ]);
-        const restarted = new ConsoleAttachmentOutbox({ directory });
-        await processPendingWrites(restarted, upload.upload);
-        expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+        const callsWithoutCommentBody = Object.fromEntries(
+          Object.entries(issueRepository)
+            .filter(([, value]) => jest.isMockFunction(value))
+            .map(([name, value]) => [name, value.mock.calls]),
+        );
+        jest.clearAllMocks();
+        issueRepository.getAllIssues.mockResolvedValue({
+          issues: [projectItemFor('PVTI_pending_approve', url, true)],
+          project,
+          cacheUsed: false,
+        });
+        const pending = await createPendingAttachment(first, url);
+        const withCommentBody = await handleReview(
+          { ...context, attachmentOutbox: first },
+          { ...request, commentBody: pending.markdown },
+        );
+        const callsWithCommentBody = Object.fromEntries(
+          Object.entries(issueRepository)
+            .filter(([, value]) => jest.isMockFunction(value))
+            .map(([name, value]) => [name, value.mock.calls]),
+        );
+        expect(withCommentBody).toEqual(withoutCommentBody);
+        expect(callsWithCommentBody).toEqual(callsWithoutCommentBody);
+        expect(
+          await fs.promises
+            .readdir(path.join(directory, 'writes'))
+            .catch(() => []),
+        ).toEqual([]);
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
       }
