@@ -1,7 +1,3 @@
-// Measures the largest main-thread event-loop gap of the console sync host
-// while its worker performs delayed file operations. It runs as a plain Node
-// process, not inside Jest, so the Jest heap and its garbage collection do not
-// count toward the gap. The stall test runs it and reads the JSON it prints.
 
 const fs = require('node:fs');
 const workerThreads = require('node:worker_threads');
@@ -101,8 +97,6 @@ const main = async () => {
   const updatedAt = new Date(input.updatedAt);
   const updates = [{ url: input.url, updatedAt, commentCount: 2 }];
   const watermarks = new Map([['example/project', updatedAt]]);
-  // The first call starts the worker and transpiles its modules. It runs
-  // before the measurement starts, so the start-up cost is not counted.
   await repository.readIssueUpdateWatermark('example/project');
   const largestGapMs = await probe(async () => {
     await repository.patchIssueUpdates(updates);
