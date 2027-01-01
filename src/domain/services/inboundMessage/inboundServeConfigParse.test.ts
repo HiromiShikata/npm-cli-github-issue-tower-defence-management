@@ -224,27 +224,22 @@ describe('parseInboundServeConfig', () => {
   ])('rejects $name and names $key', ({ raw, key }) => {
     expect(() => parseInboundServeConfig(raw)).toThrow(key);
   });
-  it('parses optional forwarding addresses and leaves them absent when not configured', () => {
-    expect(
-      parseInboundServeConfig({
+  it.each([
+    {
+      name: 'a forwarding address list',
+      forwardingAddresses: ['forwarding-placeholder@gmail.com'],
+    },
+    { name: 'a list with an empty entry', forwardingAddresses: [''] },
+    { name: 'a value that is not a list', forwardingAddresses: 'not-a-list' },
+  ])(
+    'ignores the removed gmail.forwardingAddresses key when it is $name',
+    ({ forwardingAddresses }) => {
+      const actual = parseInboundServeConfig({
         ...valid,
-        gmail: {
-          ...valid.gmail,
-          forwardingAddresses: ['forwarding-placeholder@gmail.com'],
-        },
-      }).gmail.forwardingAddresses,
-    ).toEqual(['forwarding-placeholder@gmail.com']);
-    expect(
-      parseInboundServeConfig(valid).gmail.forwardingAddresses,
-    ).toBeUndefined();
-  });
-
-  it('rejects a forwarding address list with an empty entry', () => {
-    expect(() =>
-      parseInboundServeConfig({
-        ...valid,
-        gmail: { ...valid.gmail, forwardingAddresses: [''] },
-      }),
-    ).toThrow('forwardingAddresses must be an array of non-empty strings');
-  });
+        gmail: { ...valid.gmail, forwardingAddresses },
+      });
+      expect(actual.gmail).not.toHaveProperty('forwardingAddresses');
+      expect(actual.gmail).toEqual(parseInboundServeConfig(valid).gmail);
+    },
+  );
 });

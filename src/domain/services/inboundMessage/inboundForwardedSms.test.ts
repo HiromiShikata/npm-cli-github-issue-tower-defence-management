@@ -6,7 +6,7 @@ import {
 
 const OWNER_ADDRESS = 'owner-placeholder@gmail.com';
 const FORWARDING_ADDRESS = 'forwarding-placeholder@gmail.com';
-const MAILBOX_ADDRESS = 'mailbox-placeholder@example.com';
+const STRANGER_ADDRESS = 'stranger-placeholder@gmail.com';
 
 const messageFrom = (
   senderAddress: string,
@@ -100,7 +100,6 @@ describe('withForwardedSmsOrigin', () => {
     {
       name: 'an owner-sent forwarded SMS takes the origin as its sender',
       input: messageFrom(OWNER_ADDRESS, 'SMS from 191', 'From: 191\n\nnotice'),
-      ownMailboxAddresses: [OWNER_ADDRESS],
       expected: {
         senderAddress: '191',
         senderDisplayName: null,
@@ -114,7 +113,6 @@ describe('withForwardedSmsOrigin', () => {
         'SMS from 191',
         'From: 191\n\nnotice',
       ),
-      ownMailboxAddresses: [MAILBOX_ADDRESS, FORWARDING_ADDRESS],
       expected: {
         senderAddress: '191',
         senderDisplayName: null,
@@ -122,13 +120,12 @@ describe('withForwardedSmsOrigin', () => {
       },
     },
     {
-      name: 'the owner address is matched case-insensitively',
+      name: 'a forwarding address in another letter case takes the origin as its sender',
       input: messageFrom(
-        'Owner-Placeholder@Gmail.com',
+        'Forwarding-Placeholder@Gmail.com',
         'SMS from 191',
         'From: 191\n\nnotice',
       ),
-      ownMailboxAddresses: [OWNER_ADDRESS],
       expected: {
         senderAddress: '191',
         senderDisplayName: null,
@@ -136,33 +133,53 @@ describe('withForwardedSmsOrigin', () => {
       },
     },
     {
-      name: 'a forwarded-looking mail from another sender keeps its sender',
+      name: 'a forwarded SMS from a sender that is neither the mailbox nor a configured address takes the origin as its sender',
       input: messageFrom(
-        'stranger-placeholder@gmail.com',
+        STRANGER_ADDRESS,
         'SMS from 191',
         'From: 191\n\nnotice',
       ),
-      ownMailboxAddresses: [OWNER_ADDRESS],
       expected: {
-        senderAddress: 'stranger-placeholder@gmail.com',
-        senderDisplayName: 'Display Name',
+        senderAddress: '191',
+        senderDisplayName: null,
+        forwardedSmsOrigin: '191',
       },
     },
     {
       name: 'an owner mail that is not an SMS keeps its sender',
       input: messageFrom(OWNER_ADDRESS, 'Reply', 'From: 191\n\nnotice'),
-      ownMailboxAddresses: [OWNER_ADDRESS],
       expected: {
         senderAddress: OWNER_ADDRESS,
         senderDisplayName: 'Display Name',
       },
     },
-  ])('$name', ({ input, ownMailboxAddresses, expected }) => {
-    expect(withForwardedSmsOrigin(input, ownMailboxAddresses)).toMatchObject(
-      expected,
+    {
+      name: 'an SMS subject whose body From line names another origin keeps its sender',
+      input: messageFrom(
+        FORWARDING_ADDRESS,
+        'SMS from 191',
+        'From: 192\n\nnotice',
+      ),
+      expected: {
+        senderAddress: FORWARDING_ADDRESS,
+        senderDisplayName: 'Display Name',
+      },
+    },
+    {
+      name: 'a non-gmail message with an SMS subject keeps its sender',
+      input: {
+        ...messageFrom(FORWARDING_ADDRESS, 'SMS from 191', 'From: 191\n\nnotice'),
+        channel: 'chat' as const,
+      },
+      expected: {
+        senderAddress: FORWARDING_ADDRESS,
+        senderDisplayName: 'Display Name',
+      },
+    },
+  ])('$name', ({ input, expected }) => {
+    expect(withForwardedSmsOrigin(input)).toMatchObject(expected);
+    expect(withForwardedSmsOrigin(input).forwardedSmsOrigin).toBe(
+      expected.forwardedSmsOrigin,
     );
-    expect(
-      withForwardedSmsOrigin(input, ownMailboxAddresses).forwardedSmsOrigin,
-    ).toBe(expected.forwardedSmsOrigin);
   });
 });

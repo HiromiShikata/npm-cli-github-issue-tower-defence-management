@@ -259,7 +259,6 @@ const executeWith = async (options: {
     sentMessagesOfThread: jest.fn(async () => []),
     skippedMessageLog: { append: jest.fn(async () => undefined) },
     commentLock: options.commentLock,
-    ownMailboxAddresses: [OWNER_FORWARDING_ADDRESS],
   }).execute({
     project,
     triageModel: 'claude-haiku-5-5',
@@ -338,18 +337,22 @@ describe('forwarded SMS counterpart', () => {
     expect(actual.createTask).toHaveBeenCalledTimes(1);
   });
 
-  it('does not treat a mail from another sender as a forwarded SMS', async () => {
+  it('records a forwarded SMS from a sender other than the mailbox on the SMS origin task', async () => {
     const actual = await executeWith({
       message: strangerSmsMessage,
       triageCategory: 'record',
-      triageIssueUrl: null,
+      triageIssueUrl: originRecordedTaskUrl,
     });
 
     expect(
       actual.searchCounterparty.mock.calls
         .flatMap(([, keys]) => keys)
-        .some(isSmsOriginKey),
-    ).toBe(false);
+        .filter(isSmsOriginKey),
+    ).toEqual([{ kind: 'smsOrigin', value: '191' }]);
+    expect(actual.commentOnTask).toHaveBeenCalledWith(
+      originRecordedTaskUrl,
+      expect.any(String),
+    );
   });
 });
 
