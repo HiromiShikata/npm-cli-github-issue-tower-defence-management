@@ -405,6 +405,10 @@ export const serveInboundMessageIngest = async (
     commentLock: new NodeFileInboundCommentLock(
       `${ingest.stateFilePath}.comment-locks`,
     ),
+    ownMailboxAddresses: [
+      config.gmail.mailboxAddress,
+      ...(config.gmail.forwardingAddresses ?? []),
+    ],
     inboundStatusWake: options.dryRun ? undefined : adapters.inboundStatusWake,
     skippedMessageLog: options.dryRun
       ? new NoOpInboundWorkNeedGateSkippedMessageLog()
