@@ -19,7 +19,10 @@ const cacheBodyImages = async (
 ): Promise<string> => {
   const imageUrls = Array.from(body.matchAll(markdownImagePattern))
     .map((match) => match[1]?.trim())
-    .filter((url): url is string => url?.startsWith('/'));
+    .filter(
+      (url): url is string =>
+        url?.startsWith('/') === true && !url.startsWith('//'),
+    );
   let cachedBody = body;
   for (const imageUrl of imageUrls) {
     try {
