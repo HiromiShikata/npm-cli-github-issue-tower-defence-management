@@ -15,7 +15,7 @@ type Layout = {
   top: Box;
   topChildren: Box[];
   tabs: Box[];
-  tabrow: Box;
+  tabList: Box;
   title: Box;
 };
 
@@ -31,22 +31,24 @@ const measureLayout = async (
   hideSelector: boolean,
 ): Promise<Layout> =>
   page.evaluate((hide) => {
-    const style = document.createElement('style');
-    if (hide) {
-      style.textContent =
-        '.console-tab-version-selector, .console-tab-version-slot { display: none }';
-      document.head.append(style);
-    }
+    const hidden = hide
+      ? [
+          ...document.querySelectorAll<HTMLElement>(
+            '.console-tab-version-selector, .console-tab-version-slot',
+          ),
+        ]
+      : [];
+    for (const element of hidden) element.style.display = 'none';
     const toBox = (element: Element): Box => {
       const box = element.getBoundingClientRect();
       return { x: box.x, y: box.y, width: box.width, height: box.height };
     };
     const top = document.querySelector<HTMLElement>('.console-tabbar-top');
-    const tabrow = document.querySelector<HTMLElement>(
-      '.console-tabbar-tabrow',
+    const tabList = document.querySelector<HTMLElement>(
+      '.console-tabbar-bottom',
     );
     const title = document.querySelector<HTMLElement>('.console-detail-title');
-    if (top === null || tabrow === null || title === null) {
+    if (top === null || tabList === null || title === null) {
       throw new Error('Console layout targets are missing');
     }
     const result = {
@@ -58,10 +60,10 @@ const measureLayout = async (
         )
         .map(toBox),
       tabs: [...document.querySelectorAll('.console-tab')].map(toBox),
-      tabrow: toBox(tabrow),
+      tabList: toBox(tabList),
       title: toBox(title),
     };
-    if (hide) style.remove();
+    for (const element of hidden) element.style.removeProperty('display');
     return result;
   }, hideSelector);
 
@@ -131,7 +133,12 @@ const expectSelector = async (
         throw new Error('Selector geometry targets are missing');
       }
       const selectorBox = selectorElement.getBoundingClientRect();
-      const row = selectorElement.closest('.console-tabbar-top') ?? tabList;
+      const row = selectorElement.closest(
+        '.console-tabbar-top, .console-tabbar-tabrow',
+      );
+      if (row === null) {
+        throw new Error('Selector row is missing');
+      }
       const rowBox = row.getBoundingClientRect();
       const tabListBox = tabList.getBoundingClientRect();
       const others = [
@@ -218,7 +225,6 @@ const runScenario = async (
       ).toBeVisible();
       hasHeldIndicator = true;
     }
-    const baseline = await measureLayout(page, true);
     if (state === 'held') {
       await page.route('**/api/comment', (route) => route.abort());
       await page
@@ -240,12 +246,13 @@ const runScenario = async (
           : 'bottom';
     expect(expectedRow).toBe(width === 1280 ? 'top' : 'bottom');
     await expectSelector(page, expectedRow, hasHeldIndicator);
+    const baseline = await measureLayout(page, true);
     const actual = await measureLayout(page, false);
     expectLayoutUnchanged(actual, baseline);
     if (expectedRow === 'bottom') {
-      expect(actual.tabrow.width).toBe(baseline.tabrow.width - 56);
+      expect(actual.tabList.width).toBe(baseline.tabList.width - 56);
     } else {
-      expect(actual.tabrow).toEqual(baseline.tabrow);
+      expect(actual.tabList).toEqual(baseline.tabList);
     }
   } finally {
     await context.setOffline(false);

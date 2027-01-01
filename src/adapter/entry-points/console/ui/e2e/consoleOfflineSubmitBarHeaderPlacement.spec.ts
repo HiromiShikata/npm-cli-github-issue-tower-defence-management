@@ -37,12 +37,14 @@ const measureLayout = async (
   hideSelector = false,
 ): Promise<LayoutMeasurement> =>
   page.evaluate((hide) => {
-    const style = document.createElement('style');
-    if (hide) {
-      style.textContent =
-        '.console-tab-version-selector, .console-tab-version-slot { display: none }';
-      document.head.append(style);
-    }
+    const hidden = hide
+      ? [
+          ...document.querySelectorAll<HTMLElement>(
+            '.console-tab-version-selector, .console-tab-version-slot',
+          ),
+        ]
+      : [];
+    for (const element of hidden) element.style.display = 'none';
     const top = document.querySelector<HTMLElement>('.console-tabbar-top');
     const bottom = document.querySelector<HTMLElement>(
       '.console-tabbar-bottom',
@@ -61,7 +63,7 @@ const measureLayout = async (
       title: toBox(title),
       topScrollWidth: top.scrollWidth,
     };
-    if (hide) style.remove();
+    for (const element of hidden) element.style.removeProperty('display');
     return result;
   }, hideSelector);
 
