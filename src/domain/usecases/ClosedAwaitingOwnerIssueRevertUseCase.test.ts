@@ -148,11 +148,34 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
     );
   });
 
+  it('neither reopens nor reverts a closed Awaiting Owner issue whose author is not allowed', async () => {
+    const issue = createMockIssue({
+      isClosed: true,
+      state: 'CLOSED',
+      author: 'not-allowed-user',
+    });
+    const project = createMockProject();
+
+    const revertedCount = await useCase.run({
+      project,
+      issues: [issue],
+      allowedIssueAuthors: [OWNER_LOGIN],
+    });
+
+    expect(revertedCount).toBe(0);
+    expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
   it('reopens and reverts a closed Awaiting Owner issue to Awaiting Workspace, returning the reverted count', async () => {
     const issue = createMockIssue({ isClosed: true, state: 'CLOSED' });
     const project = createMockProject();
 
-    const revertedCount = await useCase.run({ project, issues: [issue] });
+    const revertedCount = await useCase.run({
+      project,
+      issues: [issue],
+      allowedIssueAuthors: [OWNER_LOGIN],
+    });
 
     expect(mockIssueRepository.reopenIssueByUrl).toHaveBeenCalledWith(
       issue.url,
@@ -169,7 +192,11 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
     const issue = createMockIssue({ isClosed: false, stateReason: null });
     const project = createMockProject();
 
-    await useCase.run({ project, issues: [issue] });
+    await useCase.run({
+      project,
+      issues: [issue],
+      allowedIssueAuthors: [OWNER_LOGIN],
+    });
 
     expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -182,7 +209,11 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
     });
     const project = createMockProject();
 
-    await useCase.run({ project, issues: [issue] });
+    await useCase.run({
+      project,
+      issues: [issue],
+      allowedIssueAuthors: [OWNER_LOGIN],
+    });
 
     expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -196,7 +227,11 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
     });
     const project = createMockProject();
 
-    await useCase.run({ project, issues: [issue] });
+    await useCase.run({
+      project,
+      issues: [issue],
+      allowedIssueAuthors: [OWNER_LOGIN],
+    });
 
     expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -212,7 +247,11 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
       }),
     );
 
-    await useCase.run({ project, issues: [issue] });
+    await useCase.run({
+      project,
+      issues: [issue],
+      allowedIssueAuthors: [OWNER_LOGIN],
+    });
 
     expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -225,7 +264,11 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
       buildMockIssue({ url: issue.url, isClosed: false }),
     );
 
-    await useCase.run({ project, issues: [issue] });
+    await useCase.run({
+      project,
+      issues: [issue],
+      allowedIssueAuthors: [OWNER_LOGIN],
+    });
 
     expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -242,7 +285,11 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
       }),
     );
 
-    await useCase.run({ project, issues: [issue] });
+    await useCase.run({
+      project,
+      issues: [issue],
+      allowedIssueAuthors: [OWNER_LOGIN],
+    });
 
     expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
     expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -272,6 +319,7 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
     const runPromise = useCase.run({
       project,
       issues: [failingIssue, succeedingIssue],
+      allowedIssueAuthors: [OWNER_LOGIN],
     });
 
     await expect(runPromise).rejects.toBeInstanceOf(Error);
@@ -310,6 +358,7 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
       const revertedCount = await useCase.run({
         project,
         issues: [staleIssue, succeedingIssue],
+        allowedIssueAuthors: [OWNER_LOGIN],
       });
 
       expect(mockIssueRepository.reopenIssueByUrl).toHaveBeenCalledWith(
@@ -357,7 +406,11 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
         }),
       ]);
 
-      await useCase.run({ project, issues: [issue] });
+      await useCase.run({
+        project,
+        issues: [issue],
+        allowedIssueAuthors: [OWNER_LOGIN],
+      });
 
       expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
@@ -395,10 +448,10 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
     });
 
-    it("reverts the Status to Awaiting Workspace when a comment matching isAgentComment's content pattern is posted by the issue's own hostile author and that author is not in allowedIssueAuthors, proving the fresh-agent-comment check cannot be defeated by the issue author impersonating an agent", async () => {
+    it("reverts the Status to Awaiting Workspace when a comment matching isAgentComment's content pattern is posted by a hostile non-allowed author and that author is not in allowedIssueAuthors, proving the fresh-agent-comment check cannot be defeated by the issue author impersonating an agent", async () => {
       const latestReopenedAt = new Date('2026-10-02T10:00:00Z');
       const issue = createMockIssue({
-        author: 'maliciousUser',
+        author: OWNER_LOGIN,
         isClosed: false,
         state: 'OPEN',
         stateReason: 'REOPENED',
@@ -442,7 +495,11 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
         .mockImplementation(() => {});
 
       try {
-        await useCase.run({ project, issues: [issue] });
+        await useCase.run({
+          project,
+          issues: [issue],
+          allowedIssueAuthors: [OWNER_LOGIN],
+        });
 
         expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
         expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();

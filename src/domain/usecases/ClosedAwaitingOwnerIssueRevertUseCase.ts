@@ -47,7 +47,8 @@ export class ClosedAwaitingOwnerIssueRevertUseCase {
       (issue) =>
         !issue.isPr &&
         issue.status === AWAITING_OWNER_STATUS_NAME &&
-        (issue.isClosed === true || issue.stateReason === 'REOPENED'),
+        (issue.isClosed === true || issue.stateReason === 'REOPENED') &&
+        isAuthorAuthorizedForAutoStatusCheck(issue.author, allowedIssueAuthors),
     );
 
     let revertedCount = 0;

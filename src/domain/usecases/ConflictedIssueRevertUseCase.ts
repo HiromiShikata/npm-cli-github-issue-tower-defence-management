@@ -75,7 +75,13 @@ export class ConflictedIssueRevertUseCase {
     const { issues } = await this.issueRepository.getAllIssues(projectId);
 
     const targetIssues = issues.filter(
-      (issue) => !issue.isPr && issue.status === AWAITING_OWNER_STATUS_NAME,
+      (issue) =>
+        !issue.isPr &&
+        issue.status === AWAITING_OWNER_STATUS_NAME &&
+        isAuthorAuthorizedForAutoStatusCheck(
+          issue.author,
+          params.allowedIssueAuthors,
+        ),
     );
 
     const relatedOpenPrUrlsByIssueUrl =

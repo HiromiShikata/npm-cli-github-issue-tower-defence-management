@@ -85,7 +85,8 @@ export class OwnerRepliedIssueRevertUseCase {
       (issue) =>
         issue.status === AWAITING_OWNER_STATUS_NAME &&
         !issue.isPr &&
-        !issue.isClosed,
+        !issue.isClosed &&
+        isTrustedAuthor(issue.author),
     );
 
     const failures: { issueUrl: string; error: unknown }[] = [];

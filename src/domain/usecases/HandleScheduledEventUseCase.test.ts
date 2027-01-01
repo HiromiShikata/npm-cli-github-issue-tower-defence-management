@@ -258,6 +258,7 @@ describe('HandleScheduledEventUseCase', () => {
         project: mockProject,
         issues: [],
         earlyLaunchedIssueUrls: new Set(),
+        allowedIssueAuthors: null,
       });
     });
 
