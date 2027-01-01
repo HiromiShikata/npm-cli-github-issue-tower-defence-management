@@ -14055,6 +14055,7 @@ describe('ConsolePage offline action queue', () => {
           acceptsInProgress: true,
           openedToActionMs: 2501,
           elapsedAction: 'confirmed_and_close',
+          pressedAt: expect.any(String),
         },
       }),
       expect.objectContaining({
@@ -14068,6 +14069,7 @@ describe('ConsolePage offline action queue', () => {
           expectedStatusName: 'Awaiting Owner',
           actionId: expect.any(String),
           acceptsInProgress: true,
+          pressedAt: expect.any(String),
         },
       }),
     ]);
@@ -14220,12 +14222,16 @@ describe('ConsolePage offline action queue', () => {
           acceptsInProgress: true,
           openedToActionMs: 2501,
           elapsedAction: 'comment_and_close',
+          pressedAt: expect.any(String),
         },
       }),
       expect.objectContaining({
         itemUrl: pullRequestUrl,
         apiPath: '/api/triage',
-        requestBody: closeOfflineRequestBodyForPullRequest,
+        requestBody: {
+          ...closeOfflineRequestBodyForPullRequest,
+          pressedAt: expect.any(String),
+        },
       }),
     ]);
     expect(view.container.querySelector('.console-error-toast')).toBeNull();
@@ -15699,7 +15705,10 @@ describe('ConsolePage operation bar status buttons', () => {
         const replay = fetchMock.mock.calls.find(
           ([url, init]) => url === apiPath && init?.method === 'POST',
         );
-        expect(JSON.parse(String(replay?.[1]?.body))).toEqual(held.requestBody);
+        expect(JSON.parse(String(replay?.[1]?.body))).toEqual({
+          ...held.requestBody,
+          pressedAt: undefined,
+        });
       } finally {
         view?.unmount();
         await settlePersistence();
