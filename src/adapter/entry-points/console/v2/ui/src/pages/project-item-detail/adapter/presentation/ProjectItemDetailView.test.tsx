@@ -740,6 +740,64 @@ describe('ProjectItemDetailView editing affordances', () => {
     element.dispatchEvent(new Event('change', { bubbles: true }));
   };
 
+  it.each([
+    {
+      name: 'tilde fence',
+      body: '~~~\ninside fence\n~~~',
+      expected: '~~~\ninside fence\n~~~',
+    },
+    {
+      name: 'indented backtick fence',
+      body: '  ```\ninside fence\n  ```',
+      expected: '  ```\ninside fence\n  ```',
+    },
+    {
+      name: 'parenthesized ordered list marker',
+      body: '1) first\n1) second',
+      expected: '1) first\n1) second',
+    },
+  ])(
+    'keeps $name in the origin markdown paragraph form when the write flag is off',
+    ({ body, expected }) => {
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ body })}
+          projectItemId="item"
+          issueOperationsEnabled={false}
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          notice={null}
+        />,
+      );
+      const rendered = document.createElement('div');
+      rendered.innerHTML = markup;
+      const markdown = rendered.querySelector('.console-markdown');
+      expect(markdown?.querySelector('pre')).toBeNull();
+      expect(markdown?.querySelector('ol')).toBeNull();
+      expect(markdown?.querySelector('p')?.textContent).toBe(expected);
+    },
+  );
+
+  it('renders a task list checkbox as disabled when the write flag is off', () => {
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({ body: '- [ ] task' })}
+        projectItemId="item"
+        issueOperationsEnabled={false}
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+    const rendered = document.createElement('div');
+    rendered.innerHTML = markup;
+    const checkbox = rendered.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    );
+    expect(checkbox).not.toBeNull();
+    expect(checkbox?.disabled).toBe(true);
+  });
+
   it('toggles a body checkbox, shows it at once and saves the whole body', async () => {
     const onSubmit = vi.fn<
       (action: ProjectItemDetailSubmitAction) => Promise<boolean>

@@ -245,6 +245,113 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
     ).resolves.toEqual(jsonResponse(405, { error: 'methodNotAllowed' }));
   });
 
+  it.each([false, undefined])(
+    'rejects issue write operations before apply when the write flag is %s',
+    async (issueOperationsEnabled) => {
+      const operationApply = jest.fn().mockResolvedValue({ kind: 'applied' });
+      const configuredHandler = createConsoleV2HttpHandler({
+        accessToken: 'secret-token',
+        issueOperationsEnabled,
+        readChangesAfter: jest.fn(),
+        readFullSnapshot: jest.fn(),
+        streamPollIntervalMilliseconds: 10,
+        waitMilliseconds: jest.fn(),
+        logError: jest.fn(),
+        operationApply,
+      });
+      const operations = [
+        {
+          kind: 'IssueRename',
+          value: { kind: 'IssueRename', newTitle: 'Renamed issue' },
+        },
+        {
+          kind: 'IssueBodyUpdate',
+          value: { kind: 'IssueBodyUpdate', body: 'Updated body' },
+        },
+        {
+          kind: 'IssueCommentBodyUpdate',
+          value: {
+            kind: 'IssueCommentBodyUpdate',
+            commentId: 'comment-1',
+            body: 'Updated comment',
+          },
+        },
+      ] as const;
+
+      for (const operation of operations) {
+        await expect(
+          configuredHandler(
+            operationRequestOf(
+              'http://example.test/v2/api/projects/example-project/operations',
+              JSON.stringify({
+                operationId: `operation-${operation.kind}`,
+                projectItemId: 'item-1',
+                ...operation,
+              }),
+              { 'x-pv-token': 'secret-token' },
+            ),
+          ),
+        ).resolves.toEqual(
+          jsonResponse(501, {
+            kind: 'unsupportedKind',
+            operationKind: operation.kind,
+          }),
+        );
+      }
+
+      expect(operationApply).not.toHaveBeenCalled();
+    },
+  );
+
+  it.each([
+    {
+      kind: 'IssueRename',
+      value: { kind: 'IssueRename', newTitle: 'Renamed issue' },
+    },
+    {
+      kind: 'IssueBodyUpdate',
+      value: { kind: 'IssueBodyUpdate', body: 'Updated body' },
+    },
+    {
+      kind: 'IssueCommentBodyUpdate',
+      value: {
+        kind: 'IssueCommentBodyUpdate',
+        commentId: 'comment-1',
+        body: 'Updated comment',
+      },
+    },
+  ] as const)(
+    'applies $kind when the write flag is enabled',
+    async (operation) => {
+      const operationApply = jest.fn().mockResolvedValue({ kind: 'applied' });
+      const configuredHandler = createConsoleV2HttpHandler({
+        accessToken: 'secret-token',
+        issueOperationsEnabled: true,
+        readChangesAfter: jest.fn(),
+        readFullSnapshot: jest.fn(),
+        streamPollIntervalMilliseconds: 10,
+        waitMilliseconds: jest.fn(),
+        logError: jest.fn(),
+        operationApply,
+      });
+
+      await expect(
+        configuredHandler(
+          operationRequestOf(
+            'http://example.test/v2/api/projects/example-project/operations',
+            JSON.stringify({
+              operationId: `operation-${operation.kind}`,
+              projectItemId: 'item-1',
+              ...operation,
+            }),
+            { 'x-pv-token': 'secret-token' },
+          ),
+        ),
+      ).resolves.toEqual(jsonResponse(200, { kind: 'applied' }));
+      expect(operationApply).toHaveBeenCalledTimes(1);
+    },
+  );
+
   it('maps operation outcomes and malformed requests for both operation routes', async () => {
     const operationApply = jest.fn().mockResolvedValue({ kind: 'applied' });
     const configuredHandler = createConsoleV2HttpHandler({
