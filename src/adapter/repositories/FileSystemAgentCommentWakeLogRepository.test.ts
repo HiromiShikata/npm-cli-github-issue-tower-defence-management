@@ -102,3 +102,48 @@ describe('FileSystemAgentCommentWakeLogRepository', () => {
     expect(fs.readFileSync(filePath, 'utf-8')).toBe(content);
   });
 });
+
+describe('FileSystemAgentCommentWakeLogRepository.hasWake', () => {
+  let directory: string;
+  let filePath: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wake-log-has-test-'));
+    filePath = path.join(directory, 'agent-comment-wake-log.json');
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('reports a claimed wake to a later process and only for the same issue and comment', async () => {
+    await new FileSystemAgentCommentWakeLogRepository(filePath).claimWake({
+      issueUrl: ISSUE_URL,
+      commentKey: 'message:msg-1',
+      atMs: NOW,
+    });
+    const later = new FileSystemAgentCommentWakeLogRepository(filePath);
+
+    expect(
+      await later.hasWake({ issueUrl: ISSUE_URL, commentKey: 'message:msg-1' }),
+    ).toBe(true);
+    expect(
+      await later.hasWake({ issueUrl: ISSUE_URL, commentKey: 'message:msg-2' }),
+    ).toBe(false);
+    expect(
+      await later.hasWake({
+        issueUrl: OTHER_ISSUE_URL,
+        commentKey: 'message:msg-1',
+      }),
+    ).toBe(false);
+  });
+
+  it('reports false when no wake log file exists yet', async () => {
+    expect(
+      await new FileSystemAgentCommentWakeLogRepository(filePath).hasWake({
+        issueUrl: ISSUE_URL,
+        commentKey: 'message:msg-1',
+      }),
+    ).toBe(false);
+  });
+});

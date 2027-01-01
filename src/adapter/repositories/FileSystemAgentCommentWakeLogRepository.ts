@@ -88,6 +88,14 @@ export class FileSystemAgentCommentWakeLogRepository implements AgentCommentWake
       },
     );
 
+  hasWake = async (params: {
+    issueUrl: string;
+    commentKey: string;
+  }): Promise<boolean> =>
+    (await this.readWakes())[params.issueUrl]?.some(
+      (wake) => wake.commentKey === params.commentKey,
+    ) ?? false;
+
   releaseWake = async (params: {
     issueUrl: string;
     commentKey: string;
