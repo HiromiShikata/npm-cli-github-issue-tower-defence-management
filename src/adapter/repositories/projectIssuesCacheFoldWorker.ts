@@ -7,6 +7,8 @@ import {
 import { LocalStorageRepository } from './LocalStorageRepository';
 import {
   CachedProjectIssues,
+  foldCachedWithPendingChanges,
+  PendingPatchEntry,
   ProjectIssuesCacheDependencies,
   ProjectIssuesCacheRepository,
 } from './ProjectIssuesCacheRepository';
@@ -25,6 +27,7 @@ export type FullBoardWriteResult = {
   mergedUnknownChanges: boolean;
   takenInPendingFileNames: string[] | undefined;
   storedValues: Record<string, unknown>;
+  changesMadeSinceFetchStarted: PendingPatchEntry[];
 };
 
 export const runFullBoardWrite = async (
@@ -49,9 +52,12 @@ export const runFullBoardWrite = async (
           'Cache changed before full-board write; next sync must retry',
         );
       const pendingFileNames = await session.readPendingFileNames();
-      const merged = session.reapplyChangesMadeSince(
-        request.cached,
+      const changesMadeSinceFetchStarted = session.changesMadeSinceFetchStarted(
         new Set(request.pendingFileNamesBeforeFetch),
+      );
+      const merged = foldCachedWithPendingChanges(
+        request.cached,
+        changesMadeSinceFetchStarted,
       );
       const takenInPendingFileNames = await session.write(merged);
       const storedValues: Record<string, unknown> = {};
@@ -64,6 +70,7 @@ export const runFullBoardWrite = async (
         ),
         takenInPendingFileNames,
         storedValues,
+        changesMadeSinceFetchStarted,
       };
     }),
   );

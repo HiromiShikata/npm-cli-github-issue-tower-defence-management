@@ -185,6 +185,54 @@ describe('ProjectIssuesCacheRepository stored copy equality', () => {
     }
   });
 
+  test('keeps the in-memory copy equal to a fresh read of the file when a change arrives during the fetch', async () => {
+    const harness = buildHarness();
+    try {
+      await harness.cache.setSingle(`allIssues-${projectId}`, cached());
+      const beforeFetch = await harness.repository.withoutLock(
+        projectId,
+        (session) => session.readRawWithStoredItemIds(),
+      );
+      const changeFileName = await harness.cache.appendPendingPatch(
+        `allIssues-${projectId}`,
+        {
+          kind: 'issueFields',
+          itemId: 'item-1',
+          patch: { status: 'Changed during fetch' },
+        },
+      );
+      const atMerge = await harness.repository.withoutLock(
+        projectId,
+        (session) => session.readRawWithStoredItemIds(),
+      );
+      expect(beforeFetch.pendingFileNames).not.toContain(changeFileName);
+      expect(atMerge.pendingFileNames).toContain(changeFileName);
+
+      await harness.repository.writeFullBoard(
+        projectId,
+        cached(),
+        beforeFetch.pendingFileNames,
+        atMerge.pendingFileNames,
+      );
+
+      const fileRaw = readFileRaw(harness.filename);
+      const inMemory = await harness.repository.withoutLock(
+        projectId,
+        (session) => session.readRawWithStoredItemIds(),
+      );
+      const freshRepository = new ProjectIssuesCacheRepository(harness.cache);
+      const fresh = await freshRepository.withoutLock(projectId, (session) =>
+        session.readRawWithStoredItemIds(),
+      );
+      expect(inMemory.raw).toStrictEqual(fileRaw);
+      expect(fresh.raw).toStrictEqual(fileRaw);
+      expect(inMemory.raw).toStrictEqual(fresh.raw);
+      expect(inMemory.pendingFileNames).not.toContain(changeFileName);
+    } finally {
+      harness.dispose();
+    }
+  });
+
   test('returns a raw value equal to the file when a read starts during conversion of a large board', async () => {
     const harness = buildHarness();
     try {

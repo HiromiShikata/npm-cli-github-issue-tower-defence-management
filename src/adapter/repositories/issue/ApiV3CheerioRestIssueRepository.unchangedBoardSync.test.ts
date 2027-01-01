@@ -31,6 +31,7 @@ const project: Project = {
 };
 
 const now = '2027-01-01T00:00:00.000Z';
+const staleFullFetchAt = '2026-12-31T00:00:00.000Z';
 
 const item: ProjectItem = {
   id: 'item-1',
@@ -53,7 +54,7 @@ const item: ProjectItem = {
 };
 
 describe('ApiV3CheerioRestIssueRepository unchanged-board sync', () => {
-  test('does not issue a GitHub issue-list call on the second sync of an unchanged board', async () => {
+  test('does not re-read the full board on the next sync of an unchanged board after a full-board write', async () => {
     const cacheHome = fs.mkdtempSync(
       path.join(os.tmpdir(), 'unchanged-board-sync-'),
     );
@@ -82,25 +83,34 @@ describe('ApiV3CheerioRestIssueRepository unchanged-board sync', () => {
         dates,
         storage,
         'dummy',
+        undefined,
+        undefined,
+        undefined,
+        true,
       );
-      const previous = {
-        lastFetchedAt: now,
-        lastFullFetchAt: now,
+      const stale = {
+        lastFetchedAt: staleFullFetchAt,
+        lastFullFetchAt: staleFullFetchAt,
         project,
-        issues: [repository.convertProjectItemToIssue(item)],
+        issues: [
+          {
+            ...repository.convertProjectItemToIssue(item),
+            title: 'Previous title',
+            updatedAt: now,
+          },
+        ],
         storyIssueUrlByOptionName: {},
         storyOptions: [],
         itemUpdatedAtByItemId: { [item.id]: item.updatedAt },
       };
-      await cache.setSingle(`allIssues-${project.id}`, previous);
+      await cache.setSingle(`allIssues-${project.id}`, stale);
 
       await repository.getAllIssues(project.id);
-      expect(projectItems.fetchProjectItemsLight).toHaveBeenCalledTimes(1);
+      expect(projectItems.fetchProjectItems).toHaveBeenCalledTimes(1);
 
       await repository.getAllIssues(project.id, { refresh: true });
 
-      expect(projectItems.fetchProjectItemsLight).toHaveBeenCalledTimes(2);
-      expect(projectItems.fetchProjectItems).not.toHaveBeenCalled();
+      expect(projectItems.fetchProjectItems).toHaveBeenCalledTimes(1);
     } finally {
       fs.rmSync(cacheHome, { recursive: true, force: true });
     }
