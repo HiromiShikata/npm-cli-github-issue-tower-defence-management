@@ -43,9 +43,12 @@ const errorCodeOf = (error: unknown): string | undefined =>
 const backoffMs = (attempt: number): number =>
   Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 3_600_000);
 const PROCESS_DUE_UPLOAD_WAIT_MS = 1_000;
-const placeholderPattern = /server-attachment:([0-9a-f-]+)/g;
+const placeholderPattern =
+  /server-attachment:([0-9a-f-]+?)(?=\s*-->|[^0-9a-f-]|$)/g;
 const pendingLinePattern =
-  /\(attachment upload pending: [^\n]+?; image will be attached later; server-attachment:([0-9a-f-]+)\)/g;
+  /\(attachment upload pending: ([^\n]+?); image will be attached later\)<!-- server-attachment:([0-9a-f-]+) -->/g;
+const legacyPendingLinePattern =
+  /\(attachment upload pending: ([^\n]+?); image will be attached later; server-attachment:([0-9a-f-]+)\)/g;
 const isAttachmentRecord = (value: unknown): value is AttachmentRecord =>
   isRecord(value) &&
   typeof value.id === 'string' &&
@@ -85,6 +88,8 @@ const isReviewNotFound = (response: ConsoleOperationResponse): boolean =>
   isNotFound(response) &&
   isRecord(response.body) &&
   response.body.error === 'review not found';
+const pendingNotice = (fileName: string): string =>
+  `(attachment upload failed: ${fileName})`;
 
 export class ConsoleAttachmentOutbox {
   private readonly directory: string;
@@ -381,13 +386,31 @@ export class ConsoleAttachmentOutbox {
   ): unknown {
     if (typeof value === 'string')
       return value
-        .replace(pendingLinePattern, (match, id: string) => {
-          return byId.get(id)?.markdown ?? match;
+        .replace(pendingLinePattern, (match, fileName: string, id: string) => {
+          const attachment = byId.get(id);
+          return attachment === undefined
+            ? pendingNotice(fileName)
+            : (attachment.markdown ?? match);
         })
         .replace(
-          /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+)\)/g,
+          legacyPendingLinePattern,
+          (match, fileName: string, id: string) => {
+            const attachment = byId.get(id);
+            return attachment === undefined
+              ? pendingNotice(fileName)
+              : (attachment.markdown ?? match);
+          },
+        )
+        .replace(
+          /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+?)(?:\s*-->)?\)/g,
           (match, id: string) => {
             const markdown = byId.get(id)?.markdown;
+            if (
+              match.includes('-->') &&
+              markdown !== undefined &&
+              markdown !== null
+            )
+              return markdown.match(/\]\(([^)]+)\)/)?.[1] ?? markdown;
             if (markdown?.startsWith('(attachment upload failed:'))
               return markdown;
             return match;
@@ -474,6 +497,24 @@ export class ConsoleAttachmentOutbox {
           id: write.id,
         });
         await fs.rm(this.writePath(write.id), { force: true });
+      } else if (
+        (write.path === '/api/comment' &&
+          isCommentNotFound(response) &&
+          typeof write.body.commentId !== 'number') ||
+        (write.path === '/api/review' &&
+          isReviewNotFound(response) &&
+          typeof write.body.reviewId !== 'number')
+      ) {
+        write.attempt += 1;
+        if (write.attempt >= 10) {
+          await this.atomicWrite(this.completedWritePath(write.id), {
+            id: write.id,
+          });
+          await fs.rm(this.writePath(write.id), { force: true });
+        } else {
+          write.nextAttemptAt = this.now() + backoffMs(write.attempt);
+          await this.atomicWrite(this.writePath(write.id), write);
+        }
       } else {
         write.attempt += 1;
         write.nextAttemptAt = this.now() + backoffMs(write.attempt);
@@ -525,9 +566,19 @@ export class ConsoleAttachmentOutbox {
               (write) =>
                 !this.heldWriteIds.has(write.id) &&
                 write.nextAttemptAt <= this.now() &&
-                write.attachmentIds.every(
-                  (id) => byId.get(id)?.markdown !== null && byId.has(id),
-                ),
+                write.attachmentIds.every((id) => {
+                  const attachment = byId.get(id);
+                  return (
+                    (attachment !== undefined &&
+                      attachment.markdown !== null) ||
+                    (attachment === undefined &&
+                      (typeof write.body.body === 'string' ||
+                        typeof write.body.commentBody === 'string') &&
+                      JSON.stringify(write.body).includes(
+                        `server-attachment:${id}`,
+                      ))
+                  );
+                }),
             )
             .map((write) => this.processWrite(write, byId, dependencies)),
         );
@@ -596,7 +647,7 @@ export class ConsoleAttachmentOutbox {
           ]);
     if (timer !== undefined) clearTimeout(timer);
     if (this.inlineUploadWaitMs === 0) {
-      const markdown = `(attachment upload pending: ${input.fileName}; image will be attached later; ${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id})`;
+      const markdown = `(attachment upload pending: ${input.fileName}; image will be attached later)<!-- ${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id} -->`;
       return { markdown, uploaded: false, permanent: false, results: [] };
     }
     const current =
@@ -623,7 +674,7 @@ export class ConsoleAttachmentOutbox {
         results: outcome.results ?? [],
       };
     }
-    const markdown = `(attachment upload pending: ${input.fileName}; image will be attached later; ${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id})`;
+    const markdown = `(attachment upload pending: ${input.fileName}; image will be attached later)<!-- ${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id} -->`;
     return {
       markdown,
       uploaded: false,
@@ -713,9 +764,14 @@ export class ConsoleAttachmentOutbox {
     );
   }
   public async markdownFor(id: string): Promise<string | null> {
+    const normalizedId = id.replace(/\s*-->\s*$/, '');
     return (
-      (await this.readEntry(this.attachmentPath(id), isAttachmentRecord))
-        ?.markdown ?? null
+      (
+        await this.readEntry(
+          this.attachmentPath(normalizedId),
+          isAttachmentRecord,
+        )
+      )?.markdown ?? null
     );
   }
   public async referencedIds(text: string): Promise<string[]> {

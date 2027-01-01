@@ -6157,6 +6157,7 @@ export class ApiV3CheerioRestIssueRepository
   ): Promise<number | null> => {
     const { owner, repo, issueNumber } = this.parseIssueUrl(prUrl);
     const terms = texts.filter((text) => text.length > 0);
+    if (terms.length === 0) return null;
     for (let page = 1; ; page += 1) {
       const url = `https://api.github.com/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/pulls/${issueNumber}/reviews?per_page=100&page=${page}`;
       const response = await this.fetchReadWithRateLimitRetry(

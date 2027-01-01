@@ -1349,6 +1349,21 @@ const hasPendingAttachmentLine = (
 ): boolean =>
   attachmentIds.some((id) => text.includes(`server-attachment:${id}`));
 
+const isDefinitelyRejectedPostError = (error: unknown): boolean => {
+  if (!isRecord(error)) return false;
+  const status =
+    typeof error.status === 'number'
+      ? error.status
+      : isRecord(error.response) && typeof error.response.status === 'number'
+        ? error.response.status
+        : null;
+  if (status !== null && status >= 400 && status < 500) return true;
+  return (
+    error.name === 'GitHubRateLimitError' ||
+    (typeof error.message === 'string' && /rate limit/i.test(error.message))
+  );
+};
+
 type PostedTextResult<T> = {
   result: T;
   targets: AttachmentWriteTarget[];
@@ -1480,7 +1495,9 @@ export const postTextWithAttachmentUpdates = async <T>(
     }
     return posted.result;
   } catch (error) {
-    for (const id of heldIds) await outbox.discardWrite(id);
+    if (isDefinitelyRejectedPostError(error))
+      for (const id of heldIds) await outbox.discardWrite(id);
+    else for (const id of heldIds) await outbox.releaseWrite(id);
     throw error;
   }
 };
@@ -1517,7 +1534,7 @@ const handleReviewImpl = async (
         statusCode: 404,
         body: { ok: false, error: 'review not found' },
       };
-    const currentBody = await repository.getPullRequestReviewBody(
+    let currentBody = await repository.getPullRequestReviewBody(
       prUrl,
       reviewId,
     );
@@ -1536,6 +1553,21 @@ const handleReviewImpl = async (
       )
     ) {
       return ok();
+    }
+    if (body.commentBodyUpdateFromOutbox === true && context.attachmentOutbox) {
+      const boundedResolution =
+        await context.attachmentOutbox.resolveTextAfterUploads(
+          currentBody,
+          1_000,
+        );
+      if (boundedResolution.pending) return ok();
+      currentBody = await repository.getPullRequestReviewBody(prUrl, reviewId);
+      if (currentBody === null) {
+        return {
+          statusCode: 404,
+          body: { ok: false, error: 'review not found' },
+        };
+      }
     }
     const resolved =
       context.attachmentOutbox === undefined
@@ -6252,7 +6284,7 @@ export const handleIssueBodyUpdate = async (
     issueRepository,
     issueUrl,
   );
-  const currentIssue =
+  let currentIssue =
     body.issueBodyUpdateFromOutbox === true
       ? await issueRepository.getIssueByUrl(issueUrl, { bypassCache: true })
       : issueForWrite;
@@ -6284,11 +6316,26 @@ export const handleIssueBodyUpdate = async (
       };
     return ok();
   }
+  if (body.issueBodyUpdateFromOutbox === true && outbox !== undefined) {
+    await outbox.resolveTextAfterUploads(currentIssue.body, 1_000);
+    const rereadIssue = await issueRepository.getIssueByUrl(issueUrl, {
+      bypassCache: true,
+    });
+    if (rereadIssue === null) {
+      return { statusCode: 404, body: { error: 'issue not found' } };
+    }
+    currentIssue = rereadIssue;
+  }
   const postedText = resolution.text;
+  const deferredResolution =
+    body.issueBodyUpdateFromOutbox === true && outbox !== undefined
+      ? await outbox.resolveText(currentIssue.body)
+      : resolution;
+  const resolvedPostedText = deferredResolution.text;
   const updateResult =
     body.issueBodyUpdateFromOutbox === true
       ? await runWithOwnerSeen({ body: currentIssue.body }, () =>
-          issueRepository.updateIssueBody(issueForWrite, postedText),
+          issueRepository.updateIssueBody(issueForWrite, resolvedPostedText),
         )
       : await postTextWithAttachmentUpdates(
           context,
@@ -6416,6 +6463,30 @@ export const handleIssueCommentBodyUpdate = async (
         1_000,
       );
     if (!boundedResolution.pending) resolution = boundedResolution;
+  }
+  if (isDeferredAttachmentUpdate && context.attachmentOutbox !== undefined) {
+    const latestComments =
+      body.commentKind === 'review'
+        ? await issueRepository.listPullRequestReviewComments(issueUrl)
+        : await issueRepository.getIssueOrPullRequestComments(issueUrl, {
+            bypassCache: true,
+          });
+    const latestComment = latestComments.find((comment) =>
+      currentCommentId !== null
+        ? comment.id === currentCommentId
+        : deferredAttachmentIds.every((id) =>
+            comment.body.includes(`server-attachment:${id}`),
+          ),
+    );
+    if (latestComment === undefined) {
+      return { statusCode: 404, body: { error: 'comment not found' } };
+    }
+    if (typeof latestComment.id !== 'number') {
+      return { statusCode: 404, body: { error: 'comment not found' } };
+    }
+    currentCommentId = latestComment.id;
+    commentBody = latestComment.body;
+    resolution = await context.attachmentOutbox.resolveText(commentBody);
   }
   if (currentCommentId === null) {
     return badRequest('comment identity is required');
