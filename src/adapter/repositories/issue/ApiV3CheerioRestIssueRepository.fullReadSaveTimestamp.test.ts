@@ -209,6 +209,40 @@ describe('ApiV3CheerioRestIssueRepository full-read save', () => {
     expect(stored.lastFullFetchAt).toBe(now);
   });
 
+  it('logs an error after exhausting full-board save attempts and keeps the old read time', async () => {
+    await seedCache(
+      harness,
+      [
+        issueFromItem(harness, {
+          title: 'Previous title',
+          updatedAt: new Date(now),
+        }),
+      ],
+      staleFullFetchAt,
+    );
+    const writeSpy = jest.spyOn(
+      harness.repository['projectIssuesCacheRepository'],
+      'writeFullBoard',
+    );
+    writeSpy.mockImplementation(async () => {
+      throw new Error(conflictMessage);
+    });
+    const errorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    await harness.repository.getAllIssues(project.id);
+
+    expect(writeSpy).toHaveBeenCalledTimes(3);
+    expect(errorSpy).toHaveBeenCalledWith(
+      `Failed to write full-board cache for board ${project.name} (${project.id}) after 3 attempts; the next sync retries`,
+      expect.objectContaining({ message: conflictMessage }),
+    );
+    expect(readStored(harness.cacheHome).lastFullFetchAt).toBe(
+      staleFullFetchAt,
+    );
+  });
+
   it.each([
     {
       name: 'the full read fails',
