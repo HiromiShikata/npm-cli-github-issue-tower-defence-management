@@ -26,6 +26,26 @@ type ProjectItemByIdLookup = {
     projectItemId: string,
   ) => Promise<ProjectItemReference | null>;
 };
+
+const waitForPersistedAttachmentMarkdown = async (
+  directory: string,
+  markdown: string,
+): Promise<void> => {
+  for (;;) {
+    const attachmentDirectory = path.join(directory, 'attachments');
+    const names = await fs.promises
+      .readdir(attachmentDirectory)
+      .catch((): string[] => []);
+    for (const name of names.filter((entry) => entry.endsWith('.json'))) {
+      const record = await fs.promises
+        .readFile(path.join(attachmentDirectory, name), 'utf8')
+        .then((value) => JSON.parse(value) as { markdown?: unknown })
+        .catch((): { markdown?: unknown } => ({}));
+      if (record.markdown === markdown) return;
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+};
 import { AUTO_STATUS_CHECK_CONFLICT_MESSAGE } from '../../../domain/usecases/autoStatusCheckComments';
 import { StaleProjectItemError } from '../../../domain/usecases/SetupTowerDefenceProjectUseCase';
 import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
@@ -7302,6 +7322,14 @@ describe('consoleOperationApi', () => {
           uploadAttachment,
         );
         const pendingBody = `before\n${stored.markdown}\nafter`;
+        issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+          {
+            id: 41,
+            author: 'HiromiShikata',
+            body: pendingBody,
+            createdAt: new Date(0),
+          },
+        ]);
         const response = await handleComment(
           { ...context, attachmentOutbox },
           { pjcode: 'acme', issueUrl, commentId: 41, body: pendingBody },
@@ -7319,7 +7347,10 @@ describe('consoleOperationApi', () => {
             markdown: '![image](https://github.com/user-attachments/image)',
           },
         ]);
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await waitForPersistedAttachmentMarkdown(
+          directory,
+          '![image](https://github.com/user-attachments/image)',
+        );
         const restarted = new ConsoleAttachmentOutbox({ directory });
         await restarted.processDue({
           uploadAttachment,
@@ -8381,8 +8412,12 @@ describe('consoleOperationApi', () => {
         path.join(os.tmpdir(), 'console-create-issue-attachment-'),
       );
       const issueUrl = 'https://github.com/o/r/issues/42';
+      let resolveUpload!: (results: IssueAttachmentUploadResult[]) => void;
       const uploadAttachment = jest.fn(
-        () => new Promise<IssueAttachmentUploadResult[]>(() => undefined),
+        () =>
+          new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+            resolveUpload = resolve;
+          }),
       );
       const outbox = new ConsoleAttachmentOutbox({
         directory,
@@ -8390,6 +8425,10 @@ describe('consoleOperationApi', () => {
       });
       const createdIssue = { ...issue, url: issueUrl, body: '' };
       issueRepository.get.mockResolvedValue(createdIssue);
+      issueRepository.getIssueByUrl.mockResolvedValue(createdIssue);
+      issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue(
+        createdIssue,
+      );
       issueRepository.listIssuesCreatedSince.mockResolvedValue([]);
       const projectRepository = {
         getProject: jest.fn().mockResolvedValue(projectWithStory()),
@@ -8424,6 +8463,17 @@ describe('consoleOperationApi', () => {
         expect(issueRepository.createNewIssue.mock.calls[0]?.[3]).toEqual(
           expect.stringContaining(stored.markdown),
         );
+        resolveUpload([
+          {
+            fileName: 'image.png',
+            status: 'uploaded',
+            markdown: '![image.png](https://github.com/user-attachments/image)',
+          },
+        ]);
+        await waitForPersistedAttachmentMarkdown(
+          directory,
+          '![image.png](https://github.com/user-attachments/image)',
+        );
         const restarted = new ConsoleAttachmentOutbox({ directory });
         const upload = jest.fn().mockResolvedValue([
           {
@@ -8450,6 +8500,7 @@ describe('consoleOperationApi', () => {
         );
         expect(issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
       } finally {
+        resolveUpload([]);
         fs.rmSync(directory, { recursive: true, force: true });
       }
     });
@@ -16995,7 +17046,10 @@ describe('consoleOperationApi', () => {
             markdown: '![image](https://github.com/user-attachments/image)',
           },
         ]);
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        await waitForPersistedAttachmentMarkdown(
+          directory,
+          '![image](https://github.com/user-attachments/image)',
+        );
         const restarted = new ConsoleAttachmentOutbox({ directory });
         await restarted.processDue({
           uploadAttachment,
