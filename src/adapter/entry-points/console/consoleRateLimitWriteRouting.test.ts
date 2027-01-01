@@ -748,3 +748,62 @@ describe('project-field replay guards', () => {
     },
   );
 });
+
+describe('changed-item comment time', () => {
+  const queuedWriteForPressTime = (
+    overrides: Partial<RateLimitQueuedWrite>,
+  ): RateLimitQueuedWrite => ({
+    id: 'write-press-time',
+    tokenKey: 'https://github.com/acme/portal/issues/1',
+    method: 'replaceDependedIssueUrlField',
+    args: ['intended-value'],
+    enqueuedAt: '2026-10-25T00:00:05.000Z',
+    rateLimitResetAt: null,
+    resendAttempts: 0,
+    ownerSeen: ownerSeenForField('dependedIssueUrls', [
+      'https://github.com/a/r/issues/1',
+    ]),
+    ...overrides,
+  });
+
+  const guardFor = (createCommentByUrl: jest.Mock) =>
+    createLiveIssueReplayGuard({
+      readLiveIssue: jest.fn().mockResolvedValue({
+        dependedIssueUrls: ['https://github.com/a/r/issues/2'],
+      }),
+      resolveTarget: () => ({ createCommentByUrl }),
+      log: () => undefined,
+    });
+
+  it('comments the button press time and not the refusal time', async () => {
+    const createCommentByUrl = jest
+      .fn<Promise<unknown>, unknown[]>()
+      .mockResolvedValue(undefined);
+    const item = queuedWriteForPressTime({
+      pressedAt: '2026-10-25T00:00:01.234Z',
+      acceptedAt: '2026-10-25T00:00:02.000Z',
+    });
+
+    await expect(guardFor(createCommentByUrl)(item)).resolves.toBe(false);
+    const commentBody = String(createCommentByUrl.mock.calls[0]?.[1]);
+    expect(commentBody).toContain(
+      "owner's action time: 2026-10-25T00:00:01.234Z",
+    );
+    expect(commentBody).not.toContain(item.enqueuedAt);
+  });
+
+  it('comments the server receipt time when the write has no press time', async () => {
+    const createCommentByUrl = jest
+      .fn<Promise<unknown>, unknown[]>()
+      .mockResolvedValue(undefined);
+    const item = queuedWriteForPressTime({
+      acceptedAt: '2026-10-25T00:00:02.000Z',
+    });
+
+    await expect(guardFor(createCommentByUrl)(item)).resolves.toBe(false);
+    const commentBody = String(createCommentByUrl.mock.calls[0]?.[1]);
+    expect(commentBody).toContain(
+      "owner's action time: 2026-10-25T00:00:02.000Z",
+    );
+  });
+});
