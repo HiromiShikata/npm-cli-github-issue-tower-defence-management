@@ -1,5 +1,6 @@
 import type { InboundMessage } from '../../entities/inboundMessage/InboundMessage';
 import { meetingNameOfInboundMessage } from './inboundMeetingNotes';
+import { isCallNoticeInboundMessage } from './inboundCandidateSearchTerms';
 
 export const INBOUND_DISTINCTIVE_NAMES_MAX_PER_MESSAGE = 5;
 
@@ -71,6 +72,8 @@ const isGeneralMeetingTerm = (term: string): boolean => {
   return segmentable[normalizedTerm.length] ?? false;
 };
 
+const removeWhitespace = (text: string): string => text.replace(/\s+/g, '');
+
 export const parseInboundDistinctiveNames = (
   rawText: string,
   message: InboundMessage,
@@ -87,6 +90,11 @@ export const parseInboundDistinctiveNames = (
   const messageText = `${message.subject}\n${message.body}`.toLocaleLowerCase();
   const meetingName = meetingNameOfInboundMessage(message);
   const meetingNameText = meetingName?.toLocaleLowerCase() ?? null;
+  const ignoresWhitespace = isCallNoticeInboundMessage(message);
+  const occursInMessage = (normalizedName: string): boolean =>
+    ignoresWhitespace
+      ? removeWhitespace(messageText).includes(removeWhitespace(normalizedName))
+      : messageText.includes(normalizedName);
   const seen = new Set<string>();
   const result: string[] = [];
   const meetingNameIsGeneral =
@@ -101,7 +109,7 @@ export const parseInboundDistinctiveNames = (
     if (
       cleanedName.length < (meetingName !== null ? 2 : 3) ||
       (meetingNameText === null
-        ? !messageText.includes(normalizedName)
+        ? !occursInMessage(normalizedName)
         : !meetingNameText.includes(normalizedName)) ||
       (meetingNameText !== null && isGeneralMeetingTerm(cleanedName)) ||
       seen.has(normalizedName)

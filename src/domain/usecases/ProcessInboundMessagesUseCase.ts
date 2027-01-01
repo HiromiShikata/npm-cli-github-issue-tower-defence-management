@@ -1628,16 +1628,29 @@ export class ProcessInboundMessagesUseCase {
     item: InboundTriageBatchItem;
     usage: InboundTriageUsage | null;
   }> {
+    const isCallNoticeWithTranscript =
+      isCallNoticeInboundMessage(message) && message.body.trim() !== '';
     if (
       message.channel !== 'chat' &&
-      meetingNameOfInboundMessage(message) === null
+      meetingNameOfInboundMessage(message) === null &&
+      !isCallNoticeWithTranscript
     )
       return { item, usage: null };
-    const extraction = await this.dependencies.triageRepository.runTriage({
-      model,
-      prompt: buildInboundDistinctiveNamesPrompt(message),
-    });
-    const names = parseInboundDistinctiveNames(extraction.rawText, message);
+    let names: string[];
+    let extraction: Awaited<ReturnType<InboundTriageRepository['runTriage']>>;
+    try {
+      extraction = await this.dependencies.triageRepository.runTriage({
+        model,
+        prompt: buildInboundDistinctiveNamesPrompt(message),
+      });
+      names = parseInboundDistinctiveNames(extraction.rawText, message);
+    } catch (error) {
+      if (!isCallNoticeWithTranscript) throw error;
+      console.error(
+        `Distinctive name extraction failed for call notice ${message.messageId}: ${error instanceof Error ? error.message : String(error)}`,
+      );
+      return { item, usage: null };
+    }
     const matchesByName = await Promise.all(
       names.map((name) =>
         this.dependencies.taskRepository.searchOpenTasksMentioning(
@@ -1650,6 +1663,7 @@ export class ProcessInboundMessagesUseCase {
             ...(meetingNameOfInboundMessage(message) !== null
               ? { limit: 1000 }
               : {}),
+            ...(isCallNoticeWithTranscript ? { ignoreWhitespace: true } : {}),
           },
         ),
       ),

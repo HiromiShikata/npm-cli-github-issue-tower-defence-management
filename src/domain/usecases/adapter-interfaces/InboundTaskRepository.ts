@@ -23,6 +23,7 @@ export type InboundTaskSearchOptions = {
   includeCommentBodies?: boolean;
   includeInboundWrittenComments?: boolean;
   matchAsCounterpartyName?: boolean;
+  ignoreWhitespace?: boolean;
 };
 
 export interface InboundTaskRepository {

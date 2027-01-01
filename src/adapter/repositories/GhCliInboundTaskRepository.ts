@@ -661,13 +661,20 @@ const summaryOf = (body: string | null): string => {
     .slice(0, 200);
 };
 
+const withoutWhitespace = (text: string): string => text.replace(/\s+/g, '');
+
 const itemMentionsTerm = (
   item: SearchItem,
   term: string,
   searchInTitle: boolean,
   matchAsCounterpartyName = false,
+  ignoreWhitespace = false,
 ): boolean => {
   const matches = (text: string): boolean => {
+    if (ignoreWhitespace)
+      return withoutWhitespace(text)
+        .toLowerCase()
+        .includes(withoutWhitespace(term).toLowerCase());
     if (!matchAsCounterpartyName)
       return text.toLowerCase().includes(term.toLowerCase());
     if (/^[a-z0-9]+$/i.test(term))
@@ -778,6 +785,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             options?.includeTitle === true,
             options?.includeInboundWrittenComments === true,
             options?.matchAsCounterpartyName === true,
+            options?.ignoreWhitespace === true,
           )
         : items;
     const recentItems = await this.recentOpenIssueItems(searchScope);
@@ -787,6 +795,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         term,
         options?.includeTitle === true,
         options?.matchAsCounterpartyName === true,
+        options?.ignoreWhitespace === true,
       ),
     );
     const tasks = this.mergeCandidateTasks(recentMatches, filteredItems).slice(
@@ -1646,6 +1655,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchInTitle: boolean,
     includeInboundWrittenComments: boolean,
     matchAsCounterpartyName: boolean,
+    ignoreWhitespace = false,
   ): Promise<SearchItem[]> {
     return this.filterItemsMentioningAnyTerm(
       items,
@@ -1653,6 +1663,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       searchInTitle,
       includeInboundWrittenComments,
       matchAsCounterpartyName,
+      ignoreWhitespace,
     );
   }
 
@@ -1662,12 +1673,19 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchInTitle: boolean,
     includeInboundWrittenComments = false,
     matchAsCounterpartyName = false,
+    ignoreWhitespace = false,
   ): Promise<SearchItem[]> {
     const filteredItems: SearchItem[] = [];
     for (const item of items) {
       if (
         terms.some((term) =>
-          itemMentionsTerm(item, term, searchInTitle, matchAsCounterpartyName),
+          itemMentionsTerm(
+            item,
+            term,
+            searchInTitle,
+            matchAsCounterpartyName,
+            ignoreWhitespace,
+          ),
         )
       ) {
         filteredItems.push(item);
@@ -1685,6 +1703,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
                 term,
                 false,
                 matchAsCounterpartyName,
+                ignoreWhitespace,
               ),
             ),
         )
