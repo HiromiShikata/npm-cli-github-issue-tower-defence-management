@@ -41,6 +41,7 @@ export type ConsoleListsWriterParams = {
   itemReadStartedAt?: Record<string, number>;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
+  onSkipped?: (reason: 'invalid-input' | 'lock-unavailable' | 'stale') => void;
 };
 
 export const formatConsoleGeneratedAt = (date: Date): string =>
@@ -443,6 +444,7 @@ export const writeConsoleLists = (
 ): boolean => {
   const { consoleDataOutputDir, pjcode, assigneeLogin } = params;
   if (!consoleDataOutputDir || !pjcode || !assigneeLogin) {
+    params.onSkipped?.('invalid-input');
     return false;
   }
 
@@ -455,7 +457,10 @@ export const writeConsoleLists = (
   const sourceReadAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
   const lockAcquired = acquireLock(lockPath);
-  if (!lockAcquired) return false;
+  if (!lockAcquired) {
+    params.onSkipped?.('lock-unavailable');
+    return false;
+  }
 
   try {
     const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
@@ -484,6 +489,7 @@ export const writeConsoleLists = (
       newestGeneratedAtMs !== null &&
       generatedAtMsOf(generatedAt) < newestGeneratedAtMs
     ) {
+      params.onSkipped?.('stale');
       return false;
     }
     const listsWithOwnerMoves = filterMovedItems(

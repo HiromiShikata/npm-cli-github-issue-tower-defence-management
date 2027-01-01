@@ -62,6 +62,7 @@ import {
   withConsoleListsWriteLock,
   writeConsoleLists,
 } from '../handlers/consoleListsWriter';
+import { createConsoleListsRewriteQueue } from './consoleListsRewriteQueue';
 import {
   appendConsoleOwnerMove,
   type ConsoleListTabName,
@@ -4318,9 +4319,15 @@ const readIssuesForConsoleLists = async (
 
 // The settings come from the per-project config file, through the same
 // derivation the scheduled handler uses.
-export const createConsoleListsRebuilder =
-  (deps: ConsoleListsRebuilderDeps): ConsoleListsRebuilder =>
-  async (pjcode, project, options) => {
+export const createConsoleListsRebuilder = (
+  deps: ConsoleListsRebuilderDeps,
+): ConsoleListsRebuilder => {
+  const retryInputs = new Map<
+    string,
+    { project: Project; options: ConsoleListsRebuildOptions }
+  >();
+  const rebuild: ConsoleListsRebuilder = async (pjcode, project, options) => {
+    retryInputs.delete(pjcode);
     if (deps.consoleProjectConfigDirectory === null) {
       throw new Error(
         'consoleProjectConfigDirectory is not configured, so the console lists cannot be rebuilt',
@@ -4369,6 +4376,8 @@ export const createConsoleListsRebuilder =
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
+    let skippedReason: 'invalid-input' | 'lock-unavailable' | 'stale' | null =
+      null;
     const written = writeConsoleLists({
       consoleDataOutputDir: deps.consoleDataOutputDir,
       pjcode,
@@ -4382,14 +4391,34 @@ export const createConsoleListsRebuilder =
       consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
       urlOfStoryView: settings.urlOfStoryView,
       defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
+      onSkipped: (reason) => {
+        skippedReason = reason;
+      },
     });
     if (!written) {
       if (options.refreshCachedList)
         throw new Error(`Console list rewrite discarded for ${pjcode}`);
+      if (skippedReason === 'lock-unavailable') {
+        retryInputs.set(pjcode, { project, options });
+        void retryQueue.rewrite(pjcode).catch((error: unknown) => {
+          console.error(
+            `Failed to retry the console list rebuild for ${pjcode}:`,
+            error,
+          );
+        });
+      }
       return;
     }
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
+  const retryQueue = createConsoleListsRewriteQueue(async (pjcode) => {
+    const retryInput = retryInputs.get(pjcode);
+    if (retryInput === undefined) return 'skipped';
+    await rebuild(pjcode, retryInput.project, retryInput.options);
+    return 'wrote';
+  });
+  return rebuild;
+};
 
 export type ConsoleIssueCacheWarmDeps = {
   resolveProject: ConsoleProjectResolver;
