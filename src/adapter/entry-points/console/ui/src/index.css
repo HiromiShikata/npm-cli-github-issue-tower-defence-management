@@ -75,7 +75,8 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
-.console-tabbar-top-measuring > :not(.console-tab-version-selector):not(.console-tab-held-slot) {
+.console-tabbar-top-measuring
+  > :not(.console-tab-version-selector):not(.console-tab-held-slot) {
   flex: 0 0 auto;
   min-width: max-content;
   width: max-content;

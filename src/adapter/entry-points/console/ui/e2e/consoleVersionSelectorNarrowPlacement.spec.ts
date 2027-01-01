@@ -87,7 +87,9 @@ const expectSelectorIsPressable = async (page: Page) => {
 
 const expectTabsRemainReachable = async (page: Page) => {
   const reachable = await page.evaluate(() => {
-    const scroll = document.querySelector<HTMLElement>('.console-tabbar-bottom');
+    const scroll = document.querySelector<HTMLElement>(
+      '.console-tabbar-bottom',
+    );
     const tabs = document.querySelectorAll<HTMLElement>('.console-tab');
     if (scroll === null || tabs.length === 0) return false;
     scroll.scrollLeft = scroll.scrollWidth;
@@ -167,7 +169,9 @@ const readPlainPlacementMeasurement = async (page: Page) =>
     const padding =
       Number.parseFloat(topStyle.paddingLeft) +
       Number.parseFloat(topStyle.paddingRight);
-    const children = [...top.children].filter((child) => child !== selector) as HTMLElement[];
+    const children = [...top.children].filter(
+      (child) => child !== selector,
+    ) as HTMLElement[];
     const originalStyles = children.map((child) => child.getAttribute('style'));
 
     children.forEach((child) => {
