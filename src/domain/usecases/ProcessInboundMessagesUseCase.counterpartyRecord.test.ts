@@ -72,6 +72,7 @@ const executeWith = async (options: {
   searchGroupCandidates?: CandidateTask[];
   searchGroupCandidatesByTerm?: Record<string, CandidateTask[]>;
   taskTexts?: Record<string, InboundTaskText | null>;
+  taskTextsBatch?: jest.Mock;
   waitingIssueUrls?: string[];
   counterpartyKeyRules?: typeof inboundCounterpartyKeyRulesTestFixture;
 }) => {
@@ -82,6 +83,7 @@ const executeWith = async (options: {
   const findTaskTextByIssueUrl = jest.fn(
     async (issueUrl: string) => options.taskTexts?.[issueUrl] ?? null,
   );
+  const findTaskTextsByIssueUrls = options.taskTextsBatch;
   const candidatesForTerm = (term: string): CandidateTask[] => {
     const matchingKeyTerm = Object.keys(
       options.searchGroupCandidatesByTerm ?? {},
@@ -153,6 +155,9 @@ const executeWith = async (options: {
     searchOpenTasksRecordingCounterpartyKeys: searchCounterparty,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     findTaskTextByIssueUrl,
+    ...(findTaskTextsByIssueUrls === undefined
+      ? {}
+      : { findTaskTextsByIssueUrls }),
     commentOnTask,
     createTask,
   };
@@ -192,10 +197,44 @@ const executeWith = async (options: {
     triageRun,
     createTask,
     findTaskTextByIssueUrl,
+    findTaskTextsByIssueUrls,
   };
 };
 
 describe('counterparty-record use case routing', () => {
+  it('uses one counterparty text batch for a search group and preserves candidates', async () => {
+    const firstTask = owner('1201');
+    const secondTask = owner('1202');
+    const taskTextsBatch = jest.fn(async (issueUrls: string[]) =>
+      issueUrls.map((issueUrl) => ({
+        issueUrl,
+        title:
+          issueUrl === firstTask.issueUrl ? firstTask.title : secondTask.title,
+        body:
+          issueUrl === secondTask.issueUrl
+            ? 'Counterparty: sender@company.example'
+            : 'No matching counterparty',
+        inboundWrittenComments: [],
+        otherComments: [],
+      })),
+    );
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      searchGroupCandidates: [firstTask, secondTask],
+      taskTextsBatch,
+      triageIssueUrl: null,
+    });
+
+    expect(taskTextsBatch).toHaveBeenCalledTimes(1);
+    expect(taskTextsBatch).toHaveBeenCalledWith([
+      firstTask.issueUrl,
+      secondTask.issueUrl,
+    ]);
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).not.toContain(firstTask.issueUrl);
+    expect(prompt).toContain(secondTask.issueUrl);
+  });
+
   it('records a reply on the task that recorded its deal code', async () => {
     const taskA = owner('301');
     const actual = await executeWith({
