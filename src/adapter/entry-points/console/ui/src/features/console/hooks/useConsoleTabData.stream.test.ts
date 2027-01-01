@@ -389,7 +389,7 @@ describe('useConsoleTabData stream frames on the open page', () => {
         '/projects/acme/lists/stream?since=1',
       );
 
-      let postWriteRefresh!: Promise<void>;
+      let postWriteRefresh!: Promise<unknown>;
       act(() => {
         postWriteRefresh = result.current.refreshSingleTab('todo-by-human');
       });
