@@ -14,6 +14,7 @@ export type SshInvocation = { file: string; args: string[] };
 type SshCommandRunner = (
   invocation: SshInvocation,
   timeoutMs: number,
+  reportWarning?: (stderr: string) => void,
 ) => Promise<string>;
 
 type BuildSshInvocation = (
@@ -95,13 +96,24 @@ export class SshControlSocket {
     timeoutMs: number,
     controlSocketPath: string | null,
   ): Promise<SshCommandResult> {
+    let reuseWarning = false;
+    const reportWarning =
+      controlSocketPath === null
+        ? undefined
+        : (stderr: string): void => {
+            if (!/master hello exchange failed|mux_client/.test(stderr)) return;
+            reuseWarning = true;
+            this.reportReuseUnavailable(stderr);
+            this.unlinkSocket(controlSocketPath);
+          };
     try {
       return {
         output: await this.runRemoteCommand(
           this.buildSshInvocation(host, command, controlSocketPath),
           timeoutMs,
+          reportWarning,
         ),
-        controlSocketPath,
+        controlSocketPath: reuseWarning ? null : controlSocketPath,
       };
     } catch (error) {
       if (controlSocketPath === null) throw error;

@@ -416,6 +416,7 @@ export const buildSshInvocation = (
 export type RemoteCommandRunner = (
   invocation: SshInvocation,
   timeoutMs: number,
+  reportWarning?: (stderr: string) => void,
 ) => Promise<string>;
 
 export const REMOTE_COMMAND_MAX_OUTPUT_BYTES = 1024 * 1024;
@@ -444,6 +445,7 @@ export const describeRemoteCommandFailure = (
 export const defaultRemoteCommandRunner: RemoteCommandRunner = (
   invocation,
   timeoutMs,
+  reportWarning,
 ) =>
   new Promise((resolve, reject) => {
     execFile(
@@ -457,6 +459,8 @@ export const defaultRemoteCommandRunner: RemoteCommandRunner = (
           );
           return;
         }
+        const warning = stderr.trim();
+        if (warning !== '') reportWarning?.(warning);
         resolve(stdout);
       },
     );
@@ -642,6 +646,7 @@ export const writeRemoteMachineStatus = async (params: {
     buildSshInvocation,
     reportError,
   );
+  fs.mkdirSync(params.dashboardDataDir, { recursive: true });
   const workerToolCallCounts = await readWorkerToolCallCounts({
     logDirectory:
       params.workerLogDirectory ?? path.join(os.homedir(), 'logs-aw'),
