@@ -27,6 +27,7 @@ import {
 } from '../lib/consoleItemDetailPrefetch';
 import { subscribeConsoleActionRetryResponse } from '../lib/consoleOperationSocket';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
+import { withActionPressedAt } from '../logic/actionPressedAt';
 import {
   ACTION_TOAST_DELAY_MS,
   type ConsoleToastColor,
@@ -47,7 +48,6 @@ import {
 } from '../logic/failedSubmitAutoRetry';
 import { networkRetryDelayMs } from '../logic/networkRetrySchedule';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
-import { withActionPressedAt } from '../logic/actionPressedAt';
 import type { ConsoleStoryEntry } from '../logic/types';
 import {
   actionDiagnosticFields,
