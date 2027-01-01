@@ -5649,7 +5649,7 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     });
   });
 
-  it('keeps the toggle off and Settings open with an error when turning the switch off and the settings save fails', async () => {
+  it('closes Settings once the changed value is queued, leaving a later server refusal to the existing failure display', async () => {
     const fetchMock = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
@@ -5702,7 +5702,9 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     });
     global.fetch = fetchMock as unknown as typeof fetch;
 
-    const { getByText, getByRole, getByLabelText } = render(<ConsolePage />);
+    const { getByText, getByRole, getByLabelText, queryByRole } = render(
+      <ConsolePage />,
+    );
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
@@ -5715,13 +5717,8 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     fireEvent.click(getByLabelText('Save settings'));
 
     await waitFor(() => {
-      expect(getByRole('alert').textContent).toBe('Internal Server Error');
+      expect(queryByRole('dialog', { name: 'Settings' })).toBeNull();
     });
-
-    expect(getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
-    expect(
-      getByRole('switch', { name: AWAITING_OWNER_LIST_VISIBILITY_SWITCH_NAME }),
-    ).toHaveAttribute('aria-checked', 'false');
   });
 
   describe('comment fold settings in Settings', () => {
