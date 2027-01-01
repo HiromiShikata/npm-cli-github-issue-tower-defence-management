@@ -794,6 +794,8 @@ export const createImagePrefetcher = (options: {
   let boardGroups: BoardImageGroup[] | undefined;
   let lastPostedProxyUrls: Set<string> | undefined;
   let lastPostedBoardGroups: Map<string, Set<string>> | undefined;
+  const pendingBoards = new Map<string, { sequence: number; released: Set<string> }>();
+  let boardSequence = 0;
   let protectedImagesReportTimer: ReturnType<typeof setTimeout> | undefined;
   let protectedImagesReportMaxTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1120,9 +1122,11 @@ export const createImagePrefetcher = (options: {
       lastPostedBoardGroups = undefined;
       return;
     }
+    if (groups === undefined) pendingBoards.clear();
     const boardKeys = new Set([
       ...(lastPostedBoardGroups?.keys() ?? []),
       ...nextProxyUrlsByBoardKey.keys(),
+      ...pendingBoards.keys(),
     ]);
     const payload: BoardImageProtectionGroup[] = Array.from(boardKeys)
       .filter(
@@ -1137,15 +1141,19 @@ export const createImagePrefetcher = (options: {
         const next = nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>();
         const previous =
           lastPostedBoardGroups?.get(boardKey) ?? new Set<string>();
-        return {
-          boardKey,
-          imageProxyUrls: Array.from(next),
-          releasedImageProxyUrls: Array.from(previous).filter(
-            (proxyUrl) => !next.has(proxyUrl),
-          ),
-        };
+        const pending = pendingBoards.get(boardKey);
+        const released = new Set(pending?.released ?? []);
+        for (const proxyUrl of previous) if (!next.has(proxyUrl)) released.add(proxyUrl);
+        for (const proxyUrl of next) released.delete(proxyUrl);
+        const sequence = ++boardSequence;
+        pendingBoards.set(boardKey, { sequence, released });
+        return { boardKey, imageProxyUrls: Array.from(next), releasedImageProxyUrls: Array.from(released) };
       });
-    options.protectImages(proxyUrls, payload);
+    const result = options.protectImages(proxyUrls, payload);
+    Promise.resolve(result).then((written) => {
+      if (written === undefined || !written) return;
+      for (const [boardKey, pending] of pendingBoards) if (pending.sequence === pending.sequence) pendingBoards.delete(boardKey);
+    }).catch(() => undefined);
     lastPostedProxyUrls = proxyUrlSet;
     lastPostedBoardGroups = nextProxyUrlsByBoardKey;
   };

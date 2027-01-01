@@ -529,7 +529,6 @@ const replaceClientImagePins = async (clientId, keys) => {
 };
 
 let boardImagePinsIndex = null;
-const unwrittenBoardPinKeys = new Map();
 
 const loadBoardImagePinsIndex = async (pins) => {
   if (boardImagePinsIndex !== null) {
@@ -553,19 +552,13 @@ const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
   const releaseKeys = new Set(
     [...releasedKeys].filter((key) => !addKeys.has(key)),
   );
-  const unwrittenKeys = new Set(
-    [...(unwrittenBoardPinKeys.get(pinGroupId) ?? []), ...addKeys].filter(
-      (key) => !releaseKeys.has(key),
-    ),
-  );
-  unwrittenBoardPinKeys.set(pinGroupId, unwrittenKeys);
   const pins = await caches.open(IMAGE_PINS_CACHE);
   const index = await loadBoardImagePinsIndex(pins);
   const groupImageKeys = index.get(pinGroupId) ?? new Set();
   const keysToDelete = [...groupImageKeys].filter((key) =>
     releaseKeys.has(key),
   );
-  const keysToPut = [...unwrittenKeys].filter(
+  const keysToPut = [...addKeys].filter(
     (key) => !groupImageKeys.has(key),
   );
   const operations = [
@@ -597,30 +590,12 @@ const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
       groupImageKeys.add(operation.key);
     }
   });
-  for (const key of unwrittenKeys) {
-    if (groupImageKeys.has(key)) unwrittenKeys.delete(key);
-  }
-  if (unwrittenKeys.size === 0) unwrittenBoardPinKeys.delete(pinGroupId);
   const firstFailure = results.find((result) => result.status === 'rejected');
   if (firstFailure !== undefined) {
     boardImagePinsIndex = null;
     throw firstFailure.reason;
   }
   index.set(pinGroupId, groupImageKeys);
-};
-
-const writeUnwrittenBoardImagePins = async () => {
-  const failures = [];
-  for (const pinGroupId of Array.from(unwrittenBoardPinKeys.keys())) {
-    try {
-      await writeBoardImagePins(pinGroupId, new Set(), new Set());
-    } catch (cause) {
-      failures.push(cause);
-    }
-  }
-  if (failures.length > 0) {
-    throw new AggregateError(failures, 'board image pin write failed');
-  }
 };
 
 let protectedImageKeysWriteChain = Promise.resolve();
@@ -843,7 +818,7 @@ const keysFromProxyUrls = (proxyUrls) =>
 
 const BOARD_PIN_GROUP_PREFIX = 'board:';
 
-const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
+const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys) => {
   const releaseKeys = new Set(
     [...releasedKeys].filter((key) => !addKeys.has(key)),
   );
@@ -854,11 +829,7 @@ const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
   );
   protectedKeysByClient.set(pinGroupId, next);
   protectedKeysVersion += 1;
-  event.waitUntil(
-    enqueuePinsWrite(() =>
-      writeBoardImagePins(pinGroupId, addKeys, releaseKeys),
-    ),
-  );
+  return enqueuePinsWrite(() => writeBoardImagePins(pinGroupId, addKeys, releaseKeys));
 };
 
 self.addEventListener('message', (event) => {
@@ -894,7 +865,7 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (Array.isArray(data.boardGroups)) {
-    event.waitUntil(enqueuePinsWrite(writeUnwrittenBoardImagePins));
+    const writes = [];
     for (const group of data.boardGroups) {
       if (
         !group ||
@@ -904,13 +875,18 @@ self.addEventListener('message', (event) => {
       ) {
         continue;
       }
-      applyBoardImagePins(
+      writes.push(applyBoardImagePins(
         `${BOARD_PIN_GROUP_PREFIX}${group.boardKey}`,
         keysFromProxyUrls(group.imageProxyUrls),
         keysFromProxyUrls(group.releasedImageProxyUrls),
-        event,
-      );
+      ));
     }
+    event.waitUntil(
+      Promise.all(writes).then(
+        () => event.ports?.[0]?.postMessage({ written: true }),
+        () => event.ports?.[0]?.postMessage({ written: false }),
+      ),
+    );
     return;
   }
   if (!Array.isArray(data.imageProxyUrls)) {
