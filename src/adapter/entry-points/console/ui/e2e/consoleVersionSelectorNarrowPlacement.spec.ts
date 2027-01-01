@@ -124,16 +124,16 @@ const expectSelector = async (
         '.console-tab-version-selector',
       );
       const top = document.querySelector<HTMLElement>('.console-tabbar-top');
-      const tabrow = document.querySelector<HTMLElement>(
-        '.console-tabbar-tabrow',
+      const tabList = document.querySelector<HTMLElement>(
+        '.console-tabbar-bottom',
       );
-      if (selectorElement === null || top === null || tabrow === null) {
+      if (selectorElement === null || top === null || tabList === null) {
         throw new Error('Selector geometry targets are missing');
       }
       const selectorBox = selectorElement.getBoundingClientRect();
-      const row = selectorElement.closest('.console-tabbar-top') ?? tabrow;
+      const row = selectorElement.closest('.console-tabbar-top') ?? tabList;
       const rowBox = row.getBoundingClientRect();
-      const tabrowBox = tabrow.getBoundingClientRect();
+      const tabListBox = tabList.getBoundingClientRect();
       const others = [
         ...document.querySelectorAll<HTMLElement>(
           '.console-tabbar-top > *, .console-tab, .console-detail-title',
@@ -145,14 +145,14 @@ const expectSelector = async (
           const box = element.getBoundingClientRect();
           if (!element.classList.contains('console-tab')) return box;
           return {
-            left: Math.max(box.left, tabrowBox.left),
-            right: Math.min(box.right, tabrowBox.right),
-            top: Math.max(box.top, tabrowBox.top),
-            bottom: Math.min(box.bottom, tabrowBox.bottom),
-            width: Math.min(box.right, tabrowBox.right) -
-              Math.max(box.left, tabrowBox.left),
-            height: Math.min(box.bottom, tabrowBox.bottom) -
-              Math.max(box.top, tabrowBox.top),
+            left: Math.max(box.left, tabListBox.left),
+            right: Math.min(box.right, tabListBox.right),
+            top: Math.max(box.top, tabListBox.top),
+            bottom: Math.min(box.bottom, tabListBox.bottom),
+            width: Math.min(box.right, tabListBox.right) -
+              Math.max(box.left, tabListBox.left),
+            height: Math.min(box.bottom, tabListBox.bottom) -
+              Math.max(box.top, tabListBox.top),
           };
         })
         .filter((box) => box.width > 0 && box.height > 0);
