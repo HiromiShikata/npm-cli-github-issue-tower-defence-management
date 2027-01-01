@@ -148,6 +148,7 @@ export const createConsoleReloadGate = (
   let requestedServerVersion = '';
   let reloaded = false;
   let reloadPending = false;
+  let reloadPendingTimeout: ReturnType<typeof setTimeout> | null = null;
   const isPageHidden = (): boolean =>
     typeof document !== 'undefined' && document.visibilityState === 'hidden';
   const tryReload = (): void => {
@@ -160,7 +161,15 @@ export const createConsoleReloadGate = (
       isPageHidden()
     ) {
       reloadPending = true;
+      reloadPendingTimeout = setTimeout(() => {
+        reloadPending = false;
+        reloadPendingTimeout = null;
+      }, 20000);
       void Promise.resolve(reload(requestedServerVersion)).then((done) => {
+        if (reloadPendingTimeout !== null) {
+          clearTimeout(reloadPendingTimeout);
+          reloadPendingTimeout = null;
+        }
         reloadPending = false;
         reloaded = done;
       });

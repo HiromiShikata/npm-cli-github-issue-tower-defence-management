@@ -25,6 +25,7 @@ const RETIRED_AIRPLANE_CACHE = 'tdpm-airplane-v1';
 const SHELL_DOCUMENT_URL = '/';
 const CONSOLE_TOKEN_QUERY_PARAMETER = 'k';
 const NAVIGATION_NETWORK_TIMEOUT_MS = 1500;
+const CACHED_SHELL_REFRESH_RESPONSE_BUDGET_MS = 50;
 const IMAGE_NETWORK_TIMEOUT_MS = 20000;
 const isContentHashedAssetPathname = (pathname) =>
   /^\/assets\/[^/]+-[A-Za-z0-9_-]{8}\.[a-z0-9]+(?:\.[a-z0-9]+)*$/.test(
@@ -670,7 +671,7 @@ const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
       .filter((request) => {
         const pathname = new URL(request.url, self.location.origin).pathname;
         return (
-          isContentHashedAssetPathname(pathname) &&
+          pathname.startsWith('/assets/') &&
           !referencedPathnames.has(pathname)
         );
       })
@@ -1378,11 +1379,19 @@ self.addEventListener('fetch', (event) => {
       console.warn('Shell cache read failed:', cause);
       return undefined;
     });
-  event.waitUntil(
-    cachedShell.then((shell) =>
-      shell === undefined ? undefined : refreshShellOnce(),
-    ),
+  // Keep the refresh in the service-worker lifetime, but never let a stalled
+  // connection hold the cached navigation response for more than a short tick.
+  const refreshInBackground = cachedShell.then((shell) =>
+    shell === undefined
+      ? undefined
+      : Promise.race([
+          refreshShellOnce(),
+          new Promise((resolve) =>
+            setTimeout(resolve, CACHED_SHELL_REFRESH_RESPONSE_BUDGET_MS),
+          ),
+        ]),
   );
+  event.waitUntil(refreshInBackground);
   event.respondWith(
     cachedShell.then((shell) => shell ?? answerFromNetwork()),
   );
