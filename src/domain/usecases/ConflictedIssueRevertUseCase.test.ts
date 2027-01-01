@@ -173,7 +173,7 @@ describe('ConflictedIssueRevertUseCase', () => {
 
   describe('status filtering', () => {
     it('should do nothing when there are no issues', async () => {
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
@@ -215,7 +215,7 @@ describe('ConflictedIssueRevertUseCase', () => {
           new Map([[conflictedPr.url, conflictedPr]]),
         );
 
-        await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+        await useCase.run({ projectUrl });
 
         expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
         expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
@@ -232,7 +232,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         cacheUsed: false,
       });
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.getOpenPullRequests).not.toHaveBeenCalled();
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -263,7 +263,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         new Map([[cleanPr.url, cleanPr]]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateBranch).not.toHaveBeenCalled();
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -293,7 +293,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(false);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateBranch).toHaveBeenCalledWith(
         conflictedPr.url,
@@ -332,7 +332,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(true);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateBranch).toHaveBeenCalledWith(
         conflictedPr.url,
@@ -368,7 +368,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(false);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
         mockProject,
@@ -391,7 +391,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         cacheUsed: false,
       });
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.getOpenPullRequests).not.toHaveBeenCalled();
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -421,7 +421,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         new Map([[pr.url, pr]]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
@@ -451,7 +451,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(false);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateBranch).toHaveBeenCalledWith(
         conflictedPr.url,
@@ -495,9 +495,9 @@ describe('ConflictedIssueRevertUseCase', () => {
         ),
       );
 
-      await expect(
-        useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] }),
-      ).rejects.toThrow('Failed to update branch for PR');
+      await expect(useCase.run({ projectUrl })).rejects.toThrow(
+        'Failed to update branch for PR',
+      );
       expect(mockIssueRepository.updateBranch).toHaveBeenCalledWith(
         conflictedPr.url,
       );
@@ -529,7 +529,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(true);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateBranch).toHaveBeenCalledWith(
         conflictedPr.url,
@@ -576,7 +576,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(true);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateBranch).toHaveBeenCalledTimes(1);
       expect(mockIssueRepository.updateBranch).toHaveBeenCalledWith(
@@ -627,7 +627,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         .mockResolvedValueOnce(true)
         .mockResolvedValueOnce(false);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
         mockProject,
@@ -664,7 +664,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(false);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
         issue,
@@ -695,7 +695,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         new Map([[unknownPr.url, unknownPr]]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
@@ -738,7 +738,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         ]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
@@ -782,7 +782,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(false);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
         mockProject,
@@ -813,7 +813,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         new Map([['https://github.com/user/repo/pull/1', null]]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
@@ -835,7 +835,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         cacheUsed: false,
       });
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.getOpenPullRequests).not.toHaveBeenCalled();
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
@@ -878,7 +878,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         return Promise.resolve();
       });
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(callOrder).toEqual([
         'updateBranch',
@@ -915,7 +915,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       });
       mockIssueRepository.getOpenPullRequests.mockResolvedValue(new Map());
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.getOpenPullRequests).toHaveBeenCalledTimes(1);
       expect(mockIssueRepository.getOpenPullRequests).toHaveBeenCalledWith(
@@ -943,7 +943,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         cacheUsed: false,
       });
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.getOpenPullRequests).not.toHaveBeenCalled();
     });
@@ -1002,9 +1002,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         nonTransientError,
       );
 
-      await expect(
-        useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] }),
-      ).rejects.toThrow(
+      await expect(useCase.run({ projectUrl })).rejects.toThrow(
         'Failed to create comment via GitHub REST API: 422 Unprocessable Entity',
       );
 
@@ -1061,9 +1059,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         .mockRejectedValueOnce(transientError)
         .mockResolvedValueOnce(undefined);
 
-      await expect(
-        retryingUseCase.run({ projectUrl, allowedIssueAuthors: ['owner'] }),
-      ).resolves.not.toThrow();
+      await expect(retryingUseCase.run({ projectUrl })).resolves.not.toThrow();
 
       expect(mockIssueCommentRepository.createComment).toHaveBeenCalledTimes(2);
       expect(mockSleep).toHaveBeenCalledTimes(1);
@@ -1114,7 +1110,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(false);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(2);
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
@@ -1156,7 +1152,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         new Map([[ciFailingPr.url, ciFailingPr]]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateBranch).not.toHaveBeenCalled();
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
@@ -1194,7 +1190,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         new Map([[ciFailingPr.url, ciFailingPr]]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateBranch).not.toHaveBeenCalled();
     });
@@ -1238,7 +1234,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         ]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
         mockProject,
@@ -1290,7 +1286,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(false);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
         issue,
@@ -1327,7 +1323,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       );
       mockIssueRepository.updateBranch.mockResolvedValue(false);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
         issue,
@@ -1363,7 +1359,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         new Map([[passingPr.url, passingPr]]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
@@ -1393,7 +1389,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         new Map([[unknownPr.url, unknownPr]]),
       );
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
@@ -1463,7 +1459,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         },
       ]);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(
         mockIssueCommentRepository.getCommentsFromIssue,
@@ -1486,7 +1482,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         },
       ]);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
         issue,
@@ -1498,7 +1494,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       const issue = buildConflictedScenario();
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
         issue,
@@ -1522,7 +1518,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         },
       ]);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalled();
     });
@@ -1537,7 +1533,7 @@ describe('ConflictedIssueRevertUseCase', () => {
         },
       ]);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(
         mockIssueCommentRepository.getCommentsFromIssue,
@@ -1549,7 +1545,7 @@ describe('ConflictedIssueRevertUseCase', () => {
       const issue = buildCiFailingScenario();
       mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
 
-      await useCase.run({ projectUrl, allowedIssueAuthors: ['owner'] });
+      await useCase.run({ projectUrl });
 
       expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
         issue,
