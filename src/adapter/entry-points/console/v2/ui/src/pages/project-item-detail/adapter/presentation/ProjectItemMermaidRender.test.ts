@@ -17,11 +17,16 @@ describe('renderProjectItemMermaid', () => {
     mermaid.render.mockResolvedValue({ svg: '<svg></svg>' });
   });
 
-  it('sets text labels at the top level of the Mermaid configuration', async () => {
+  it('keeps Mermaid default HTML labels as V1 does', async () => {
     await renderProjectItemMermaid('flowchart LR\n  A --> B');
-    expect(mermaid.initialize).toHaveBeenCalledWith(
-      expect.objectContaining({ securityLevel: 'strict', htmlLabels: false }),
+    const [config] = mermaid.initialize.mock.calls[0] as [
+      Record<string, unknown>,
+    ];
+    expect(config).toEqual(
+      expect.objectContaining({ securityLevel: 'strict' }),
     );
+    expect(config).not.toHaveProperty('htmlLabels');
+    expect(config).not.toHaveProperty('flowchart');
   });
 
   it('uses the dark theme that V1 uses for Mermaid diagrams', async () => {
@@ -34,11 +39,11 @@ describe('renderProjectItemMermaid', () => {
     );
   });
 
-  it('returns the Mermaid SVG with its text labels kept', async () => {
+  it('returns the Mermaid SVG with its foreignObject label text kept', async () => {
     mermaid.render.mockResolvedValue({
-      svg: '<svg><g class="label"><text y="-10.1">Start node</text></g></svg>',
+      svg: '<svg><foreignObject><div><span class="nodeLabel">Start node</span></div></foreignObject></svg>',
     });
     const svg = await renderProjectItemMermaid('flowchart LR\n  A --> B');
-    expect(svg).toContain('<text y="-10.1">Start node</text>');
+    expect(svg).toContain('<foreignObject>Start node</foreignObject>');
   });
 });

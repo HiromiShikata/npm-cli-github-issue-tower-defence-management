@@ -28,8 +28,6 @@ export const renderProjectItemMermaid = async (
       lineColor: '#8b949e',
       fontSize: '14px',
     },
-    htmlLabels: false,
-    flowchart: { htmlLabels: false },
   });
   renderCount += 1;
   const { svg } = await mermaid.render(

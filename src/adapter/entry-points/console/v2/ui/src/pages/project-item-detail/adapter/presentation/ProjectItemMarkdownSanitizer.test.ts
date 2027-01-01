@@ -133,9 +133,9 @@ describe('sanitizeProjectItemSvg', () => {
       selector: 'script',
     },
     {
-      name: 'foreignObject element',
-      svg: '<svg><foreignObject><div>x</div></foreignObject></svg>',
-      selector: 'foreignObject',
+      name: 'script element inside a foreignObject label',
+      svg: '<svg><foreignObject><div><script>alert(1)</script><span>x</span></div></foreignObject></svg>',
+      selector: 'script',
     },
     {
       name: 'click handler attribute',
@@ -156,6 +156,17 @@ describe('sanitizeProjectItemSvg', () => {
     const sanitized = parse(sanitizeProjectItemSvg(svg));
     expect(sanitized.querySelectorAll(selector)).toHaveLength(0);
     expect(sanitized.innerHTML).not.toContain('javascript:');
+  });
+
+  it('keeps the foreignObject label text of a Mermaid node as V1 does', () => {
+    const sanitized = parse(
+      sanitizeProjectItemSvg(
+        '<svg><foreignObject><div><span class="nodeLabel">Start node</span></div></foreignObject></svg>',
+      ),
+    );
+    expect(sanitized.querySelector('foreignObject')?.textContent).toBe(
+      'Start node',
+    );
   });
 
   it.each([

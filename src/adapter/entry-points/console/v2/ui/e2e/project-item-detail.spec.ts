@@ -1057,10 +1057,12 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
   await page
     .getByRole('button', { name: '▸ Description', exact: true })
     .click();
-  const diagram = page.locator('svg g.label text', { hasText: 'Start label' });
+  const diagram = page.locator('svg g.label foreignObject', {
+    hasText: 'Start label',
+  });
   await expect(diagram).toBeVisible();
   await expect(
-    page.locator('svg g.label text', { hasText: 'Finish label' }),
+    page.locator('svg g.label foreignObject', { hasText: 'Finish label' }),
   ).toBeVisible();
   await expect(page.locator('svg script')).toHaveCount(0);
   expect(
