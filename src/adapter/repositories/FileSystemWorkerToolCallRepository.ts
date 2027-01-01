@@ -98,10 +98,6 @@ const parseToolResultTime = (line: string): ToolResultParseResult => {
 
 const LAUNCH_TIME_IN_LOG_NAME =
   /_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\.log$/;
-// A worker log is written only while its worker runs. The longest launch-to-last-
-// write gap measured on a real log directory is 6.07 hours, so a log whose name
-// time is more than 24 hours before the window start cannot be in the window.
-// The margin also covers a name time read as UTC when it was local time.
 const LOG_WRITE_AFTER_LAUNCH_MARGIN_MS = 24 * 60 * 60 * 1000;
 
 const launchTimeFromLogName = (name: string): number | null => {
@@ -123,8 +119,6 @@ const launchTimeFromLogName = (name: string): number | null => {
   return Date.UTC(year, month - 1, day, hour, minute, second);
 };
 
-// A name without a launch time is always checked with stat. A name with one is
-// checked only when its worker could still have written within the window.
 const mayBeWrittenInWindow = (name: string, cutoff: number): boolean => {
   const launchedAt = launchTimeFromLogName(name);
   return (
