@@ -671,7 +671,8 @@ const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
       .filter((request) => {
         const pathname = new URL(request.url, self.location.origin).pathname;
         return (
-          pathname.startsWith('/assets/') && !referencedPathnames.has(pathname)
+          isContentHashedAssetPathname(pathname) &&
+          !referencedPathnames.has(pathname)
         );
       })
       .map((request) => cache.delete(request)),
@@ -1368,7 +1369,7 @@ self.addEventListener('fetch', (event) => {
     event.request.mode === 'navigate' &&
     (url.pathname === '/' || isProjectRouteNavigation) &&
     !url.searchParams.has(CONSOLE_TOKEN_QUERY_PARAMETER) &&
-    self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation === true;
+    self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation !== false;
   if (!isCachedFirstNavigation) {
     event.respondWith(answerFromNetwork());
     return;
