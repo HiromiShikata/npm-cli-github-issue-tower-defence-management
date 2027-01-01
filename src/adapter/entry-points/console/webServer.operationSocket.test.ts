@@ -26,7 +26,7 @@ describe('operation WebSocket endpoint', () => {
       try {
         const status = await new Promise<number>((resolve, reject) => {
           const socket = new WebSocket(socketUrl, {
-            rejectUnauthorized: false,
+            ca: harness.certificatePem ?? undefined,
             headers: { Cookie: authCookie, Origin: base.origin },
           });
           socket.on('open', () => {
@@ -53,7 +53,7 @@ describe('operation WebSocket endpoint', () => {
     const upgradeStatus = (headers: Record<string, string>): Promise<number> =>
       new Promise((resolve, reject) => {
         const socket = new WebSocket(socketUrl, {
-          rejectUnauthorized: false,
+          ca: harness.certificatePem ?? undefined,
           headers,
         });
         socket.on('unexpected-response', (_request, response) => {
@@ -75,7 +75,7 @@ describe('operation WebSocket endpoint', () => {
             port: base.port,
             path: '/api/triage',
             method: 'POST',
-            rejectUnauthorized: false,
+            ca: harness.certificatePem ?? undefined,
             headers: {
               Cookie: authCookie,
               'Content-Type': 'application/json',
@@ -102,7 +102,7 @@ describe('operation WebSocket endpoint', () => {
     }> =>
       new Promise((resolve, reject) => {
         const socket = new WebSocket(socketUrl, {
-          rejectUnauthorized: false,
+          ca: harness.certificatePem ?? undefined,
           headers: { Cookie: authCookie, Origin: base.origin },
         });
         socket.on('open', () =>
