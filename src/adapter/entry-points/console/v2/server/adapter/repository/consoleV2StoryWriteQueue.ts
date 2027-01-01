@@ -158,26 +158,28 @@ export const createConsoleV2StoryWriteTurn = (input: {
           timer: undefined as unknown as ReturnType<typeof setTimeout>,
           start: (): void => {
             v2Running = true;
-            void runTask(task).then(
-              (value) => {
-                resolve(value);
-                v2Running = false;
-                schedule();
-              },
-              (error: unknown) => {
-                if (error instanceof ConsoleV2StoryWriteOvertakenByV1Error) {
-                  request.waiting = true;
-                  pendingV2.unshift(request);
-                  armV2WaitLimit(request, reject);
+            void Promise.resolve()
+              .then(() => runTask(task))
+              .then(
+                (value) => {
+                  resolve(value);
                   v2Running = false;
                   schedule();
-                  return;
-                }
-                reject(error);
-                v2Running = false;
-                schedule();
-              },
-            );
+                },
+                (error: unknown) => {
+                  if (error instanceof ConsoleV2StoryWriteOvertakenByV1Error) {
+                    request.waiting = true;
+                    pendingV2.unshift(request);
+                    armV2WaitLimit(request, reject);
+                    v2Running = false;
+                    schedule();
+                    return;
+                  }
+                  reject(error);
+                  v2Running = false;
+                  schedule();
+                },
+              );
           },
         };
         armV2WaitLimit(request, reject);
