@@ -221,7 +221,27 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
       const dataDir = fs.mkdtempSync(
         path.join(os.tmpdir(), 'dashboard-compose-worker-'),
       );
+      const fixedNow = Date.parse('2026-06-26T12:30:00.000Z');
+      jest.useFakeTimers({
+        now: fixedNow,
+        doNotFake: [
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+          'setImmediate',
+          'clearImmediate',
+          'nextTick',
+          'performance',
+          'hrtime',
+        ],
+      });
       try {
+        const fixedBootstrap = path.join(dataDir, 'fixed-bootstrap.js');
+        fs.writeFileSync(
+          fixedBootstrap,
+          `Date.now = () => ${fixedNow};\n${fs.readFileSync(bootstrap, 'utf8')}`,
+        );
         if (scenario === 'composed') {
           fs.mkdirSync(path.join(dataDir, 'projects'), { recursive: true });
           fs.writeFileSync(
@@ -267,10 +287,11 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
         expect(
           await runDashboardComposeInWorker(request, {
             forceWorkerThread: true,
-            workerFilePath: bootstrap,
+            workerFilePath: fixedBootstrap,
           }),
         ).toEqual(synchronous);
       } finally {
+        jest.useRealTimers();
         fs.rmSync(dataDir, { recursive: true, force: true });
       }
     },
@@ -372,6 +393,7 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
           workerFilePath: delayedBootstrap,
         }),
     );
+    await measureRequests(runner);
     const result = await measureRequests(runner);
     expect(result.dashboardDuration).toBeGreaterThanOrEqual(1000);
     expect(result.writeHead).toHaveBeenCalledWith(200, expect.anything());
