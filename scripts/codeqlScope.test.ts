@@ -104,7 +104,10 @@ describe('codeqlScope.mjs', () => {
 
   it('passes the report when every extracted file is reached by a scope closure', () => {
     const extractedList = path.join(outputRoot, 'extracted-complete.txt');
-    fs.writeFileSync(extractedList, 'src/shared/helper.ts\nsrc/standalone.js\n');
+    fs.writeFileSync(
+      extractedList,
+      'src/shared/helper.ts\nsrc/standalone.js\n',
+    );
     const result = runScript([
       '--repo',
       fixtureRoot,
