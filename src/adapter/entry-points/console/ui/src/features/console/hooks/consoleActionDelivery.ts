@@ -28,7 +28,9 @@ import {
   type ConsoleSocketReply,
   createStatusSocketFallback,
   resolveBeforeDeadline,
-  sendConsoleOperationOverStaggeredSockets,
+  sendConsoleOperationOverNewSocket,
+  startConsoleActionRetry,
+  stopConsoleActionRetry,
 } from '../lib/consoleOperationSocket';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import {
@@ -555,6 +557,7 @@ export const persistConsoleActionAndWait = (
 };
 
 export const markPersistedSubmitFailed = (id: string, reason: string): void => {
+  stopConsoleActionRetry(id);
   const accepted = acceptedActions.get(id);
   const existing = loadPersistedConsoleActions();
   if (accepted !== undefined && !existing.some((action) => action.id === id))
@@ -665,6 +668,7 @@ export const removePersistedConsoleAction = (
   reason: PersistedSubmitRemovalReason = 'unspecified',
 ): void => {
   heldSubmitIds.delete(id);
+  stopConsoleActionRetry(id);
   if (reason !== 'delivered') deliveryControllers.get(id)?.abort();
   const accepted = acceptedActions.get(id);
   if (acceptedActions.delete(id)) {
@@ -953,7 +957,7 @@ const deliverConsoleActionRequest = async (
   try {
     requestStartedAt = performance.now();
     const result = useSocket
-      ? await sendConsoleOperationOverStaggeredSockets({
+      ? await sendConsoleOperationOverNewSocket({
           apiPath: action.apiPath,
           body: requestBody,
           predecessorActionId: action.predecessorActionId,
@@ -1097,6 +1101,7 @@ export const deliverConsoleAction = async (
     const deliveredAction =
       held === null ? action : { ...action, requestBody: held.requestBody };
     const controller = new AbortController();
+    stopConsoleActionRetry(action.id);
     deliveryControllers.set(action.id, controller);
     const requestBody = {
       ...deliveredAction.requestBody,
@@ -1110,9 +1115,17 @@ export const deliverConsoleAction = async (
     };
     const socketAvailable = typeof WebSocket !== 'undefined' && held === null;
     const timeoutTimer = setTimeout(() => {
+      if (socketAvailable)
+        startConsoleActionRetry({
+          actionId: action.id,
+          apiPath: action.apiPath,
+          body: requestBody,
+          predecessorActionId: action.predecessorActionId,
+        });
       controller.abort();
     }, SUBMIT_REQUEST_TIMEOUT_MS);
     let payload: unknown;
+    let socketTimer: ReturnType<typeof setTimeout> | undefined;
     let secondStarted = false;
     let failedRequestCount = 0;
     let firstRequestError: unknown;
@@ -1159,7 +1172,8 @@ export const deliverConsoleAction = async (
         return;
       secondStarted = true;
       startRequest();
-      if (socketAvailable) startRequest(true);
+      if (socketAvailable)
+        socketTimer = setTimeout(() => startRequest(true), 500);
     };
     registerConsoleOperationHedge(action.id, hedge);
     const hedgeTimer = setTimeout(() => {
@@ -1187,6 +1201,7 @@ export const deliverConsoleAction = async (
       controller.abort();
       clearTimeout(timeoutTimer);
       clearTimeout(hedgeTimer);
+      clearTimeout(socketTimer);
       unregisterConsoleOperationHedge(action.id, hedge);
       if (deliveryControllers.get(action.id) === controller)
         deliveryControllers.delete(action.id);

@@ -3803,7 +3803,10 @@ const createOperationUpgradeHandler = (
         `HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : 'Not Found'}\r\nConnection: close\r\n\r\n`,
       );
     };
-    if (request.url !== '/api/operations/ws') {
+    if (
+      request.url !== '/api/operations/ws' ||
+      request.headers.upgrade?.toLowerCase() !== 'websocket'
+    ) {
       const response = new http.ServerResponse(request);
       response.shouldKeepAlive = false;
       response.once('finish', () => socket.end());

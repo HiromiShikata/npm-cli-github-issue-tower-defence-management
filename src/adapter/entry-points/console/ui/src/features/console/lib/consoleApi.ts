@@ -18,7 +18,9 @@ import {
   CONSOLE_STATUS_FETCH_TIMEOUT_MS,
   createStatusSocketFallback,
   resolveBeforeDeadline,
-  sendConsoleOperationOverStaggeredSockets,
+  sendConsoleOperationOverNewSocket,
+  startConsoleActionRetry,
+  stopConsoleActionRetry,
 } from './consoleOperationSocket';
 import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
@@ -1149,11 +1151,19 @@ const postConsoleOperationPayload = async (
     typeof requestBody.actionId === 'string';
   const actionId = hasActionId ? String(requestBody.actionId) : undefined;
   const controller = hasActionId ? new AbortController() : undefined;
+  if (actionId !== undefined) stopConsoleActionRetry(actionId);
   let rejectAtCeiling: ((cause: ConsoleOperationTimeoutError) => void) | null =
     null;
   const socketAvailable = typeof WebSocket !== 'undefined';
   const timeout = hasActionId
     ? setTimeout(() => {
+        if (actionId !== undefined)
+          startConsoleActionRetry({
+            actionId,
+            apiPath,
+            body: requestBody,
+            predecessorActionId,
+          });
         controller?.abort('timeout');
         rejectAtCeiling?.(new ConsoleOperationTimeoutError());
       }, SUBMIT_REQUEST_TIMEOUT_MS)
@@ -1165,7 +1175,7 @@ const postConsoleOperationPayload = async (
     try {
       const socketResult =
         useSocket && socketAvailable
-          ? await sendConsoleOperationOverStaggeredSockets({
+          ? await sendConsoleOperationOverNewSocket({
               apiPath,
               body: requestBody,
               predecessorActionId,
@@ -1227,6 +1237,7 @@ const postConsoleOperationPayload = async (
       if (timeout !== undefined) clearTimeout(timeout);
     }
   }
+  let socketTimer: ReturnType<typeof setTimeout> | undefined;
   let secondStarted = false;
   let failedRequestCount = 0;
   let firstRequestError: unknown;
@@ -1275,7 +1286,8 @@ const postConsoleOperationPayload = async (
       return;
     secondStarted = true;
     startRequest();
-    if (socketAvailable) startRequest(true);
+    if (socketAvailable)
+      socketTimer = setTimeout(() => startRequest(true), 500);
   };
   registerConsoleOperationHedge(actionId, hedge);
   const hedgeTimer = setTimeout(() => {
@@ -1292,6 +1304,7 @@ const postConsoleOperationPayload = async (
     finished = true;
     controller.abort();
     clearTimeout(hedgeTimer);
+    clearTimeout(socketTimer);
     if (timeout !== undefined) clearTimeout(timeout);
     unregisterConsoleOperationHedge(actionId, hedge);
     if (

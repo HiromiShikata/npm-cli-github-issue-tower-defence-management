@@ -25,6 +25,7 @@ import {
   resumeConsoleItemDetailPrefetch,
   setItemDetailPrefetchNetworkFailureHandler,
 } from '../lib/consoleItemDetailPrefetch';
+import { subscribeConsoleActionRetryResponse } from '../lib/consoleOperationSocket';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
 import {
   ACTION_TOAST_DELAY_MS,
@@ -1217,6 +1218,8 @@ export const useConsoleActionQueue = (
       syncPersistedSubmits();
       replay();
     };
+    const unsubscribeRetryResponse =
+      subscribeConsoleActionRetryResponse(replay);
     replayRef.current = replay;
     autoRetryRef.current = autoRetryFailedSubmits;
     replay();
@@ -1308,6 +1311,7 @@ export const useConsoleActionQueue = (
     window.addEventListener('pagehide', deliverPending);
     document.addEventListener('visibilitychange', onVisibilityChange);
     return () => {
+      unsubscribeRetryResponse();
       window.removeEventListener('online', onWindowOnline);
       window.removeEventListener('pagehide', deliverPending);
       document.removeEventListener('visibilitychange', onVisibilityChange);

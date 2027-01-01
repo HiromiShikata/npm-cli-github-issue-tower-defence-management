@@ -141,6 +141,64 @@ export const sendConsoleOperationOverStaggeredSockets = (input: {
     interval = setInterval(startAttempt, CONSOLE_SOCKET_STAGGER_MS);
   });
 
+const actionRetries = new Map<string, AbortController>();
+const actionRetryListeners = new Set<() => void>();
+
+export const subscribeConsoleActionRetryResponse = (
+  listener: () => void,
+): (() => void) => {
+  actionRetryListeners.add(listener);
+  return () => {
+    actionRetryListeners.delete(listener);
+  };
+};
+
+export const stopConsoleActionRetry = (actionId: string): void => {
+  const controller = actionRetries.get(actionId);
+  actionRetries.delete(actionId);
+  controller?.abort();
+};
+
+export const startConsoleActionRetry = (input: {
+  actionId: string;
+  apiPath: string;
+  body: Record<string, unknown>;
+  predecessorActionId?: string;
+}): void => {
+  if (
+    typeof WebSocket === 'undefined' ||
+    (typeof document !== 'undefined' && document.visibilityState === 'hidden')
+  )
+    return;
+  stopConsoleActionRetry(input.actionId);
+  const controller = new AbortController();
+  actionRetries.set(input.actionId, controller);
+  const onVisibilityChange = (): void => {
+    if (document.visibilityState === 'hidden')
+      stopConsoleActionRetry(input.actionId);
+  };
+  if (typeof document !== 'undefined')
+    document.addEventListener('visibilitychange', onVisibilityChange);
+  void sendConsoleOperationOverStaggeredSockets({
+    ...input,
+    signal: controller.signal,
+  })
+    .then(
+      () => {
+        if (actionRetries.get(input.actionId) !== controller) return;
+        stopConsoleActionRetry(input.actionId);
+        for (const listener of actionRetryListeners) listener();
+      },
+      () => undefined,
+    )
+    .finally(() => {
+      if (typeof document !== 'undefined')
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+      if (actionRetries.get(input.actionId) === controller)
+        actionRetries.delete(input.actionId);
+    });
+};
+
 export const createStatusSocketFallback = (input: {
   apiPath: string;
   body: Record<string, unknown>;
