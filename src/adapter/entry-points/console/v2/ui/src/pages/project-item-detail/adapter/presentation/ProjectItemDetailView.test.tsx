@@ -15,6 +15,7 @@ import { ProjectItemDetailView } from './ProjectItemDetailView';
 const makeScreen = (options?: {
   body?: string;
   commentCount?: number;
+  commentBodies?: string[];
   agent?: string | null;
   story?: boolean;
   pullRequest?: PullRequestMergeStatus | null;
@@ -79,7 +80,7 @@ const makeScreen = (options?: {
         commentId: `comment-${index}`,
         projectItemId: 'item',
         author: 'owner',
-        body: `Comment ${index}`,
+        body: options?.commentBodies?.[index] ?? `Comment ${index}`,
         createdAt: new Date(0),
       }),
     ),
@@ -744,17 +745,17 @@ describe('ProjectItemDetailView editing affordances', () => {
     {
       name: 'tilde fence',
       body: '~~~\ninside fence\n~~~',
-      expected: '~~~\ninside fence\n~~~',
+      expected: '<p>~~~\ninside fence\n~~~</p>',
     },
     {
       name: 'indented backtick fence',
       body: '  ```\ninside fence\n  ```',
-      expected: '  ```\ninside fence\n  ```',
+      expected: '<p>  ``<code>\ninside fence\n  </code><code></code></p>',
     },
     {
       name: 'parenthesized ordered list marker',
       body: '1) first\n1) second',
-      expected: '1) first\n1) second',
+      expected: '<p>1) first\n1) second</p>',
     },
   ])(
     'keeps $name in the origin markdown paragraph form when the write flag is off',
@@ -774,7 +775,7 @@ describe('ProjectItemDetailView editing affordances', () => {
       const markdown = rendered.querySelector('.console-markdown');
       expect(markdown?.querySelector('pre')).toBeNull();
       expect(markdown?.querySelector('ol')).toBeNull();
-      expect(markdown?.querySelector('p')?.textContent).toBe(expected);
+      expect(markdown?.innerHTML).toBe(expected);
     },
   );
 
@@ -796,6 +797,51 @@ describe('ProjectItemDetailView editing affordances', () => {
     );
     expect(checkbox).not.toBeNull();
     expect(checkbox?.disabled).toBe(true);
+  });
+
+  it('keeps a blockquote task list in the origin markdown form when the write flag is off', () => {
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({ body: '> - [ ] quoted task' })}
+        projectItemId="item"
+        issueOperationsEnabled={false}
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+    const rendered = document.createElement('div');
+    rendered.innerHTML = markup;
+    const markdown = rendered.querySelector('.console-markdown');
+    expect(markdown?.innerHTML).toBe(
+      '<blockquote><ul><li>[ ] quoted task</li></ul></blockquote>',
+    );
+    expect(markdown?.querySelector('input[type="checkbox"]')).toBeNull();
+  });
+
+  it('keeps a folded comment task list in the origin markdown form when the write flag is off', () => {
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({
+          commentCount: 3,
+          commentBodies: ['Comment 0', '- [ ] folded task', 'Comment 2'],
+        })}
+        projectItemId="item"
+        issueOperationsEnabled={false}
+        foldSettings={{ oldestCount: 1, latestCount: 1 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+    const rendered = document.createElement('div');
+    rendered.innerHTML = markup;
+    const foldedCommentList = rendered.querySelector(
+      'article.console-comment.hidden ul',
+    );
+    expect(foldedCommentList?.innerHTML).toBe('<li>[ ] folded task</li>');
+    expect(
+      foldedCommentList?.querySelector('input[type="checkbox"]'),
+    ).toBeNull();
   });
 
   it('toggles a body checkbox, shows it at once and saves the whole body', async () => {
