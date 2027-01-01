@@ -337,6 +337,7 @@ describe('authorizeConsoleRequest', () => {
       expect(authorizeConsoleRequest(inputFor(source, previousToken))).toEqual({
         outcome: 'previous',
         via: source,
+        handoff: true,
       });
     },
   );
@@ -365,7 +366,7 @@ describe('authorizeConsoleRequest', () => {
           ],
         },
       }),
-    ).toEqual({ outcome: 'previous', via: 'query' });
+    ).toEqual({ outcome: 'previous', via: 'query', handoff: false });
   });
 
   it('rejects a replacement-record token over plain HTTP', () => {

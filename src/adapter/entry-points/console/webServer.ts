@@ -477,7 +477,7 @@ const currentConsoleAccessTokenReplacementRecord = (
 export type ConsoleRequestAuthorization =
   | { outcome: 'rejected' }
   | { outcome: 'current' }
-  | { outcome: 'previous'; via: ConsoleTokenSource };
+  | { outcome: 'previous'; via: ConsoleTokenSource; handoff: boolean };
 
 export const authorizeConsoleRequest = (input: {
   accessToken: string;
@@ -507,12 +507,15 @@ export const authorizeConsoleRequest = (input: {
   ) {
     return { outcome: 'current' };
   }
-  const acceptPrevious = (presentedToken: {
-    token: string;
-    via: ConsoleTokenSource;
-  }): ConsoleRequestAuthorization => {
+  const acceptPrevious = (
+    presentedToken: {
+      token: string;
+      via: ConsoleTokenSource;
+    },
+    handoff: boolean,
+  ): ConsoleRequestAuthorization => {
     input.onPreviousAccepted?.(sha256Hex(presentedToken.token));
-    return { outcome: 'previous', via: presentedToken.via };
+    return { outcome: 'previous', via: presentedToken.via, handoff };
   };
   const previousAccessTokens = [
     input.previousAccessToken,
@@ -527,7 +530,7 @@ export const authorizeConsoleRequest = (input: {
             isTokenValid(previousAccessToken.token, presentedToken.token),
         )
       ) {
-        return acceptPrevious(presentedToken);
+        return acceptPrevious(presentedToken, true);
       }
       if (
         isConsoleAccessTokenInReplacementGrace({
@@ -539,7 +542,7 @@ export const authorizeConsoleRequest = (input: {
           now: input.now,
         })
       ) {
-        return acceptPrevious(presentedToken);
+        return acceptPrevious(presentedToken, false);
       }
     }
   }
@@ -660,6 +663,14 @@ export const formatPreviousConsoleAccessTokenLog = (input: {
 }): string =>
   `${new Date().toISOString()} consoleAuth: issued current access token to previous token client path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
 
+export const formatRecordAcceptedConsoleAccessTokenLog = (input: {
+  pathname: string;
+  via: ConsoleTokenSource;
+  userAgent: string | undefined;
+  remoteAddress?: string;
+}): string =>
+  `${new Date().toISOString()} consoleAuth: accepted replaced access token from record path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
+
 export const CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 export const buildTokenCookie = (token: string, secure = false): string =>
@@ -673,6 +684,17 @@ const handoffCurrentAccessToken = (
   authorization: ConsoleRequestAuthorization,
 ): void => {
   if (authorization.outcome !== 'previous') return;
+  if (!authorization.handoff) {
+    console.info(
+      formatRecordAcceptedConsoleAccessTokenLog({
+        pathname: redactConsoleRequestLogPathname(requestUrl.pathname),
+        via: authorization.via,
+        userAgent: request.headers['user-agent'],
+        remoteAddress: request.socket.remoteAddress,
+      }),
+    );
+    return;
+  }
   response.setHeader('Set-Cookie', buildTokenCookie(options.accessToken, true));
   response.setHeader(CONSOLE_CURRENT_ACCESS_TOKEN_HEADER, options.accessToken);
   console.info(
@@ -3175,7 +3197,7 @@ export const handleWebRequest = async (
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'Content-Length': String(dashboardContent.length),
-      ...(authorization.outcome === 'previous'
+      ...(authorization.outcome === 'previous' && authorization.handoff
         ? { 'Set-Cookie': buildTokenCookie(options.accessToken, true) }
         : {}),
     });
@@ -3322,7 +3344,9 @@ export const handleWebRequest = async (
         authorization.outcome === 'rejected'
           ? null
           : authorization.outcome === 'previous'
-            ? options.accessToken
+            ? authorization.handoff
+              ? options.accessToken
+              : null
             : queryToken;
       redirectStrippingToken(response, requestUrl, cookieToken, secure);
       return;

@@ -108,6 +108,7 @@ import {
   authorizeConsoleRequest,
   CONSOLE_TOKEN_COOKIE,
   CONSOLE_TOKEN_COOKIE_PLAIN_HTTP,
+  CONSOLE_CURRENT_ACCESS_TOKEN_HEADER,
   CONSOLE_TOKEN_HEADER,
   handleConsoleTimerSettingsRead,
   handleConsoleTimerSettingsSave,
@@ -362,7 +363,7 @@ describe('webServer pure helpers', () => {
         queryToken: 'garbage-token',
         headerToken: undefined,
         cookieToken: previousToken,
-        expected: { outcome: 'previous', via: 'cookie' },
+        expected: { outcome: 'previous', via: 'cookie', handoff: true },
       },
       {
         name: 'rejects when all presented tokens are invalid',
@@ -389,7 +390,7 @@ describe('webServer pure helpers', () => {
         queryToken: previousToken,
         headerToken: previousToken,
         cookieToken: null,
-        expected: { outcome: 'previous', via: 'query' },
+        expected: { outcome: 'previous', via: 'query', handoff: true },
       },
     ])(
       '$name',
@@ -419,7 +420,7 @@ describe('webServer pure helpers', () => {
       {
         name: 'at the seven-day boundary',
         ageMs: CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS,
-        expected: { outcome: 'previous', via: 'query' },
+        expected: { outcome: 'previous', via: 'query', handoff: false },
       },
       {
         name: 'one millisecond after the seven-day boundary',
@@ -501,6 +502,7 @@ describe('webServer pure helpers', () => {
         expect(authorizeConsoleRequest(tokenInput)).toEqual({
           outcome: 'previous',
           via: source,
+          handoff: false,
         });
         expect(
           authorizeConsoleRequest({ ...tokenInput, secure: false }),
@@ -1328,6 +1330,179 @@ describe('previous console access token web server behavior', () => {
       }
     },
   );
+
+  describe('replaced token accepted from the record', () => {
+    const recordedReplacedAt = new Date('2026-12-24T01:02:03.456Z');
+    const replacementRecord = () => ({
+      currentTokenSha256: sha256Hex(currentToken),
+      replacedTokens: [
+        {
+          tokenSha256: sha256Hex(previousToken),
+          replacedAt: recordedReplacedAt,
+        },
+      ],
+    });
+    const anythingMatcher: unknown = expect.anything();
+    const noSetCookieMatcher: unknown = expect.not.objectContaining({
+      'Set-Cookie': anythingMatcher,
+    });
+
+    it.each([
+      {
+        name: 'without a configured previous token',
+        previousAccessToken: null,
+      },
+      {
+        name: 'after the configured previous token expiry',
+        previousAccessToken: {
+          token: previousToken,
+          expiresAt: new Date('2000-01-01T00:00:00.000Z'),
+        },
+      },
+    ])(
+      'accepts a record-only token on the dashboard path $name without Set-Cookie, the current-token header, or a token-bearing log',
+      async ({ previousAccessToken }) => {
+        const consoleInfoSpy = jest
+          .spyOn(console, 'info')
+          .mockImplementation(() => {});
+        const staticDir = fs.mkdtempSync(
+          path.join(os.tmpdir(), 'dashboard-static-'),
+        );
+        fs.writeFileSync(path.join(staticDir, 'tdpm.txt'), 'dashboard');
+        const response = responseFor();
+        try {
+          await handleWebRequest(
+            {
+              ...optionsFor({ dashboardDir: staticDir, previousAccessToken }),
+              consoleAccessTokenReplacementRecord: replacementRecord(),
+            },
+            requestFor('/tdpm.txt?k=' + previousToken, {
+              'user-agent': 'test-agent',
+            }),
+            response,
+            true,
+          );
+
+          expect(response.writeHead).toHaveBeenCalledWith(
+            200,
+            noSetCookieMatcher,
+          );
+          expect(response.setHeader).not.toHaveBeenCalledWith(
+            'Set-Cookie',
+            anythingMatcher,
+          );
+          expect(response.setHeader).not.toHaveBeenCalledWith(
+            CONSOLE_CURRENT_ACCESS_TOKEN_HEADER,
+            anythingMatcher,
+          );
+          expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+          const acceptedLog: unknown = consoleInfoSpy.mock.calls[0]?.[0];
+          expect(acceptedLog).toBe(
+            '2026-12-25T01:02:03.456Z consoleAuth: accepted replaced access token from record path=/tdpm.txt via=query userAgent=test-agent remoteAddress=203.0.113.10',
+          );
+          expect(acceptedLog).not.toContain(previousToken);
+          expect(acceptedLog).not.toContain(currentToken);
+          expect(acceptedLog).not.toContain(sha256Hex(previousToken));
+          expect(acceptedLog).not.toContain(
+            sha256Hex(previousToken).slice(0, 8),
+          );
+          expect(acceptedLog).not.toContain(sha256Hex(currentToken));
+        } finally {
+          consoleInfoSpy.mockRestore();
+          fs.rmSync(staticDir, { recursive: true, force: true });
+        }
+      },
+    );
+
+    it.each([
+      { name: 'the API path', requestPath: '/api/timersettings' },
+      { name: 'the attachment path', requestPath: '/api/attachment-kind' },
+    ])(
+      'accepts a record-only header token on $name without Set-Cookie or the current-token header',
+      async ({ requestPath }) => {
+        const consoleInfoSpy = jest
+          .spyOn(console, 'info')
+          .mockImplementation(() => {});
+        const response = responseFor();
+        try {
+          await handleWebRequest(
+            {
+              ...optionsFor({ previousAccessToken: null }),
+              consoleAccessTokenReplacementRecord: replacementRecord(),
+            },
+            requestFor(requestPath + '?k=' + previousToken, {
+              'user-agent': 'test-agent',
+            }),
+            response,
+            true,
+          );
+
+          expect(response.writeHead).not.toHaveBeenCalledWith(
+            401,
+            anythingMatcher,
+          );
+          expect(response.setHeader).not.toHaveBeenCalledWith(
+            'Set-Cookie',
+            anythingMatcher,
+          );
+          expect(response.setHeader).not.toHaveBeenCalledWith(
+            CONSOLE_CURRENT_ACCESS_TOKEN_HEADER,
+            anythingMatcher,
+          );
+          const logged = consoleInfoSpy.mock.calls
+            .map((call) => String(call[0]))
+            .filter((line) => line.includes('accepted replaced access token'));
+          expect(logged).toHaveLength(1);
+          expect(logged[0]).toContain(
+            `consoleAuth: accepted replaced access token from record path=${requestPath} via=query`,
+          );
+          expect(logged[0]).not.toContain(sha256Hex(previousToken));
+        } finally {
+          consoleInfoSpy.mockRestore();
+        }
+      },
+    );
+
+    it('does not hand off a cookie on the root redirect for a record-only token', async () => {
+      const response = responseFor();
+      await handleWebRequest(
+        {
+          ...optionsFor({ previousAccessToken: null }),
+          consoleAccessTokenReplacementRecord: replacementRecord(),
+        },
+        requestFor('/?k=' + previousToken),
+        response,
+        true,
+      );
+
+      expect(response.writeHead).toHaveBeenCalledWith(
+        302,
+        expect.objectContaining({ Location: '/' }),
+      );
+      expect(response.writeHead).toHaveBeenCalledWith(302, noSetCookieMatcher);
+    });
+
+    it('hands the current token to a configured previous-token client on the API path', async () => {
+      const response = responseFor();
+      await handleWebRequest(
+        optionsFor({ previousAccessToken: previousAccessToken }),
+        requestFor('/api/timersettings', {
+          [CONSOLE_TOKEN_HEADER]: previousToken,
+        }),
+        response,
+        true,
+      );
+
+      expect(response.setHeader).toHaveBeenCalledWith(
+        'Set-Cookie',
+        expect.stringContaining(currentToken),
+      );
+      expect(response.setHeader).toHaveBeenCalledWith(
+        CONSOLE_CURRENT_ACCESS_TOKEN_HEADER,
+        currentToken,
+      );
+    });
+  });
 
   it('rejects an expired previous token', async () => {
     const response = responseFor();
