@@ -83,7 +83,16 @@ describe('held attachments remain until console action delivery', () => {
   it('A1 keeps held image files after the accepted in-progress POST resolves', async () => {
     global.fetch = jest.fn(async (url: RequestInfo | URL) => {
       if (String(url) === '/api/upload')
-        return response({ ok: true, results: [{ fileName: 'shot.png', status: 'uploaded', markdown: UPLOADED_MARKDOWN }] });
+        return response({
+          ok: true,
+          results: [
+            {
+              fileName: 'shot.png',
+              status: 'uploaded',
+              markdown: UPLOADED_MARKDOWN,
+            },
+          ],
+        });
       return response({ ok: true, state: 'in_progress', actionId: 'a1' });
     }) as unknown as typeof fetch;
 
@@ -92,29 +101,52 @@ describe('held attachments remain until console action delivery', () => {
       state: 'in_progress',
       actionId: 'a1',
     });
-    await expect(attachmentBlobStore.loadAttachments('held-1', 1)).resolves.toHaveLength(1);
+    await expect(
+      attachmentBlobStore.loadAttachments('held-1', 1),
+    ).resolves.toHaveLength(1);
   });
 
   it('A2 resends an accepted-then-failed comment with its image and status change once', async () => {
     const commentBodies: string[] = [];
-    global.fetch = jest.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
-      const requestUrl = String(url);
-      if (requestUrl === '/api/upload')
-        return response({ ok: true, results: [{ fileName: 'shot.png', status: 'uploaded', markdown: UPLOADED_MARKDOWN }] });
-      if (requestUrl === COMMENT_OPERATION_PATH) {
-        commentBodies.push(String((JSON.parse(String(init?.body)) as { body: string }).body));
-        return commentBodies.length === 1
-          ? response({ ok: true, state: 'in_progress', actionId: 'a2' })
-          : response({ ok: true, commentPosted: true, statusSet: true });
-      }
-      if (requestUrl === CONSOLE_ACTION_STATUS_PATH)
-        return response({ ok: true, state: 'failed', statusCode: 500, error: 'GitHub write failed', result: { error: 'GitHub write failed', commentPosted: false } });
-      return response({ ok: true });
-    }) as unknown as typeof fetch;
+    global.fetch = jest.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        const requestUrl = String(url);
+        if (requestUrl === '/api/upload')
+          return response({
+            ok: true,
+            results: [
+              {
+                fileName: 'shot.png',
+                status: 'uploaded',
+                markdown: UPLOADED_MARKDOWN,
+              },
+            ],
+          });
+        if (requestUrl === COMMENT_OPERATION_PATH) {
+          commentBodies.push(
+            String((JSON.parse(String(init?.body)) as { body: string }).body),
+          );
+          return commentBodies.length === 1
+            ? response({ ok: true, state: 'in_progress', actionId: 'a2' })
+            : response({ ok: true, commentPosted: true, statusSet: true });
+        }
+        if (requestUrl === CONSOLE_ACTION_STATUS_PATH)
+          return response({
+            ok: true,
+            state: 'failed',
+            statusCode: 500,
+            error: 'GitHub write failed',
+            result: { error: 'GitHub write failed', commentPosted: false },
+          });
+        return response({ ok: true });
+      },
+    ) as unknown as typeof fetch;
 
     const queued = commentAction('a2');
     await persistConsoleActionAndWait(queued);
-    await expect(deliverPersistedConsoleAction(queued)).rejects.toThrow('GitHub write failed');
+    await expect(deliverPersistedConsoleAction(queued)).rejects.toThrow(
+      'GitHub write failed',
+    );
     retryFailedPersistedConsoleAction(queued.id);
     await expect(deliverPersistedConsoleAction(queued)).resolves.toEqual(
       expect.objectContaining({ ok: true }),
@@ -128,7 +160,16 @@ describe('held attachments remain until console action delivery', () => {
   it('A3 removes held files only after the accepted action reports completed', async () => {
     global.fetch = jest.fn(async (url: RequestInfo | URL) => {
       if (String(url) === '/api/upload')
-        return response({ ok: true, results: [{ fileName: 'shot.png', status: 'uploaded', markdown: UPLOADED_MARKDOWN }] });
+        return response({
+          ok: true,
+          results: [
+            {
+              fileName: 'shot.png',
+              status: 'uploaded',
+              markdown: UPLOADED_MARKDOWN,
+            },
+          ],
+        });
       if (String(url) === COMMENT_OPERATION_PATH)
         return response({ ok: true, state: 'in_progress', actionId: 'a3' });
       return response({ ok: true, state: 'completed', result: { ok: true } });
@@ -139,7 +180,9 @@ describe('held attachments remain until console action delivery', () => {
     await expect(deliverPersistedConsoleAction(queued)).resolves.toEqual(
       expect.objectContaining({ ok: true }),
     );
-    await expect(attachmentBlobStore.loadAttachments('held-1', 1)).rejects.toThrow();
+    await expect(
+      attachmentBlobStore.loadAttachments('held-1', 1),
+    ).rejects.toThrow();
   });
 
   it('A4 keeps files when the accepted action result is lost and later resend succeeds once', async () => {
@@ -147,7 +190,16 @@ describe('held attachments remain until console action delivery', () => {
     global.fetch = jest.fn(async (url: RequestInfo | URL) => {
       calls.push(String(url));
       if (String(url) === '/api/upload')
-        return response({ ok: true, results: [{ fileName: 'shot.png', status: 'uploaded', markdown: UPLOADED_MARKDOWN }] });
+        return response({
+          ok: true,
+          results: [
+            {
+              fileName: 'shot.png',
+              status: 'uploaded',
+              markdown: UPLOADED_MARKDOWN,
+            },
+          ],
+        });
       if (String(url) === COMMENT_OPERATION_PATH)
         return response({ ok: true, state: 'in_progress', actionId: 'a4' });
       return response({ ok: true, state: 'unknown' });
@@ -158,21 +210,31 @@ describe('held attachments remain until console action delivery', () => {
     await expect(deliverPersistedConsoleAction(queued)).rejects.toThrow(
       'The server no longer has the accepted action result.',
     );
-    await expect(attachmentBlobStore.loadAttachments('held-1', 1)).resolves.toHaveLength(1);
-    expect(calls.filter((url) => url === COMMENT_OPERATION_PATH)).toHaveLength(1);
+    await expect(
+      attachmentBlobStore.loadAttachments('held-1', 1),
+    ).resolves.toHaveLength(1);
+    expect(calls.filter((url) => url === COMMENT_OPERATION_PATH)).toHaveLength(
+      1,
+    );
   });
 
   it('A5 preserves held files across persisted queue reload until completion', async () => {
     const queued = commentAction('a5');
     await persistConsoleActionAndWait(queued);
-    const reloaded = loadPersistedConsoleActions().find(({ id }) => id === queued.id);
+    const reloaded = loadPersistedConsoleActions().find(
+      ({ id }) => id === queued.id,
+    );
     expect(reloaded).toEqual(expect.objectContaining({ id: queued.id }));
-    await expect(attachmentBlobStore.loadAttachments('held-1', 1)).resolves.toHaveLength(1);
+    await expect(
+      attachmentBlobStore.loadAttachments('held-1', 1),
+    ).resolves.toHaveLength(1);
   });
 
   it('A6 retains comment text and does not show the create-task recovery wording when files are absent', async () => {
     await attachmentBlobStore.deleteAttachments('held-1');
-    global.fetch = jest.fn(async () => response({ ok: true, posted: true })) as unknown as typeof fetch;
+    global.fetch = jest.fn(async () =>
+      response({ ok: true, posted: true }),
+    ) as unknown as typeof fetch;
     const queued = commentAction('a6');
     await persistConsoleActionAndWait(queued);
     const error = await deliverPersistedConsoleAction(queued).then(
@@ -181,7 +243,9 @@ describe('held attachments remain until console action delivery', () => {
     );
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).not.toContain('create the task again');
-    const stored = loadPersistedConsoleActions().find(({ id }) => id === queued.id);
+    const stored = loadPersistedConsoleActions().find(
+      ({ id }) => id === queued.id,
+    );
     expect(stored?.requestBody.body).toBe(HELD_BODY);
   });
 
@@ -191,12 +255,17 @@ describe('held attachments remain until console action delivery', () => {
     global.fetch = jest.fn(async () => {
       triageCount += 1;
       return triageCount === 1
-        ? response({ ok: false, error: 'status update failed', commentPosted: true }, false)
+        ? response(
+            { ok: false, error: 'status update failed', commentPosted: true },
+            false,
+          )
         : response({ ok: true, commentPosted: true, statusSet: true });
     }) as unknown as typeof fetch;
 
     await persistConsoleActionAndWait(action);
-    await expect(deliverPersistedConsoleAction(action)).rejects.toThrow('status update failed');
+    await expect(deliverPersistedConsoleAction(action)).rejects.toThrow(
+      'status update failed',
+    );
     retryFailedPersistedConsoleAction(action.id);
     await expect(deliverPersistedConsoleAction(action)).resolves.toEqual(
       expect.objectContaining({ ok: true }),
