@@ -1,4 +1,5 @@
 import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { ACTION_TOAST_DELAY_MS } from '../src/features/console/logic/actionToast';
 import {
   type ConsoleE2eHarness,
   startConsoleE2eHarness,
@@ -9,6 +10,9 @@ const ITEM_TITLE =
 const HELD_FILE_NAME = 'held-shot.png';
 const COMMENT_TEXT = 'comment written while offline';
 const TRANSITION_TIMEOUT_MS = 3_000;
+// A queued action is sent only after its undo countdown ends, so the wait for
+// the undo toast to clear is bounded by that countdown plus one transition.
+const UNDO_TOAST_CLEAR_TIMEOUT_MS = ACTION_TOAST_DELAY_MS + TRANSITION_TIMEOUT_MS;
 const MISSING_FILES_NOTICE = /no longer stored in this browser/;
 const HELD_MARKER = /held-attachment:/;
 const UPLOADED_IMAGE_MARKDOWN =
@@ -70,7 +74,7 @@ test.describe('held attachment shared by queued comments is kept until a comment
     await harness.stop();
   });
 
-  test('a failed send keeps the held image in the restored draft, a second send delivers the comment, its image and the status change once, and no missing-files notice appears', async ({
+  test('a held image shared by a queued comment and a queued comment-and-close stays until the comment-and-close is delivered, and the comment, its image and the close are each sent once, with no missing-files notice', async ({
     page,
     context,
   }) => {
@@ -121,6 +125,10 @@ test.describe('held attachment shared by queued comments is kept until a comment
     await expect(offlineBarRows(page)).toHaveCount(
       rowsBeforeCommentAndClose + 1,
       { timeout: TRANSITION_TIMEOUT_MS },
+    );
+    await expect(page.locator('.console-action-toast-stack-entry')).toHaveCount(
+      0,
+      { timeout: UNDO_TOAST_CLEAR_TIMEOUT_MS },
     );
 
     await goOnline(page, context, harness);

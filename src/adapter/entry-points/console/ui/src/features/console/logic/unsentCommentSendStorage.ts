@@ -2,7 +2,7 @@ import {
   loadUnsettledConsoleActions,
   pendingConsoleActionQueueHydration,
 } from '../hooks/consoleActionDelivery';
-import { COMMENT_OPERATION_PATH } from '../lib/consoleApi';
+import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import {
   loadCommentDrafts,
   mergeRestoredCommentDraft,
@@ -129,13 +129,19 @@ export const restoreUnsentCommentSend = (id: string): string | null => {
 const commentTextKey = (itemKey: string, body: string): string =>
   JSON.stringify([itemKey, body]);
 
+const queuedCommentTexts = (action: ConsoleOfflineQueuedAction): string[] =>
+  [
+    action.composerDraftBody,
+    action.requestBody.body,
+    action.requestBody.commentBody,
+  ].filter((text): text is string => typeof text === 'string');
+
 const queuedCommentTextKeys = (): Set<string> =>
   new Set(
     loadUnsettledConsoleActions().flatMap((action) =>
-      action.apiPath === COMMENT_OPERATION_PATH &&
-      typeof action.requestBody.body === 'string'
-        ? [commentTextKey(action.projectItemId, action.requestBody.body)]
-        : [],
+      queuedCommentTexts(action).map((text) =>
+        commentTextKey(action.projectItemId, text),
+      ),
     ),
   );
 
