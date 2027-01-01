@@ -372,6 +372,37 @@ describe('IssueAgentCommentWakeUseCase', () => {
     );
   });
 
+  it('does not wake an Awaiting Owner issue whose author is outside allowedIssueAuthors, even after a fresh agent comment, and wakes the same issue when its author is allowed', async () => {
+    commentsByIssueUrl[ISSUE_URL] = [agentCommentAfterStatusEntry('509')];
+
+    await useCase.run({
+      project: createProject(),
+      issues: [
+        createIssue({
+          status: AWAITING_OWNER_STATUS_NAME,
+          author: 'not-allowed-user',
+        }),
+      ],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+
+    mockIssueRepository.get.mockResolvedValue(
+      createIssue({ status: AWAITING_OWNER_STATUS_NAME, author: OWNER_LOGIN }),
+    );
+    await useCase.run({
+      project: createProject(),
+      issues: [
+        createIssue({
+          status: AWAITING_OWNER_STATUS_NAME,
+          author: OWNER_LOGIN,
+        }),
+      ],
+      allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+    });
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledTimes(1);
+  });
+
   it('does nothing when the Awaiting Workspace option is missing or no author is allowed', async () => {
     const issue = createIssue();
     commentsByIssueUrl[ISSUE_URL] = [agentCommentAfterStatusEntry('508')];

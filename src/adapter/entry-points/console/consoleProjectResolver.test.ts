@@ -3,6 +3,7 @@ import { Project } from '../../../domain/entities/Project';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import {
   buildPjcodeToProjectUrl,
+  createConsoleCacheKeyResolverByProjectUrl,
   createConsoleProjectLoader,
   createConsoleProjectResolver,
   createConsoleProjectUrlToPjcodeResolver,
@@ -372,5 +373,19 @@ describe('createProjectIssuesCacheRepositoryResolver', () => {
     expect(firstResult).toBe(globexProjectIssuesCacheRepository);
     expect(secondResult).toBe(globexProjectIssuesCacheRepository);
     expect(buildProjectIssuesCacheRepositoryForPjcode).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('createConsoleCacheKeyResolverByProjectUrl', () => {
+  it('maps a configured project url to its pjcode and any other url to the start-up project name', () => {
+    const resolve = createConsoleCacheKeyResolverByProjectUrl('startup', {
+      startup: 'https://github.com/orgs/example-org/projects/1',
+      other: 'https://github.com/orgs/example-org/projects/2',
+    });
+    expect([
+      resolve('https://github.com/orgs/example-org/projects/1'),
+      resolve('https://github.com/orgs/example-org/projects/2'),
+      resolve('https://github.com/orgs/example-org/projects/3'),
+    ]).toEqual(['startup', 'other', 'startup']);
   });
 });

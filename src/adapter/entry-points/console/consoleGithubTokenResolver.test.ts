@@ -10,6 +10,7 @@ import {
   createConsoleGithubTokenResolverByItemUrl,
   createConsoleIssueRepositoryResolver,
   createConsoleProjectNameResolver,
+  createConsoleProjectRepositoryByUrlResolver,
   createConsoleProjectRepositoryResolver,
   extractProjectOwner,
   extractRepositoryOwner,
@@ -531,5 +532,33 @@ describe('withConsoleGithubTokenFallback', () => {
     expect(build.mock.calls).toEqual([[fallbackToken]]);
     expect(fallback.createCommentByUrl.mock.calls).toEqual([[issueUrl, reply]]);
     expect(app.createCommentByUrl).not.toHaveBeenCalled();
+  });
+});
+
+describe('createConsoleProjectRepositoryByUrlResolver', () => {
+  it('builds the repository of a project url with the cache key of that url, and the start-up key for the start-up project', () => {
+    const builtWith: { token: string; cacheKey: string }[] = [];
+    const resolve = createConsoleProjectRepositoryByUrlResolver({
+      resolveCacheKeyForProjectUrl: (url) =>
+        url.endsWith('/2') ? 'other' : 'startup',
+      resolveGithubToken: () => 'token-a',
+      resolveGithubTokenByProjectUrl: () => 'token-a',
+      resolveTokenCandidates: () => ['token-a'],
+      buildProjectRepositoryForTokenAndCacheKey: (token, cacheKey) => {
+        builtWith.push({ token, cacheKey });
+        return { token, cacheKey };
+      },
+    });
+    expect([
+      resolve('https://github.com/orgs/example-org/projects/1'),
+      resolve('https://github.com/orgs/example-org/projects/2'),
+    ]).toEqual([
+      { token: 'token-a', cacheKey: 'startup' },
+      { token: 'token-a', cacheKey: 'other' },
+    ]);
+    expect(builtWith).toEqual([
+      { token: 'token-a', cacheKey: 'startup' },
+      { token: 'token-a', cacheKey: 'other' },
+    ]);
   });
 });

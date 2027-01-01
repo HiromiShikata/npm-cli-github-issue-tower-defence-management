@@ -122,14 +122,13 @@ export const replayFieldOfQueuedWrite = (
   return seenField ?? 'projectField';
 };
 
-const caseInsensitiveFields: ReadonlySet<ReplayField> = new Set([
-  'status',
-  'state',
-]);
+export type FieldValue = string | number | boolean | string[] | number[] | null;
+
+const caseInsensitiveFields: ReadonlySet<string> = new Set(['status', 'state']);
 
 const sameLabelSet = (
-  seen: readonly string[],
-  live: readonly string[],
+  seen: readonly (string | number)[],
+  live: readonly (string | number)[],
 ): boolean => {
   const seenSet = new Set(seen);
   const liveSet = new Set(live);
@@ -140,10 +139,10 @@ const sameLabelSet = (
   return true;
 };
 
-const sameFieldValue = (
-  field: ReplayField,
-  seen: string | number | string[] | null,
-  live: string | number | string[] | null,
+export const sameFieldValue = (
+  field: string,
+  seen: FieldValue,
+  live: FieldValue,
 ): boolean => {
   if (seen === null || live === null) return seen === live;
   if (Array.isArray(seen) || Array.isArray(live)) {

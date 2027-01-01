@@ -157,3 +157,16 @@ export const createConsoleProjectResolver = (
   };
   return { resolve, invalidate, updateEntry };
 };
+
+export const createConsoleCacheKeyResolverByProjectUrl = (
+  projectName: string,
+  pjcodeToProjectUrl: Record<string, string>,
+): ((projectUrl: string) => string) => {
+  const configuredProjectUrls = new Set(Object.values(pjcodeToProjectUrl));
+  const resolvePjcode =
+    createConsoleProjectUrlToPjcodeResolver(pjcodeToProjectUrl);
+  return (projectUrl: string): string =>
+    configuredProjectUrls.has(projectUrl)
+      ? resolvePjcode(projectUrl)
+      : projectName;
+};

@@ -1833,6 +1833,7 @@ export const DELETE_ALL_COMMENTS_OPERATION_PATH = '/api/deleteallcomments';
 
 export type ConsoleDeleteAllCommentsRequest = {
   issueUrl: string;
+  seenCommentIds?: number[];
   actionId?: string;
 };
 
@@ -2078,6 +2079,8 @@ export const fetchProjectList = async (): Promise<ProjectListResponse> => {
 
 export const PROJECT_README_CONFIG_PATH = '/api/projectreadmeconfig';
 
+const projectSettingsReadCountByPjcode = new Map<string, number>();
+
 export const fetchProjectReadmeConfig = async (
   pjcode: string,
 ): Promise<{ maximumPreparingIssuesCount: number | null }> => {
@@ -2091,6 +2094,11 @@ export const fetchProjectReadmeConfig = async (
     isRecord(payload) && typeof payload.maximumPreparingIssuesCount === 'number'
       ? payload.maximumPreparingIssuesCount
       : null;
+  if (count === null) {
+    projectSettingsReadCountByPjcode.delete(pjcode);
+  } else {
+    projectSettingsReadCountByPjcode.set(pjcode, count);
+  }
   return { maximumPreparingIssuesCount: count };
 };
 
@@ -2100,6 +2108,7 @@ export type ConsoleIssueRenameRequest = {
   actionId?: string;
   issueUrl: string;
   newTitle: string;
+  seenTitle?: string;
 };
 
 export const postConsoleIssueRename = async (
@@ -2124,6 +2133,7 @@ export const ISSUE_BODY_UPDATE_OPERATION_PATH = '/api/issuebody';
 export type ConsoleIssueBodyUpdateRequest = {
   issueUrl: string;
   body: string;
+  seenBody?: string;
 };
 
 export const postConsoleIssueBodyUpdate = async (
@@ -2145,6 +2155,7 @@ export type ConsoleIssueCommentBodyUpdateRequest = {
   issueUrl: string;
   commentId: number;
   body: string;
+  seenCommentBody?: string;
 };
 
 export const postConsoleIssueCommentBodyUpdate = async (
@@ -2193,19 +2204,29 @@ export const PROJECT_SETTINGS_OPERATION_PATH = '/api/projectsettings';
 export type ConsoleProjectSettingsRequest = {
   pjcode: string;
   maximumPreparingIssuesCount: number;
+  seenMaximumPreparingIssuesCount?: number;
 };
 
 export const postProjectMaxPreparingUpdate = async (
   request: ConsoleProjectSettingsRequest,
 ): Promise<void> => {
+  const seenCount = projectSettingsReadCountByPjcode.get(request.pjcode);
   const response = await fetch(PROJECT_SETTINGS_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
+    body: JSON.stringify(
+      seenCount === undefined
+        ? request
+        : { ...request, seenMaximumPreparingIssuesCount: seenCount },
+    ),
   });
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+  projectSettingsReadCountByPjcode.set(
+    request.pjcode,
+    request.maximumPreparingIssuesCount,
+  );
 };
 
 export type ConsoleUnwrittenOperation = {

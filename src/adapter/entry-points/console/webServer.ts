@@ -4,6 +4,15 @@ import {
   createPressedOperationRuntime,
   withConsoleOperationMarkers,
 } from './consolePressedOperationQueue';
+import {
+  createConsolePressedOperationComparison,
+  type ConsolePressedOperationComparison,
+} from './consolePressedOperationComparison';
+import {
+  fetchProjectReadme,
+  parseProjectReadmeConfig,
+} from '../cli/projectConfig';
+import { extractProjectOwner } from './consoleGithubTokenResolver';
 import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import {
   isClientDisconnect,
@@ -42,10 +51,6 @@ import type {
   ConsoleFieldOption,
   ConsoleStoryEntry,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
-import {
-  ComposeDashboardUseCase,
-  dashboardComposeInputHasProjectData,
-} from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
 import {
   OWNER_CALL_FILE_DIRECTORY_NAME,
   OWNER_CALL_FILE_EXTENSION,
@@ -205,11 +210,15 @@ import {
 } from './consoleStatusLabelSync';
 import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
+import { readProjectRowWithFreshness } from './dashboardComposeService';
+import { computeDashboardContent } from './dashboardComposeWorker';
 import {
-  buildComposeDashboardInput,
-  readProjectRowWithFreshness,
-} from './dashboardComposeService';
-import { readWorkerHostCredentialAlert } from '../handlers/workerHostCredentialAlertFile';
+  createCoalescedRunner,
+  runDashboardComposeInWorker,
+  terminateDashboardComposeWorkers,
+  type DashboardComposeWorkerRequest,
+} from './dashboardComposeWorkerClient';
+export { resolveDashboardFilePath } from './dashboardComposeWorker';
 import {
   buildLegoChownDockerArgs,
   buildLegoDockerArgs,
@@ -732,6 +741,8 @@ export type WebServerOptions = {
   liveSessionSideband?: LiveSessionSidebandConnector | null;
   liveSessionCloser?: LiveSessionCloser | null;
   resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
+  resolveIssueRepositoryForProjectUrl?:
+    ((projectUrl: string) => IssueRepository) | null;
   resolveUnqueuedIssueRepository?: ConsoleIssueRepositoryResolver | null;
   resolveProject?: ConsoleProjectResolver | null;
   isPjcodeConfigured?: ConsolePjcodeValidator | null;
@@ -795,24 +806,6 @@ export type AttachmentMediaFetcher = (
   headers: Record<string, string>;
   body: NodeJS.ReadableStream | null;
 }>;
-
-const DASHBOARD_FILE_NAME = 'tdpm.txt';
-
-export const resolveDashboardFilePath = (
-  dashboardDir: string,
-  requestPath: string,
-): string | null => {
-  if (requestPath !== DASHBOARD_REQUEST_PATH) {
-    return null;
-  }
-  const candidate = path.join(dashboardDir, DASHBOARD_FILE_NAME);
-  const resolvedRoot = path.resolve(dashboardDir);
-  const resolvedCandidate = path.resolve(candidate);
-  if (resolvedCandidate !== path.join(resolvedRoot, DASHBOARD_FILE_NAME)) {
-    return null;
-  }
-  return resolvedCandidate;
-};
 
 export const isOwnerCallFileRequestPath = (requestPath: string): boolean =>
   requestPath.startsWith(FLAT_IN_TMUX_PREFIX) &&
@@ -2081,6 +2074,15 @@ const operationContextOf = (
     options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
   const resolveIssueRepository = (url: string): IssueRepository =>
     withConsoleOperationMarkers(resolveRawIssueRepository(url));
+  const resolveRawIssueRepositoryForProjectUrl =
+    options.resolveIssueRepositoryForProjectUrl ?? null;
+  const resolveIssueRepositoryForProjectUrl =
+    resolveRawIssueRepositoryForProjectUrl === null
+      ? null
+      : (projectUrl: string): IssueRepository =>
+          withConsoleOperationMarkers(
+            resolveRawIssueRepositoryForProjectUrl(projectUrl),
+          );
   const consoleDataOutputDir = options.consoleDataOutputDir;
   const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
   const workflowOwningPjcode = resolveWorkflowOwningPjcode(
@@ -2101,6 +2103,7 @@ const operationContextOf = (
   return {
     rebuildConsoleLists,
     resolveIssueRepository,
+    resolveIssueRepositoryForProjectUrl,
     resolveProject,
     isPjcodeConfigured,
     resolveGithubTokenCandidates: options.resolveGithubTokenCandidates,
@@ -2210,6 +2213,36 @@ const dispatchPressedOperationReplay = async (
   if (dispatch === null)
     throw new Error('Queued console operation is unavailable');
   return dispatch;
+};
+
+const pressedOperationComparisonOf = (
+  options: WebServerOptions,
+): ConsolePressedOperationComparison | undefined => {
+  const context = operationContextOf(options);
+  if (context === null) return undefined;
+  return createConsolePressedOperationComparison({
+    resolveIssueRepository: context.resolveIssueRepository,
+    resolveProject: context.resolveProject,
+    readLiveProject: async (project) =>
+      (await context
+        .resolveProjectRepository?.(project.url)
+        .getProject(project.id)) ?? null,
+    readMaxPreparingIssuesCount: async (project) => {
+      const owner = extractProjectOwner(project.url);
+      const readme =
+        owner === null || !options.resolveGithubToken
+          ? null
+          : await fetchProjectReadme(
+              project.url,
+              options.resolveGithubToken(owner),
+            );
+      return readme === null
+        ? null
+        : (parseProjectReadmeConfig(readme, project.url)
+            .maximumPreparingIssuesCount ?? null);
+    },
+    log: console.log,
+  });
 };
 
 const pressedOperationPaths = new Set([
@@ -2975,48 +3008,27 @@ const handleTokenedRequest = async (
   sendNotFound(response);
 };
 
-const readStaticDashboardContent = (
-  dashboardDir: string | null,
+const dashboardComposeRequest = (
+  options: WebServerOptions,
   requestPath: string,
-): Buffer | null => {
-  if (dashboardDir === null) {
-    return null;
-  }
-  const dashboardFilePath = resolveDashboardFilePath(dashboardDir, requestPath);
-  if (dashboardFilePath === null) {
-    return null;
-  }
-  return readStaticFile(dashboardFilePath);
-};
+): DashboardComposeWorkerRequest => ({
+  dashboardDataDir: options.dashboardDataDir,
+  dashboardProjectNames: options.dashboardProjectNames,
+  consoleDataOutputDir: options.consoleDataOutputDir,
+  dashboardDir: options.dashboardDir,
+  requestPath,
+});
 
 export const resolveDashboardContent = (
   options: WebServerOptions,
   requestPath: string,
-): Buffer | null => {
-  if (options.dashboardDataDir !== null) {
-    const composeDashboardInput = {
-      ...buildComposeDashboardInput({
-        dashboardDataDir: options.dashboardDataDir,
-        projectNames: options.dashboardProjectNames,
-        consoleDataOutputDir: options.consoleDataOutputDir,
-      }),
-      workerHostCredentialAlert:
-        options.consoleDataOutputDir === null
-          ? null
-          : readWorkerHostCredentialAlert(options.consoleDataOutputDir),
-    };
-    if (
-      dashboardComposeInputHasProjectData(composeDashboardInput) ||
-      composeDashboardInput.workerHostCredentialAlert !== null
-    ) {
-      const dashboardText = new ComposeDashboardUseCase().run(
-        composeDashboardInput,
-      );
-      return Buffer.from(dashboardText, 'utf-8');
-    }
-  }
-  return readStaticDashboardContent(options.dashboardDir, requestPath);
-};
+): Buffer | null =>
+  computeDashboardContent(dashboardComposeRequest(options, requestPath));
+
+const dashboardComposeRunners = new WeakMap<
+  WebServerOptions,
+  (request: DashboardComposeWorkerRequest) => Promise<Buffer | null>
+>();
 
 export const handleWebRequest = async (
   options: WebServerOptions,
@@ -3024,6 +3036,7 @@ export const handleWebRequest = async (
   response: http.ServerResponse,
   secure = false,
   redirectQueryToken = true,
+  dashboardComposeRunner = runDashboardComposeInWorker,
 ): Promise<void> => {
   try {
     response.setHeader(
@@ -3082,7 +3095,9 @@ export const handleWebRequest = async (
       requestUrl,
       authorization,
     );
-    const dashboardContent = resolveDashboardContent(options, requestPath);
+    const dashboardContent = await dashboardComposeRunner(
+      dashboardComposeRequest(options, requestPath),
+    );
     if (dashboardContent === null) {
       sendNotFound(response);
       return;
@@ -3564,6 +3579,8 @@ const createRequestHandler = (
   secure: boolean,
   redirectQueryToken = true,
 ) => {
+  const dashboardComposeRunner =
+    dashboardComposeRunners.get(options) ?? runDashboardComposeInWorker;
   const projectIssuesCacheRepositoryResolver =
     projectCachesFor(options).resolver;
   const projectIssuesCacheRepository =
@@ -3582,6 +3599,7 @@ const createRequestHandler = (
       response,
       secure,
       redirectQueryToken,
+      dashboardComposeRunner,
     ).catch((error: unknown) => {
       if (isClientDisconnect(error, request)) {
         logClientDisconnect(error, request.url);
@@ -3656,6 +3674,10 @@ type ConsoleWebServer = http.Server & {
 export const createWebServer = (
   options: WebServerOptions,
 ): ConsoleWebServer => {
+  dashboardComposeRunners.set(
+    options,
+    createCoalescedRunner(runDashboardComposeInWorker),
+  );
   const syncStateParent =
     options.consoleActionStoreDir ?? options.consoleDataOutputDir;
   const consoleSyncService = (options.consoleSyncService ??=
@@ -3688,6 +3710,7 @@ export const createWebServer = (
       context === null
         ? undefined
         : (actionId) => readStoredActionRecordFor(context, actionId),
+      pressedOperationComparisonOf(options),
     );
     pressedOperationsByServerOptions.set(options, pressed);
     if (options.issueRepository != null) {
@@ -4377,6 +4400,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
     ...(resources?.pendingHttpsServers ?? []),
   ].filter((pendingServer) => pendingServer !== secureServer);
   await Promise.all([
+    terminateDashboardComposeWorkers(),
     closeServer(server, () => server.closeAllConnections()),
     ...(secureServer == null
       ? []
