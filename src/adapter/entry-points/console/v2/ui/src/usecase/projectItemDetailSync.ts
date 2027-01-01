@@ -2,6 +2,7 @@ import type { LocalStoreRepositories } from './adapter-interface/localStoreRepos
 import type { ServerProjectItemDetailGateway } from './adapter-interface/serverProjectItemDetailGateway';
 
 const markdownImagePattern = /!\[[^\]]*\]\(([^)]+)\)/g;
+export const IMAGE_REQUEST_TIMEOUT_MILLISECONDS = 5000;
 
 const bytesToBase64 = (bytes: Uint8Array): string => {
   let binary = '';
@@ -22,14 +23,25 @@ const cacheBodyImages = async (
   let cachedBody = body;
   for (const imageUrl of imageUrls) {
     try {
-      const response = await fetchRequest(imageUrl, {
-        credentials: 'same-origin',
-      });
-      if (!response.ok)
-        throw new Error(`Image response status ${response.status}`);
-      const contentType =
-        response.headers.get('content-type') ?? 'application/octet-stream';
-      const dataUrl = `data:${contentType};base64,${bytesToBase64(new Uint8Array(await response.arrayBuffer()))}`;
+      const abortController = new AbortController();
+      const timeout = setTimeout(
+        () => abortController.abort(),
+        IMAGE_REQUEST_TIMEOUT_MILLISECONDS,
+      );
+      let dataUrl: string;
+      try {
+        const response = await fetchRequest(imageUrl, {
+          credentials: 'same-origin',
+          signal: abortController.signal,
+        });
+        if (!response.ok)
+          throw new Error(`Image response status ${response.status}`);
+        const contentType =
+          response.headers.get('content-type') ?? 'application/octet-stream';
+        dataUrl = `data:${contentType};base64,${bytesToBase64(new Uint8Array(await response.arrayBuffer()))}`;
+      } finally {
+        clearTimeout(timeout);
+      }
       cachedBody = cachedBody.replaceAll(`](${imageUrl})`, `](${dataUrl})`);
     } catch (error) {
       console.error(`Unable to cache project item image ${imageUrl}`, error);

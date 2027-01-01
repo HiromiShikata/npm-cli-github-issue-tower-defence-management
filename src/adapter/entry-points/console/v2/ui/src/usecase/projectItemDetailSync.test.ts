@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Comment } from '../domain/Comment';
 import type { ProjectItemDetail } from '../domain/ProjectItemDetail';
 import type { ServerProjectItemDetailReadResult } from './adapter-interface/serverProjectItemDetailGateway';
 import { createInMemoryLocalStore } from './inMemoryLocalStore';
-import { projectItemDetailSync } from './projectItemDetailSync';
+import {
+  IMAGE_REQUEST_TIMEOUT_MILLISECONDS,
+  projectItemDetailSync,
+} from './projectItemDetailSync';
 
 const detail: ProjectItemDetail = {
   projectItemId: 'item-a',
@@ -74,6 +77,39 @@ describe('projectItemDetailSync', () => {
     ).resolves.toMatchObject({
       body: '![Stored image](data:image/png;base64,AQID)',
     });
+  });
+
+  it('saves the detail without the image when the image request stalls', async () => {
+    vi.useFakeTimers();
+    const localStore = createInMemoryLocalStore();
+    const result = {
+      kind: 'found',
+      detail: {
+        ...detail,
+        body: '![Stalled image](/v2/stalled-image.png)',
+      },
+      comments: [],
+    } satisfies ServerProjectItemDetailReadResult;
+    const gateway = { readProjectItemDetail: async () => result };
+    const stalledFetch = (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new Error('aborted')),
+        );
+      });
+    const sync = projectItemDetailSync(
+      gateway,
+      localStore,
+      stalledFetch,
+    )('project-a', 'item-a');
+    await vi.advanceTimersByTimeAsync(IMAGE_REQUEST_TIMEOUT_MILLISECONDS);
+    await expect(sync).resolves.toBe('found');
+    await expect(
+      localStore.projectItemDetailRepository.find('item-a'),
+    ).resolves.toMatchObject({
+      body: '![Stalled image](/v2/stalled-image.png)',
+    });
+    vi.useRealTimers();
   });
 
   it('removes the local detail and comments when the result is not found', async () => {
