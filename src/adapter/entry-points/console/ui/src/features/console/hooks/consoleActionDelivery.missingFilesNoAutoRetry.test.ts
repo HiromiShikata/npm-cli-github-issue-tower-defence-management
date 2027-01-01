@@ -185,14 +185,20 @@ describe('a comment whose held image files are missing from this browser', () =>
     expect(failed?.definitiveRefusal).toBe(true);
     expect(failed?.failedReason).toMatch(MISSING_NOTICE);
     for (let attempt = 0; attempt < 20; attempt += 1) {
-      if (result.current.error.some((notice) => MISSING_NOTICE.test(notice.reason))) {
+      if (
+        result.current.error.some((notice) =>
+          MISSING_NOTICE.test(notice.reason),
+        )
+      ) {
         break;
       }
       await settle();
     }
     expect(result.current.error.length).toBeGreaterThan(0);
     expect(
-      result.current.error.every((notice) => MISSING_NOTICE.test(notice.reason)),
+      result.current.error.every((notice) =>
+        MISSING_NOTICE.test(notice.reason),
+      ),
     ).toBe(true);
 
     await attachmentBlobStore.putAttachments(HELD_ID, [
