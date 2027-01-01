@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
+import { browserScreenUrl } from '../../../../adapter/repository/browserScreenUrl';
 import { dexieOpenLocalStore } from '../../../../adapter/repository/dexieLocalStore';
 import { createHttpServerProjectItemDetailGateway } from '../../../../adapter/repository/httpServerProjectItemDetailGateway';
+import { screenSnapshotSaveSubscribe } from '../../../../adapter/repository/screenSnapshotSaveEvents';
 import type { ProjectItem } from '../../../../domain/ProjectItem';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
 import { buildProjectItemActionChanges } from '../../../../domain/ProjectItemAction';
@@ -29,8 +31,6 @@ const readToken = () => {
   if (token !== null) window.localStorage.setItem(TOKEN_KEY, token);
   return token ?? window.localStorage.getItem(TOKEN_KEY) ?? '';
 };
-const screenUrl = () => `${window.location.pathname}${window.location.search}`;
-
 const buildDraft = (
   change: ReturnType<typeof buildProjectItemActionChanges>[number],
   operationId: string,
@@ -214,6 +214,19 @@ export const useProjectItemDetailScreen = (
     [],
   );
 
+  useEffect(
+    () =>
+      screenSnapshotSaveSubscribe((saved) => {
+        if (
+          mountedRef.current &&
+          saved.snapshot.screenUrl === browserScreenUrl() &&
+          saved.itemDetail?.projectItemId === projectItemId
+        )
+          setScreen(saved);
+      }),
+    [projectItemId],
+  );
+
   useEffect(() => {
     let active = true;
     let close: (() => void) | null = null;
@@ -231,7 +244,7 @@ export const useProjectItemDetailScreen = (
           clock: { now: () => new Date() },
         })({
           pjcode,
-          screenUrl: screenUrl(),
+          screenUrl: browserScreenUrl(),
           itemDetailProjectItemId: projectItemId,
         });
         if (reloaded.kind === 'projectNotCached')
@@ -390,7 +403,7 @@ export const useProjectItemDetailScreen = (
           clock: { now: () => new Date() },
         })({
           pjcode,
-          screenUrl: screenUrl(),
+          screenUrl: browserScreenUrl(),
           itemDetailProjectItemId: projectItemId,
           draft,
         });

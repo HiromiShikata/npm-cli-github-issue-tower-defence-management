@@ -750,6 +750,73 @@ describe('postConsoleOperation', () => {
     });
   });
 
+  it('reports a truncated operation response body as a network failure, not a parse failure', async () => {
+    global.fetch = jest.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      text: async () => {
+        throw new TypeError('terminated');
+      },
+    }) as unknown as typeof fetch;
+    await expect(
+      postConsoleOperation('/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/o/r/issues/1',
+        projectItemId: 'PVTI_1',
+      }),
+    ).rejects.toBeInstanceOf(ConsoleNetworkError);
+  });
+
+  it('polls actionstatus again when its response body is cut off, then resolves the final result', async () => {
+    let statusCalls = 0;
+    global.fetch = jest.fn(async (url: string) => {
+      if (url === '/api/actionstatus') {
+        statusCalls += 1;
+        if (statusCalls === 1) {
+          return {
+            ok: true,
+            status: 200,
+            text: async () => {
+              throw new TypeError('terminated');
+            },
+          };
+        }
+        return {
+          ok: true,
+          status: 200,
+          text: async () =>
+            JSON.stringify({
+              ok: true,
+              state: 'completed',
+              result: { ok: true, closedAtMs: 1767225640000 },
+            }),
+        };
+      }
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            ok: true,
+            state: 'in_progress',
+            actionId: 'triage-cut-off',
+          }),
+      };
+    }) as unknown as typeof fetch;
+
+    await expect(
+      postConsoleOperation('/api/triage', {
+        pjcode: 'acme',
+        action: 'close',
+        issueUrl: 'https://github.com/o/r/issues/1',
+        projectItemId: 'PVTI_1',
+        actionId: 'triage-cut-off',
+      }),
+    ).resolves.toEqual({ ok: true, closedAtMs: 1767225640000 });
+    expect(statusCalls).toBe(2);
+  });
+
   it('rejects when the successful response body cannot be parsed', async () => {
     global.fetch = jest.fn().mockResolvedValue({
       ok: true,
