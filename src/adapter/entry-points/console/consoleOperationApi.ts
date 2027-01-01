@@ -1416,10 +1416,16 @@ const registerAttachmentWrite = async (
       commentBodyUpdateFromOutbox: true,
       body: text,
     };
-    const write = held
-      ? outbox.holdWrite.bind(outbox)
-      : outbox.deferWrite.bind(outbox);
-    return await write('/api/comment', body, attachmentIds);
+    if (held)
+      return await outbox.holdWrite('/api/comment', body, attachmentIds);
+    await outbox.deferCommentBodyUpdate({
+      issueUrl,
+      ...(target.id === undefined ? {} : { commentId: target.id }),
+      commentKind: target.kind,
+      body: text,
+      attachmentIds,
+    });
+    return null;
   } catch (error) {
     console.error(
       '[console-operation-api] failed to register a deferred attachment update:',
@@ -3166,12 +3172,13 @@ export const runConsoleOperationOnce = async (
     const first = pendingActionResults.keys().next().value;
     if (typeof first === 'string') pendingActionResults.delete(first);
   }
+  const priorAttemptRecord = stored ?? context.priorAttempt;
   const priorAttempt =
-    stored?.body.commentPosted === true ||
-    stored?.body.merged === true ||
-    stored?.body.issueCreated === true ||
-    stored?.body.issueCreationPending === true
-      ? stored
+    priorAttemptRecord?.body.commentPosted === true ||
+    priorAttemptRecord?.body.merged === true ||
+    priorAttemptRecord?.body.issueCreated === true ||
+    priorAttemptRecord?.body.issueCreationPending === true
+      ? priorAttemptRecord
       : null;
   const operationResult = operation({
     ...context,
