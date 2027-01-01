@@ -128,8 +128,7 @@ const expandedCorporateNameOf = (displayName: string): string =>
 export const senderFollowUpSearchTermsOf = (
   message: InboundMessage,
 ): string[] => {
-  if (message.channel !== 'gmail' || message.forwardedSmsOrigin !== undefined)
-    return [];
+  if (message.channel !== 'gmail') return [];
   const terms =
     message.senderAddress.trim() === '' ? [] : [message.senderAddress];
   const displayName = senderDisplayNameOf(message);

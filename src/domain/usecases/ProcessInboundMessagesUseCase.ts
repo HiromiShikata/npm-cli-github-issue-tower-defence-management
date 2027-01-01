@@ -1935,8 +1935,7 @@ export class ProcessInboundMessagesUseCase {
       message.senderAddress.trim() !== '' &&
       !isRelayedSender &&
       !isNotificationPlatformSenderOf(message, configuredPlatformDomains) &&
-      !isOwnDomainSenderOf(message, ownDomains) &&
-      message.forwardedSmsOrigin === undefined
+      !isOwnDomainSenderOf(message, ownDomains)
     )
       groups.push(
         withMatchedKey(
@@ -2463,7 +2462,6 @@ export class ProcessInboundMessagesUseCase {
       return matchingTasks;
     };
     const senderFollowUpCandidates = async (): Promise<CandidateTask[]> => {
-      if (message.forwardedSmsOrigin !== undefined) return [];
       const taskRepository = this.dependencies.taskRepository;
       const nextActionRepository = this.dependencies.nextActionRepository;
       if (nextActionRepository?.findIssueUrlsWithNextActionSet === undefined) {
