@@ -35,6 +35,7 @@ test('opens and saves console settings offline, then delivers the value after re
 
     const response = await projectSettingsResponse;
     expect(response.request().postDataJSON()).toEqual({
+      actionId: 'project-settings-acme',
       pjcode: 'acme',
       maximumPreparingIssuesCount: 8,
     });
