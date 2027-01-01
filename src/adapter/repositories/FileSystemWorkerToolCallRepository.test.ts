@@ -16,6 +16,7 @@ jest.mock('fs/promises', () => {
     jest.requireActual<typeof import('fs/promises')>('fs/promises');
   return {
     ...actual,
+    stat: jest.fn(actual.stat),
     unlink: jest.fn(actual.unlink),
   };
 });
@@ -372,6 +373,52 @@ describe('FileSystemWorkerToolCallRepository', () => {
       ).resolves.toEqual(new Map([['host', 1]]));
     });
   });
+
+  it('counts a log written in the window whatever launch time its name gives', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      writeFileSync(
+        join(directory, 'renamed-worker_20261001_000000.log'),
+        'aw phase log-opened run host-renamed\n' +
+          logLine('2026-12-30T11:30:00.000Z') +
+          '\n',
+      );
+
+      await expect(
+        repository(directory).countByHostname(nowMs),
+      ).resolves.toEqual(new Map([['host-renamed', 1]]));
+    });
+  });
+
+  it('checks every log without awaiting a stat per file', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      const staleTime = new Date(nowMs - WORKER_TOOL_CALL_WINDOW_MS - 1000);
+      for (let index = 0; index < 2000; index++) {
+        const stalePath = join(directory, `stale-${index}_20261201_000000.log`);
+        writeFileSync(
+          stalePath,
+          'aw phase log-opened run host-stale\n' +
+            logLine('2026-12-01T00:00:00.000Z') +
+            '\n',
+        );
+        utimesSync(stalePath, staleTime, staleTime);
+      }
+      for (let index = 0; index < 3; index++) {
+        writeFileSync(
+          join(directory, `recent-${index}_20261230_113000.log`),
+          'aw phase log-opened run host-recent\n' +
+            logLine('2026-12-30T11:30:00.000Z') +
+            '\n',
+        );
+      }
+
+      jest.mocked(fsPromises.stat).mockClear();
+
+      await expect(
+        repository(directory).countByHostname(nowMs),
+      ).resolves.toEqual(new Map([['host-recent', 3]]));
+      expect(fsPromises.stat).not.toHaveBeenCalled();
+    });
+  }, 60000);
 
   it('skips a log moved away after directory listing', async () => {
     await runWithTemporaryDirectory(async (directory) => {
