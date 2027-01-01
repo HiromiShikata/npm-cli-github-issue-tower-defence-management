@@ -59,7 +59,7 @@ test.describe('operation delivery through an unresponsive connection', () => {
     });
   }
   test('delivers while slow image and video reads are active', async ({ page }) => {
-    const harness = await startConsoleE2eHarness({ commentBody: 'https://github.com/user-attachments/assets/priority-video-0', mediaResponse: { contentType: 'video/webm', body: Buffer.concat([readFileSync(join(__dirname, 'fixtures/csp-sample.webm')), Buffer.alloc(400000)]) }, mediaTcpProxy: { bytesPerSecond: 30000 }, openedItemPriorityLoad: { itemCount: 0, commentDelayMs: 0, bodyDelayMs: 0, imagesPerItem: 2, videosPerItem: 1, imageDelayMs: 0, compactBody: true } });
+    const harness = await startConsoleE2eHarness({ commentBody: 'https://github.com/user-attachments/assets/priority-video-0', mediaResponse: { contentType: 'video/mp4', body: readFileSync(join(__dirname, 'fixtures/production-size-cached-video.mp4')) }, mediaTcpProxy: { bytesPerSecond: 30000 }, openedItemPriorityLoad: { itemCount: 0, commentDelayMs: 0, bodyDelayMs: 0, imagesPerItem: 5, videosPerItem: 1, imageDelayMs: 0, imageBytes: 1048576, compactBody: true } });
     const activeRequests = new Set<string>();
     page.on('request', (request) => activeRequests.add(request.url()));
     page.on('requestfinished', (request) => activeRequests.delete(request.url()));
