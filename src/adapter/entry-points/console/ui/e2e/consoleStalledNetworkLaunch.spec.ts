@@ -5,7 +5,7 @@ import {
   type Server,
   type Socket,
 } from 'node:net';
-import { type BrowserContext, expect, type Page, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import {
   CONSOLE_E2E_PJCODE,
   startConsoleE2eHarness,
@@ -25,35 +25,6 @@ const conditionModes: Record<LaunchCondition, RelayMode> = {
 };
 
 type RelayConnection = { client: Socket; upstream: Socket | null };
-
-type ConsoleFeatureFlagsGlobal = typeof globalThis & {
-  __CONSOLE_FEATURE_FLAGS__?: {
-    consoleCachedFirstNavigation?: boolean;
-  };
-};
-
-const enableCachedFirstNavigation = async (
-  context: BrowserContext,
-): Promise<void> => {
-  await context.addInitScript(() => {
-    (globalThis as ConsoleFeatureFlagsGlobal).__CONSOLE_FEATURE_FLAGS__ = {
-      consoleCachedFirstNavigation: true,
-    };
-  });
-  await context.route('**/sw.js', async (route) => {
-    const response = await route.fetch();
-    const originalBody = await response.body();
-    await route.fulfill({
-      response,
-      body: Buffer.concat([
-        Buffer.from(
-          'self.__CONSOLE_FEATURE_FLAGS__ = { consoleCachedFirstNavigation: true };\n',
-        ),
-        originalBody,
-      ]),
-    });
-  });
-};
 
 const assertGoldenPath = async (
   page: Page,
@@ -134,17 +105,19 @@ const startStallableRelay = async (
 };
 
 test.describe('opening the saved list when the server connection stalls', () => {
-  for (const pagePath of ['/', `/projects/${CONSOLE_E2E_PJCODE}`]) {
-    test(`opens ${pagePath} with the saved list within 2 seconds under normal, disconnected and unanswered connections`, async ({
-      page,
-      context,
-    }, testInfo) => {
-      await enableCachedFirstNavigation(context);
-      const harness = await startConsoleE2eHarness();
-      const relay = await startStallableRelay(
-        Number(new URL(harness.baseUrl).port),
-      );
-      try {
+  for (const consoleCachedFirstNavigationEnabled of [true, false]) {
+    for (const pagePath of ['/', `/projects/${CONSOLE_E2E_PJCODE}`]) {
+      test(`${pagePath} opens with cached-first navigation ${consoleCachedFirstNavigationEnabled}`, async ({
+        page,
+        context,
+      }, testInfo) => {
+        const harness = await startConsoleE2eHarness({
+          consoleCachedFirstNavigationEnabled,
+        });
+        const relay = await startStallableRelay(
+          Number(new URL(harness.baseUrl).port),
+        );
+        try {
         const warmUpUrl = new URL(harness.appRootUrl);
         warmUpUrl.port = String(relay.port);
         await page.goto(warmUpUrl.href);
@@ -168,42 +141,56 @@ test.describe('opening the saved list when the server connection stalls', () => 
           const launchPage = await context.newPage();
           const launchUrl = new URL(pagePath, `http://127.0.0.1:${relay.port}`);
           const startedAt = Date.now();
-          await launchPage.goto(launchUrl.href, {
+          const launchPromise = launchPage.goto(launchUrl.href, {
             waitUntil: 'commit',
             timeout: 10000,
           });
+          if (!consoleCachedFirstNavigationEnabled && condition === 'no-response') {
+            await new Promise((resolve) => setTimeout(resolve, 100));
+            relay.setMode('forward');
+          }
+          await launchPromise;
           await expect(
             launchPage.locator('.console-item-row').first(),
-          ).toBeVisible({ timeout: LAUNCH_BUDGET_MS });
+          ).toBeVisible({
+            timeout: consoleCachedFirstNavigationEnabled
+              ? LAUNCH_BUDGET_MS
+              : 10000,
+          });
           const launchMs = Date.now() - startedAt;
           testInfo.annotations.push({
             type: 'launch-ms',
             description: `${pagePath} ${condition}: ${launchMs} ms`,
           });
           measurements[condition] = launchMs;
-          expect(launchMs).toBeLessThanOrEqual(LAUNCH_BUDGET_MS);
+          if (consoleCachedFirstNavigationEnabled) {
+            expect(launchMs).toBeLessThanOrEqual(LAUNCH_BUDGET_MS);
+          }
           await launchPage.close();
         }
         console.log(
           'CONSOLE_STALL_MEASURE',
           JSON.stringify({
             pagePath,
-            consoleCachedFirstNavigation: true,
+            consoleCachedFirstNavigation: consoleCachedFirstNavigationEnabled,
             measurements,
           }),
         );
-      } finally {
-        await relay.stop();
-        await harness.stop();
-      }
-    });
+        } finally {
+          await relay.stop();
+          await harness.stop();
+        }
+      });
+    }
   }
 });
 
 test('the golden path works with cached-first navigation off', async ({
   browser,
 }) => {
-  const harness = await startConsoleE2eHarness();
+  const harness = await startConsoleE2eHarness({
+    consoleCachedFirstNavigationEnabled: false,
+  });
   const context = await browser.newContext();
   try {
     await assertGoldenPath(await context.newPage(), harness.appRootUrl);
@@ -216,10 +203,11 @@ test('the golden path works with cached-first navigation off', async ({
 test('the golden path works with cached-first navigation on', async ({
   browser,
 }) => {
-  const harness = await startConsoleE2eHarness();
+  const harness = await startConsoleE2eHarness({
+    consoleCachedFirstNavigationEnabled: true,
+  });
   const context = await browser.newContext();
   try {
-    await enableCachedFirstNavigation(context);
     await assertGoldenPath(await context.newPage(), harness.appRootUrl);
   } finally {
     await context.close();
