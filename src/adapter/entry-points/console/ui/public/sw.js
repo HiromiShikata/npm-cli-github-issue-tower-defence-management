@@ -1,17 +1,23 @@
 const SHELL_CACHE = 'console-shell-v1';
 const IMAGE_CACHE = 'console-image-v1';
-let imageCachePromise;
+const IMAGE_PINS_CACHE = 'console-image-pins-v1';
 
-const openImageCache = () => {
-  if (imageCachePromise === undefined) {
-    const openingPromise = caches.open(IMAGE_CACHE);
-    imageCachePromise = openingPromise.catch((cause) => {
-      imageCachePromise = undefined;
-      throw cause;
-    });
-  }
-  return imageCachePromise;
+const createCacheOpener = (cacheName) => {
+  let cachePromise;
+  return () => {
+    if (cachePromise === undefined) {
+      const openingPromise = caches.open(cacheName);
+      cachePromise = openingPromise.catch((cause) => {
+        cachePromise = undefined;
+        throw cause;
+      });
+    }
+    return cachePromise;
+  };
 };
+
+const openImageCache = createCacheOpener(IMAGE_CACHE);
+const openImagePinsCache = createCacheOpener(IMAGE_PINS_CACHE);
 
 const VIDEO_RANGE_CACHE = 'console-video-range-v1';
 const VIDEO_RANGE_CHUNK_SIZE = 256 * 1024;
@@ -19,7 +25,6 @@ const VIDEO_RANGE_CHUNK_PATH = '/__console-video-range';
 const VIDEO_RANGE_CHUNK_KEY_PARAMETER = 'cacheKey';
 const VIDEO_RANGE_CHUNK_START_PARAMETER = 'start';
 const videoRangeConversionPromises = new Map();
-const IMAGE_PINS_CACHE = 'console-image-pins-v1';
 const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
 const IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS = 100;
 const ANONYMOUS_CLIENT_ID = 'anonymous-client';
@@ -474,7 +479,7 @@ const protectedKeysByClient = new Map();
 let protectedKeysVersion = 0;
 
 const hydrateProtectedKeysFromPinsOnce = async () => {
-  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const pins = await openImagePinsCache();
   const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
   const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
   const boardPins = (await readImagePins(pins)).filter((pin) =>
@@ -525,7 +530,7 @@ const isImageKeyProtected = (imageKey) => {
 };
 
 const replaceClientImagePins = async (clientId, keys) => {
-  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const pins = await openImagePinsCache();
   const liveClientIds = await readLiveClientIds(clientId);
   const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
   const ownPins = livePins.filter((pin) => pin.clientId === clientId);
@@ -568,7 +573,7 @@ const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
   const releaseKeys = new Set(
     [...releasedKeys].filter((key) => !addKeys.has(key)),
   );
-  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const pins = await openImagePinsCache();
   const index = await loadBoardImagePinsIndex(pins);
   const groupImageKeys = index.get(pinGroupId) ?? new Set();
   const keysToDelete = [...groupImageKeys].filter((key) =>

@@ -211,14 +211,11 @@ describe('service worker image cache opening', () => {
         ([name]) => name === 'console-image-pins-v1',
       ),
     ).toHaveLength(1);
-    expect([...harness.store.keys()]).toEqual(
-      expect.arrayContaining([
-        pinKey(firstSource),
-        `${pinKey(secondSource)}&pinClient=board%3Aboard-one`,
-        pinKey(thirdSource),
-      ]),
-    );
-    expect(harness.store.size).toBe(3);
+    expect([...harness.store.keys()]).toEqual([
+      `${pinKey(secondSource)}&pinClient=board%3Aboard-one`,
+      pinKey(thirdSource),
+    ]);
+    expect(harness.store.size).toBe(2);
   });
 
   it('reopens the pins cache after the first opening fails', async () => {
