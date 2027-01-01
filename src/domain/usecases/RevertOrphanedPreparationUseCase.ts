@@ -45,6 +45,7 @@ import { ConsoleTabsRepository } from './adapter-interfaces/ConsoleTabsRepositor
 import { patchConsoleTab } from './console/patchConsoleTab';
 import {
   apiErrorTokenLineOf,
+  failureCycleBoundaryAt,
   lastDispatchEndTokenFingerprintOf,
   nextDispatchFailureOf,
 } from './countConsecutiveDispatchFailures';
@@ -210,6 +211,15 @@ export class RevertOrphanedPreparationUseCase {
         if (!isStillInPreparation) {
           continue;
         }
+        const failedPreparationDedupSince = failureCycleBoundaryAt({
+          comments,
+          isTrustedAuthor: (author: string) =>
+            isAuthorAuthorizedForAutoStatusCheck(
+              author,
+              params.allowedIssueAuthors,
+            ),
+          latestReopenedAt,
+        });
         if (
           outcome === 'reject' &&
           (await isSignalTerminatedSession(
@@ -242,6 +252,7 @@ export class RevertOrphanedPreparationUseCase {
             await this.createCommentWithDedup(
               issue,
               `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
+              failedPreparationDedupSince,
             );
             continue;
           }
@@ -375,7 +386,11 @@ export class RevertOrphanedPreparationUseCase {
             issue,
             failedPreparationStatusOption.id,
           );
-          await this.createCommentWithDedup(issue, repetition.comment);
+          await this.createCommentWithDedup(
+            issue,
+            repetition.comment,
+            failedPreparationDedupSince,
+          );
           continue;
         }
         if (repetition.type === 'escalateReportingLoop') {
@@ -386,7 +401,11 @@ export class RevertOrphanedPreparationUseCase {
               failedPreparationStatusOption.id,
             );
           }
-          await this.createCommentWithDedup(issue, repetition.comment);
+          await this.createCommentWithDedup(
+            issue,
+            repetition.comment,
+            failedPreparationDedupSince,
+          );
           continue;
         }
         if (repetition.type === 'escalateDispatchLoop') {
@@ -397,7 +416,11 @@ export class RevertOrphanedPreparationUseCase {
               failedPreparationStatusOption.id,
             );
           }
-          await this.createCommentWithDedup(issue, repetition.comment);
+          await this.createCommentWithDedup(
+            issue,
+            repetition.comment,
+            failedPreparationDedupSince,
+          );
           continue;
         }
         if (
@@ -472,6 +495,7 @@ export class RevertOrphanedPreparationUseCase {
           await this.createCommentWithDedup(
             issue,
             `${rejectionStatusMessage}\n\nFailed to pass the check automatically for ${params.thresholdForAutoReject} times${rejectionCarryLine}`,
+            failedPreparationDedupSince,
           );
           continue;
         }
@@ -558,16 +582,23 @@ export class RevertOrphanedPreparationUseCase {
   private createCommentWithDedup = async (
     issue: Issue,
     body: string,
+    dedupSince: Date | null = null,
   ): Promise<void> => {
     await commentCreateWithDedupRetry(
       body,
       async () => {
         const existing =
           await this.issueCommentRepository.getCommentsFromIssue(issue);
-        return existing.map((c) => ({
-          text: c.content,
-          createdAt: c.createdAt,
-        }));
+        return existing
+          .filter(
+            (c) =>
+              dedupSince === null ||
+              c.createdAt.getTime() > dedupSince.getTime(),
+          )
+          .map((c) => ({
+            text: c.content,
+            createdAt: c.createdAt,
+          }));
       },
       async () => {
         await this.issueCommentRepository.createComment(issue, body);
