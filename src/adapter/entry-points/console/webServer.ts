@@ -3701,6 +3701,7 @@ export const createWebServer = (
     http.createServer(createRequestHandler(options, false)),
     { consoleSyncService },
   );
+  server.on('upgrade', createOperationUpgradeHandler(options, false));
   serverDrainStates.set(server, drainState);
   if (syncStateParent !== null) {
     const context = operationContextOf(options);
@@ -3779,27 +3780,23 @@ const secureServerSockets = new WeakMap<
   Set<net.Socket>
 >();
 
-const createSecureConsoleServer = (
-  credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
+const createOperationUpgradeHandler = (
   options: WebServerOptions,
-): http2.Http2SecureServer => {
-  const server = http2.createSecureServer({
-    ...credentialsWithHttpsTlsOptions(credentials),
-    allowHTTP1: true,
-  });
-  const handler = createRequestHandler(options, true);
-  const invokeHttp2CompatibilityHandler = (
-    request: http2.Http2ServerRequest,
-    response: http2.Http2ServerResponse,
-  ): void => {
-    Reflect.apply(handler, undefined, [request, response]);
-  };
-  server.on('request', invokeHttp2CompatibilityHandler);
+  secure: boolean,
+): ((
+  request: http.IncomingMessage,
+  socket: net.Socket,
+  head: Buffer,
+) => void) => {
   const operationSockets = new WebSocketServer({
     noServer: true,
     maxPayload: options.requestBodyMaxBytes ?? 10 * 1024 * 1024,
   });
-  server.on('upgrade', (request: http.IncomingMessage, socket: net.Socket, head: Buffer) => {
+  return (
+    request: http.IncomingMessage,
+    socket: net.Socket,
+    head: Buffer,
+  ): void => {
     const rejectUpgrade = (status: number): void => {
       socket.end(
         `HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : 'Not Found'}\r\nConnection: close\r\n\r\n`,
@@ -3813,7 +3810,7 @@ const createSecureConsoleServer = (
       try {
         if (
           new URL(request.headers.origin).origin !==
-          `https://${request.headers.host}`
+          `${secure ? 'https' : 'http'}://${request.headers.host}`
         ) {
           rejectUpgrade(403);
           return;
@@ -3827,11 +3824,11 @@ const createSecureConsoleServer = (
       accessToken: options.accessToken,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
-      secure: true,
+      secure,
       now: new Date(),
       queryToken: null,
       headerToken: request.headers[CONSOLE_TOKEN_HEADER],
-      cookieToken: extractCookieToken(request.headers.cookie, true),
+      cookieToken: extractCookieToken(request.headers.cookie, secure),
     });
     if (authorization.outcome === 'rejected') {
       rejectUpgrade(401);
@@ -3906,7 +3903,26 @@ const createSecureConsoleServer = (
         });
       });
     });
+  };
+};
+
+const createSecureConsoleServer = (
+  credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
+  options: WebServerOptions,
+): http2.Http2SecureServer => {
+  const server = http2.createSecureServer({
+    ...credentialsWithHttpsTlsOptions(credentials),
+    allowHTTP1: true,
   });
+  const handler = createRequestHandler(options, true);
+  const invokeHttp2CompatibilityHandler = (
+    request: http2.Http2ServerRequest,
+    response: http2.Http2ServerResponse,
+  ): void => {
+    Reflect.apply(handler, undefined, [request, response]);
+  };
+  server.on('request', invokeHttp2CompatibilityHandler);
+  server.on('upgrade', createOperationUpgradeHandler(options, true));
   const sockets = new Set<net.Socket>();
   secureServerSockets.set(server, sockets);
   server.on('connection', (socket) => {
