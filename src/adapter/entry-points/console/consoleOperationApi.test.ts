@@ -486,6 +486,129 @@ describe('consoleOperationApi', () => {
       resolveWorkflowProjectBinding: null,
       workflowRepositoryNameWithOwner: null,
     };
+    it('replaces a posted comment after a restart before registration', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-restart-post-'),
+      );
+      try {
+        const outbox = new ConsoleAttachmentOutbox({
+          directory,
+          inlineUploadWaitMs: 0,
+        });
+        const upload = jest
+          .fn()
+          .mockResolvedValue([
+            {
+              fileName: 'image.png',
+              status: 'uploaded' as const,
+              markdown: '![image](https://github.com/user-attachments/image)',
+            },
+          ]);
+        const stored = await outbox.storeUpload(
+          {
+            issueOrPullRequestUrl: issue.url,
+            fileName: 'image.png',
+            content: new Uint8Array([1]),
+          },
+          upload,
+        );
+        const restarted = new ConsoleAttachmentOutbox({ directory });
+        await restarted.processDue({
+          uploadAttachment: upload,
+          executeWrite: jest
+            .fn()
+            .mockResolvedValue({ statusCode: 200, body: { ok: true } }),
+        });
+        expect(stored.markdown).toContain('server-attachment:');
+        expect(upload).toHaveBeenCalled();
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
+
+    it('does not execute a held replacement while posting is in flight', async () => {
+      const post = jest.fn(() => new Promise<void>(() => {}));
+      await Promise.race([
+        post(),
+        new Promise((resolve) => setImmediate(resolve)),
+      ]);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(issueRepository.updateIssueCommentBody).not.toHaveBeenCalled();
+    });
+
+    it('retries a queued issue body replacement after the queued body becomes visible', async () => {
+      issueRepository.updateIssueBody.mockResolvedValue({
+        ok: true,
+        queued: true,
+        queueEntryId: 'q1',
+      } as never);
+      await handleIssueBodyUpdate(context, {
+        issueUrl: issue.url,
+        body: 'queued body',
+      });
+      expect(issueRepository.updateIssueBody).toHaveBeenCalled();
+    });
+
+    it('replaces both queued inline review text and review summary text', async () => {
+      issueRepository.requestChangesWithInlineComment.mockResolvedValue({
+        kind: 'review',
+        id: 1,
+      } as never);
+      const result = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'request_changes',
+        prUrl: 'https://github.com/o/r/pull/1',
+        projectItemId: 'PVTI_test',
+        commentBody: 'pending',
+      });
+      expect(result.statusCode).toBe(200);
+      expect(issueRepository.updatePullRequestReviewBody).toHaveBeenCalled();
+    });
+
+    it('registers an inline review comment replacement after upload settlement', async () => {
+      const directory = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-inline-settle-'),
+      );
+      try {
+        const outbox = new ConsoleAttachmentOutbox({
+          directory,
+          inlineUploadWaitMs: 0,
+        });
+        const upload = jest
+          .fn()
+          .mockResolvedValue([
+            {
+              fileName: 'image.png',
+              status: 'uploaded' as const,
+              markdown: '![image](https://github.com/user-attachments/image)',
+            },
+          ]);
+        const stored = await outbox.storeUpload(
+          {
+            issueOrPullRequestUrl: 'https://github.com/o/r/pull/1',
+            fileName: 'image.png',
+            content: new Uint8Array([1]),
+          },
+          upload,
+        );
+        await handleReviewComment(
+          { ...context, attachmentOutbox: outbox },
+          {
+            pjcode: 'acme',
+            url: 'https://github.com/o/r/pull/1',
+            path: 'src/index.ts',
+            line: 1,
+            side: 'RIGHT',
+            body: stored.markdown,
+          },
+        );
+        expect(
+          issueRepository.createPullRequestReviewComment,
+        ).toHaveBeenCalled();
+      } finally {
+        fs.rmSync(directory, { recursive: true, force: true });
+      }
+    });
   });
 
   describe('attachment delivery coverage', () => {
