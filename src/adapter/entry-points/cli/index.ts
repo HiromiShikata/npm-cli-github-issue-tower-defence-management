@@ -184,7 +184,10 @@ import {
   createPjcodeConfigChecker,
   createProjectIssuesCacheRepositoryResolver,
 } from '../console/consoleProjectResolver';
-import { createProjectCacheRepositoryByCacheKeyResolver } from '../console/consoleProjectCacheByKey';
+import {
+  createProjectCacheRepositoryByCacheKeyResolver,
+  createRepositoryByTokenAndCacheKeyBuilder,
+} from '../console/consoleProjectCacheByKey';
 import {
   IssueTitleStateCache,
   PullRequestStatusCache,
@@ -1764,42 +1767,36 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       startupCacheKey: projectName,
       startupCache: localStorageCacheRepository,
     });
-  const issueRepositoryByTokenAndCacheKey = new Map<string, IssueRepository>();
-  issueRepositoryByTokenAndCacheKey.set(
-    `${projectName}\n${token}`,
-    issueRepository,
-  );
-  const buildIssueRepositoryForTokenAndCacheKey = (
-    repositoryToken: string,
-    cacheKey: string,
-  ): IssueRepository => {
-    const repositoryKey = `${cacheKey}\n${repositoryToken}`;
-    const alreadyBuilt = issueRepositoryByTokenAndCacheKey.get(repositoryKey);
-    if (alreadyBuilt !== undefined) {
-      return alreadyBuilt;
-    }
-    const repositoryParams = buildGithubRepositoryParams(
-      localStorageRepository,
-      repositoryToken,
-    );
-    const cacheRepository =
-      resolveLocalStorageCacheRepositoryForCacheKey(cacheKey);
-    const built = new ApiV3CheerioRestIssueRepository(
-      new ApiV3IssueRepository(...repositoryParams),
-      new RestIssueRepository(...repositoryParams),
-      new GraphqlProjectItemRepository(...repositoryParams),
-      cacheRepository,
-      new GraphqlProjectRepository(...repositoryParams, cacheRepository),
-      new SystemDateRepository(),
-      ...repositoryParams,
-      undefined,
-      undefined,
-      undefined,
-      true,
-    );
-    issueRepositoryByTokenAndCacheKey.set(repositoryKey, built);
-    return built;
-  };
+  const buildIssueRepositoryForTokenAndCacheKey =
+    createRepositoryByTokenAndCacheKeyBuilder<IssueRepository>({
+      startupCacheKey: projectName,
+      startupToken: token,
+      startupRepository: issueRepository,
+      buildRepository: (
+        repositoryToken: string,
+        cacheKey: string,
+      ): IssueRepository => {
+        const repositoryParams = buildGithubRepositoryParams(
+          localStorageRepository,
+          repositoryToken,
+        );
+        const cacheRepository =
+          resolveLocalStorageCacheRepositoryForCacheKey(cacheKey);
+        return new ApiV3CheerioRestIssueRepository(
+          new ApiV3IssueRepository(...repositoryParams),
+          new RestIssueRepository(...repositoryParams),
+          new GraphqlProjectItemRepository(...repositoryParams),
+          cacheRepository,
+          new GraphqlProjectRepository(...repositoryParams, cacheRepository),
+          new SystemDateRepository(),
+          ...repositoryParams,
+          undefined,
+          undefined,
+          undefined,
+          true,
+        );
+      },
+    });
   const buildIssueRepositoryForToken = (
     repositoryToken: string,
   ): IssueRepository =>
@@ -1862,30 +1859,23 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubToken,
       resolveGithubTokenByRepository,
     );
-  const projectRepositoryByTokenAndCacheKey = new Map<
-    string,
-    GraphqlProjectRepository
-  >();
-  projectRepositoryByTokenAndCacheKey.set(
-    `${projectName}\n${token}`,
-    projectRepository,
-  );
-  const buildProjectRepositoryForTokenAndCacheKey = (
-    repositoryToken: string,
-    cacheKey: string,
-  ): GraphqlProjectRepository => {
-    const repositoryKey = `${cacheKey}\n${repositoryToken}`;
-    const alreadyBuilt = projectRepositoryByTokenAndCacheKey.get(repositoryKey);
-    if (alreadyBuilt !== undefined) {
-      return alreadyBuilt;
-    }
-    const built = new GraphqlProjectRepository(
-      ...buildGithubRepositoryParams(localStorageRepository, repositoryToken),
-      resolveLocalStorageCacheRepositoryForCacheKey(cacheKey),
-    );
-    projectRepositoryByTokenAndCacheKey.set(repositoryKey, built);
-    return built;
-  };
+  const buildProjectRepositoryForTokenAndCacheKey =
+    createRepositoryByTokenAndCacheKeyBuilder<GraphqlProjectRepository>({
+      startupCacheKey: projectName,
+      startupToken: token,
+      startupRepository: projectRepository,
+      buildRepository: (
+        repositoryToken: string,
+        cacheKey: string,
+      ): GraphqlProjectRepository =>
+        new GraphqlProjectRepository(
+          ...buildGithubRepositoryParams(
+            localStorageRepository,
+            repositoryToken,
+          ),
+          resolveLocalStorageCacheRepositoryForCacheKey(cacheKey),
+        ),
+    });
   const resolveCacheKeyForProjectUrl =
     createConsoleCacheKeyResolverByProjectUrl(projectName, pjcodeToProjectUrl);
   const resolvePrimaryProjectRepository = (

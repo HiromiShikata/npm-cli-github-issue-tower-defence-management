@@ -28,3 +28,29 @@ export const createProjectCacheRepositoryByCacheKeyResolver = ({
     return built;
   };
 };
+
+export const createRepositoryByTokenAndCacheKeyBuilder = <Repository>({
+  startupCacheKey,
+  startupToken,
+  startupRepository,
+  buildRepository,
+}: {
+  startupCacheKey: string;
+  startupToken: string;
+  startupRepository: Repository;
+  buildRepository: (githubToken: string, cacheKey: string) => Repository;
+}): ((githubToken: string, cacheKey: string) => Repository) => {
+  const repositoryByTokenAndCacheKey = new Map<string, Repository>([
+    [JSON.stringify([startupToken, startupCacheKey]), startupRepository],
+  ]);
+  return (githubToken: string, cacheKey: string): Repository => {
+    const repositoryKey = JSON.stringify([githubToken, cacheKey]);
+    const alreadyBuilt = repositoryByTokenAndCacheKey.get(repositoryKey);
+    if (alreadyBuilt !== undefined) {
+      return alreadyBuilt;
+    }
+    const built = buildRepository(githubToken, cacheKey);
+    repositoryByTokenAndCacheKey.set(repositoryKey, built);
+    return built;
+  };
+};
