@@ -1,4 +1,7 @@
-import { createConsoleListItemUpdateSyncWorkerHost, resolveConsoleListItemUpdateSyncWorkerPath } from './consoleListItemUpdateSyncWorkerHost';
+import {
+  createConsoleListItemUpdateSyncWorkerHost,
+  resolveConsoleListItemUpdateSyncWorkerPath,
+} from './consoleListItemUpdateSyncWorkerHost';
 import { shouldRunFoldInProcess } from '../../repositories/projectIssuesCacheFoldWorker';
 import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import {
@@ -4264,7 +4267,11 @@ const startConsoleListItemUpdateSyncForWebServer = (
     return () => undefined;
   }
   const consoleDataOutputDir = options.consoleDataOutputDir;
-  const host = createConsoleListItemUpdateSyncWorkerHost({ consoleDataOutputDir, workerFilePath: resolveConsoleListItemUpdateSyncWorkerPath(__filename), runInProcess: shouldRunFoldInProcess(__filename) });
+  const host = createConsoleListItemUpdateSyncWorkerHost({
+    consoleDataOutputDir,
+    workerFilePath: resolveConsoleListItemUpdateSyncWorkerPath(__filename),
+    runInProcess: shouldRunFoldInProcess(__filename),
+  });
   const inFlight = new Set<Promise<void>>();
   const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
     (repositoryNameWithOwner) =>
@@ -4282,7 +4289,10 @@ const startConsoleListItemUpdateSyncForWebServer = (
     runForTargets: (targets, settle) => {
       const running = useCase.syncRepositories([...targets], settle);
       inFlight.add(running);
-      void running.then(() => inFlight.delete(running), () => inFlight.delete(running));
+      void running.then(
+        () => inFlight.delete(running),
+        () => inFlight.delete(running),
+      );
       return running;
     },
     onError: (target, error) => {
@@ -4293,7 +4303,11 @@ const startConsoleListItemUpdateSyncForWebServer = (
   });
   return () => {
     stop();
-    void Promise.allSettled([...inFlight]).then(() => host.terminate()).catch((error) => console.error('Console issue update sync failed:', error));
+    void Promise.allSettled([...inFlight])
+      .then(() => host.terminate())
+      .catch((error) =>
+        console.error('Console issue update sync failed:', error),
+      );
   };
 };
 
