@@ -1,3 +1,4 @@
+import path from 'path';
 import type { ConsoleOperationResponse } from './consolePressedOperationQueue';
 import { isRateLimitWaitAllowed } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import type { Issue } from '../../../domain/entities/Issue';
@@ -57,9 +58,9 @@ import {
 } from '../cli/projectConfig';
 import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRepository';
 import {
-  ConsoleListsWriteLockUnavailableError,
   formatConsoleGeneratedAt,
-  withConsoleListsWriteLock,
+  markConsoleListsWriteLockHeld,
+  unmarkConsoleListsWriteLockHeld,
   writeConsoleLists,
 } from '../handlers/consoleListsWriter';
 import {
@@ -68,6 +69,7 @@ import {
 } from './consoleOwnerMoveStore';
 import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
 import { moveFieldOption } from '../../../domain/entities/FieldOptionMove';
+import { deferConsoleWriteUntilLockIsFree } from '../handlers/consoleDeferredWriteQueue';
 
 const isConsoleListTabName = (tab: string): tab is ConsoleListTabName =>
   CONSOLE_LIST_TAB_NAMES.some((knownTab) => knownTab === tab) ||
@@ -626,28 +628,27 @@ const projectItemReference = (
   stateReason: null,
 });
 
-const CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS = 5 * 1000;
-
 const applyConsoleOwnerListMove = (
   consoleDataOutputDir: string,
   pjcode: string,
   apply: () => void,
 ): void => {
-  try {
-    withConsoleListsWriteLock(consoleDataOutputDir, pjcode, apply);
-  } catch (error) {
-    if (!(error instanceof ConsoleListsWriteLockUnavailableError)) throw error;
-    console.error(`Deferred a console list move for ${pjcode}:`, error);
-    setTimeout(() => {
-      try {
-        applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, apply);
-      } catch (retryError) {
-        console.error(
-          `Failed to apply a deferred console list move for ${pjcode}:`,
-          retryError,
-        );
-      }
-    }, CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS).unref();
+  const outcome = deferConsoleWriteUntilLockIsFree({
+    queueKey: JSON.stringify([consoleDataOutputDir, pjcode]),
+    lockPath: path.join(
+      consoleDataOutputDir,
+      pjcode,
+      '.console-list-write.lock',
+    ),
+    write: apply,
+    onError: (error) =>
+      console.error(
+        `Failed to apply a console list move for ${pjcode}:`,
+        error,
+      ),
+  });
+  if (outcome === 'deferred') {
+    console.error(`Deferred a console list move for ${pjcode}:`);
   }
 };
 
@@ -4321,13 +4322,7 @@ const readIssuesForConsoleLists = async (
 export const createConsoleListsRebuilder = (
   deps: ConsoleListsRebuilderDeps,
 ): ConsoleListsRebuilder => {
-  const retryInputs = new Map<
-    string,
-    { project: Project; options: ConsoleListsRebuildOptions }
-  >();
-  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const rebuild: ConsoleListsRebuilder = async (pjcode, project, options) => {
-    retryInputs.delete(pjcode);
     if (deps.consoleProjectConfigDirectory === null) {
       throw new Error(
         'consoleProjectConfigDirectory is not configured, so the console lists cannot be rebuilt',
@@ -4376,50 +4371,49 @@ export const createConsoleListsRebuilder = (
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
-    let skippedReason: 'invalid-input' | 'lock-unavailable' | 'stale' | null =
-      null;
-    const written = writeConsoleLists({
-      consoleDataOutputDir: deps.consoleDataOutputDir,
+    let written = false;
+    const lockPath = path.join(
+      deps.consoleDataOutputDir,
       pjcode,
-      assigneeLogin: settings.manager,
-      project: freshProject,
-      issues,
-      generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
-      refreshCachedList: options.refreshCachedList,
-      itemReadStartedAt: options.itemReadStartedAt,
-      workflowBlockerStoryName: settings.workflowBlockerStoryName,
-      consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
-      urlOfStoryView: settings.urlOfStoryView,
-      defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
-      onSkipped: (reason) => {
-        skippedReason = reason;
+      '.console-list-write.lock',
+    );
+    const outcome = deferConsoleWriteUntilLockIsFree({
+      queueKey: JSON.stringify([deps.consoleDataOutputDir, pjcode]),
+      lockPath,
+      coalesceKey: 'rebuild',
+      write: () => {
+        written = writeConsoleLists({
+          consoleDataOutputDir: deps.consoleDataOutputDir,
+          pjcode,
+          assigneeLogin: settings.manager,
+          project: freshProject,
+          issues,
+          generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
+          refreshCachedList: options.refreshCachedList,
+          itemReadStartedAt: options.itemReadStartedAt,
+          workflowBlockerStoryName: settings.workflowBlockerStoryName,
+          consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
+          urlOfStoryView: settings.urlOfStoryView,
+          defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
+          onSkipped: (reason) => {
+            if (reason === 'invalid-input' || reason === 'stale') {
+              throw new Error(
+                `Console list write skipped for ${pjcode}: ${reason}`,
+              );
+            }
+          },
+        });
       },
+      onError: (error) =>
+        console.error(`Failed to write console lists for ${pjcode}:`, error),
+      onLockAcquired: () => markConsoleListsWriteLockHeld(lockPath),
+      onLockReleased: () => unmarkConsoleListsWriteLockHeld(lockPath),
     });
-    if (!written) {
-      if (options.refreshCachedList)
-        throw new Error(`Console list rewrite discarded for ${pjcode}`);
-      if (skippedReason === 'lock-unavailable') {
-        retryInputs.set(pjcode, { project, options });
-        if (!retryTimers.has(pjcode)) {
-          const timer = setTimeout(() => {
-            retryTimers.delete(pjcode);
-            const retryInput = retryInputs.get(pjcode);
-            if (retryInput === undefined) return;
-            void rebuild(pjcode, retryInput.project, retryInput.options).catch(
-              (error: unknown) => {
-                console.error(
-                  `Failed to retry the console list rebuild for ${pjcode}:`,
-                  error,
-                );
-              },
-            );
-          }, CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS);
-          retryTimers.set(pjcode, timer);
-          timer.unref();
-        }
-      }
-      return;
+    if (outcome === 'deferred') return;
+    if (!written && options.refreshCachedList) {
+      throw new Error(`Console list rewrite discarded for ${pjcode}`);
     }
+    if (!written) return;
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
   return rebuild;

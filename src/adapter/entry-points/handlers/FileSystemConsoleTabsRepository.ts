@@ -11,6 +11,7 @@ import {
   CONSOLE_LIST_TAB_NAMES,
   sortByStoryOrder,
 } from '../console/consoleTabNames';
+import { deferConsoleWriteUntilLockIsFree } from './consoleDeferredWriteQueue';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -152,57 +153,10 @@ const acquireConsoleWriteLockForPatch = (lockPath: string): boolean => {
   return tryCreateConsoleWriteLock(lockPath);
 };
 
-const consoleListWriteRetryDelayMs = 5 * 1000;
-
-const pendingConsoleWritesByStorageKey = new Map<string, Array<() => void>>();
-
 const getConsoleWriteQueueKey = (
   consoleDataOutputDir: string,
   pjcode: string,
 ): string => JSON.stringify([consoleDataOutputDir, pjcode]);
-
-const applyWhenConsoleWriteLockIsFree = (
-  consoleDataOutputDir: string,
-  pjcode: string,
-  apply: () => void,
-  onComplete: () => void = () => {},
-  isDeferred = false,
-): void => {
-  const lockPath = path.join(
-    consoleDataOutputDir,
-    pjcode,
-    consoleWriteLockFileName,
-  );
-  fs.mkdirSync(path.dirname(lockPath), { recursive: true });
-  if (!acquireConsoleWriteLockForPatch(lockPath)) {
-    console.error(`Deferred a console list write for ${pjcode}: ${lockPath}`);
-    setTimeout(() => {
-      applyWhenConsoleWriteLockIsFree(
-        consoleDataOutputDir,
-        pjcode,
-        apply,
-        onComplete,
-        true,
-      );
-    }, consoleListWriteRetryDelayMs).unref();
-    return;
-  }
-  try {
-    apply();
-  } catch (error) {
-    if (!isDeferred) throw error;
-    console.error(
-      `Failed to apply a deferred console list write for ${pjcode}: ${lockPath}`,
-      error,
-    );
-  } finally {
-    try {
-      fs.unlinkSync(lockPath);
-    } finally {
-      onComplete();
-    }
-  }
-};
 
 const patchConsoleTabListValue = (
   existing: Record<string, unknown>,
@@ -335,36 +289,27 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
   ) {}
 
   private applyWhenConsoleWriteLockIsFree = (apply: () => void): void => {
-    const queueKey = getConsoleWriteQueueKey(
+    const lockPath = path.join(
       this.consoleDataOutputDir,
       this.pjcode,
+      consoleWriteLockFileName,
     );
-    const pending = pendingConsoleWritesByStorageKey.get(queueKey);
-    if (pending !== undefined) {
-      pending.push(apply);
-      return;
-    }
-
-    const queue = [apply];
-    pendingConsoleWritesByStorageKey.set(queueKey, queue);
-    const applyNext = (isDeferred = false): void => {
-      const next = queue[0];
-      if (next === undefined) {
-        pendingConsoleWritesByStorageKey.delete(queueKey);
-        return;
-      }
-      applyWhenConsoleWriteLockIsFree(
-        this.consoleDataOutputDir,
-        this.pjcode,
-        next,
-        () => {
-          queue.shift();
-          applyNext(true);
-        },
-        isDeferred,
+    const outcome = deferConsoleWriteUntilLockIsFree({
+      queueKey: getConsoleWriteQueueKey(this.consoleDataOutputDir, this.pjcode),
+      lockPath,
+      write: apply,
+      onError: (error) =>
+        console.error(
+          `Failed to apply a console list write for ${this.pjcode}: ${lockPath}`,
+          error,
+        ),
+    });
+    if (outcome === 'deferred') {
+      console.error(
+        `Deferred a console list write for ${this.pjcode}:`,
+        lockPath,
       );
-    };
-    applyNext();
+    }
   };
 
   listRepositoryNamesWithOwner = (): string[] => {

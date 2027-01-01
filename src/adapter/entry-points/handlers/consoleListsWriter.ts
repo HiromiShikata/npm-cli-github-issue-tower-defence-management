@@ -26,6 +26,15 @@ import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
 const CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS = 2 * 1000;
 const CONSOLE_WRITE_LOCK_WAIT_INTERVAL_MS = 10;
+const consoleWriteLocksHeldByQueue = new Set<string>();
+
+export const markConsoleListsWriteLockHeld = (lockPath: string): void => {
+  consoleWriteLocksHeldByQueue.add(lockPath);
+};
+
+export const unmarkConsoleListsWriteLockHeld = (lockPath: string): void => {
+  consoleWriteLocksHeldByQueue.delete(lockPath);
+};
 
 export type ConsoleListsWriterParams = {
   consoleDataOutputDir: string | null | undefined;
@@ -456,63 +465,81 @@ export const writeConsoleLists = (
 
   const sourceReadAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
-  const lockAcquired = acquireLock(lockPath);
+  const lockAlreadyHeld = consoleWriteLocksHeldByQueue.has(lockPath);
+  const lockAcquired = lockAlreadyHeld || acquireLock(lockPath);
   if (!lockAcquired) {
     params.onSkipped?.('lock-unavailable');
     return false;
   }
 
   try {
-    const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
-      consoleDataOutputDir,
-      pjcode,
-    );
-    const generatedAt = params.refreshCachedList
-      ? formatConsoleGeneratedAt(
-          new Date(Math.max(Date.now(), (newestGeneratedAtMs ?? 0) + 1)),
-        )
-      : sourceReadAt;
-    const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
-      project: params.project,
-      issues: params.issues,
-      pjcode,
-      assigneeLogin,
-      generatedAt,
-      workflowBlockerStoryName: params.workflowBlockerStoryName ?? null,
-      visibleAssigneeLogins: params.consoleVisibleAssigneeLogins ?? null,
-      urlOfStoryView: params.urlOfStoryView ?? null,
-      now: new Date(nowMs),
-      defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
-      summarizeLastComments: summarizeLastCommentBodies,
-    });
-    if (
-      newestGeneratedAtMs !== null &&
-      generatedAtMsOf(generatedAt) < newestGeneratedAtMs
-    ) {
-      params.onSkipped?.('stale');
-      return false;
-    }
-    const listsWithOwnerMoves = filterMovedItems(
-      lists,
-      listConsoleOwnerMoves(consoleDataOutputDir, pjcode),
-      sourceReadAt,
-      params.itemReadStartedAt ?? {},
-    );
-    const newlyClosedCount = recordNewlyClosedItems(
-      consoleDataOutputDir,
-      pjcode,
-      params.issues,
-    );
-    writeLists(consoleDataOutputDir, pjcode, listsWithOwnerMoves);
-    appendCloseEventCount(
-      consoleDataOutputDir,
-      pjcode,
-      newlyClosedCount,
-      nowMs,
-    );
-    resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
-    return true;
+    return writeConsoleListsWithLockHeld(params, sourceReadAt, nowMs);
   } finally {
-    fs.unlinkSync(lockPath);
+    if (!lockAlreadyHeld) fs.unlinkSync(lockPath);
   }
+};
+
+export const writeConsoleListsWithLockHeld = (
+  params: ConsoleListsWriterParams,
+  sourceReadAt = params.generatedAt ?? formatConsoleGeneratedAt(new Date()),
+  nowMs = params.nowMs ?? Date.now(),
+): boolean => {
+  const { consoleDataOutputDir, pjcode, assigneeLogin } = params;
+  if (!consoleDataOutputDir || !pjcode || !assigneeLogin) {
+    params.onSkipped?.('invalid-input');
+    return false;
+  }
+  const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
+    consoleDataOutputDir,
+    pjcode,
+  );
+  const generatedAt = params.refreshCachedList
+    ? formatConsoleGeneratedAt(
+        new Date(Math.max(Date.now(), (newestGeneratedAtMs ?? 0) + 1)),
+      )
+    : sourceReadAt;
+  const projectForLists = {
+    ...params.project,
+    status: {
+      ...params.project.status,
+      name: params.project.status?.name ?? '',
+      fieldId: params.project.status?.fieldId ?? '',
+      statuses: params.project.status?.statuses ?? [],
+    },
+  };
+  const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
+    project: projectForLists,
+    issues: params.issues,
+    pjcode,
+    assigneeLogin,
+    generatedAt,
+    workflowBlockerStoryName: params.workflowBlockerStoryName ?? null,
+    visibleAssigneeLogins: params.consoleVisibleAssigneeLogins ?? null,
+    urlOfStoryView: params.urlOfStoryView ?? null,
+    now: new Date(nowMs),
+    defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
+    summarizeLastComments: summarizeLastCommentBodies,
+  });
+  if (
+    newestGeneratedAtMs !== null &&
+    generatedAtMsOf(generatedAt) < newestGeneratedAtMs
+  ) {
+    params.onSkipped?.('stale');
+    return false;
+  }
+  const listsWithOwnerMoves = filterMovedItems(
+    lists,
+    listConsoleOwnerMoves(consoleDataOutputDir, pjcode),
+    sourceReadAt,
+    params.itemReadStartedAt ?? {},
+  );
+  const newlyClosedCount = recordNewlyClosedItems(
+    consoleDataOutputDir,
+    pjcode,
+    params.issues,
+  );
+  writeLists(consoleDataOutputDir, pjcode, listsWithOwnerMoves);
+  appendCloseEventCount(consoleDataOutputDir, pjcode, newlyClosedCount, nowMs);
+  resetDoneProjectItemIdsAcrossTabs(consoleDataOutputDir, pjcode);
+  return true;
 };
