@@ -166,6 +166,7 @@ const applyWhenConsoleWriteLockIsFree = (
   pjcode: string,
   apply: () => void,
   onComplete: () => void = () => {},
+  isDeferred = false,
 ): void => {
   const lockPath = path.join(
     consoleDataOutputDir,
@@ -181,12 +182,19 @@ const applyWhenConsoleWriteLockIsFree = (
         pjcode,
         apply,
         onComplete,
+        true,
       );
     }, consoleListWriteRetryDelayMs).unref();
     return;
   }
   try {
     apply();
+  } catch (error) {
+    if (!isDeferred) throw error;
+    console.error(
+      `Failed to apply a deferred console list write for ${pjcode}: ${lockPath}`,
+      error,
+    );
   } finally {
     try {
       fs.unlinkSync(lockPath);
@@ -339,7 +347,7 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
 
     const queue = [apply];
     pendingConsoleWritesByStorageKey.set(queueKey, queue);
-    const applyNext = (): void => {
+    const applyNext = (isDeferred = false): void => {
       const next = queue[0];
       if (next === undefined) {
         pendingConsoleWritesByStorageKey.delete(queueKey);
@@ -351,8 +359,9 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
         next,
         () => {
           queue.shift();
-          applyNext();
+          applyNext(true);
         },
+        isDeferred,
       );
     };
     applyNext();
