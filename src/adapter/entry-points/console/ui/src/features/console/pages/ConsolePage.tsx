@@ -153,6 +153,7 @@ import {
   subscribeConsoleCreateTaskDelivered,
 } from '../logic/consoleCreateTaskDelivered';
 import { isDependedIssueSubmissionAction } from '../logic/consoleDependedIssueSubmission';
+import { prefetchConsoleProjectSettings } from '../logic/consoleProjectSettings';
 import { consoleStoryEntriesWithClosedOverlay } from '../logic/consoleStoryClosedOverlay';
 import {
   CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
@@ -985,6 +986,9 @@ export const ConsolePage = () => {
   );
 
   const projectSettings = useConsoleProjectSettings(pjcodes);
+  useEffect(() => {
+    void prefetchConsoleProjectSettings(pjcodes);
+  }, [pjcodes]);
   const awaitingOwnerListVisibilitySettings =
     useConsoleAwaitingOwnerListVisibilitySettings(projectSettings.isOpen);
   const commentFoldSettings = useConsoleCommentFoldSettings(
@@ -3668,7 +3672,7 @@ export const ConsolePage = () => {
             <button
               type="button"
               className="console-tab-settings-button"
-              aria-label="Open max settings"
+              aria-label="Open settings"
               onClick={projectSettings.open}
             >
               ⚙

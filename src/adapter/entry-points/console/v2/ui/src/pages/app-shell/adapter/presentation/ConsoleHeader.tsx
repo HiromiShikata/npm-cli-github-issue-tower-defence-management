@@ -23,6 +23,7 @@ export type ConsoleHeaderProps = {
   selectedVersion: ConsoleVersion;
   rejectedOperationCount: RejectedOperationCountState;
   onSelectVersion: (version: ConsoleVersion) => void;
+  onOpenRejectedOperations: () => void;
 };
 
 export const ConsoleHeader = ({
@@ -31,6 +32,7 @@ export const ConsoleHeader = ({
   selectedVersion,
   rejectedOperationCount,
   onSelectVersion,
+  onOpenRejectedOperations,
 }: ConsoleHeaderProps) => (
   <header className="border-b border-[#30363d] bg-[#161b22] text-[#e6edf3]">
     <div className="flex h-[24.1875px] items-center gap-[12px] overflow-visible px-[8px] py-[4px]">
@@ -38,24 +40,28 @@ export const ConsoleHeader = ({
         {pjcode}
       </strong>
       <div className="ml-auto flex items-center gap-3">
-        <span
-          data-testid="rejected-operation-count"
-          aria-label={
-            rejectedOperationCount.kind === 'unavailable'
-              ? 'Rejected operations unavailable'
-              : undefined
-          }
-          role="img"
-          className="leading-none"
-        >
-          <Badge
-            className={`h-[16.1875px] ${rejectedOperationCount.kind === 'counted' && rejectedOperationCount.count === 0 ? 'bg-[#30363d]' : ''}`}
+        {rejectedOperationCount.kind === 'unavailable' ? (
+          <span
+            data-testid="rejected-operation-count"
+            aria-label="Rejected operations unavailable"
+            role="img"
+            className="leading-none"
           >
-            {rejectedOperationCount.kind === 'counted'
-              ? rejectedOperationCount.count
-              : '?'}
-          </Badge>
-        </span>
+            <Badge className="h-[16.1875px]">?</Badge>
+          </span>
+        ) : rejectedOperationCount.count > 0 ? (
+          <button
+            type="button"
+            data-testid="rejected-operation-count"
+            aria-label={`Rejected operations (${rejectedOperationCount.count})`}
+            className="leading-none"
+            onClick={onOpenRejectedOperations}
+          >
+            <Badge className="h-[16.1875px]">
+              {rejectedOperationCount.count}
+            </Badge>
+          </button>
+        ) : null}
         <ConsoleVersionSelector
           selectedVersion={selectedVersion}
           onSelectVersion={onSelectVersion}

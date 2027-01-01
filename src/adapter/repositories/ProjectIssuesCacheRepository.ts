@@ -1131,6 +1131,7 @@ export class ProjectIssuesCacheRepository {
         | 'nextActionHour'
         | 'agent'
         | 'agentOptionId'
+        | 'storyOptionId'
       >
     >,
     writeMode: 'immediate' | 'deferred' = 'immediate',
