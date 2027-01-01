@@ -25,6 +25,7 @@ import {
   parseDashboardProjectNames,
 } from './index';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
+import type * as StreakRepositoryModule from '../../repositories/FileSystemWorkerSessionFailureStreakRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { mock } from 'jest-mock-extended';
 import { NotifyFinishedIssuePreparationUseCase } from '../../../domain/usecases/NotifyFinishedIssuePreparationUseCase';
@@ -48,6 +49,34 @@ jest.mock('../../../domain/usecases/CheckIssueReviewReadinessUseCase');
 jest.mock('../../../domain/usecases/RevertOrphanedPreparationUseCase');
 jest.mock('../../../domain/usecases/RevertOrphanedWaitConditionUseCase');
 jest.mock('../handlers/FileSystemConsoleTabsRepository');
+
+const mockDeleteFailureStreakByIssueUrl = jest.fn(
+  (_issueUrl: string): Promise<void> | undefined => undefined,
+);
+jest.mock(
+  '../../repositories/FileSystemWorkerSessionFailureStreakRepository',
+  () => {
+    const actual: typeof StreakRepositoryModule = jest.requireActual(
+      '../../repositories/FileSystemWorkerSessionFailureStreakRepository',
+    );
+    class RecordingFileSystemWorkerSessionFailureStreakRepository
+      extends actual.FileSystemWorkerSessionFailureStreakRepository
+    {
+      constructor() {
+        super();
+        const deleteFromFile = this.deleteByIssueUrl;
+        this.deleteByIssueUrl = (issueUrl: string): Promise<void> =>
+          mockDeleteFailureStreakByIssueUrl(issueUrl) ??
+          deleteFromFile(issueUrl);
+      }
+    }
+    return {
+      ...actual,
+      FileSystemWorkerSessionFailureStreakRepository:
+        RecordingFileSystemWorkerSessionFailureStreakRepository,
+    };
+  },
+);
 jest.mock('../../../domain/usecases/PullRequestProjectItemRemoveUseCase');
 jest.mock('../../repositories/FileSystemAgentDefinitionRepository', () => ({
   ...jest.requireActual<
@@ -2540,6 +2569,60 @@ ${removedSettingName}: 'claude-sonnet-4-6'
   });
 
   describe('notifyFinishedIssuePreparation', () => {
+    it('should clear the host failure streak of the issue through the move callback, and warn instead of failing when the clear fails', async () => {
+      let capturedResetFailureStreakAfterMove:
+        (() => Promise<void>) | undefined;
+      const mockRun = jest
+        .fn()
+        .mockImplementation(
+          (options: {
+            resetFailureStreakAfterMove?: (() => Promise<void>) | null;
+          }) => {
+            capturedResetFailureStreakAfterMove =
+              options.resetFailureStreakAfterMove ?? undefined;
+            return Promise.resolve({ rotationOrder: null });
+          },
+        );
+      const MockedNotifyFinishedUseCase = jest.mocked(
+        NotifyFinishedIssuePreparationUseCase,
+      );
+      MockedNotifyFinishedUseCase.mockImplementation(function (
+        this: NotifyFinishedIssuePreparationUseCase,
+      ) {
+        this.run = mockRun;
+        return this;
+      });
+      mockDeleteFailureStreakByIssueUrl.mockReset();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'notifyFinishedIssuePreparation',
+        '--configFilePath',
+        configFilePath,
+        '--issueUrl',
+        'https://github.com/test/repo/issues/1',
+      ]);
+      if (capturedResetFailureStreakAfterMove === undefined) {
+        throw new Error('resetFailureStreakAfterMove was not passed to run');
+      }
+      const resetFailureStreakAfterMove = capturedResetFailureStreakAfterMove;
+      await resetFailureStreakAfterMove();
+      expect(mockDeleteFailureStreakByIssueUrl).toHaveBeenCalledWith(
+        'https://github.com/test/repo/issues/1',
+      );
+
+      mockDeleteFailureStreakByIssueUrl.mockRejectedValueOnce(
+        new Error('streak file is locked'),
+      );
+      await expect(resetFailureStreakAfterMove()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('streak file is locked'),
+      );
+      warn.mockRestore();
+    });
+
     it('should read parameters from config file', async () => {
       const mockRun = jest.fn().mockResolvedValue({ rotationOrder: null });
       const MockedNotifyFinishedUseCase = jest.mocked(
