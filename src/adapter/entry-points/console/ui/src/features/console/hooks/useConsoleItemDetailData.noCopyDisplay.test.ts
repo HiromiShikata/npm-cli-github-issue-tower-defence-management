@@ -59,7 +59,12 @@ describe('useConsoleItemDetailData without a local copy', () => {
     {
       name: 'shows the loading state while the network stalls',
       network: neverSettles,
-      expected: { commentsAreLoading: true, commentsError: null, bodyIsLoading: true, bodyError: null },
+      expected: {
+        commentsAreLoading: true,
+        commentsError: null,
+        bodyIsLoading: true,
+        bodyError: null,
+      },
     },
     {
       name: 'shows the failed read when the server rejects the body and comments',
@@ -75,14 +80,21 @@ describe('useConsoleItemDetailData without a local copy', () => {
   ])('$name', async ({ network, expected }) => {
     const caches = buildCaches(network);
     const { result } = renderHook(() =>
-      useConsoleItemDetailData(caches, issueItem, 'todo-by-human', 'acme-no-copy'),
+      useConsoleItemDetailData(
+        caches,
+        issueItem,
+        'todo-by-human',
+        'acme-no-copy',
+      ),
     );
 
     await waitFor(() =>
       expect(result.current.commentsAreReadingStoredCopy).toBe(false),
     );
     await waitFor(() => {
-      expect(result.current.commentsAreLoading).toBe(expected.commentsAreLoading);
+      expect(result.current.commentsAreLoading).toBe(
+        expected.commentsAreLoading,
+      );
       expect(result.current.commentsError).toBe(expected.commentsError);
       expect(result.current.bodyIsLoading).toBe(expected.bodyIsLoading);
       expect(result.current.bodyError).toBe(expected.bodyError);
