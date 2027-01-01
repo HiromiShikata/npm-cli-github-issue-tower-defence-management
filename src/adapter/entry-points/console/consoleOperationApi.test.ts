@@ -505,10 +505,14 @@ describe('consoleOperationApi', () => {
     const uploadedImage = async (
       directory: string,
       url: string,
-    ): Promise<{ outbox: ConsoleAttachmentOutbox; markdown: string }> => {
+    ): Promise<{
+      outbox: ConsoleAttachmentOutbox;
+      pending: string;
+      markdown: string;
+    }> => {
       const outbox = new ConsoleAttachmentOutbox({
         directory,
-        inlineUploadWaitMs: 1_000,
+        inlineUploadWaitMs: 0,
       });
       const markdown =
         '![image.png](https://github.com/user-attachments/image)';
@@ -524,7 +528,8 @@ describe('consoleOperationApi', () => {
             { fileName: 'image.png', status: 'uploaded' as const, markdown },
           ]),
       );
-      return { outbox, markdown: stored.markdown };
+      await waitForPersistedAttachmentMarkdown(directory, markdown);
+      return { outbox, pending: stored.markdown, markdown };
     };
 
     it.each(['issue', 'review'] as const)(
@@ -535,7 +540,10 @@ describe('consoleOperationApi', () => {
         );
         const issueUrl = 'https://github.com/o/r/issues/1';
         try {
-          const { outbox, markdown } = await uploadedImage(directory, issueUrl);
+          const { outbox, pending, markdown } = await uploadedImage(
+            directory,
+            issueUrl,
+          );
           const issueForComment = {
             ...issue,
             org: 'o',
@@ -545,7 +553,7 @@ describe('consoleOperationApi', () => {
           };
           issueRepository.getIssueByUrl.mockResolvedValue(issueForComment);
           issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
-            { id: 41, body: markdown, author: 'user', createdAt: new Date(0) },
+            { id: 41, body: pending, author: 'user', createdAt: new Date(0) },
           ]);
           issueRepository.listPullRequestReviewComments.mockResolvedValue([
             {
@@ -553,13 +561,13 @@ describe('consoleOperationApi', () => {
               path: 'src/index.ts',
               line: 3,
               side: 'RIGHT',
-              body: markdown,
+              body: pending,
               createdAt: new Date(0),
             },
           ]);
           await handleIssueCommentBodyUpdate(
             { ...context, attachmentOutbox: outbox },
-            { issueUrl, commentId: 41, commentKind, body: markdown },
+            { issueUrl, commentId: 41, commentKind, body: pending },
           );
           expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
             { org: 'o', repo: 'r', commentId: 41 },
@@ -577,7 +585,10 @@ describe('consoleOperationApi', () => {
       );
       const url = 'https://github.com/o/r/pull/1';
       try {
-        const { outbox, markdown } = await uploadedImage(directory, url);
+        const { outbox, pending, markdown } = await uploadedImage(
+          directory,
+          url,
+        );
         issueRepository.createPullRequestReviewComment.mockResolvedValue({
           kind: 'review',
           id: 41,
@@ -590,7 +601,7 @@ describe('consoleOperationApi', () => {
             path: 'src/index.ts',
             line: 3,
             side: 'RIGHT',
-            body: markdown,
+            body: pending,
           },
         );
         expect(
@@ -607,7 +618,10 @@ describe('consoleOperationApi', () => {
       );
       const issueUrl = 'https://github.com/o/r/pull/1';
       try {
-        const { outbox, markdown } = await uploadedImage(directory, issueUrl);
+        const { outbox, pending, markdown } = await uploadedImage(
+          directory,
+          issueUrl,
+        );
         issueRepository.getIssueByUrl.mockResolvedValue({
           ...issue,
           org: 'o',
@@ -621,7 +635,7 @@ describe('consoleOperationApi', () => {
             path: 'src/index.ts',
             line: 3,
             side: 'RIGHT',
-            body: markdown,
+            body: pending,
             createdAt: new Date(0),
           },
         ]);
@@ -632,7 +646,7 @@ describe('consoleOperationApi', () => {
             issueUrl,
             commentId: 41,
             commentKind: 'review',
-            body: markdown,
+            body: pending,
           },
         );
         expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
@@ -659,7 +673,10 @@ describe('consoleOperationApi', () => {
         const issueUrl = 'https://github.com/o/r/issues/1';
         const projectItemId = `PVTI_uploaded_${action}_${changedFilePath ?? 'issue'}`;
         try {
-          const { outbox, markdown } = await uploadedImage(directory, prUrl);
+          const { outbox, pending, markdown } = await uploadedImage(
+            directory,
+            prUrl,
+          );
           issueRepository.getAllIssues.mockResolvedValue({
             issues: [
               projectItemFor(
@@ -718,7 +735,7 @@ describe('consoleOperationApi', () => {
               prUrl,
               issueUrl: action === 'unnecessary' ? issueUrl : undefined,
               projectItemId,
-              commentBody: markdown,
+              commentBody: pending,
               ...(changedFilePath === undefined
                 ? {}
                 : { changedFilePath, line: 3, side: 'RIGHT' }),
@@ -757,7 +774,10 @@ describe('consoleOperationApi', () => {
         );
         const url = 'https://github.com/o/r/issues/1';
         try {
-          const { outbox, markdown } = await uploadedImage(directory, url);
+          const { outbox, pending, markdown } = await uploadedImage(
+            directory,
+            url,
+          );
           if (action === 'set_status')
             issueRepository.getIssueByUrl.mockResolvedValue({
               ...issue,
@@ -779,7 +799,7 @@ describe('consoleOperationApi', () => {
                     expectedStatusName: 'Todo',
                   }
                 : {}),
-              commentBody: markdown,
+              commentBody: pending,
             },
           );
           expect(response.statusCode).toBe(200);
@@ -1021,7 +1041,7 @@ describe('consoleOperationApi', () => {
       ]);
       const outbox = new ConsoleAttachmentOutbox({
         directory,
-        inlineUploadWaitMs: 1000,
+        inlineUploadWaitMs: 0,
       });
       try {
         const uploaded = await outbox.storeUpload(
@@ -1032,7 +1052,19 @@ describe('consoleOperationApi', () => {
           },
           upload,
         );
-        expect(uploaded.uploaded).toBe(true);
+        await waitForPersistedAttachmentMarkdown(
+          directory,
+          '![image](https://github.com/user-attachments/image)',
+        );
+        expect(uploaded.uploaded).toBe(false);
+        const [recordFile] = await fs.promises.readdir(
+          path.join(directory, 'attachments'),
+        );
+        if (recordFile === undefined)
+          throw new Error('attachment record missing');
+        expect(
+          await outbox.markdownFor(recordFile.replace(/\.json$/, '')),
+        ).toBe('![image](https://github.com/user-attachments/image)');
         await outbox.processDue({
           uploadAttachment: upload,
           executeWrite: jest.fn(),
@@ -17570,7 +17602,10 @@ describe('consoleOperationApi', () => {
             },
             uploadAttachment,
           );
-          await new Promise((resolve) => setTimeout(resolve, 0));
+          await waitForPersistedAttachmentMarkdown(
+            directory,
+            '![image.png](https://github.com/user-attachments/image)',
+          );
           const issueForComment: Issue = {
             ...issue,
             url: 'https://github.com/o/r/issues/42',
@@ -17750,7 +17785,7 @@ describe('consoleOperationApi', () => {
         '![image.png](https://github.com/user-attachments/image)';
       const outbox = new ConsoleAttachmentOutbox({
         directory,
-        inlineUploadWaitMs: 1000,
+        inlineUploadWaitMs: 0,
       });
       try {
         const stored = await outbox.storeUpload(
@@ -17765,6 +17800,7 @@ describe('consoleOperationApi', () => {
               { fileName: 'image.png', status: 'uploaded' as const, markdown },
             ]),
         );
+        await waitForPersistedAttachmentMarkdown(directory, markdown);
         const response = await handleIssueBodyUpdate(
           { ...context, attachmentOutbox: outbox },
           { issueUrl, body: stored.markdown },

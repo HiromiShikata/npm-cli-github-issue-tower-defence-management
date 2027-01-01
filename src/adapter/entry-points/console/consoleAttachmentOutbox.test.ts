@@ -48,6 +48,31 @@ const markdownFromUploadResponse = (
   return response.body.results[0].markdown;
 };
 
+const waitForPersistedAttachmentRecord = async (
+  directory: string,
+  predicate: (record: Record<string, unknown>) => boolean,
+): Promise<void> => {
+  for (;;) {
+    const names = await fs
+      .readdir(join(directory, 'attachments'))
+      .catch((): string[] => []);
+    for (const name of names.filter((entry) => entry.endsWith('.json'))) {
+      const record = await fs
+        .readFile(join(directory, 'attachments', name), 'utf8')
+        .then((value): unknown => JSON.parse(value))
+        .catch((): unknown => null);
+      if (
+        record !== null &&
+        typeof record === 'object' &&
+        !Array.isArray(record) &&
+        predicate(Object.fromEntries(Object.entries(record)))
+      )
+        return;
+    }
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  }
+};
+
 const makeContext = (
   attachmentOutbox: ConsoleAttachmentOutbox,
   uploadAttachment: IssueAttachmentRepository['uploadAttachment'],
@@ -610,7 +635,10 @@ describe('console attachment outbox', () => {
         url: issueUrl,
         files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
       });
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await waitForPersistedAttachmentRecord(
+        directory,
+        (record) => record.attempt === 1,
+      );
       const callsBeforeRetry = upload.mock.calls.length;
       now += 89_999;
       await outbox.processDue({
@@ -1533,7 +1561,11 @@ describe('console attachment outbox', () => {
         },
         upload,
       );
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await waitForPersistedAttachmentRecord(
+        directory,
+        (record) =>
+          record.markdown === '[a.txt](https://github.com/user-attachments/a)',
+      );
       const [recordFile] = await fs.readdir(join(directory, 'attachments'));
       if (recordFile === undefined)
         throw new Error('attachment record missing');
@@ -1619,7 +1651,10 @@ describe('console attachment outbox', () => {
         },
         upload,
       );
-      await new Promise((resolve) => setTimeout(resolve, 0));
+      await waitForPersistedAttachmentRecord(
+        directory,
+        (record) => record.markdown === '(attachment upload failed: a.txt)',
+      );
       const [recordFile] = await fs.readdir(join(directory, 'attachments'));
       if (recordFile === undefined)
         throw new Error('attachment record missing');
