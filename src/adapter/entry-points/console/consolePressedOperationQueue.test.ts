@@ -1201,7 +1201,7 @@ describe('consolePressedOperationQueue', () => {
       body: Record<string, unknown>,
     ): Promise<void> => {
       const target = {
-        createComment: async () => {
+        createComment: async (_issueUrl: string, _body: string) => {
           throw new GitHubRateLimitError('exhausted', resetAt);
         },
         getIssueOrPullRequestComments: async () => [],
@@ -1278,7 +1278,9 @@ describe('consolePressedOperationQueue', () => {
       resendAttempts: 0,
     });
     pressedQueue.append(legacyItem('legacy-first', '2026-12-28T23:59:30.000Z'));
-    pressedQueue.append(legacyItem('legacy-second', '2026-12-28T23:59:40.000Z'));
+    pressedQueue.append(
+      legacyItem('legacy-second', '2026-12-28T23:59:40.000Z'),
+    );
 
     const unwritten = listConsoleUnwrittenOperations({
       pressed: pressedQueue,

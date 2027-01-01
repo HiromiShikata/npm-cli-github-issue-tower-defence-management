@@ -47,6 +47,7 @@ import {
 } from '../logic/failedSubmitAutoRetry';
 import { networkRetryDelayMs } from '../logic/networkRetrySchedule';
 import type { PersistentSubmitFailureKind } from '../logic/persistentSubmitQueue';
+import { withActionPressedAt } from '../logic/actionPressedAt';
 import type { ConsoleStoryEntry } from '../logic/types';
 import {
   actionDiagnosticFields,
@@ -979,9 +980,9 @@ export const useConsoleActionQueue = (
           ...payload,
           id: persistedId,
           actionId: persistedId,
-          requestBody:
+          requestBody: withActionPressedAt(
             action.commitWithActionId !== undefined ||
-            typeof payload.requestBody.actionId === 'string'
+              typeof payload.requestBody.actionId === 'string'
               ? {
                   ...payload.requestBody,
                   actionId: persistedId,
@@ -992,6 +993,8 @@ export const useConsoleActionQueue = (
                     : {}),
                 }
               : payload.requestBody,
+            createdAt,
+          ),
         };
         return descriptor;
       });

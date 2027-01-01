@@ -6,11 +6,7 @@ describe('pressedAtOf', () => {
 
   it('returns the button press time sent in the request body', () => {
     expect(
-      pressedAtOf(
-        { pressedAt: '2026-10-25T00:00:01.234Z' },
-        receivedAt,
-        nowMs,
-      ),
+      pressedAtOf({ pressedAt: '2026-10-25T00:00:01.234Z' }, receivedAt, nowMs),
     ).toBe('2026-10-25T00:00:01.234Z');
   });
 
