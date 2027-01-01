@@ -4,20 +4,24 @@ import {
   readStoredConsoleVersionValue,
   writeStoredConsoleVersionValue,
 } from '../../adapter/repository/browserConsoleVersionStorage';
+import { browserScreenUrl } from '../../adapter/repository/browserScreenUrl';
 import { useRejectedOperationCount } from '../../adapter/repository/useRejectedOperationCount';
+import { useRejectedOperationList } from '../../adapter/repository/useRejectedOperationList';
 import { parseConsoleVersionPreference } from '../../domain/ConsoleVersion';
 import { parseProjectTabName } from '../../domain/ProjectTabUrlSegment';
 import { decideConsoleVersionStartupRedirect } from '../../usecase/consoleVersionStartupRedirect';
 import { switchConsoleVersion } from '../../usecase/switchConsoleVersion';
 import { ConsoleHeader } from './adapter/presentation/ConsoleHeader';
+import { RejectedOperationListDialog } from './adapter/presentation/RejectedOperationListDialog';
 
 export const AppShell = () => {
   const params = useParams({ strict: false }) as {
     pjcode?: string;
     tabSegment?: string;
+    projectItemId?: string;
   };
   const pjcode = params.pjcode ?? '';
-  const screenUrl = useLocation({ select: (location) => location.pathname });
+  const screenUrl = useLocation({ select: () => browserScreenUrl() });
   const parsedTabName = parseProjectTabName(params.tabSegment ?? '');
   const tabName = parsedTabName ?? 'TodoByHuman';
   const isKnownTab = params.tabSegment === undefined || parsedTabName !== null;
@@ -25,6 +29,13 @@ export const AppShell = () => {
     parseConsoleVersionPreference(readStoredConsoleVersionValue()),
   );
   const rejectedOperationCount = useRejectedOperationCount(pjcode, screenUrl);
+  const [rejectedOperationsOpen, setRejectedOperationsOpen] = useState(false);
+  const rejectedOperationList = useRejectedOperationList(
+    pjcode,
+    screenUrl,
+    params.projectItemId,
+    rejectedOperationsOpen,
+  );
 
   useEffect(() => {
     if (!isKnownTab || pjcode === '') return;
@@ -56,10 +67,24 @@ export const AppShell = () => {
         selectedVersion={selectedVersion}
         rejectedOperationCount={rejectedOperationCount}
         onSelectVersion={handleSelectVersion}
+        onOpenRejectedOperations={() => setRejectedOperationsOpen(true)}
       />
       <main className="flex-1 p-4 text-[#e6edf3]">
         <Outlet />
       </main>
+      <RejectedOperationListDialog
+        open={rejectedOperationsOpen}
+        entries={rejectedOperationList.entries}
+        failure={rejectedOperationList.failure}
+        now={new Date()}
+        onOpenChange={setRejectedOperationsOpen}
+        onResend={(operationId) =>
+          void rejectedOperationList.resend(operationId)
+        }
+        onDiscard={(operationId) =>
+          void rejectedOperationList.discard(operationId)
+        }
+      />
     </div>
   );
 };

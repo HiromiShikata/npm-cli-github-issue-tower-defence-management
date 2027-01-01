@@ -11,10 +11,6 @@ import type {
 import type { ScreenData } from '../../../../usecase/screenData';
 import { ProjectItemDetailView } from './ProjectItemDetailView';
 
-type ScreenDataWithIssueWritesEnabled = ScreenData & {
-  issueOperationsEnabled: boolean;
-};
-
 const makeScreen = (options?: {
   body?: string;
   commentCount?: number;
@@ -23,7 +19,8 @@ const makeScreen = (options?: {
   pullRequest?: PullRequestMergeStatus | null;
   files?: ChangedFile[];
   issueOperationsEnabled?: boolean;
-}): ScreenDataWithIssueWritesEnabled => ({
+  repositoryNameWithOwner?: string;
+}): ScreenData => ({
   snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
   project: {
     pjcode: 'project',
@@ -45,6 +42,9 @@ const makeScreen = (options?: {
   items: [
     {
       projectItemId: 'item',
+      ...(options?.repositoryNameWithOwner === undefined
+        ? {}
+        : { repositoryNameWithOwner: options.repositoryNameWithOwner }),
       kind: options?.pullRequest ? 'PullRequest' : 'Issue',
       number: 1,
       title: 'Item',
@@ -161,12 +161,13 @@ describe('ProjectItemDetailView', () => {
       links: [{ text: 'a [b', href: 'https://example.com' }],
     },
     {
-      name: 'two https images',
+      name: 'two https images from another host, shown as links',
       body: '![a](https://example.com/a.png) and ![b](https://example.com/b.png)',
-      paragraphText: ' and ',
-      images: [
-        { alt: 'a', src: 'https://example.com/a.png' },
-        { alt: 'b', src: 'https://example.com/b.png' },
+      paragraphText: 'a and b',
+      images: [],
+      links: [
+        { text: 'a', href: 'https://example.com/a.png' },
+        { text: 'b', href: 'https://example.com/b.png' },
       ],
     },
     {
@@ -316,11 +317,11 @@ describe('ProjectItemDetailView', () => {
   );
 
   it.each([
-    { commentCount: 0, expanded: true },
-    { commentCount: 1, expanded: false },
+    { commentCount: 0, expanded: true, arrow: '▾' },
+    { commentCount: 1, expanded: false, arrow: '▸' },
   ])(
-    'defaults Description based on whether comments exist',
-    ({ commentCount, expanded }) => {
+    'defaults Description based on whether comments exist, and its arrow shows the same state',
+    ({ commentCount, expanded, arrow }) => {
       const markup = renderToStaticMarkup(
         <ProjectItemDetailView
           screen={makeScreen({ commentCount })}
@@ -332,6 +333,7 @@ describe('ProjectItemDetailView', () => {
       );
 
       expect(markup).toContain(`aria-expanded="${expanded}"`);
+      expect(markup).toContain(`${arrow} Description`);
       expect(markup.includes('Description body')).toBe(expanded);
     },
   );
@@ -530,12 +532,21 @@ describe('ProjectItemDetailView', () => {
       expected: { kind: 'link', label: 'link', href: 'https://example.com' },
     },
     {
-      name: 'https image',
+      name: 'https image from another host',
       body: '![alt](https://example.com/image.png)',
+      expected: {
+        kind: 'link',
+        label: 'alt',
+        href: 'https://example.com/image.png',
+      },
+    },
+    {
+      name: 'https image from an allowed host, served by the console',
+      body: '![alt](https://user-images.githubusercontent.com/1/a.png)',
       expected: {
         kind: 'image',
         alt: 'alt',
-        src: 'https://example.com/image.png',
+        src: '/v2/api/img?url=https%3A%2F%2Fuser-images.githubusercontent.com%2F1%2Fa.png&itemUrl=https%3A%2F%2Fgithub.com%2Fexample%2Frepo%2Fissues%2F1',
       },
     },
     {
@@ -587,7 +598,7 @@ describe('ProjectItemDetailView', () => {
   ])('keeps ordinary markdown output for $name', ({ body, expected }) => {
     const markup = renderToStaticMarkup(
       <ProjectItemDetailView
-        screen={makeScreen({ body })}
+        screen={makeScreen({ body, repositoryNameWithOwner: 'example/repo' })}
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
@@ -622,9 +633,9 @@ describe('ProjectItemDetailView', () => {
 
   it.each([
     {
-      name: 'https image source',
+      name: 'https image source from another host',
       source: 'https://example.com/image.png',
-      hasImage: true,
+      hasImage: false,
     },
     {
       name: 'javascript image source',

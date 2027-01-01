@@ -70,6 +70,8 @@ jobs:
           - shard: 1
             files: >-
               consoleScenario.spec.ts
+              consoleFreshConnectionOnBlackhole.spec.ts
+              consoleOfflineProjectSettings.spec.ts
           - shard: 2
             files: >-
               consoleStoryReorderLatency.spec.ts

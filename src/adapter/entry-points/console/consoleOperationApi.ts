@@ -140,6 +140,8 @@ export type ConsoleProjectRepositoryResolver = (
 
 export type ConsoleOperationContext = {
   resolveIssueRepository: ConsoleIssueRepositoryResolver;
+  resolveIssueRepositoryForProjectUrl?:
+    ((projectUrl: string) => IssueRepository) | null;
   resolveProject: ConsoleProjectResolver;
   isPjcodeConfigured: ConsolePjcodeValidator;
   isRepositoryConfigured:
@@ -761,20 +763,29 @@ const resolveBinding = async (
   return binding;
 };
 
-const rejectWhenPullRequestIsNotLinkedToProjectItem = async (
+type LinkedProjectItemResult =
+  | { kind: 'linked'; itemUrl: string }
+  | { kind: 'rejected'; response: ConsoleOperationResponse };
+
+const findLinkedProjectItem = async (
   issueRepository: IssueRepository,
   project: Project,
   prUrl: string,
   projectItemId: string,
   includeClosedPullRequests: boolean,
-): Promise<ConsoleOperationResponse | null> => {
+): Promise<LinkedProjectItemResult> => {
   const item = await findProjectItemWithRefresh(
     issueRepository,
     project,
     projectItemId,
   );
   if (item === undefined) {
-    return badRequest(`project item "${projectItemId}" not found in project`);
+    return {
+      kind: 'rejected',
+      response: badRequest(
+        `project item "${projectItemId}" not found in project`,
+      ),
+    };
   }
   const associatedPullRequestUrls = item.isPr
     ? [item.url]
@@ -785,11 +796,31 @@ const rejectWhenPullRequestIsNotLinkedToProjectItem = async (
         })
       ).map((pullRequest) => pullRequest.url);
   if (!associatedPullRequestUrls.includes(prUrl)) {
-    return forbidden(
-      `pull request "${prUrl}" is not linked to project item "${projectItemId}"`,
-    );
+    return {
+      kind: 'rejected',
+      response: forbidden(
+        `pull request "${prUrl}" is not linked to project item "${projectItemId}"`,
+      ),
+    };
   }
-  return null;
+  return { kind: 'linked', itemUrl: item.url };
+};
+
+const rejectWhenPullRequestIsNotLinkedToProjectItem = async (
+  issueRepository: IssueRepository,
+  project: Project,
+  prUrl: string,
+  projectItemId: string,
+  includeClosedPullRequests: boolean,
+): Promise<ConsoleOperationResponse | null> => {
+  const linked = await findLinkedProjectItem(
+    issueRepository,
+    project,
+    prUrl,
+    projectItemId,
+    includeClosedPullRequests,
+  );
+  return linked.kind === 'rejected' ? linked.response : null;
 };
 
 const rejectWhenUrlIsNotProjectItemUrl = async (
@@ -979,18 +1010,18 @@ const statusChangedSinceQueuedResponse = (
 
 const rejectWhenStatusChangedBeforePullRequestWrite = async (
   issueRepository: IssueRepository,
-  prUrl: string,
+  taskItemUrl: string,
   expectedStatusAtActionTime: ExpectedStatusAtActionTime,
   targetStatusName?: string,
 ): Promise<ConsoleOperationResponse | null> => {
   if (!expectedStatusAtActionTime.present) {
     return null;
   }
-  const liveIssue = await issueRepository.getIssueByUrl(prUrl, {
+  const liveIssue = await issueRepository.getIssueByUrl(taskItemUrl, {
     bypassCache: true,
   });
   if (liveIssue === null) {
-    return badGateway(`issue "${prUrl}" could not be loaded`);
+    return badGateway(`issue "${taskItemUrl}" could not be loaded`);
   }
   const liveStatusName = liveIssue.status;
   if (
@@ -1558,16 +1589,17 @@ const handleReviewImpl = async (
 
   if (action === 'approve_and_merge') {
     const issueRepository = context.resolveIssueRepository(prUrl);
-    const linkFailure = await rejectWhenPullRequestIsNotLinkedToProjectItem(
+    const linked = await findLinkedProjectItem(
       issueRepository,
       project,
       prUrl,
       projectItemId,
       false,
     );
-    if (linkFailure !== null) {
-      return linkFailure;
+    if (linked.kind === 'rejected') {
+      return linked.response;
     }
+    const taskItemUrl = linked.itemUrl;
     const prStatus = await issueRepository.getOpenPullRequest(prUrl);
     if (prStatus === null) {
       return badRequest(
@@ -1590,7 +1622,7 @@ const handleReviewImpl = async (
             updateStatusByName(
               issueRepository,
               project,
-              prUrl,
+              taskItemUrl,
               projectItemId,
               AWAITING_WORKSPACE_STATUS_NAME,
               expectedStatusAtActionTime,
@@ -1616,7 +1648,7 @@ const handleReviewImpl = async (
     const statusChangedFailure =
       await rejectWhenStatusChangedBeforePullRequestWrite(
         issueRepository,
-        prUrl,
+        taskItemUrl,
         expectedStatusAtActionTime,
       );
     if (statusChangedFailure !== null) {
@@ -1686,7 +1718,7 @@ const handleReviewImpl = async (
           updateStatusByName(
             issueRepository,
             project,
-            prUrl,
+            taskItemUrl,
             projectItemId,
             AWAITING_WORKSPACE_STATUS_NAME,
             expectedStatusAtActionTime,
@@ -1729,16 +1761,17 @@ const handleReviewImpl = async (
     if (!isNonEmptyString(commentBody)) {
       return badRequest('commentBody is required for request_changes');
     }
-    const linkFailure = await rejectWhenPullRequestIsNotLinkedToProjectItem(
+    const linked = await findLinkedProjectItem(
       context.resolveIssueRepository(prUrl),
       project,
       prUrl,
       projectItemId,
       false,
     );
-    if (linkFailure !== null) {
-      return linkFailure;
+    if (linked.kind === 'rejected') {
+      return linked.response;
     }
+    const taskItemUrl = linked.itemUrl;
     const changedFilePath = isNonEmptyString(body.changedFilePath)
       ? body.changedFilePath
       : null;
@@ -1762,7 +1795,7 @@ const handleReviewImpl = async (
         updateStatusByName(
           context.resolveIssueRepository(prUrl),
           project,
-          prUrl,
+          taskItemUrl,
           projectItemId,
           AWAITING_WORKSPACE_STATUS_NAME,
           expectedStatusAtActionTime,
@@ -4566,13 +4599,14 @@ const handleStoryColorUnlocked = async (
   const { freshStories, projectWithFreshStoryFieldId } = resolved;
 
   const proxyUrl = `https://github.com/${nameWithOwner}/issues/0`;
-  await context
-    .resolveIssueRepository(proxyUrl)
-    .updateStoryOptionColor(
-      projectWithFreshStoryFieldId,
-      storyOptionId,
-      newColor,
-    );
+  const issueRepositoryForColor = context.resolveIssueRepositoryForProjectUrl
+    ? context.resolveIssueRepositoryForProjectUrl(project.url)
+    : context.resolveIssueRepository(proxyUrl);
+  await issueRepositoryForColor.updateStoryOptionColor(
+    projectWithFreshStoryFieldId,
+    storyOptionId,
+    newColor,
+  );
 
   const updatedStories = freshStories.map((s) =>
     s.id === storyOptionId ? { ...s, color: newColor } : s,

@@ -187,6 +187,36 @@ describe('createConsoleHttpRequestListener', () => {
     });
   });
 
+  it('serves an unsent local attachment through the reader the host was given', async () => {
+    const { port } = await start({
+      v2: {
+        accessToken: 'test-token',
+        changeLogBaseDirectory: fixtureDirectory,
+        uiDistDir: fixtureDirectory,
+        logError: jest.fn(),
+        readLocalAttachment: async (id) =>
+          id === 'fictional-attachment'
+            ? {
+                contentType: 'text/plain',
+                content: new TextEncoder().encode('fictional attachment'),
+              }
+            : null,
+      },
+    });
+    await expect(
+      request(
+        port,
+        '/v2/api/attachment-local?id=fictional-attachment&k=test-token',
+      ),
+    ).resolves.toEqual({ statusCode: 200, body: 'fictional attachment' });
+    await expect(
+      request(
+        port,
+        '/v2/api/attachment-local?id=missing-attachment&k=test-token',
+      ),
+    ).resolves.toMatchObject({ statusCode: 404 });
+  });
+
   it('rejects unsupported methods on V2 UI paths', async () => {
     const { port } = await start({
       v2: {

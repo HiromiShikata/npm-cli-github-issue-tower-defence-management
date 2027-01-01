@@ -226,6 +226,26 @@ describe('OwnerRepliedIssueRevertUseCase', () => {
     );
   });
 
+  it('does not revert an Awaiting Owner issue whose author is outside allowedIssueAuthors, even when the owner replied after the newest agent report', async () => {
+    const issue = createMockIssue({ author: UNTRUSTED_LOGIN });
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+      commentsWithOwnerReplyAfterAgentReport(),
+    );
+
+    await expect(
+      useCase.run({
+        project,
+        issues: [issue],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+      }),
+    ).resolves.toBeUndefined();
+
+    expect(
+      mockIssueCommentRepository.getCommentsFromIssue,
+    ).not.toHaveBeenCalled();
+    expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
   it('does not revert for an elapsed-only console comment after an agent report', async () => {
     const issue = createMockIssue();
     mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
