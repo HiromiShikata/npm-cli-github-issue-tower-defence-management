@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process';
-import { writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -251,8 +251,21 @@ const main = () => {
       missing: scopes.missing,
       entryMismatch,
     };
+    let extractedOutside = [];
+    if (options.extracted) {
+      const covered = new Set(RANGES.flatMap((range) => scopes.closure[range]));
+      extractedOutside = readFileSync(options.extracted, 'utf8')
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '' && !covered.has(line));
+      summary.extractedOutside = extractedOutside;
+    }
     process.stdout.write(`${JSON.stringify(summary)}\n`);
-    if (!scopes.covered || entryMismatch.length > 0) {
+    if (
+      !scopes.covered ||
+      entryMismatch.length > 0 ||
+      extractedOutside.length > 0
+    ) {
       process.stderr.write(
         'CodeQL scopes do not cover every source file exactly once\n',
       );
