@@ -225,6 +225,7 @@ import {
   overlayKeyForItem,
   overlayStatusSinceSnapshot,
 } from '../logic/overlay';
+import { storyEntriesMatchWrittenFields } from '../logic/storyEntriesMatch';
 import type { ConsoleSwipeDirection } from '../logic/swipe';
 import { findNextNonEmptyTabToRight } from '../logic/tabAdvance';
 import { findNextPjcodeWithMinutes } from '../logic/timerSettings';
@@ -2788,10 +2789,9 @@ export const ConsolePage = () => {
   const applyStoryListFromServer = useCallback(async (): Promise<void> => {
     const fresh = await refreshSingleTab('stories');
     if (fresh === null) return;
-    const serverStories = JSON.stringify(fresh.stories);
     setLocalStoryEntriesOverride((previous) => {
       if (previous === null || previous.pjcode !== pjcode) return previous;
-      return JSON.stringify(previous.stories) === serverStories
+      return storyEntriesMatchWrittenFields(previous.stories, fresh.stories)
         ? null
         : previous;
     });

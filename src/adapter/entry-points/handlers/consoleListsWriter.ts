@@ -42,7 +42,6 @@ export type ConsoleListsWriterParams = {
   itemReadStartedAt?: Record<string, number>;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
-  onDiscarded?: (reason: 'lock' | 'stale') => void;
 };
 
 export const formatConsoleGeneratedAt = (date: Date): string =>
@@ -457,10 +456,7 @@ export const writeConsoleLists = (
   const sourceReadAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
   const lockAcquired = acquireLock(lockPath);
-  if (!lockAcquired) {
-    params.onDiscarded?.('lock');
-    return false;
-  }
+  if (!lockAcquired) return false;
 
   try {
     const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
@@ -495,7 +491,6 @@ export const writeConsoleLists = (
       newestGeneratedAtMs !== null &&
       generatedAtMsOf(generatedAt) < newestGeneratedAtMs
     ) {
-      params.onDiscarded?.('stale');
       return false;
     }
     const listsWithOwnerMoves = filterMovedItems(
