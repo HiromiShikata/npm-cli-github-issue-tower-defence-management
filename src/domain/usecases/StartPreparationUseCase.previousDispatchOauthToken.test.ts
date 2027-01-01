@@ -664,6 +664,113 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
     },
   );
 
+  it.each<{
+    title: string;
+    inFlightCounts?: Record<string, number>;
+    usageOverrides?: Record<string, Partial<ClaudeTokenUsage>>;
+    lastDispatchEndedAtEpochSeconds?: number;
+    expectedToken: string;
+    expectedConcurrentLimit: number;
+  }>([
+    {
+      title: 'keeps the previous token when tapered slots are full below the weekly threshold',
+      inFlightCounts: { [TOKEN_B]: 3 },
+      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.94 } },
+      expectedToken: TOKEN_B,
+      expectedConcurrentLimit: 6,
+    },
+    {
+      title: 'falls back at the weekly threshold',
+      inFlightCounts: { [TOKEN_B]: 3 },
+      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.95 } },
+      expectedToken: TOKEN_A,
+      expectedConcurrentLimit: 6,
+    },
+    {
+      title: 'keeps the previous token at the normal concurrent limit',
+      inFlightCounts: { [TOKEN_B]: 6 },
+      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.94 } },
+      expectedToken: TOKEN_B,
+      expectedConcurrentLimit: 7,
+    },
+    {
+      title: 'falls back above the normal concurrent limit',
+      inFlightCounts: { [TOKEN_B]: 7 },
+      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.94 } },
+      expectedToken: TOKEN_A,
+      expectedConcurrentLimit: 6,
+    },
+    {
+      title: 'falls back when the five-hour limit is rejected',
+      usageOverrides: {
+        [TOKEN_B]: { sevenDayUtilization: 0.94, fiveHourRejected: true },
+      },
+      expectedToken: TOKEN_A,
+      expectedConcurrentLimit: 6,
+    },
+    {
+      title: 'falls back when the weekly limit is rejected',
+      usageOverrides: {
+        [TOKEN_B]: {
+          sevenDayUtilization: 0.94,
+          modelWeeklyLimits: {
+            seven_day: { rejected: true, resetsAt: NOW_EPOCH_SECONDS + 100 },
+          },
+        },
+      },
+      expectedToken: TOKEN_A,
+      expectedConcurrentLimit: 6,
+    },
+    {
+      title: 'falls back when the previous dispatch is outside the window',
+      lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3601,
+      usageOverrides: { [TOKEN_B]: { sevenDayUtilization: 0.94 } },
+      expectedToken: TOKEN_A,
+      expectedConcurrentLimit: 6,
+    },
+    {
+      title: 'falls back when the previous token is blocked',
+      usageOverrides: {
+        [TOKEN_B]: { sevenDayUtilization: 0.94, blocked: true },
+      },
+      expectedToken: TOKEN_A,
+      expectedConcurrentLimit: 6,
+    },
+  ])(
+    '$title',
+    async ({
+      inFlightCounts,
+      usageOverrides,
+      lastDispatchEndedAtEpochSeconds = NOW_EPOCH_SECONDS - 3600,
+      expectedToken,
+      expectedConcurrentLimit,
+    }) => {
+      const harness = createHarness({
+        previousRecord: {
+          tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+          lastDispatchEndedAtEpochSeconds,
+          diagnostic: null,
+        },
+        inFlightCounts,
+        usageOverrides,
+      });
+
+      await runPreparation(harness.useCase);
+
+      expect(harness.reserveTokenLaunchSlot.mock.calls[0][0]).toEqual(
+        expect.objectContaining({
+          token: expectedToken,
+          concurrentLimit: expectedConcurrentLimit,
+        }),
+      );
+      expect(
+        harness.localCommandRunner.runCommand.mock.calls[0][2],
+      ).toMatchObject({
+        env: { CLAUDE_CODE_OAUTH_TOKEN: expectedToken },
+      });
+    },
+  );
+
   it('writes the selected token fingerprint after selection', async () => {
     const harness = createHarness({
       previousRecord: {
