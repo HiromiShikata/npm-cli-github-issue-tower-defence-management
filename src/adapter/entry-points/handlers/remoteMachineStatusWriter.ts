@@ -348,6 +348,7 @@ export const parseRemoteSubagentFactsOutput = (
       ppid: Number(ppid),
       kind,
       workerKey: issueUrl === '-' ? null : issueUrl,
+      sessionIds: [],
       unfinishedClaudeSubagentCount: null,
     });
   }

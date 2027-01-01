@@ -342,6 +342,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 1,
               kind: 'claude-worker',
               workerKey: 'token-alpha',
+              sessionIds: [],
               unfinishedClaudeSubagentCount: 3,
             },
             {
@@ -349,6 +350,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 10,
               kind: 'codex-launcher',
               workerKey: null,
+              sessionIds: [],
               unfinishedClaudeSubagentCount: null,
             },
           ],
@@ -572,6 +574,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 1,
               kind: 'claude-worker',
               workerKey: 'token-alpha',
+              sessionIds: [],
               unfinishedClaudeSubagentCount: null,
             },
             {
@@ -579,6 +582,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 1,
               kind: 'claude-worker',
               workerKey: 'token-beta',
+              sessionIds: [],
               unfinishedClaudeSubagentCount: 2,
             },
             {
@@ -586,6 +590,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 20,
               kind: 'codex-launcher',
               workerKey: null,
+              sessionIds: [],
               unfinishedClaudeSubagentCount: null,
             },
           ],
@@ -645,6 +650,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 1,
               kind: 'claude-worker',
               workerKey: 'token-alpha',
+              sessionIds: [],
               unfinishedClaudeSubagentCount: null,
             },
           ],
