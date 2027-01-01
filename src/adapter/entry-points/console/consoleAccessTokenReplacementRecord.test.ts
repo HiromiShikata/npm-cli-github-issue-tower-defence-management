@@ -848,3 +848,33 @@ describe('startup keeps in-memory acceptance and applies revocations', () => {
     ).toEqual([]);
   });
 });
+
+describe('replacement store drops entries unused for seven days while running', () => {
+  let directory: string;
+  let clock: Date;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-prune-'),
+    );
+    clock = new Date('2026-12-31T00:00:00.000Z');
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('removes an entry from the snapshot once it is unused for seven days', () => {
+    const store = createConsoleAccessTokenReplacementStore({
+      filePath: path.join(directory, 'record.json'),
+      record: {
+        currentTokenSha256: sha256Hex('current'),
+        replacedTokens: [{ tokenSha256: sha256Hex('old'), replacedAt: clock }],
+      },
+      now: () => clock,
+      reportError: jest.fn(),
+    });
+    clock = new Date(clock.getTime() + 8 * 24 * 60 * 60 * 1000);
+    expect(store.snapshot().replacedTokens).toEqual([]);
+  });
+});
