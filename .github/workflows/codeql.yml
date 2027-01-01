@@ -59,6 +59,11 @@ jobs:
             category: '/language:javascript-typescript/scope:screen'
           - language: javascript-typescript
             build-mode: none
+            scope: entry-points
+            check-name: javascript-typescript, entry-points
+            category: '/language:javascript-typescript/scope:entry-points'
+          - language: javascript-typescript
+            build-mode: none
             scope: other
             check-name: javascript-typescript
             category: '/language:javascript-typescript'

@@ -7,6 +7,8 @@ import { pathToFileURL } from 'node:url';
 const SOURCE_FILE_PATTERN = /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/;
 const SCREEN_DIRECTORY_PATTERN =
   /^src\/adapter\/entry-points\/console\/(?:v2\/)?ui\//;
+const ENTRY_POINTS_DIRECTORY_PATTERN = /^src\/adapter\/entry-points\//;
+const RANGES = ['screen', 'entry-points', 'other'];
 
 const parseArguments = (argv) => {
   const options = {};
@@ -110,39 +112,45 @@ const closureOf = (roots, importsOf) => {
   return [...reached].sort();
 };
 
+const rangeOfRoot = (file) => {
+  if (SCREEN_DIRECTORY_PATTERN.test(file)) {
+    return 'screen';
+  }
+  if (ENTRY_POINTS_DIRECTORY_PATTERN.test(file)) {
+    return 'entry-points';
+  }
+  return 'other';
+};
+
 export const computeScopes = (repoRoot, prefix) => {
   const ts = loadTypeScript(prefix);
   const sourceFiles = listSourceFiles(repoRoot);
   const importsOf = createImportGraph(ts, repoRoot, sourceFiles);
-  const screenRoots = sourceFiles.filter((file) =>
-    SCREEN_DIRECTORY_PATTERN.test(file),
+  const roots = Object.fromEntries(RANGES.map((range) => [range, []]));
+  for (const file of sourceFiles) {
+    roots[rangeOfRoot(file)].push(file);
+  }
+  const closure = Object.fromEntries(
+    RANGES.map((range) => [range, closureOf(roots[range], importsOf)]),
   );
-  const screenRootSet = new Set(screenRoots);
-  const otherRoots = sourceFiles.filter((file) => !screenRootSet.has(file));
-  const screen = closureOf(screenRoots, importsOf);
-  const other = closureOf(otherRoots, importsOf);
 
-  const startingFiles = [...screenRoots, ...otherRoots].sort();
-  const covered = new Set([...screen, ...other]);
+  const startingFileCount = RANGES.reduce(
+    (count, range) => count + roots[range].length,
+    0,
+  );
+  const covered = new Set(RANGES.flatMap((range) => closure[range]));
   const missing = sourceFiles.filter((file) => !covered.has(file));
-  const startingMatchesUniverse =
-    startingFiles.length === sourceFiles.length &&
-    startingFiles.every((file, index) => file === sourceFiles[index]);
 
   return {
     universe: sourceFiles.length,
     universeFiles: sourceFiles,
-    startingFiles: {
-      screen: screenRoots.length,
-      other: otherRoots.length,
-    },
-    closure: {
-      screen,
-      other,
-    },
+    startingFiles: Object.fromEntries(
+      RANGES.map((range) => [range, roots[range].length]),
+    ),
+    closure,
     unionCount: covered.size,
     missing,
-    covered: startingMatchesUniverse && missing.length === 0,
+    covered: startingFileCount === sourceFiles.length && missing.length === 0,
   };
 };
 
@@ -208,10 +216,9 @@ const main = () => {
     const summary = {
       universe: scopes.universe,
       startingFiles: scopes.startingFiles,
-      closure: {
-        screen: scopes.closure.screen.length,
-        other: scopes.closure.other.length,
-      },
+      closure: Object.fromEntries(
+        RANGES.map((range) => [range, scopes.closure[range].length]),
+      ),
       unionCount: scopes.unionCount,
       missing: scopes.missing,
     };
@@ -228,7 +235,7 @@ const main = () => {
   if (!options.range || !options.out) {
     throw new Error('--range and --out are required without --report');
   }
-  if (options.range !== 'screen' && options.range !== 'other') {
+  if (!RANGES.includes(options.range)) {
     throw new Error(`Unknown range: ${options.range}`);
   }
   if (!scopes.covered) {

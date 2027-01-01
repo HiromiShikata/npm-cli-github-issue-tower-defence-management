@@ -18,6 +18,8 @@ const fixtureFiles: Record<string, string> = {
   'src/server/index.ts':
     "import '../shared/server-only';\nexport const server = 4;\n",
   'src/shared/server-only.ts': 'export const serverOnly = 5;\n',
+  'src/adapter/entry-points/cli/main.ts':
+    "import { deep } from '../../../shared/deep.js';\nexport const cli = deep;\n",
   'src/standalone.js': 'module.exports = { standalone: 6 };\n',
   'README.md': '# not a source file\n',
 };
@@ -62,15 +64,32 @@ describe('codeqlScope.mjs', () => {
 
     expect(result.status).toBe(0);
     expect(JSON.parse(result.stdout)).toEqual({
-      universe: 8,
-      startingFiles: { screen: 2, other: 6 },
+      universe: 9,
+      startingFiles: { screen: 2, 'entry-points': 1, other: 6 },
       closure: {
         screen: 5,
+        'entry-points': 2,
         other: 6,
       },
-      unionCount: 8,
+      unionCount: 9,
       missing: [],
     });
+  });
+
+  it('exits with an error for a range it does not know', () => {
+    const result = runScript([
+      '--repo',
+      fixtureRoot,
+      '--prefix',
+      repoRoot,
+      '--range',
+      'bogus',
+      '--out',
+      path.join(outputRoot, 'bogus.yml'),
+    ]);
+
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toContain('Unknown range: bogus');
   });
 
   it.each([
@@ -78,10 +97,18 @@ describe('codeqlScope.mjs', () => {
       range: 'screen',
       analyzedFiles: 5,
       expectedEntries: [
-        'src/adapter/**',
+        'src/adapter/entry-points/console/**',
         'src/shared/deep.ts',
         'src/shared/helper.ts',
         'src/shared/styles.ts',
+      ],
+    },
+    {
+      range: 'entry-points',
+      analyzedFiles: 2,
+      expectedEntries: [
+        'src/adapter/entry-points/cli/**',
+        'src/shared/deep.ts',
       ],
     },
     {
