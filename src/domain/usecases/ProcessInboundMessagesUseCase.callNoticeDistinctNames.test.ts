@@ -252,3 +252,52 @@ describe('ProcessInboundMessagesUseCase call notice latest pre-notice comment', 
     expect(finalPrompt).not.toContain('older schedule');
   });
 });
+
+describe('ProcessInboundMessagesUseCase call notice candidate order and name-only reading', () => {
+  const manyNameTasks = (newestIndex: number): CandidateTask[] =>
+    Array.from({ length: 12 }, (_, index) => {
+      const number = 100 + index + 1;
+      const newest = index === newestIndex;
+      return {
+        issueUrl: `https://github.com/example-owner/example-tasks/issues/${number}`,
+        title: `Sample Cleaning Store North task ${number}`,
+        body: 'Handle Sample Cleaning Store North alerts',
+        commentRecords: [
+          {
+            createdAtIso: newest
+              ? '2026-12-22T10:00:00Z'
+              : '2026-12-01T10:00:00Z',
+            body: 'Sample Cleaning Store North asked for a callback.',
+          },
+        ],
+      };
+    });
+
+  it('orders name-matched candidates by their newest pre-notice comment before the cap of ten', async () => {
+    const fakes = fakesWith();
+    const tasks = manyNameTasks(11);
+    fakes.search.mockImplementation(async (_scope: unknown, term: string) =>
+      term === 'Sample Cleaning Store North' ? tasks : [],
+    );
+
+    await execute(fakes);
+
+    const finalPrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
+    expect(finalPrompt).toContain('issues/112 ');
+    expect(finalPrompt.match(/issues\/\d+ Sample Cleaning Store North task/g)).toHaveLength(10);
+  });
+
+  it('tells the judge that a shared name alone is not evidence of the same matter', async () => {
+    const fakes = fakesWith();
+    fakes.search.mockImplementation(async (_scope: unknown, term: string) =>
+      term === 'Sample Cleaning Store North' ? [nameTask] : [],
+    );
+
+    await execute(fakes);
+
+    const finalPrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
+    expect(finalPrompt).toContain(
+      'a shared name alone is not evidence of the same matter; when the message states no matter and two or more candidates share a name, choose action for a new task',
+    );
+  });
+});

@@ -33,6 +33,39 @@ describe('inbound distinctive names', () => {
         'gmail',
       );
 
+    it('tells the extractor to drop a greeting word written before the name and to output the name without it', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Hello, this is Sample Shop North calling back.'),
+      );
+
+      expect(prompt).toContain(
+        'When a greeting or other filler word is written right before a name, also output the name without that word.',
+      );
+    });
+
+    it('tells the extractor to output the shop name and the branch name separately as well', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Sample Shop North branch calling back.'),
+      );
+
+      expect(prompt).toContain(
+        'When a shop or organization is named with its branch, also output the shop name alone and the branch name alone.',
+      );
+    });
+
+    it('tells the extractor to skip the recipient named as the addressee of the message', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Please send it to Sample Recipient Office, thank you.'),
+      );
+
+      expect(prompt).toContain(
+        'Do not output the name of the person or company the caller addresses the message to, or the name of the person who took the call.',
+      );
+      expect(prompt).toContain(
+        'Output only the name the caller gives as their own affiliation and the name of the subject matter.',
+      );
+    });
+
     it('does not pass the service footer to the name extraction prompt', () => {
       const prompt = buildInboundDistinctiveNamesPrompt(
         callNotice('Sample Cleaning Shop needs a callback.'),
