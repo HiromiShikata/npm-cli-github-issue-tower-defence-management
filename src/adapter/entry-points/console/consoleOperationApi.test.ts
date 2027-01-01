@@ -585,7 +585,7 @@ describe('consoleOperationApi', () => {
           uploadAttachment,
         );
         issueRepository.createCommentByUrl.mockRejectedValue(
-          new Error('post failed'),
+          Object.assign(new Error('post failed'), { status: 422 }),
         );
         const response = await handleComment(
           { ...context, attachmentOutbox: outbox },
@@ -20979,9 +20979,15 @@ describe('consoleOperationApi', () => {
         directory,
         inlineUploadWaitMs: 0,
       });
-      const uploadAttachment = jest.fn(
-        () => new Promise<IssueAttachmentUploadResult[]>(() => {}),
-      );
+      const uploadedMarkdown =
+        '![image](https://github.com/user-attachments/image)';
+      const uploadAttachment = jest.fn().mockResolvedValue([
+        {
+          fileName: 'image.png',
+          status: 'uploaded' as const,
+          markdown: uploadedMarkdown,
+        },
+      ]);
       const stored = await outbox.storeUpload(
         {
           issueOrPullRequestUrl: issue.url,
@@ -20992,14 +20998,21 @@ describe('consoleOperationApi', () => {
       );
       const pendingBody = `Before ${stored.markdown}`;
       const latestBody = `Latest edit ${stored.markdown}`;
-      let issueReadCount = 0;
+      let latestEditVisible = false;
       issueRepository.getIssueByUrl.mockImplementation(async () => {
-        issueReadCount += 1;
         return {
           ...issue,
-          body: issueReadCount < 3 ? pendingBody : latestBody,
+          body: latestEditVisible ? latestBody : pendingBody,
         };
       });
+      const resolveTextAfterUploads =
+        outbox.resolveTextAfterUploads.bind(outbox);
+      jest
+        .spyOn(outbox, 'resolveTextAfterUploads')
+        .mockImplementation(async (text, waitMs) => {
+          latestEditVisible = true;
+          return resolveTextAfterUploads(text, waitMs);
+        });
       await handleIssueBodyUpdate(
         { ...context, attachmentOutbox: outbox },
         {
@@ -21011,6 +21024,9 @@ describe('consoleOperationApi', () => {
       );
       expect(issueRepository.updateIssueBody.mock.calls[0]?.[1]).toContain(
         'Latest edit',
+      );
+      expect(issueRepository.updateIssueBody.mock.calls[0]?.[1]).toContain(
+        uploadedMarkdown,
       );
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });
@@ -21026,9 +21042,15 @@ describe('consoleOperationApi', () => {
         directory,
         inlineUploadWaitMs: 0,
       });
-      const uploadAttachment = jest.fn(
-        () => new Promise<IssueAttachmentUploadResult[]>(() => {}),
-      );
+      const uploadedMarkdown =
+        '![image](https://github.com/user-attachments/image)';
+      const uploadAttachment = jest.fn().mockResolvedValue([
+        {
+          fileName: 'image.png',
+          status: 'uploaded' as const,
+          markdown: uploadedMarkdown,
+        },
+      ]);
       const stored = await outbox.storeUpload(
         {
           issueOrPullRequestUrl: issue.url,
@@ -21043,9 +21065,18 @@ describe('consoleOperationApi', () => {
       issueRepository.findPullRequestReviewIdByBodyContaining.mockResolvedValue(
         7,
       );
-      issueRepository.getPullRequestReviewBody
-        .mockResolvedValueOnce(pendingBody)
-        .mockResolvedValueOnce(latestBody);
+      let latestEditVisible = false;
+      issueRepository.getPullRequestReviewBody.mockImplementation(async () =>
+        latestEditVisible ? latestBody : pendingBody,
+      );
+      const resolveTextAfterUploads =
+        outbox.resolveTextAfterUploads.bind(outbox);
+      jest
+        .spyOn(outbox, 'resolveTextAfterUploads')
+        .mockImplementation(async (text, waitMs) => {
+          latestEditVisible = true;
+          return resolveTextAfterUploads(text, waitMs);
+        });
       await handleReview(
         { ...context, attachmentOutbox: outbox },
         {
@@ -21060,6 +21091,11 @@ describe('consoleOperationApi', () => {
         prUrl,
         7,
         expect.stringContaining('Latest edit'),
+      );
+      expect(issueRepository.updatePullRequestReviewBody).toHaveBeenCalledWith(
+        prUrl,
+        7,
+        expect.stringContaining(uploadedMarkdown),
       );
     } finally {
       fs.rmSync(directory, { recursive: true, force: true });

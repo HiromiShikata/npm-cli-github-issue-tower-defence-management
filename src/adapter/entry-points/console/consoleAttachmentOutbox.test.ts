@@ -526,19 +526,20 @@ describe('console attachment outbox', () => {
           permanent: false,
         }),
       );
-      issueRepository.getIssueByUrl.mockResolvedValue({
-        id: 1,
-        url: issueUrl,
-        org: 'o',
-        repo: 'r',
-        number: 1,
-        title: 'Issue',
-        body: '',
-        labels: [],
-        assignees: [],
-        state: 'OPEN',
-        itemId: 'item',
-      } as unknown as Issue);
+      issueRepository.getIssueByUrl.mockResolvedValue(
+        mock<Issue>({
+          url: issueUrl,
+          org: 'o',
+          repo: 'r',
+          number: 1,
+          title: 'Issue',
+          body: '',
+          labels: [],
+          assignees: [],
+          state: 'OPEN',
+          itemId: 'item',
+        }),
+      );
       const pending = `(attachment upload pending: image.png; image will be attached later; server-attachment:${attachmentId})`;
       issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
         { id: 7, author: 'user', body: pending, createdAt: new Date(0) },
