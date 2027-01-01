@@ -1,14 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  fetchProjectReadmeConfig,
-  postProjectMaxPreparingUpdate,
-} from '../lib/consoleApi';
+import { fetchProjectReadmeConfig } from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import type { ConsoleToastColor } from '../logic/actionToast';
 import {
-  CONSOLE_PROJECT_SETTINGS_STORAGE_KEY,
   loadConsoleProjectSettings,
   saveConsoleProjectSettings,
+  storeConsoleProjectSettingsServerValue,
 } from '../logic/consoleProjectSettings';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 import { SETTINGS_HASH } from './useConsoleNavigation';
@@ -28,13 +25,6 @@ export type ConsoleProjectSettingsState = {
 const isSettingsHash = (): boolean =>
   typeof window !== 'undefined' && window.location.hash === SETTINGS_HASH;
 
-const createProjectSettingsActionId = (): string =>
-  `project-settings-${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
-const putDurableProjectSettingsAction = durableSubmitQueueStore.putAction.bind(
-  durableSubmitQueueStore,
-);
-
 export const useConsoleProjectSettings = (
   pjcodes: string[],
 ): ConsoleProjectSettingsState => {
@@ -53,37 +43,42 @@ export const useConsoleProjectSettings = (
     if (!isOpen) return;
     let cancelled = false;
     const initialValues = loadConsoleProjectSettings(pjcodesRef.current);
+    const initiallyStoredPjcodes = new Set(
+      Object.entries(initialValues)
+        .filter(([, value]) => value !== '')
+        .map(([pjcode]) => pjcode),
+    );
     originalValuesRef.current = initialValues;
     setInputValues(initialValues);
     setIsLoading(false);
     setError(null);
     for (const pjcode of pjcodesRef.current) {
       void fetchProjectReadmeConfig(pjcode)
-        .then((config) => {
+        .then(async (config) => {
           if (cancelled) return;
           const value =
             config.maximumPreparingIssuesCount === null
               ? ''
               : String(config.maximumPreparingIssuesCount);
-          const stored = loadConsoleProjectSettings([pjcode])[pjcode];
-          if (stored === '') {
+          if (
+            value !== '' &&
+            !initiallyStoredPjcodes.has(pjcode) &&
+            !editedPjcodesRef.current.has(pjcode)
+          ) {
             setInputValues((previous) =>
               previous[pjcode] === ''
                 ? { ...previous, [pjcode]: value }
                 : previous,
             );
           }
-          if (value !== '' && stored === '') {
-            const currentStored = JSON.parse(
-              localStorage.getItem(CONSOLE_PROJECT_SETTINGS_STORAGE_KEY) ??
-                '{}',
-            ) as Record<string, number>;
-            currentStored[pjcode] = Number(value);
-            localStorage.setItem(
-              CONSOLE_PROJECT_SETTINGS_STORAGE_KEY,
-              JSON.stringify(currentStored),
+          if (value !== '')
+            await storeConsoleProjectSettingsServerValue(
+              pjcode,
+              Number(value),
+              initiallyStoredPjcodes.has(pjcode)
+                ? Number(initialValues[pjcode])
+                : null,
             );
-          }
         })
         .catch(() => undefined);
     }
@@ -144,7 +139,7 @@ export const useConsoleProjectSettings = (
       await Promise.all(
         changed.map(async ([pjcode, value]) => {
           const action = {
-            id: createProjectSettingsActionId(),
+            id: `project-settings-${pjcode}`,
             message: 'Save project settings',
             color: 'blue' as ConsoleToastColor,
             enqueuedAt: Date.now(),
@@ -167,13 +162,6 @@ export const useConsoleProjectSettings = (
             maximumPreparingIssuesCount: number;
           };
           await durableSubmitQueueStore.putAction(action);
-          await putDurableProjectSettingsAction(action);
-          if (navigator.onLine) {
-            await postProjectMaxPreparingUpdate({
-              pjcode,
-              maximumPreparingIssuesCount: Number.parseInt(value, 10),
-            });
-          }
         }),
       );
       close();

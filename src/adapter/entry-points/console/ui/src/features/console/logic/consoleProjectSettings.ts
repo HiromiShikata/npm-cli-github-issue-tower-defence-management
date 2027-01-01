@@ -1,4 +1,5 @@
 import { fetchProjectReadmeConfig } from '../lib/consoleApi';
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 
 export const CONSOLE_PROJECT_SETTINGS_STORAGE_KEY = 'console-project-settings';
 
@@ -32,20 +33,22 @@ const writeStoredProjectSettings = (
 export const prefetchConsoleProjectSettings = async (
   pjcodes: string[],
 ): Promise<void> => {
-  const stored = readStoredProjectSettings();
   await Promise.all(
     pjcodes.map(async (pjcode) => {
+      const initialStoredValue = readStoredProjectSettings()[pjcode];
       const config = await fetchProjectReadmeConfig(pjcode).catch(() => null);
       if (
         config !== null &&
-        config.maximumPreparingIssuesCount !== null &&
-        !Object.hasOwn(stored, pjcode)
+        config.maximumPreparingIssuesCount !== null
       ) {
-        stored[pjcode] = config.maximumPreparingIssuesCount;
+        await storeConsoleProjectSettingsServerValue(
+          pjcode,
+          config.maximumPreparingIssuesCount,
+          initialStoredValue === undefined ? null : initialStoredValue,
+        );
       }
     }),
   );
-  writeStoredProjectSettings(stored);
 };
 
 export const loadConsoleProjectSettings = (
@@ -58,6 +61,39 @@ export const loadConsoleProjectSettings = (
       Object.hasOwn(stored, pjcode) ? String(stored[pjcode]) : '',
     ]),
   );
+};
+
+const hasPendingProjectSettingsAction = async (pjcode: string): Promise<boolean> =>
+  (await durableSubmitQueueStore.listActions()).some((action) => {
+    const projectSettingsAction = action as {
+      pjcode?: string;
+      maximumPreparingIssuesCount?: number;
+    };
+    const stored = readStoredProjectSettings();
+    return (
+      action.projectItemId === `project-settings:${pjcode}` &&
+      projectSettingsAction.pjcode === pjcode &&
+      stored[pjcode] === projectSettingsAction.maximumPreparingIssuesCount
+    );
+  });
+
+export const storeConsoleProjectSettingsServerValue = async (
+  pjcode: string,
+  value: number,
+  expectedStoredValue: number | null = null,
+): Promise<boolean> => {
+  if (await hasPendingProjectSettingsAction(pjcode)) return false;
+  const stored = readStoredProjectSettings();
+  if (
+    (expectedStoredValue === null
+      ? Object.hasOwn(stored, pjcode)
+      : stored[pjcode] !== expectedStoredValue)
+  ) {
+    return false;
+  }
+  stored[pjcode] = value;
+  writeStoredProjectSettings(stored);
+  return true;
 };
 
 export const saveConsoleProjectSettings = (
