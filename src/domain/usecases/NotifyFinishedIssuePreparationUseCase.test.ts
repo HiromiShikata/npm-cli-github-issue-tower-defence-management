@@ -1037,6 +1037,20 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
   const escapeForRegExp = (text: string): string =>
     text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
+  const apiErrorTokenRowAt = (hour: number): Date =>
+    new Date(`2026-01-01T${String(hour).padStart(2, '0')}:00:00Z`);
+  const noNextStepReportRowAt = (hour: number): Comment =>
+    createMockComment({
+      content: 'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',
+      createdAt: apiErrorTokenRowAt(hour),
+    });
+  const ownerConfirmationReportRowAt = (hour: number): Comment =>
+    createMockComment({
+      content:
+        'From: :robot: agent (model)\n```json\n{"needOwnerConfirmationOrApproval": true, "nextStep": null}\n```',
+      createdAt: apiErrorTokenRowAt(hour),
+    });
+
   it.each([
     {
       name: 'the NO_REPORT repetition counter carries the failed token',
@@ -1077,7 +1091,12 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     },
     {
       name: 'the status check after a conflicted pull request carries the failed token',
-      params: { thresholdForAutoReject: 3, apiErrorEnded: true },
+      issueOverrides: { agent: 'developer' },
+      params: {
+        thresholdForAutoReject: 3,
+        apiErrorEnded: true,
+        developerAgentNames: ['developer'],
+      },
       comments: [
         createMockComment({
           author: 'test-user',
@@ -1097,7 +1116,7 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         },
       ],
       expectedCommentPattern: new RegExp(
-        `Auto Status Check: [A-Z_]+[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+        `^Auto Status Check: REJECTED\\n- PULL_REQUEST_CONFLICTED: https://github\\.com/user/repo/pull/1\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
       ),
     },
     {
@@ -1119,12 +1138,132 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
         `Moved to Failed Preparation[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
       ),
     },
+    {
+      name: 'the silent redispatch escalation carries the failed token',
+      issueOverrides: { agent: 'accounting', story: 'regular / some story' },
+      params: { thresholdForAutoReject: 3, apiErrorEnded: true },
+      comments: [
+        createMockComment({
+          content: 'Auto Status Check: DISPATCH_AGAIN accounting',
+        }),
+        createMockComment({
+          content: 'Auto Status Check: DISPATCH_AGAIN accounting',
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `Failed to receive a report from the dispatched agent for 3 consecutive dispatches[\\s\\S]*\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the reporting loop escalation carries the failed token',
+      issueOverrides: { agent: 'accounting', story: 'regular / some story' },
+      params: {
+        thresholdForAutoReject: 3,
+        apiErrorEnded: true,
+        dispatchStartedAt: apiErrorTokenRowAt(3),
+      },
+      comments: [
+        createMockComment({
+          content: 'Auto Status Check: DISPATCH_AGAIN accounting',
+          createdAt: apiErrorTokenRowAt(0),
+        }),
+        createMockComment({
+          content:
+            'From: :robot: accounting (model)\n```json\n{"nextStep": null}\n```',
+          createdAt: apiErrorTokenRowAt(1),
+        }),
+        createMockComment({
+          content: 'Auto Status Check: DISPATCH_AGAIN accounting',
+          createdAt: apiErrorTokenRowAt(2),
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `The agent has been reporting every cycle[\\s\\S]*\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the dispatch loop escalation carries the failed token',
+      params: {
+        thresholdForAutoReject: 3,
+        thresholdForDispatchLoop: 6,
+        apiErrorEnded: true,
+      },
+      comments: [0, 1, 2, 3, 4, 5].map(noNextStepReportRowAt),
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `This no-next-step-agent task has been dispatched[\\s\\S]*\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the APPROVED status of a non-developer task carries the failed token',
+      issueOverrides: { agent: 'triager' },
+      params: {
+        thresholdForAutoReject: 3,
+        apiErrorEnded: true,
+        agents: ['triager', 'developer'],
+      },
+      comments: [
+        createMockComment({
+          content:
+            'From: :robot: triager (claude-sonnet-4-6)\n```json\n{"nextStep": null}\n```',
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `^Auto Status Check: APPROVED\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the AWAITING_OWNER status carries the failed token',
+      params: {
+        thresholdForAutoReject: 3,
+        thresholdForDispatchLoop: 6,
+        apiErrorEnded: true,
+      },
+      comments: [
+        ...[0, 1, 2, 3].map(noNextStepReportRowAt),
+        ownerConfirmationReportRowAt(4),
+        ownerConfirmationReportRowAt(5),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `^Auto Status Check: AWAITING_OWNER\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the AWAITING_WORKSPACE status after a send-back reply carries the failed token',
+      params: {
+        thresholdForAutoReject: 3,
+        thresholdForDispatchLoop: 6,
+        apiErrorEnded: true,
+      },
+      comments: [
+        ownerConfirmationReportRowAt(0),
+        createMockComment({
+          content: 'Please check the scope again.',
+          createdAt: apiErrorTokenRowAt(1),
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `^Auto Status Check: AWAITING_WORKSPACE\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
   ])(
     'writes the API error token fingerprint when $name',
-    async ({ params, comments, openPullRequests, expectedCommentPattern }) => {
+    async ({
+      issueOverrides,
+      params,
+      comments,
+      openPullRequests,
+      expectedCommentPattern,
+    }) => {
       const issue = createMockIssue({
         url: 'https://github.com/user/repo/issues/1',
         status: 'Preparation',
+        ...issueOverrides,
       });
 
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
@@ -1176,6 +1315,42 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       readDispatchTokenFingerprint: () => 'e'.repeat(16),
     });
 
+    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining('API_ERROR_TOKEN_FINGERPRINT'),
+    );
+  });
+
+  it('writes no token fingerprint line on the dispatch loop escalation when the dispatch did not end with an API error', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Preparation',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+      [0, 1, 2, 3, 4, 5].map(noNextStepReportRowAt),
+    );
+    mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      thresholdForDispatchLoop: 6,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: false,
+      readDispatchTokenFingerprint: () => 'e'.repeat(16),
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining(
+        'This no-next-step-agent task has been dispatched',
+      ),
+    );
     expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
       expect.anything(),
       expect.stringContaining('API_ERROR_TOKEN_FINGERPRINT'),
