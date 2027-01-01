@@ -596,6 +596,7 @@ describe('replacement grace uses the later of replacement and last acceptance', 
 });
 
 type SavedReplacementRecord = {
+  currentTokenSha256: string | null;
   replacedTokens: Array<{ tokenSha256: string; lastAcceptedAt: string | null }>;
 };
 
@@ -605,6 +606,7 @@ const isSavedReplacementRecord = (
   typeof value === 'object' &&
   value !== null &&
   'replacedTokens' in value &&
+  'currentTokenSha256' in value &&
   Array.isArray(value.replacedTokens) &&
   value.replacedTokens.every(
     (entry: unknown) =>
@@ -990,9 +992,8 @@ describe('saveConsoleAccessTokenReplacementRecord keeps a valid previous generat
       },
       reportError,
     });
-    expect(readSavedRecord(`${filePath}.bak`).replacedTokens).toEqual([]);
-    expect(
-      JSON.parse(fs.readFileSync(`${filePath}.bak`, 'utf8')).currentTokenSha256,
-    ).toBe(sha256Hex('backup-second'));
+    expect(readSavedRecord(`${filePath}.bak`).currentTokenSha256).toBe(
+      sha256Hex('backup-first'),
+    );
   });
 });

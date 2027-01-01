@@ -141,6 +141,15 @@ const readRecord = (
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
+const isReadableRecordFile = (filePath: string): boolean => {
+  try {
+    readRecord(filePath, new Date());
+    return true;
+  } catch {
+    return false;
+  }
+};
+
 export const loadConsoleAccessTokenReplacementRecord = (input: {
   filePath: string;
   now: Date;
@@ -166,7 +175,7 @@ export const saveConsoleAccessTokenReplacementRecord = (input: {
 }): boolean => {
   try {
     fs.mkdirSync(path.dirname(input.filePath), { recursive: true });
-    if (fs.existsSync(input.filePath)) {
+    if (fs.existsSync(input.filePath) && isReadableRecordFile(input.filePath)) {
       fs.copyFileSync(input.filePath, `${input.filePath}.bak`);
     }
     const temporaryPath = path.join(
