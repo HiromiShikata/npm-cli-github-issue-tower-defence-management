@@ -217,7 +217,9 @@ test.describe('operation delivery through an unresponsive connection', () => {
           await route.continue();
         } else {
           await route.fulfill({
-            json: url.pathname.endsWith('/comments') ? { comments: [] } : { body: '' },
+            json: url.pathname.endsWith('/comments')
+              ? { comments: [] }
+              : { body: '' },
           });
         }
       });

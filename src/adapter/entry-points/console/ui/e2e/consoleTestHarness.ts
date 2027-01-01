@@ -2595,16 +2595,16 @@ export const startConsoleE2eHarness = async (options?: {
     );
   }
   console.info = (...args: Parameters<typeof console.info>): void => {
-      originalConsoleInfo(...args);
-      const message = args[0];
-      if (
-        actionArrivalAt === null &&
-        typeof message === 'string' &&
-        /consoleRequest: method=POST path=\/api\/triage(?: |\?)/.test(message)
-      ) {
-        actionArrivalAt = Date.parse(message.split(' ')[0]);
-      }
-    };
+    originalConsoleInfo(...args);
+    const message = args[0];
+    if (
+      actionArrivalAt === null &&
+      typeof message === 'string' &&
+      /consoleRequest: method=POST path=\/api\/triage(?: |\?)/.test(message)
+    ) {
+      actionArrivalAt = Date.parse(message.split(' ')[0]);
+    }
+  };
 
   let server: Awaited<ReturnType<typeof startWebServer>>;
   try {
@@ -2977,7 +2977,11 @@ export const startConsoleE2eHarness = async (options?: {
       const inspect = (chunk: Buffer): void => {
         if (recorded) return;
         let operation: boolean | undefined;
-        if (chunk.length >= 6 && (chunk[0] & 0x8f) === 0x81 && (chunk[1] & 0x80) !== 0) {
+        if (
+          chunk.length >= 6 &&
+          (chunk[0] & 0x8f) === 0x81 &&
+          (chunk[1] & 0x80) !== 0
+        ) {
           let length = chunk[1] & 0x7f;
           let offset = 2;
           if (length === 126 && chunk.length >= 4) {
@@ -2986,11 +2990,19 @@ export const startConsoleE2eHarness = async (options?: {
           }
           if (length < 127 && chunk.length >= offset + 4 + length) {
             const mask = chunk.subarray(offset, offset + 4);
-            const payload = Buffer.from(chunk.subarray(offset + 4, offset + 4 + length));
-            for (let i = 0; i < payload.length; i += 1) payload[i] ^= mask[i % 4];
+            const payload = Buffer.from(
+              chunk.subarray(offset + 4, offset + 4 + length),
+            );
+            for (let i = 0; i < payload.length; i += 1)
+              payload[i] ^= mask[i % 4];
             try {
               const envelope: unknown = JSON.parse(payload.toString('utf8'));
-              operation = typeof envelope === 'object' && envelope !== null && 'apiPath' in envelope && (envelope.apiPath === '/api/triage' || envelope.apiPath === '/api/comment');
+              operation =
+                typeof envelope === 'object' &&
+                envelope !== null &&
+                'apiPath' in envelope &&
+                (envelope.apiPath === '/api/triage' ||
+                  envelope.apiPath === '/api/comment');
             } catch {
               operation = undefined;
             }
@@ -3004,9 +3016,13 @@ export const startConsoleE2eHarness = async (options?: {
           proxyMediaRequestsAtLastCommentPost = proxyInFlightMediaRequests;
         }
       };
-      upstream.write(`${request.method} ${request.url} HTTP/${request.httpVersion}\r\n`);
+      upstream.write(
+        `${request.method} ${request.url} HTTP/${request.httpVersion}\r\n`,
+      );
       for (let i = 0; i < request.rawHeaders.length; i += 2) {
-        upstream.write(`${request.rawHeaders[i]}: ${request.rawHeaders[i + 1]}\r\n`);
+        upstream.write(
+          `${request.rawHeaders[i]}: ${request.rawHeaders[i + 1]}\r\n`,
+        );
       }
       upstream.write('\r\n');
       if (head.length > 0) {
