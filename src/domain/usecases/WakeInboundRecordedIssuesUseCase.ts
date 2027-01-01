@@ -128,8 +128,6 @@ export class WakeInboundRecordedIssuesUseCase {
       issueCommentRepository: {
         getCommentsFromIssue(issue: { url: string }): Promise<unknown[]>;
       };
-      // True when the issue was already moved to Awaiting Workspace immediately
-      // for this message, so the reservation for that message must not move it again.
       isWokenForMessage?: (
         issueUrl: string,
         messageId: string,
