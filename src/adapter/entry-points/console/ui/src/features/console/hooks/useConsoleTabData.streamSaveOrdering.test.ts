@@ -113,6 +113,7 @@ describe('useConsoleTabData stream save ordering', () => {
     resolve: () => void;
     reject: (cause: unknown) => void;
   }>;
+  let landedRevisions: number[];
 
   beforeEach(() => {
     globalThis.indexedDB = new IDBFactory();
@@ -122,17 +123,20 @@ describe('useConsoleTabData stream save ordering', () => {
     streams = createStreamServer();
     serverRevision = 1;
     pendingWrites = [];
+    landedRevisions = [];
     jest
       .spyOn(consoleDeviceStore, 'writeStoredConsoleLists')
       .mockImplementation(async (stored) => {
         if (stored.revision === 1) {
           await actualWrite(stored);
+          landedRevisions.push(stored.revision);
           return;
         }
         await new Promise<void>((resolve, reject) => {
           pendingWrites.push({ revision: stored.revision, resolve, reject });
         });
         await actualWrite(stored);
+        landedRevisions.push(stored.revision);
       });
     global.fetch = jest.fn((url: string, init?: { signal?: AbortSignal }) => {
       if (url.includes('/lists/stream')) return streams.respond(url, init);
@@ -276,5 +280,29 @@ describe('useConsoleTabData stream save ordering', () => {
       expect(itemTitle(reopened.result.current)).toBe('Stream 2'),
     );
     reopened.unmount();
+  });
+
+  it('keeps a sync write made during a pending stream save behind that save, so the newest list is written last', async () => {
+    const hook = await openWithInitialLists();
+    landedRevisions.splice(0);
+    act(() => {
+      streams.opened[0]?.push(streamFrame(listsResponse(2, 'Stream 2')));
+    });
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    serverRevision = 3;
+    const refreshed = hook.result.current.refreshSingleTab('prs');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+    pendingWrites.find(({ revision }) => revision === 3)?.resolve();
+    pendingWrites.find(({ revision }) => revision === 2)?.resolve();
+    await waitFor(() =>
+      expect(pendingWrites.some(({ revision }) => revision === 3)).toBe(true),
+    );
+    pendingWrites.find(({ revision }) => revision === 3)?.resolve();
+    await refreshed;
+    await waitFor(() => expect(landedRevisions).toHaveLength(2));
+    expect(landedRevisions.at(-1)).toBe(3);
   });
 });
