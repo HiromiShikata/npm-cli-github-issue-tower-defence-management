@@ -1,4 +1,4 @@
-import { MessageChannel, MessagePort } from 'node:worker_threads';
+import { MessagePort } from 'node:worker_threads';
 
 import {
   sendConsoleImageProtectionAdditionToServiceWorker,

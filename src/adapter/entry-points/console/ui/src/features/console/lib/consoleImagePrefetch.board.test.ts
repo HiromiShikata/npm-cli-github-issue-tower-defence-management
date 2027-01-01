@@ -248,6 +248,8 @@ describe('board item image protection', () => {
   });
 
   it('reports a board again after protection is rejected', async () => {
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
     const protectImages = jest
       .fn()
       .mockResolvedValueOnce(false)
@@ -258,13 +260,15 @@ describe('board item image protection', () => {
       fetchImage: () => Promise.resolve(),
       protectImages,
     });
+    prefetcher.enqueue('alpha', [`![alpha](${asset('alpha')})`]);
+    prefetcher.enqueue('beta', [`![beta](${asset('beta')})`]);
     prefetcher.protectItems(
       ['alpha'],
       [{ boardKey: 'alpha', itemUrls: ['alpha'] }],
     );
     await Promise.resolve();
     prefetcher.protectItems(
-      ['beta'],
+      ['alpha', 'beta'],
       [
         { boardKey: 'alpha', itemUrls: ['alpha'] },
         { boardKey: 'beta', itemUrls: ['beta'] },
@@ -273,17 +277,19 @@ describe('board item image protection', () => {
     await Promise.resolve();
 
     expect(protectImages).toHaveBeenLastCalledWith(
-      ['alpha', 'beta'],
+      [`alpha:${asset('alpha')}`, `beta:${asset('beta')}`],
       expect.arrayContaining([
         expect.objectContaining({
           boardKey: 'alpha',
-          imageProxyUrls: ['alpha'],
+          imageProxyUrls: [`alpha:${asset('alpha')}`],
         }),
       ]),
     );
   });
 
   it('keeps unresolved boards and released keys in the next report', async () => {
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
     const protectImages = jest
       .fn()
       .mockReturnValue(new Promise<boolean>(() => {}));
@@ -293,12 +299,14 @@ describe('board item image protection', () => {
       fetchImage: () => Promise.resolve(),
       protectImages,
     });
+    prefetcher.enqueue('alpha', [`![alpha](${asset('alpha')})`]);
+    prefetcher.enqueue('beta', [`![beta](${asset('beta')})`]);
     prefetcher.protectItems(
       ['alpha'],
       [{ boardKey: 'alpha', itemUrls: ['alpha'] }],
     );
     prefetcher.protectItems(
-      ['beta'],
+      ['alpha', 'beta'],
       [
         { boardKey: 'alpha', itemUrls: [] },
         { boardKey: 'beta', itemUrls: ['beta'] },
@@ -306,18 +314,20 @@ describe('board item image protection', () => {
     );
 
     expect(protectImages).toHaveBeenLastCalledWith(
-      ['alpha', 'beta'],
+      [`alpha:${asset('alpha')}`, `beta:${asset('beta')}`],
       expect.arrayContaining([
         expect.objectContaining({
           boardKey: 'alpha',
           imageProxyUrls: [],
-          releasedImageProxyUrls: ['alpha'],
+          releasedImageProxyUrls: [`alpha:${asset('alpha')}`],
         }),
       ]),
     );
   });
 
   it('omits an unchanged board after protection is confirmed', async () => {
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
     const protectImages = jest.fn().mockResolvedValue(true);
     const prefetcher = createImagePrefetcher({
       concurrency: 1,
@@ -325,17 +335,120 @@ describe('board item image protection', () => {
       fetchImage: () => Promise.resolve(),
       protectImages,
     });
+    prefetcher.enqueue('alpha', [`![alpha](${asset('alpha')})`]);
+    prefetcher.enqueue('beta', [`![beta](${asset('beta')})`]);
     const groups = [{ boardKey: 'alpha', itemUrls: ['alpha'] }];
     prefetcher.protectItems(['alpha'], groups);
     await Promise.resolve();
     prefetcher.protectItems(
-      ['beta'],
+      ['alpha', 'beta'],
       [...groups, { boardKey: 'beta', itemUrls: ['beta'] }],
     );
     await Promise.resolve();
 
     expect(protectImages).toHaveBeenLastCalledWith(
+      [`alpha:${asset('alpha')}`, `beta:${asset('beta')}`],
+      [
+        expect.objectContaining({
+          boardKey: 'beta',
+          imageProxyUrls: [`beta:${asset('beta')}`],
+        }),
+      ],
+    );
+  });
+
+  it('keeps a changed board pending when an earlier report is confirmed', async () => {
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
+    let resolveFirst: (written: boolean) => void = () => undefined;
+    let resolveSecond: (written: boolean) => void = () => undefined;
+    const firstReply = new Promise<boolean>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const secondReply = new Promise<boolean>((resolve) => {
+      resolveSecond = resolve;
+    });
+    const protectImages = jest
+      .fn()
+      .mockReturnValueOnce(firstReply)
+      .mockReturnValueOnce(secondReply)
+      .mockResolvedValue(true);
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src, itemUrl) => `${itemUrl}:${src}`,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('alpha', [`![alpha](${asset('alpha')})`]);
+    prefetcher.enqueue('beta', [`![beta](${asset('beta')})`]);
+    prefetcher.enqueue('gamma', [`![gamma](${asset('gamma')})`]);
+
+    prefetcher.protectItems(
+      ['alpha'],
+      [{ boardKey: 'alpha', itemUrls: ['alpha'] }],
+    );
+    prefetcher.protectItems(
+      ['alpha'],
+      [
+        { boardKey: 'alpha', itemUrls: ['alpha'] },
+        { boardKey: 'beta', itemUrls: ['beta'] },
+      ],
+    );
+    resolveFirst(true);
+    resolveSecond(false);
+    await Promise.resolve();
+    await Promise.resolve();
+    prefetcher.protectItems(
+      ['alpha', 'beta', 'gamma'],
+      [
+        { boardKey: 'alpha', itemUrls: ['alpha'] },
+        { boardKey: 'beta', itemUrls: ['beta'] },
+        { boardKey: 'gamma', itemUrls: ['gamma'] },
+      ],
+    );
+
+    expect(protectImages).toHaveBeenLastCalledWith(
+      [
+        `alpha:${asset('alpha')}`,
+        `beta:${asset('beta')}`,
+        `gamma:${asset('gamma')}`,
+      ],
+      [
+        expect.objectContaining({ boardKey: 'beta' }),
+        expect.objectContaining({ boardKey: 'gamma' }),
+      ],
+    );
+  });
+
+  it('reports only a changed board while another board reply is pending', () => {
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
+    const protectImages = jest
+      .fn()
+      .mockReturnValue(new Promise<boolean>(() => {}));
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src, itemUrl) => `${itemUrl}:${src}`,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+    prefetcher.enqueue('alpha', [`![alpha](${asset('alpha')})`]);
+    prefetcher.enqueue('beta', [`![beta](${asset('beta')})`]);
+
+    prefetcher.protectItems(
+      ['alpha'],
+      [{ boardKey: 'alpha', itemUrls: ['alpha'] }],
+    );
+    prefetcher.protectItems(
       ['alpha', 'beta'],
+      [
+        { boardKey: 'alpha', itemUrls: ['alpha'] },
+        { boardKey: 'beta', itemUrls: ['beta'] },
+      ],
+    );
+
+    expect(protectImages).toHaveBeenLastCalledWith(
+      [`alpha:${asset('alpha')}`, `beta:${asset('beta')}`],
       [expect.objectContaining({ boardKey: 'beta' })],
     );
   });
