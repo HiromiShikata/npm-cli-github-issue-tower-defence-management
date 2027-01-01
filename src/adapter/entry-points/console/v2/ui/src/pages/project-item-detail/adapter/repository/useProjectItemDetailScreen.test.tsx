@@ -3,6 +3,8 @@ import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ScreenData } from '../../../../usecase/screenData';
+import type { LocalStoreRepositories } from '../../../../usecase/adapter-interface/localStoreRepositories';
+import type { PendingOperationSendQueueResult } from '../../../../usecase/pendingOperationSendQueue';
 
 const { openStore, reload, sync } = vi.hoisted(() => ({
   openStore: vi.fn(),
@@ -98,6 +100,19 @@ const SubmitCapture = ({
 }) => {
   latest.state = useProjectItemDetailScreen('project', 'item', { sendQueue });
   return null;
+};
+
+const SubmitCreatedTaskNoticeHarness = ({
+  latest,
+  sendQueue,
+}: {
+  latest: { state: ProjectItemDetailScreenState | null };
+  sendQueue: (
+    repositories: LocalStoreRepositories,
+  ) => Promise<PendingOperationSendQueueResult>;
+}) => {
+  latest.state = useProjectItemDetailScreen('project', 'item', { sendQueue });
+  return <output>{latest.state.createdTaskUrls.join(',') || 'none'}</output>;
 };
 
 const NotFoundAwareHarness = ({
@@ -268,6 +283,75 @@ describe('useProjectItemDetailScreen', () => {
     expect(result).toBe(true);
     expect(sendQueue).toHaveBeenCalledTimes(1);
     expect(latest.state?.error).toBeNull();
+    root.unmount();
+  });
+
+  it('keeps the created task notice off the screen until the next load or submit', async () => {
+    const createdIssueUrl = 'https://github.com/example/repository/issues/9';
+    let noticeAvailable = false;
+    const listByProjectItem = vi.fn(async () =>
+      noticeAvailable ? [{ projectItemId: 'item', createdIssueUrl }] : [],
+    );
+    const deleteByProjectItem = vi.fn(async () => undefined);
+    const repositories = createInMemoryLocalStore();
+    repositories.createdTaskNoticeRepository = {
+      listByProjectItem,
+      deleteByProjectItem,
+    };
+    openStore.mockResolvedValue({
+      close: vi.fn(),
+      repositories,
+    });
+    reload.mockReturnValue(async () => ({
+      kind: 'reloaded',
+      screen: makeScreen('body'),
+    }));
+    sync.mockReturnValue(async () => 'found');
+    let resolveSend!: (result: PendingOperationSendQueueResult) => void;
+    const sendQueue = vi.fn(
+      () =>
+        new Promise<PendingOperationSendQueueResult>((resolve) => {
+          resolveSend = resolve;
+        }),
+    );
+    const latest: {
+      state: ProjectItemDetailScreenState | null;
+    } = { state: null };
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <SubmitCreatedTaskNoticeHarness
+          latest={latest}
+          sendQueue={sendQueue}
+        />,
+      );
+    });
+    await vi.waitFor(() => expect(latest.state?.screen).not.toBeNull());
+
+    await act(async () => {
+      await latest.state?.submit({
+        type: 'CreateTaskStatus',
+        nameWithOwner: 'owner/repository',
+        title: 'Task from comment',
+      } as ProjectItemDetailSubmitAction);
+    });
+
+    expect(container.textContent).toBe('none');
+
+    await act(async () => {
+      noticeAvailable = true;
+      resolveSend({
+        kind: 'sent',
+        appliedOperationIds: [],
+        rejectedOperationIds: [],
+        unreachedOperationId: null,
+      });
+      await Promise.resolve();
+    });
+
+    expect(container.textContent).toBe('none');
     root.unmount();
   });
 
