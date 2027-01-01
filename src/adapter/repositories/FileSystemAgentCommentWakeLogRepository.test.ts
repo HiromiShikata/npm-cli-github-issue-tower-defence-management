@@ -159,6 +159,27 @@ describe('FileSystemAgentCommentWakeLogRepository.hasWake', () => {
     ).toBe(true);
   });
 
+  it('keeps a message claim for as long as a reservation may still be pending, so it is still seen after 30 days', async () => {
+    const repository = new FileSystemAgentCommentWakeLogRepository(filePath);
+    await repository.claimWake({
+      issueUrl: ISSUE_URL,
+      commentKey: 'message:msg-1',
+      atMs: NOW,
+    });
+    await repository.claimWake({
+      issueUrl: OTHER_ISSUE_URL,
+      commentKey: 'message:msg-9',
+      atMs: NOW + 30 * 24 * 60 * MINUTE,
+    });
+
+    expect(
+      await new FileSystemAgentCommentWakeLogRepository(filePath).hasWake({
+        issueUrl: ISSUE_URL,
+        commentKey: 'message:msg-1',
+      }),
+    ).toBe(true);
+  });
+
   it('reports false when no wake log file exists yet', async () => {
     expect(
       await new FileSystemAgentCommentWakeLogRepository(filePath).hasWake({
