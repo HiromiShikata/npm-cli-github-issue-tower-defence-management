@@ -17,6 +17,7 @@ import {
   ProjectCacheLockBusyError,
 } from './LocalStorageCacheRepository';
 import { LocalStorageRepository } from './LocalStorageRepository';
+import { convertCachedProjectIssuesToStoredValue } from './projectIssuesCacheStoredValue';
 
 export type StoryOptionEntry = {
   name: string;
@@ -43,8 +44,8 @@ export type ProjectIssuesCacheSession = {
   readPendingFileNames(): Promise<ReadonlySet<string>>;
   lastReadChangesStoredItem(): boolean;
   read(): Promise<CachedProjectIssues | null>;
-  write(cached: CachedProjectIssues): Promise<void>;
-  writeRaw(raw: object): Promise<void>;
+  write(cached: CachedProjectIssues): Promise<string[] | undefined>;
+  writeRaw(raw: object): Promise<string[] | undefined>;
   reapplyChangesMadeSince(
     cached: CachedProjectIssues,
     pendingFileNamesBeforeFetch: ReadonlySet<string>,
@@ -618,6 +619,8 @@ export class ProjectIssuesCacheRepository {
         ReturnType<LocalStorageCacheRepository['getSingleFingerprint']>
       >;
       raw?: unknown;
+      converting?: Promise<unknown>;
+      storedCopy?: boolean;
       loaded?: { pendingKey: string; raw: object | null };
     }
   >();
@@ -641,6 +644,11 @@ export class ProjectIssuesCacheRepository {
   }
 
   private readBase = async (projectId: string): Promise<unknown> => {
+    const fullWrite = this.fullWrites.get(projectId);
+    if (fullWrite !== undefined) {
+      await fullWrite;
+      return this.readBase(projectId);
+    }
     const key = this.cacheKey(projectId);
     const fingerprint =
       await this.localStorageCacheRepository.getSingleFingerprint(key);
@@ -649,12 +657,15 @@ export class ProjectIssuesCacheRepository {
       fingerprint != null &&
       previous !== undefined &&
       previous.fingerprint != null &&
-      previous.raw !== undefined &&
       previous.fingerprint.inode === fingerprint.inode &&
       previous.fingerprint.size === fingerprint.size &&
       previous.fingerprint.mtimeNs === fingerprint.mtimeNs
     ) {
       previous.fingerprint = fingerprint;
+      if (previous.converting !== undefined) {
+        previous.raw = await previous.converting;
+        previous.converting = undefined;
+      }
       return previous.raw;
     }
     const raw = await this.localStorageCacheRepository.getSingle(key);
@@ -878,7 +889,7 @@ export class ProjectIssuesCacheRepository {
       const pendingKey = JSON.stringify(
         pendingPatches.map(({ fileName }) => fileName),
       );
-      const loaded =
+      const folded =
         base !== undefined &&
         base.raw === settled.body &&
         base.loaded?.pendingKey === pendingKey
@@ -888,6 +899,20 @@ export class ProjectIssuesCacheRepository {
               pendingChangesToFold,
               !holdsLock && pendingChangesToFold.length > 0,
             );
+      const loaded =
+        base !== undefined &&
+        base.raw === settled.body &&
+        base.storedCopy === true &&
+        typeof base.raw === 'object' &&
+        base.raw !== null &&
+        'takenInPendingFileNames' in base.raw &&
+        typeof folded === 'object' &&
+        folded !== null
+          ? {
+              ...folded,
+              takenInPendingFileNames: base.raw.takenInPendingFileNames,
+            }
+          : folded;
       if (base !== undefined && base.raw === settled.body)
         base.loaded = { pendingKey, raw: loaded };
       return {
@@ -926,7 +951,7 @@ export class ProjectIssuesCacheRepository {
         itemUpdatedAtByItemId: deserializeItemUpdatedAtByItemId(raw),
       };
     };
-    const writeRaw = async (raw: object): Promise<void> => {
+    const writeRaw = async (raw: object): Promise<string[] | undefined> => {
       const rawWithoutTakenInPendingFileNames = Object.fromEntries(
         Object.entries(raw).filter(
           ([propertyName]) => propertyName !== 'takenInPendingFileNames',
@@ -951,9 +976,16 @@ export class ProjectIssuesCacheRepository {
         ...pendingFileNames,
       ]);
       pendingFileNames.clear();
+      return 'takenInPendingFileNames' in body &&
+        Array.isArray(body.takenInPendingFileNames)
+        ? body.takenInPendingFileNames.filter(
+            (fileName): fileName is string => typeof fileName === 'string',
+          )
+        : undefined;
     };
-    const write = (cached: CachedProjectIssues): Promise<void> =>
-      writeRaw(cached);
+    const write = (
+      cached: CachedProjectIssues,
+    ): Promise<string[] | undefined> => writeRaw(cached);
     const reapplyChangesMadeSince = (
       cached: CachedProjectIssues,
       pendingFileNamesBeforeFetch: ReadonlySet<string>,
@@ -1238,10 +1270,18 @@ export class ProjectIssuesCacheRepository {
         });
       }
       if (result.mergedUnknownChanges) this.bases.delete(projectId);
-      else
+      else {
+        const converting = convertCachedProjectIssuesToStoredValue(
+          cached,
+          result.takenInPendingFileNames,
+          result.storedValues,
+        );
         this.bases.set(projectId, {
           fingerprint: result.fingerprint,
+          converting,
+          storedCopy: true,
         });
+      }
     })();
     this.fullWrites.set(projectId, writing);
     void writing

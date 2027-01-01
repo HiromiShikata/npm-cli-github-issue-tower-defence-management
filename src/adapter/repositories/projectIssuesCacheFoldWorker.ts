@@ -23,6 +23,8 @@ export type FullBoardWriteRequest = {
 export type FullBoardWriteResult = {
   fingerprint: CacheFingerprint;
   mergedUnknownChanges: boolean;
+  takenInPendingFileNames: string[] | undefined;
+  storedValues: Record<string, unknown>;
 };
 
 export const runFullBoardWrite = async (
@@ -51,12 +53,17 @@ export const runFullBoardWrite = async (
         request.cached,
         new Set(request.pendingFileNamesBeforeFetch),
       );
-      await session.write(merged);
+      const takenInPendingFileNames = await session.write(merged);
+      const storedValues: Record<string, unknown> = {};
+      for (const [name, value] of Object.entries(merged))
+        if (name !== 'issues') storedValues[name] = value;
       return {
         fingerprint: await storage.getSingleFingerprint(key),
         mergedUnknownChanges: [...pendingFileNames].some(
           (name) => !request.knownPendingFileNames.includes(name),
         ),
+        takenInPendingFileNames,
+        storedValues,
       };
     }),
   );
