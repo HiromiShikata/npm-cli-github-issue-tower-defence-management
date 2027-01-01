@@ -8,6 +8,7 @@ import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
 import { readConsoleItemDetailMemory } from '../lib/consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
+import { readStoredItemDetailValues } from '../lib/consoleStoredItemDetail';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
@@ -141,73 +142,41 @@ export const useConsoleItemDetailData = (
         if (!active || record === null || typeof record !== 'object') return;
         const detail = (record as { detail?: unknown }).detail;
         if (typeof detail !== 'object' || detail === null) return;
-        const value = detail as Record<string, unknown>;
+        const values = readStoredItemDetailValues(detail, item.url);
+        const storedKey = key ?? '';
+        if (values.body !== undefined && caches.body.peek(storedKey) === undefined)
+          caches.body.seed(storedKey, values.body, true);
+        if (values.comments !== undefined && caches.comments.peek(storedKey) === undefined)
+          caches.comments.seed(storedKey, values.comments, true);
+        if (values.state !== undefined && caches.state.peek(storedKey) === undefined)
+          caches.state.seed(storedKey, values.state, true);
         if (
-          typeof value.body === 'string' &&
-          caches.body.peek(key ?? '') === undefined
+          values.crossReferences !== undefined &&
+          caches.crossReferences.peek(storedKey) === undefined
         )
-          caches.body.seed(key ?? '', value.body, true);
+          caches.crossReferences.seed(storedKey, values.crossReferences, true);
+        if (values.files !== undefined && caches.files.peek(storedKey) === undefined)
+          caches.files.seed(storedKey, values.files, true);
+        if (values.commits !== undefined && caches.commits.peek(storedKey) === undefined)
+          caches.commits.seed(storedKey, values.commits, true);
         if (
-          Array.isArray(value.comments) &&
-          caches.comments.peek(key ?? '') === undefined
+          values.pullRequestStatus !== undefined &&
+          caches.prStatus.peek(storedKey) === undefined
         )
-          caches.comments.seed(
-            key ?? '',
-            value.comments as ConsoleComment[],
-            true,
-          );
+          caches.prStatus.seed(storedKey, values.pullRequestStatus, true);
         if (
-          typeof value.state === 'object' &&
-          value.state !== null &&
-          caches.state.peek(key ?? '') === undefined
+          values.relatedPullRequests !== undefined &&
+          caches.relatedPrs.peek(storedKey) === undefined
         )
-          caches.state.seed(key ?? '', value.state as ConsoleIssueState, true);
-        if (
-          Array.isArray(value.crossReferences) &&
-          caches.crossReferences.peek(key ?? '') === undefined
-        )
-          caches.crossReferences.seed(
-            key ?? '',
-            value.crossReferences as ConsoleCrossReference[],
-            true,
-          );
-        if (
-          Array.isArray(value.files) &&
-          caches.files.peek(key ?? '') === undefined
-        )
-          caches.files.seed(
-            key ?? '',
-            value.files as ConsoleChangedFile[],
-            true,
-          );
-        if (
-          Array.isArray(value.commits) &&
-          caches.commits.peek(key ?? '') === undefined
-        )
-          caches.commits.seed(
-            key ?? '',
-            value.commits as ConsoleCommit[],
-            true,
-          );
-        if (
-          typeof value.pullRequestStatus === 'object' &&
-          value.pullRequestStatus !== null
-        )
-          if (caches.prStatus.peek(key ?? '') === undefined)
-            caches.prStatus.seed(
-              key ?? '',
-              value.pullRequestStatus as ConsolePullRequestStatus,
-              true,
-            );
-        if (
-          Array.isArray(value.relatedPullRequests) &&
-          caches.relatedPrs.peek(key ?? '') === undefined
-        )
-          caches.relatedPrs.seed(
-            key ?? '',
-            value.relatedPullRequests as ConsoleRelatedPullRequest[],
-            true,
-          );
+          caches.relatedPrs.seed(storedKey, values.relatedPullRequests, true);
+        for (const [relatedUrl, files] of values.relatedFilesByUrl) {
+          if (caches.files.peek(relatedUrl) === undefined)
+            caches.files.seed(relatedUrl, files, true);
+        }
+        for (const [relatedUrl, commits] of values.relatedCommitsByUrl) {
+          if (caches.commits.peek(relatedUrl) === undefined)
+            caches.commits.seed(relatedUrl, commits, true);
+        }
       })
       .catch((error: unknown) =>
         console.error('Failed to read stored detail', error),
@@ -336,15 +305,19 @@ export const useConsoleItemDetailData = (
     }
     let cancelled = false;
     const initial: ConsoleRelatedPullRequestView[] =
-      stableRelatedPullRequests.map((pullRequest) => ({
-        pullRequest,
-        files: EMPTY_FILES,
-        filesAreLoading: true,
-        filesError: null,
-        commits: EMPTY_COMMITS,
-        commitsAreLoading: true,
-        commitsError: null,
-      }));
+      stableRelatedPullRequests.map((pullRequest) => {
+        const storedFiles = caches.files.peek(pullRequest.url);
+        const storedCommits = caches.commits.peek(pullRequest.url);
+        return {
+          pullRequest,
+          files: storedFiles ?? EMPTY_FILES,
+          filesAreLoading: storedFiles === undefined,
+          filesError: null,
+          commits: storedCommits ?? EMPTY_COMMITS,
+          commitsAreLoading: storedCommits === undefined,
+          commitsError: null,
+        };
+      });
     setRelatedViews(initial);
 
     const updateView = (

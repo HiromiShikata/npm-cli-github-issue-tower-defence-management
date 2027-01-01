@@ -218,8 +218,10 @@ const fetchItemRemainder = async (
 ): Promise<void> => {
   if (signal === undefined) {
     await client.fetchIssueState(target.url);
+    await client.fetchCrossReferences(target.url);
   } else {
     await client.fetchIssueState(target.url, signal);
+    await client.fetchCrossReferences(target.url, signal);
   }
   if (target.isPr) {
     if (signal === undefined) {
