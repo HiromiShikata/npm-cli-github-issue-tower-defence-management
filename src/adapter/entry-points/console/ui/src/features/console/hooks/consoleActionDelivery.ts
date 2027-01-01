@@ -24,11 +24,12 @@ import {
   unregisterConsoleOperationHedge,
 } from '../lib/consoleApi';
 import {
+  CONSOLE_SOCKET_HEDGE_DELAY_MS,
   CONSOLE_STATUS_FETCH_TIMEOUT_MS,
   type ConsoleSocketReply,
   createStatusSocketFallback,
   resolveBeforeDeadline,
-  sendConsoleOperationOverNewSocket,
+  sendConsoleOperationOverStaggeredSockets,
   startConsoleActionRetry,
   stopConsoleActionRetry,
 } from '../lib/consoleOperationSocket';
@@ -957,7 +958,7 @@ const deliverConsoleActionRequest = async (
   try {
     requestStartedAt = performance.now();
     const result = useSocket
-      ? await sendConsoleOperationOverNewSocket({
+      ? await sendConsoleOperationOverStaggeredSockets({
           apiPath: action.apiPath,
           body: requestBody,
           predecessorActionId: action.predecessorActionId,
@@ -1173,7 +1174,10 @@ export const deliverConsoleAction = async (
       secondStarted = true;
       startRequest();
       if (socketAvailable)
-        socketTimer = setTimeout(() => startRequest(true), 500);
+        socketTimer = setTimeout(
+          () => startRequest(true),
+          CONSOLE_SOCKET_HEDGE_DELAY_MS,
+        );
     };
     registerConsoleOperationHedge(action.id, hedge);
     const hedgeTimer = setTimeout(() => {

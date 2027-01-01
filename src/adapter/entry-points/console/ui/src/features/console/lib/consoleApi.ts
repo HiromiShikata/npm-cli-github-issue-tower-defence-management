@@ -15,10 +15,11 @@ import type {
   ConsoleStoryEntry,
 } from '../logic/types';
 import {
+  CONSOLE_SOCKET_HEDGE_DELAY_MS,
   CONSOLE_STATUS_FETCH_TIMEOUT_MS,
   createStatusSocketFallback,
   resolveBeforeDeadline,
-  sendConsoleOperationOverNewSocket,
+  sendConsoleOperationOverStaggeredSockets,
   startConsoleActionRetry,
   stopConsoleActionRetry,
 } from './consoleOperationSocket';
@@ -1175,7 +1176,7 @@ const postConsoleOperationPayload = async (
     try {
       const socketResult =
         useSocket && socketAvailable
-          ? await sendConsoleOperationOverNewSocket({
+          ? await sendConsoleOperationOverStaggeredSockets({
               apiPath,
               body: requestBody,
               predecessorActionId,
@@ -1287,7 +1288,10 @@ const postConsoleOperationPayload = async (
     secondStarted = true;
     startRequest();
     if (socketAvailable)
-      socketTimer = setTimeout(() => startRequest(true), 500);
+      socketTimer = setTimeout(
+        () => startRequest(true),
+        CONSOLE_SOCKET_HEDGE_DELAY_MS,
+      );
   };
   registerConsoleOperationHedge(actionId, hedge);
   const hedgeTimer = setTimeout(() => {

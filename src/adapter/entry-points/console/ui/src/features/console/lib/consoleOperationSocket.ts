@@ -1,5 +1,7 @@
 import { ConsoleNetworkError } from './consoleApi';
 
+export const CONSOLE_SOCKET_OPEN_TIMEOUT_MS = 4_000;
+export const CONSOLE_SOCKET_HEDGE_DELAY_MS = 500;
 export const CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS = 15_000;
 export const CONSOLE_SOCKET_STAGGER_MS = 2_500;
 export const CONSOLE_SOCKET_MAX_OPEN_ATTEMPTS = 6;
@@ -44,9 +46,11 @@ export const sendConsoleOperationOverNewSocket = (input: {
       else resolve(result);
     };
     const abort = (): void => finish();
-    const timer = setTimeout(abort, CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS);
+    let timer = setTimeout(abort, CONSOLE_SOCKET_OPEN_TIMEOUT_MS);
     input.signal?.addEventListener('abort', abort, { once: true });
     socket.onopen = () => {
+      clearTimeout(timer);
+      timer = setTimeout(abort, CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS);
       try {
         socket.send(
           JSON.stringify({
