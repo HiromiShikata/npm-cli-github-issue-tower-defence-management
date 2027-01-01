@@ -561,6 +561,16 @@ type IssueBodyEditsPage = {
   nodes: IssueBodyEdit[];
 };
 
+const commentsRequiredOf = (
+  commentsByUrl: ReadonlyMap<string, SearchComment[]>,
+  issueUrl: string,
+): SearchComment[] => {
+  const comments = commentsByUrl.get(issueUrl);
+  if (comments === undefined)
+    throw new Error(`comments lookup is missing for ${issueUrl}`);
+  return comments;
+};
+
 const issueBodyEditNodeOf = (node: unknown): IssueBodyEdit | null => {
   if (typeof node !== 'object' || node === null) return null;
   if (!('createdAt' in node) || typeof node.createdAt !== 'string') return null;
@@ -817,7 +827,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     );
     return tasks.map((task) => ({
       ...task,
-      commentBodies: (commentsByUrl.get(task.issueUrl) ?? [])
+      commentBodies: commentsRequiredOf(commentsByUrl, task.issueUrl)
         .map((comment) => comment.body)
         .filter((body) => !isInboundTaskCommentBody(body)),
     }));
@@ -949,8 +959,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         hasConversationSpaceRecordLine(candidate.body ?? null, conversationId);
       if (hasBodyRecord) matchingCandidates.push(candidate);
       else {
-        const hasCommentRecord = (
-          commentsByUrl.get(candidate.issueUrl) ?? []
+        const hasCommentRecord = commentsRequiredOf(
+          commentsByUrl,
+          candidate.issueUrl,
         ).some(
           (comment) =>
             !isInboundTaskCommentBody(comment.body) &&
@@ -995,7 +1006,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     const commentsByUrl = await this.lookUpComments(openItems);
     for (const item of items) {
       if (item.state !== 'open') continue;
-      const comments = commentsByUrl.get(item.htmlUrl) ?? [];
+      const comments = commentsRequiredOf(commentsByUrl, item.htmlUrl);
       const pieces = comments
         .filter((comment) => !isInboundTaskCommentBody(comment.body))
         .map((comment) => ({
@@ -1508,7 +1519,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       .map((item) => {
         const mentionTexts = [
           ...(mentionDecidingBodiesByUrl.get(item.htmlUrl) ?? []),
-          ...(commentsByUrl.get(item.htmlUrl) ?? [])
+          ...commentsRequiredOf(commentsByUrl, item.htmlUrl)
             .filter((comment) => !isInboundTaskCommentBody(comment.body))
             .map((comment) => comment.body),
         ];
@@ -1565,7 +1576,9 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         result.set(item.htmlUrl, {
           ok: true,
           value: {
-            comments: lookup.comments ?? commentsByUrl.get(item.htmlUrl) ?? [],
+            comments:
+              lookup.comments ??
+              commentsRequiredOf(commentsByUrl, item.htmlUrl),
             bodyEdits: lookup.bodyEdits,
           },
         });
@@ -1573,7 +1586,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         result.set(item.htmlUrl, {
           ok: true,
           value: {
-            comments: commentsByUrl.get(item.htmlUrl) ?? [],
+            comments: commentsRequiredOf(commentsByUrl, item.htmlUrl),
             bodyEdits: undefined,
           },
         });
@@ -1691,7 +1704,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         throw new InboundSearchRateLimitError(
           message,
           rateLimitResetEpochSecondsOf(result.stderr) ??
-            (await this.rateLimitResetEpochSeconds('core')),
+            (await this.rateLimitResetEpochSeconds('graphql')),
         );
       throw new Error(message);
     }
@@ -1831,6 +1844,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (page.hasNextPage && page.endCursor === null)
       throw new Error(
         `gh batched body edits lookup returned an invalid cursor for ${issueUrl}`,
+      );
+    if (!page.hasNextPage && page.totalCount !== 0 && page.rawNodeCount === 0)
+      throw new Error(
+        `gh issue body edit lookup of ${issueUrl} returned no edit nodes for a non-zero totalCount`,
       );
     return {
       fetch: {
@@ -2030,7 +2047,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         filteredItems.push(item);
         continue;
       }
-      const comments = commentsByUrl.get(item.htmlUrl) ?? [];
+      const comments = commentsRequiredOf(commentsByUrl, item.htmlUrl);
       if (
         comments.some(
           (comment) =>
@@ -2416,7 +2433,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
   }
 
   private async rateLimitResetEpochSeconds(
-    resource: 'search' | 'core',
+    resource: 'search' | 'core' | 'graphql',
   ): Promise<number | null> {
     const result = await this.commandRunner.runCommand('gh', [
       'api',
