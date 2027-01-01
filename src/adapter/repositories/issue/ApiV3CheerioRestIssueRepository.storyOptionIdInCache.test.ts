@@ -10,6 +10,8 @@ import type { Project } from '../../../domain/entities/Project';
 import type { Issue } from '../../../domain/entities/Issue';
 import type { ProjectIssuesCacheDependencies } from '../ProjectIssuesCacheRepository';
 import { ProjectIssuesCacheRepository } from '../ProjectIssuesCacheRepository';
+import { buildConsoleListRows } from '../../../adapter/entry-points/console/ui/src/features/console/logic/grouping';
+import type { ConsoleListItem } from '../../../adapter/entry-points/console/ui/src/features/console/logic/types';
 
 const project: Project & { story: NonNullable<Project['story']> } = {
   id: 'project-id',
@@ -114,6 +116,28 @@ const buildRepository = (cache: ProjectIssuesCacheDependencies) =>
     mock<LocalStorageRepository>(),
   );
 
+const toConsoleListItem = (issue: Issue): ConsoleListItem => ({
+  number: issue.number,
+  title: issue.title,
+  url: issue.url,
+  repo: issue.repo,
+  nameWithOwner: issue.nameWithOwner,
+  projectItemId: issue.itemId,
+  itemId: issue.itemId,
+  isPr: issue.isPr,
+  story: issue.story ?? '',
+  storyOptionId: issue.storyOptionId,
+  status: issue.status,
+  agent: issue.agent,
+  nextActionDate: issue.nextActionDate?.toISOString() ?? null,
+  nextActionHour: issue.nextActionHour,
+  dependedIssueUrls: issue.dependedIssueUrls,
+  labels: issue.labels,
+  createdAt: issue.createdAt.toISOString(),
+  relatedOpenPullRequestUrls: [],
+  isClosed: issue.isClosed,
+});
+
 describe('ApiV3CheerioRestIssueRepository.updateStory cache fields', () => {
   test.each([
     {
@@ -175,5 +199,37 @@ describe('ApiV3CheerioRestIssueRepository.updateStory cache fields', () => {
       'item-id',
       { singleSelectOptionId: 'story-b-id' },
     );
+  });
+
+  it('groups the real cache output with an existing Story option entry', async () => {
+    const cache = buildCache(cachedIssue(null));
+    const repository = buildRepository(cache.cache);
+
+    await repository.updateStory(project, cachedIssue(null), 'story-b-id');
+
+    const stored = cache.read();
+    if (
+      typeof stored !== 'object' ||
+      stored === null ||
+      !('issues' in stored) ||
+      !Array.isArray(stored.issues)
+    ) {
+      throw new Error('expected the cache body to contain issues');
+    }
+    const cachedUpdatedIssue = stored.issues[0] as Issue;
+    const existingCacheIssue = cachedIssue('Story B', 'story-b-id');
+    const rows = buildConsoleListRows(
+      [cachedUpdatedIssue, existingCacheIssue].map(toConsoleListItem),
+      {},
+      ['Story B'],
+    );
+    const headings = rows.filter((row) => row.kind === 'group-header');
+
+    expect(headings).toEqual([
+      expect.objectContaining({
+        story: 'Story B',
+        count: 2,
+      }),
+    ]);
   });
 });
