@@ -156,6 +156,7 @@ const setup = async () => {
     consoleDataOutputDir: dataDir,
     resolveProject: async () => ({ project }),
     resolveIssueRepository: () => issues,
+    resolveProjectItemRepository: () => issues,
     resolveProjectRepository: () => projects,
     resolveGithubToken: () => 'token',
     projectIssuesCacheRepositoryResolver: () => cache,
