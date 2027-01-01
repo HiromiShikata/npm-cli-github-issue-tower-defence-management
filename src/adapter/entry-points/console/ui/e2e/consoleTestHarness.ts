@@ -3,9 +3,10 @@ import { createHash } from 'node:crypto';
 import realFs, * as fs from 'node:fs';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { request as createHttpRequest, createServer } from 'node:http';
-import { createServer as createTcpServer } from 'node:net';
+import { connect, createServer as createTcpServer } from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import type { Duplex } from 'node:stream';
 import { Readable } from 'node:stream';
 import type { Issue } from '../../../../../domain/entities/Issue';
 import type {
@@ -2592,7 +2593,8 @@ export const startConsoleE2eHarness = async (options?: {
     await new Promise<void>((resolve, reject) =>
       probe.close((error) => (error ? reject(error) : resolve())),
     );
-    console.info = (...args: Parameters<typeof console.info>): void => {
+  }
+  console.info = (...args: Parameters<typeof console.info>): void => {
       originalConsoleInfo(...args);
       const message = args[0];
       if (
@@ -2603,7 +2605,7 @@ export const startConsoleE2eHarness = async (options?: {
         actionArrivalAt = Date.parse(message.split(' ')[0]);
       }
     };
-  }
+
   let server: Awaited<ReturnType<typeof startWebServer>>;
   try {
     server = await startWebServer({
@@ -2821,7 +2823,7 @@ export const startConsoleE2eHarness = async (options?: {
       port: 0,
     });
   } catch (error) {
-    if (options?.https === true) console.info = originalConsoleInfo;
+    console.info = originalConsoleInfo;
     throw error;
   }
   server.on('request', load.observeRequest);
@@ -2861,6 +2863,7 @@ export const startConsoleE2eHarness = async (options?: {
   }
   const baseUrl = `http://127.0.0.1:${address.port}`;
   let proxyServer: ReturnType<typeof createServer> | null = null;
+  const proxySockets = new Set<Duplex>();
   let restoreBlockedSyncWrites: (() => void) | null = null;
   let mediaTcpProxyBytesPerSecond = options?.mediaTcpProxy?.bytesPerSecond;
   let appBaseUrl =
@@ -2955,6 +2958,64 @@ export const startConsoleE2eHarness = async (options?: {
         }
       }
       forwardProxyRequest(request, response);
+    });
+    proxyServer.on('upgrade', (request, client, head) => {
+      const upstream = connect(address.port, '127.0.0.1');
+      proxySockets.add(client);
+      proxySockets.add(upstream);
+      const destroyBoth = (): void => {
+        client.destroy();
+        upstream.destroy();
+        proxySockets.delete(client);
+        proxySockets.delete(upstream);
+      };
+      client.on('error', destroyBoth);
+      upstream.on('error', destroyBoth);
+      client.on('close', destroyBoth);
+      upstream.on('close', destroyBoth);
+      let recorded = false;
+      const inspect = (chunk: Buffer): void => {
+        if (recorded) return;
+        let operation: boolean | undefined;
+        if (chunk.length >= 6 && (chunk[0] & 0x8f) === 0x81 && (chunk[1] & 0x80) !== 0) {
+          let length = chunk[1] & 0x7f;
+          let offset = 2;
+          if (length === 126 && chunk.length >= 4) {
+            length = chunk.readUInt16BE(2);
+            offset = 4;
+          }
+          if (length < 127 && chunk.length >= offset + 4 + length) {
+            const mask = chunk.subarray(offset, offset + 4);
+            const payload = Buffer.from(chunk.subarray(offset + 4, offset + 4 + length));
+            for (let i = 0; i < payload.length; i += 1) payload[i] ^= mask[i % 4];
+            try {
+              const envelope: unknown = JSON.parse(payload.toString('utf8'));
+              operation = typeof envelope === 'object' && envelope !== null && 'apiPath' in envelope && (envelope.apiPath === '/api/triage' || envelope.apiPath === '/api/comment');
+            } catch {
+              operation = undefined;
+            }
+          }
+        }
+        if (operation !== false) {
+          recorded = true;
+          proxyImagesAtAction = proxyInFlightImages;
+          proxyVideosAtAction = proxyInFlightVideos;
+          proxyConnectionsAtLastCommentPost = proxyInFlightRequests;
+          proxyMediaRequestsAtLastCommentPost = proxyInFlightMediaRequests;
+        }
+      };
+      upstream.write(`${request.method} ${request.url} HTTP/${request.httpVersion}\r\n`);
+      for (let i = 0; i < request.rawHeaders.length; i += 2) {
+        upstream.write(`${request.rawHeaders[i]}: ${request.rawHeaders[i + 1]}\r\n`);
+      }
+      upstream.write('\r\n');
+      if (head.length > 0) {
+        inspect(head);
+        upstream.write(head);
+      }
+      client.on('data', inspect);
+      client.pipe(upstream);
+      upstream.pipe(client);
     });
     const releaseHeldCommentPosts = (): void => {
       while (heldCommentPosts.length > 0) {
@@ -3134,9 +3195,10 @@ export const startConsoleE2eHarness = async (options?: {
       )?.releaseHeldCommentPosts?.();
     },
     stop: async (): Promise<void> => {
-      if (options?.https === true) console.info = originalConsoleInfo;
+      console.info = originalConsoleInfo;
       restoreBlockedSyncWrites?.();
       if (proxyServer !== null) {
+        for (const socket of proxySockets) socket.destroy();
         proxyServer.closeAllConnections();
         await new Promise<void>((resolve) =>
           proxyServer?.close(() => resolve()),

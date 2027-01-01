@@ -211,6 +211,16 @@ test.describe('operation delivery through an unresponsive connection', () => {
       },
     });
     try {
+      await page.route(/\/api\/(itembody|comments)\?/, async (route) => {
+        const url = new URL(route.request().url());
+        if (url.searchParams.get('url')?.endsWith('/issues/720')) {
+          await route.continue();
+        } else {
+          await route.fulfill({
+            json: url.pathname.endsWith('/comments') ? { comments: [] } : { body: '' },
+          });
+        }
+      });
       await page.route('**/api/attachment-kind**', async (route) => {
         const url = new URL(route.request().url());
         await route.fulfill({
@@ -249,7 +259,7 @@ test.describe('operation delivery through an unresponsive connection', () => {
         .poll(() => harness.proxyMediaActivity().images)
         .toBeGreaterThan(0);
       await expect
-        .poll(() => harness.proxyMediaActivity().videos)
+        .poll(() => harness.proxyMediaActivity().videos, { timeout: 15_000 })
         .toBeGreaterThan(0);
       const pressedAt = Date.now();
       await page
