@@ -330,4 +330,91 @@ describe('ApiV3CheerioRestIssueRepository full-read save', () => {
       expect(logSpy).toHaveBeenCalledWith(expect.stringContaining(reason));
     },
   );
+
+  it('logs story options changed without board item details before the full read', async () => {
+    const previousStory = {
+      name: 'Story',
+      fieldId: 'story',
+      databaseId: 3,
+      stories: [
+        {
+          id: 'story-option-previous',
+          name: 'Previous story',
+          color: 'BLUE' as const,
+          description: '',
+        },
+      ],
+      workflowManagementStory: {
+        id: 'workflow-story',
+        name: 'Workflow story',
+      },
+    };
+    const currentStory = {
+      ...previousStory,
+      stories: [
+        {
+          ...previousStory.stories[0],
+          id: 'story-option-current',
+          name: 'Current story',
+        },
+      ],
+    };
+    const storedProject = { ...project, story: previousStory };
+    const currentProject = { ...project, story: currentStory };
+    await harness.cache.setSingle(storageKey, {
+      lastFetchedAt: now,
+      lastFullFetchAt: now,
+      project: storedProject,
+      issues: [
+        issueFromItem(harness, { title: item.title, updatedAt: new Date(now) }),
+      ],
+      storyIssueUrlByOptionName: {},
+      storyOptions: [{ name: 'Previous story', description: '' }],
+      itemUpdatedAtByItemId: { [item.id]: item.updatedAt },
+    });
+    jest
+      .spyOn(harness.repository['projectRepository'], 'getProject')
+      .mockResolvedValue(currentProject);
+    const logSpy = jest
+      .spyOn(console, 'log')
+      .mockImplementation(() => undefined);
+
+    await harness.repository.getAllIssues(project.id, { refresh: true });
+
+    expect(logSpy).toHaveBeenCalledWith(
+      'Full board read started: reason=story options changed',
+    );
+    expect(logSpy.mock.calls[0]?.[0]).not.toContain(item.title);
+    expect(logSpy.mock.calls[0]?.[0]).not.toContain('Todo');
+  });
+
+  it('does not save an unchanged incremental read when the cache is fresh', async () => {
+    await seedCache(
+      harness,
+      [issueFromItem(harness, { title: item.title, updatedAt: new Date(now) })],
+      now,
+    );
+    harness.projectItems.fetchProjectItemsLight.mockResolvedValue({
+      lightItems: [
+        {
+          id: item.id,
+          updatedAt: item.updatedAt,
+          url: item.url,
+          number: item.number,
+        },
+      ],
+      inconsistencyMessage: null,
+    });
+    const writeSpy = jest.spyOn(
+      harness.repository['projectIssuesCacheRepository'],
+      'writeFullBoard',
+    );
+    const cachePath = path.join(harness.cacheHome, storageKey, 'latest.json');
+    const bytesBefore = fs.readFileSync(cachePath);
+
+    await harness.repository.getAllIssues(project.id, { refresh: true });
+
+    expect(writeSpy).not.toHaveBeenCalled();
+    expect(fs.readFileSync(cachePath)).toEqual(bytesBefore);
+  });
 });
