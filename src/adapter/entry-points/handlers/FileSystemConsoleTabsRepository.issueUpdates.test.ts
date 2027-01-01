@@ -361,6 +361,74 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     ]);
   });
 
+  it('returns true without creating the write lock when no item changes', () => {
+    const listPath = path.join(directory, 'board', 'prs', 'list.json');
+    const lockPath = path.join(directory, 'board', '.console-list-write.lock');
+    fs.mkdirSync(path.dirname(listPath), { recursive: true });
+    const list = {
+      items: [
+        {
+          url: 'https://github.com/acme/one/issues/1',
+          updatedAt: '2026-12-28T00:01:00.000Z',
+          commentCount: 1,
+        },
+      ],
+    };
+    fs.writeFileSync(listPath, JSON.stringify(list));
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const openSync = jest.spyOn(fs, 'openSync');
+
+    try {
+      expect(
+        repository.patchIssueUpdates([
+          {
+            url: 'https://github.com/acme/one/issues/1',
+            updatedAt: new Date('2026-12-28T00:00:00Z'),
+            commentCount: 2,
+          },
+        ]),
+      ).toBe(true);
+      expect(
+        openSync.mock.calls.some(([filePath]) => String(filePath) === lockPath),
+      ).toBe(false);
+      expect(fs.existsSync(lockPath)).toBe(false);
+      expect(readJsonRecord(listPath)).toEqual(list);
+    } finally {
+      openSync.mockRestore();
+    }
+  });
+
+  it('returns true without taking a held lock when no item changes', () => {
+    const listPath = path.join(directory, 'board', 'prs', 'list.json');
+    const lockPath = path.join(directory, 'board', '.console-list-write.lock');
+    fs.mkdirSync(path.dirname(listPath), { recursive: true });
+    fs.writeFileSync(
+      listPath,
+      JSON.stringify({
+        items: [
+          {
+            url: 'https://github.com/acme/one/issues/1',
+            updatedAt: '2026-12-28T00:01:00.000Z',
+            commentCount: 1,
+          },
+        ],
+      }),
+    );
+    fs.writeFileSync(lockPath, 'live holder');
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+
+    expect(
+      repository.patchIssueUpdates([
+        {
+          url: 'https://github.com/acme/one/issues/1',
+          updatedAt: new Date('2026-12-28T00:00:00Z'),
+          commentCount: 2,
+        },
+      ]),
+    ).toBe(true);
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe('live holder');
+  });
+
   it('logs an unreadable watermark file and treats it as missing', () => {
     const file = path.join(directory, 'board', '.issue-update-watermarks.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
