@@ -128,8 +128,16 @@ export const useConsoleResource = <T>(
         setIsUnconfirmedCopy(true);
         setIsLoading(false);
         if (networkFailure !== undefined) {
-          setIsUnconfirmedCopy(true);
-          setError(null);
+          console.warn(
+            'Failed to refresh a resource; the stored copy stays shown:',
+            networkFailure,
+          );
+          setError(
+            networkFailure instanceof Error &&
+              networkFailure.message === 'offline'
+              ? networkFailure.message
+              : null,
+          );
         }
         if (refreshFailedOnServer) {
           retrying?.retryAfterFailure();

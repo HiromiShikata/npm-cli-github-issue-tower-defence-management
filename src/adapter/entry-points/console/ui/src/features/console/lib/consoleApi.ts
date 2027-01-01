@@ -436,15 +436,29 @@ export const isConsoleServerSideFailure = (cause: unknown): boolean =>
 type LocalCopy = { payload: unknown; asOf: number | null };
 
 const matchLocalCopy = async (url: string): Promise<LocalCopy | undefined> => {
+  const [cachedResult, storedResult] = await Promise.allSettled([
+    'caches' in globalThis
+      ? globalThis.caches
+          .open(CONSOLE_API_CACHE_NAME)
+          .then((cache) => cache.match(url))
+      : Promise.resolve(undefined),
+    readStoredConsolePayload(url),
+  ]);
+  if (cachedResult.status === 'rejected')
+    console.warn(
+      'Failed to read the local copy of a console response:',
+      cachedResult.reason,
+    );
+  if (storedResult.status === 'rejected')
+    console.warn(
+      'Failed to read the local copy of a console response:',
+      storedResult.reason,
+    );
   try {
-    const [cached, stored] = await Promise.all([
-      'caches' in globalThis
-        ? globalThis.caches
-            .open(CONSOLE_API_CACHE_NAME)
-            .then((cache) => cache.match(url))
-        : Promise.resolve(undefined),
-      readStoredConsolePayload(url),
-    ]);
+    const cached =
+      cachedResult.status === 'fulfilled' ? cachedResult.value : undefined;
+    const stored =
+      storedResult.status === 'fulfilled' ? storedResult.value : undefined;
     const cacheCopy =
       cached === undefined
         ? undefined
