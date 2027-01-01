@@ -63,7 +63,6 @@ const UPLOADED_MARKDOWN =
   '![shot.png](https://github.com/user-attachments/assets/shot-2)';
 const MISSING_NOTICE = /no longer stored in this browser/;
 
-// Delays of the automatic retry backoff: 30 s, 60 s, 120 s and 300 s.
 const BACKOFF_STEPS_MS: ReadonlyArray<number> = [
   30_000, 60_000, 120_000, 300_000,
 ];
@@ -162,7 +161,6 @@ describe('a comment whose held image files are missing from this browser', () =>
     expect(storedAction()?.failedReason).toMatch(MISSING_NOTICE);
     const postsAfterFirstFailure = commentPosts;
 
-    // fake-indexeddb schedules its work with setImmediate, so that stays real.
     jest.useFakeTimers({
       doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
     });

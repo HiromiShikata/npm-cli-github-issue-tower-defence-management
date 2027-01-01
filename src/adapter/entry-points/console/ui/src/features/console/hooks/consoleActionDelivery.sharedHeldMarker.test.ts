@@ -73,7 +73,6 @@ const heldFileExists = async (): Promise<boolean> =>
     () => false,
   );
 
-// Removal of a held file runs in a detached promise; let it finish before asserting.
 const settleDetachedWrites = async (): Promise<void> => {
   await whenPersistedWritesSettled();
   await new Promise<void>((resolve) => setTimeout(resolve, 0));

@@ -64,8 +64,6 @@ test.describe('held attachment shared by queued comments is kept until a comment
     page,
     context,
   }) => {
-    // Navigation mirrors consoleAttachmentUpload.spec.ts openFixtureItem:
-    // goto the app root, then click the tab and the row directly.
     await page.goto(harness.appRootUrl);
     await tabByLabel(page, 'Workflow Blocker').click();
     await itemRowByText(page, ITEM_TITLE).click();
@@ -82,14 +80,10 @@ test.describe('held attachment shared by queued comments is kept until a comment
       mimeType: 'image/png',
       buffer: Buffer.from('held image bytes'),
     });
-    // The offline upload is held in the browser, so the draft carries a
-    // held-attachment marker (not an uploaded link). This is observed from the
-    // composer text itself.
     await expect
       .poll(() => composer.inputValue(), { timeout: TRANSITION_TIMEOUT_MS })
       .toMatch(HELD_MARKER);
 
-    // First send fails offline; the draft must be restored with the marker.
     await commentButton(page).click({ timeout: TRANSITION_TIMEOUT_MS });
     await expect
       .poll(() => composer.inputValue(), { timeout: TRANSITION_TIMEOUT_MS })
@@ -98,7 +92,6 @@ test.describe('held attachment shared by queued comments is kept until a comment
       timeout: TRANSITION_TIMEOUT_MS,
     });
 
-    // Second send of the restored draft, carrying the status change.
     await expect(commentAndCloseButton(page)).toBeEnabled({
       timeout: TRANSITION_TIMEOUT_MS,
     });
@@ -107,7 +100,6 @@ test.describe('held attachment shared by queued comments is kept until a comment
       timeout: TRANSITION_TIMEOUT_MS,
     });
 
-    // Discard the first queued entry through its UI control.
     await offlineBarRows(page)
       .first()
       .getByRole('button', { name: /^Discard / })

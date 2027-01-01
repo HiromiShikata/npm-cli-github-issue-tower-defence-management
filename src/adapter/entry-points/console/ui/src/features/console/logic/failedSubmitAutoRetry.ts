@@ -54,8 +54,6 @@ export const isDefinitiveRefusalStatus = (status: number | null): boolean =>
   status !== STATUS_TOO_EARLY &&
   status !== STATUS_TOO_MANY_REQUESTS;
 
-// Matched by name: the error class lives in a module that some suites replace
-// with a mock, and a failure is only ever the class instance it names.
 export const isAttachmentFilesMissingFailure = (cause: unknown): boolean =>
   cause instanceof Error && cause.name === 'AttachmentFilesMissingError';
 
