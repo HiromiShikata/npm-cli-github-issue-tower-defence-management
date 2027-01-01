@@ -1,5 +1,7 @@
 import fs from 'fs';
 import path from 'path';
+import os from 'os';
+import { randomUUID } from 'crypto';
 import { DiskConfig } from '../cli/projectConfig';
 import {
   ProcHostMetricsRepository,
@@ -7,6 +9,15 @@ import {
   parseCpuRunqueueStateLine,
   parseIoPressureSome60,
 } from '../../repositories/ProcHostMetricsRepository';
+import {
+  measureWorkerCpu,
+  parseWorkerCpuMeasurement,
+  type WorkerCpuSample,
+} from '../../repositories/workerCpuUsage';
+import {
+  readWorkerToolCallCounts,
+  workerToolCallCountForHostname,
+} from '../../repositories/FileSystemWorkerToolCallRepository';
 
 export type MachineStatusWriterParams = {
   dashboardDataDir: string | null | undefined;
@@ -15,6 +26,8 @@ export type MachineStatusWriterParams = {
   configuredName?: string | null;
   hostMetricsRepository?: ProcHostMetricsRepository;
   now?: Date;
+  workerLogDirectory?: string;
+  reportError?: (message: string) => void;
 };
 
 export type MachineStatusDisk = {
@@ -37,12 +50,15 @@ export type MachineStatusFile = {
   configuredName?: string | null;
   runqueue?: ReturnType<typeof parseCpuRunqueueStateLine>;
   ioPressureSome60?: number | null;
+  workerCpuPct?: number | null;
+  workerCpuSample?: WorkerCpuSample | null;
+  workerToolCallCount?: number | null;
 };
 
 const writeJsonAtomic = (filePath: string, data: unknown): void => {
   const dir = path.dirname(filePath);
   fs.mkdirSync(dir, { recursive: true });
-  const tmpPath = `${filePath}.tmp`;
+  const tmpPath = `${filePath}.${process.pid}.${randomUUID()}.tmp`;
   fs.writeFileSync(tmpPath, JSON.stringify(data));
   fs.renameSync(tmpPath, filePath);
 };
@@ -87,6 +103,52 @@ export const writeMachineStatus = async (
   const diskWaitProcessCount = hostMetricsRepository.readDiskWaitProcessCount();
   const swapUsedPercent = hostMetricsRepository.readSwapUsedPercent();
   const hostname = hostMetricsRepository.readHostname();
+  const capturedAt = params.now ?? new Date();
+  const previousWorkerMeasurement = (() => {
+    const machineStatusPath = path.join(
+      dashboardDataDir,
+      'machine-status.json',
+    );
+    try {
+      return parseWorkerCpuMeasurement(
+        JSON.parse(fs.readFileSync(machineStatusPath, 'utf8')),
+      );
+    } catch (error) {
+      if (!(isRecord(error) && error.code === 'ENOENT')) {
+        (params.reportError ?? ((message: string) => console.error(message)))(
+          `Could not read or parse previous worker measurement ${machineStatusPath}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+      return { percent: null, sample: null };
+    }
+  })();
+  const currentWorkerSample = (() => {
+    const userUsec = hostMetricsRepository.readWorkerCpuUserUsec();
+    return userUsec === null
+      ? null
+      : {
+          userUsec,
+          capturedAtMs: capturedAt.getTime(),
+          logicalCpuCount: hostMetricsRepository.readLogicalCpuCount(),
+        };
+  })();
+  const workerCpu = measureWorkerCpu(
+    previousWorkerMeasurement,
+    currentWorkerSample,
+  );
+  const workerToolCallCounts = await readWorkerToolCallCounts({
+    logDirectory:
+      params.workerLogDirectory ?? path.join(os.homedir(), 'logs-aw'),
+    stateFilePath: path.join(dashboardDataDir, 'worker-tool-call-state.json'),
+    nowMs: capturedAt.getTime(),
+    reportError: params.reportError ?? ((message) => console.error(message)),
+  });
+  const workerToolCallCount = workerToolCallCountForHostname(
+    workerToolCallCounts,
+    hostname,
+  );
   const runqueue = parseCpuRunqueueStateLine(
     hostMetricsRepository.readCpuRunqueueStateText() ?? '',
   );
@@ -123,11 +185,14 @@ export const writeMachineStatus = async (
     diskWaitProcessCount,
     swapUsedPercent,
     lastFetchedAt: currentLastFetchedAt,
-    capturedAt: (params.now ?? new Date()).toISOString(),
+    capturedAt: capturedAt.toISOString(),
     hostname,
     configuredName: params.configuredName ?? null,
     runqueue,
     ioPressureSome60,
+    workerCpuPct: workerCpu.percent,
+    workerCpuSample: workerCpu.sample,
+    workerToolCallCount,
   };
 
   writeJsonAtomic(machineStatusPath, file);
