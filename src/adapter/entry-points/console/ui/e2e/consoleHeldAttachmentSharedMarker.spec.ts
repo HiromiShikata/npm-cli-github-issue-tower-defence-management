@@ -82,30 +82,33 @@ test.describe('held attachment shared by queued comments is kept until a comment
     await expect
       .poll(() => composer.inputValue(), { timeout: TRANSITION_TIMEOUT_MS })
       .toMatch(HELD_MARKER);
+    const heldComposerValue = await composer.inputValue();
 
     await commentButton(page).click({ timeout: TRANSITION_TIMEOUT_MS });
-    await expect
-      .poll(() => composer.inputValue(), { timeout: TRANSITION_TIMEOUT_MS })
-      .toMatch(HELD_MARKER);
     await expect(offlineBarRows(page)).toHaveCount(1, {
       timeout: TRANSITION_TIMEOUT_MS,
     });
+    await expect(composer).toHaveValue('', { timeout: TRANSITION_TIMEOUT_MS });
 
+    await composer.fill(heldComposerValue);
     await expect(commentAndCloseButton(page)).toBeEnabled({
       timeout: TRANSITION_TIMEOUT_MS,
     });
+    const rowsBeforeCommentAndClose = await offlineBarRows(page).count();
     await commentAndCloseButton(page).click({ timeout: TRANSITION_TIMEOUT_MS });
-    await expect(offlineBarRows(page)).toHaveCount(2, {
-      timeout: TRANSITION_TIMEOUT_MS,
-    });
+    await expect(offlineBarRows(page)).toHaveCount(
+      rowsBeforeCommentAndClose + 2,
+      { timeout: TRANSITION_TIMEOUT_MS },
+    );
 
     await offlineBarRows(page)
       .first()
       .getByRole('button', { name: /^Discard / })
       .click({ timeout: TRANSITION_TIMEOUT_MS });
-    await expect(offlineBarRows(page)).toHaveCount(1, {
-      timeout: TRANSITION_TIMEOUT_MS,
-    });
+    await expect(offlineBarRows(page)).toHaveCount(
+      rowsBeforeCommentAndClose + 1,
+      { timeout: TRANSITION_TIMEOUT_MS },
+    );
 
     await goOnline(page, context, harness);
 

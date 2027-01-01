@@ -59,6 +59,7 @@ import {
   type PersistentSubmitFailureKind,
   type PersistentSubmitFlushOutcome,
 } from '../logic/persistentSubmitQueue';
+import { readUnsentCommentSendRecords } from '../logic/unsentCommentSendRecords';
 import {
   discardUnreferencedHeldAttachments,
   type HeldAttachmentReferences,
@@ -308,7 +309,10 @@ const loadHeldAttachmentReferences = (): HeldAttachmentReferences => ({
   queuedRequestBodies: [...persistedActions, ...acceptedActions.values()].map(
     (action) => action.requestBody,
   ),
-  draftBodies: [...loadCommentDrafts().values()],
+  draftBodies: [
+    ...loadCommentDrafts().values(),
+    ...readUnsentCommentSendRecords().map((record) => record.body),
+  ],
 });
 
 export const discardHeldAttachmentsUnlessReferenced = (
@@ -471,6 +475,9 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
 
 export const whenConsoleActionQueueHydrated = (): Promise<void> =>
   hydration ?? Promise.resolve();
+
+export const pendingConsoleActionQueueHydration = (): Promise<void> | null =>
+  hydration;
 
 export const holdPersistedConsoleActions = (
   ids: ReadonlyArray<string>,
