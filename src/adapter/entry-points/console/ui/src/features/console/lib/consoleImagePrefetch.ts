@@ -1124,8 +1124,16 @@ export const createImagePrefetcher = (options: {
       ...(lastPostedBoardGroups?.keys() ?? []),
       ...nextProxyUrlsByBoardKey.keys(),
     ]);
-    const payload: BoardImageProtectionGroup[] = Array.from(boardKeys).map(
-      (boardKey) => {
+    const payload: BoardImageProtectionGroup[] = Array.from(boardKeys)
+      .filter(
+        (boardKey) =>
+          lastPostedBoardGroups === undefined ||
+          !sameSet(
+            lastPostedBoardGroups.get(boardKey) ?? new Set<string>(),
+            nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>(),
+          ),
+      )
+      .map((boardKey) => {
         const next = nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>();
         const previous =
           lastPostedBoardGroups?.get(boardKey) ?? new Set<string>();
@@ -1136,8 +1144,7 @@ export const createImagePrefetcher = (options: {
             (proxyUrl) => !next.has(proxyUrl),
           ),
         };
-      },
-    );
+      });
     options.protectImages(proxyUrls, payload);
     lastPostedProxyUrls = proxyUrlSet;
     lastPostedBoardGroups = nextProxyUrlsByBoardKey;

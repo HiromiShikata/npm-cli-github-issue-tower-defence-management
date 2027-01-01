@@ -529,6 +529,7 @@ const replaceClientImagePins = async (clientId, keys) => {
 };
 
 let boardImagePinsIndex = null;
+const unwrittenBoardPinKeys = new Map();
 
 const loadBoardImagePinsIndex = async (pins) => {
   if (boardImagePinsIndex !== null) {
@@ -552,13 +553,21 @@ const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
   const releaseKeys = new Set(
     [...releasedKeys].filter((key) => !addKeys.has(key)),
   );
+  const unwrittenKeys = new Set(
+    [...(unwrittenBoardPinKeys.get(pinGroupId) ?? []), ...addKeys].filter(
+      (key) => !releaseKeys.has(key),
+    ),
+  );
+  unwrittenBoardPinKeys.set(pinGroupId, unwrittenKeys);
   const pins = await caches.open(IMAGE_PINS_CACHE);
   const index = await loadBoardImagePinsIndex(pins);
   const groupImageKeys = index.get(pinGroupId) ?? new Set();
   const keysToDelete = [...groupImageKeys].filter((key) =>
     releaseKeys.has(key),
   );
-  const keysToPut = [...addKeys].filter((key) => !groupImageKeys.has(key));
+  const keysToPut = [...unwrittenKeys].filter(
+    (key) => !groupImageKeys.has(key),
+  );
   const operations = [
     ...keysToDelete.map((key) => ({
       key,
@@ -588,12 +597,30 @@ const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
       groupImageKeys.add(operation.key);
     }
   });
+  for (const key of unwrittenKeys) {
+    if (groupImageKeys.has(key)) unwrittenKeys.delete(key);
+  }
+  if (unwrittenKeys.size === 0) unwrittenBoardPinKeys.delete(pinGroupId);
   const firstFailure = results.find((result) => result.status === 'rejected');
   if (firstFailure !== undefined) {
     boardImagePinsIndex = null;
     throw firstFailure.reason;
   }
   index.set(pinGroupId, groupImageKeys);
+};
+
+const writeUnwrittenBoardImagePins = async () => {
+  const failures = [];
+  for (const pinGroupId of Array.from(unwrittenBoardPinKeys.keys())) {
+    try {
+      await writeBoardImagePins(pinGroupId, new Set(), new Set());
+    } catch (cause) {
+      failures.push(cause);
+    }
+  }
+  if (failures.length > 0) {
+    throw new AggregateError(failures, 'board image pin write failed');
+  }
 };
 
 let protectedImageKeysWriteChain = Promise.resolve();
@@ -867,6 +894,7 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (Array.isArray(data.boardGroups)) {
+    event.waitUntil(enqueuePinsWrite(writeUnwrittenBoardImagePins));
     for (const group of data.boardGroups) {
       if (
         !group ||
