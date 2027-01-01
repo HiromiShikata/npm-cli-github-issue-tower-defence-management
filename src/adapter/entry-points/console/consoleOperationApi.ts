@@ -62,7 +62,6 @@ import {
   withConsoleListsWriteLock,
   writeConsoleLists,
 } from '../handlers/consoleListsWriter';
-import { createConsoleListsRewriteQueue } from './consoleListsRewriteQueue';
 import {
   appendConsoleOwnerMove,
   type ConsoleListTabName,
@@ -4326,6 +4325,7 @@ export const createConsoleListsRebuilder = (
     string,
     { project: Project; options: ConsoleListsRebuildOptions }
   >();
+  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const rebuild: ConsoleListsRebuilder = async (pjcode, project, options) => {
     retryInputs.delete(pjcode);
     if (deps.consoleProjectConfigDirectory === null) {
@@ -4400,23 +4400,28 @@ export const createConsoleListsRebuilder = (
         throw new Error(`Console list rewrite discarded for ${pjcode}`);
       if (skippedReason === 'lock-unavailable') {
         retryInputs.set(pjcode, { project, options });
-        void retryQueue.rewrite(pjcode).catch((error: unknown) => {
-          console.error(
-            `Failed to retry the console list rebuild for ${pjcode}:`,
-            error,
-          );
-        });
+        if (!retryTimers.has(pjcode)) {
+          const timer = setTimeout(() => {
+            retryTimers.delete(pjcode);
+            const retryInput = retryInputs.get(pjcode);
+            if (retryInput === undefined) return;
+            void rebuild(pjcode, retryInput.project, retryInput.options).catch(
+              (error: unknown) => {
+                console.error(
+                  `Failed to retry the console list rebuild for ${pjcode}:`,
+                  error,
+                );
+              },
+            );
+          }, CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS);
+          retryTimers.set(pjcode, timer);
+          timer.unref();
+        }
       }
       return;
     }
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
-  const retryQueue = createConsoleListsRewriteQueue(async (pjcode) => {
-    const retryInput = retryInputs.get(pjcode);
-    if (retryInput === undefined) return 'skipped';
-    await rebuild(pjcode, retryInput.project, retryInput.options);
-    return 'wrote';
-  });
   return rebuild;
 };
 
