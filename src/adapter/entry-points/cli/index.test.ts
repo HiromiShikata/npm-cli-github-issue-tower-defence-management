@@ -3977,12 +3977,8 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         expect(printedConsoleLogLines()).toContain(
           `consecutive-same-reason-failure-max-reached: moving to Failed Preparation, count=3, reason=api_error, url=${workerSessionIssueUrl}`,
         );
-        expect(readStoredWorkerSessionFailureStreak()).toEqual({
-          lastFailureAtEpochMs: anyEpochMilliseconds,
-          issueUrl: workerSessionIssueUrl,
-          terminalReason: 'api_error',
-          consecutiveFailureCount: 3,
-        });
+        // The move to Failed Preparation consumes the stored streak.
+        expect(readStoredWorkerSessionFailureStreak()).toBeNull();
       });
 
       it.each([
@@ -4224,12 +4220,8 @@ ${removedSettingName}: 'claude-sonnet-4-6'
               line.startsWith('consecutive-same-reason-failure[api_error]'),
             ),
           ).toEqual(['consecutive-same-reason-failure[api_error]:3/3']);
-          expect(readStoredWorkerSessionFailureStreak()).toEqual({
-            lastFailureAtEpochMs: anyEpochMilliseconds,
-            issueUrl: workerSessionIssueUrl,
-            terminalReason: 'api_error',
-            consecutiveFailureCount: 3,
-          });
+          // The move to Failed Preparation consumes the stored streak.
+          expect(readStoredWorkerSessionFailureStreak()).toBeNull();
         } finally {
           consoleErrorSpy.mockRestore();
         }
