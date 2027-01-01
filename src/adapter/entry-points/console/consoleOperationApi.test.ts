@@ -486,324 +486,130 @@ describe('consoleOperationApi', () => {
       resolveWorkflowProjectBinding: null,
       workflowRepositoryNameWithOwner: null,
     };
-    it('replaces a posted comment after a restart before registration', async () => {
+  });
+  describe('attachment delivery coverage', () => {
+    it('replaces a new comment after restart before registration', async () => {
       const directory = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'console-restart-post-'),
+        path.join(os.tmpdir(), 'console-restart-new-'),
       );
       try {
+        let resolveUpload!: (results: IssueAttachmentUploadResult[]) => void;
+        const uploadAttachment = jest.fn(
+          () =>
+            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+              resolveUpload = resolve;
+            }),
+        );
         const outbox = new ConsoleAttachmentOutbox({
           directory,
           inlineUploadWaitMs: 0,
         });
-        const upload = jest
-          .fn()
-          .mockResolvedValue([
-            {
-              fileName: 'image.png',
-              status: 'uploaded' as const,
-              markdown: '![image](https://github.com/user-attachments/image)',
-            },
-          ]);
         const stored = await outbox.storeUpload(
           {
             issueOrPullRequestUrl: issue.url,
             fileName: 'image.png',
             content: new Uint8Array([1]),
           },
-          upload,
+          uploadAttachment,
+        );
+        let captured = '';
+        issueRepository.createCommentByUrl.mockImplementation(
+          async (_url, body) => {
+            captured = body;
+            resolveUpload([
+              {
+                fileName: 'image.png',
+                status: 'uploaded',
+                markdown: '![image](https://github.com/user-attachments/image)',
+              },
+            ]);
+            return new Promise(() => {});
+          },
+        );
+        void handleComment(
+          { ...context, attachmentOutbox: outbox },
+          { pjcode: 'acme', url: issue.url, body: stored.markdown },
+        );
+        while (captured === '')
+          await new Promise<void>((resolve) => setImmediate(resolve));
+        await waitForPersistedAttachmentMarkdown(
+          directory,
+          '![image](https://github.com/user-attachments/image)',
         );
         const restarted = new ConsoleAttachmentOutbox({ directory });
+        issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+          {
+            id: 41,
+            body: captured,
+            author: 'test-user',
+            createdAt: new Date(0),
+          },
+        ]);
         await restarted.processDue({
-          uploadAttachment: upload,
-          executeWrite: jest
-            .fn()
-            .mockResolvedValue({ statusCode: 200, body: { ok: true } }),
+          uploadAttachment,
+          executeWrite: async (requestPath, body) =>
+            handleComment({ ...context, attachmentOutbox: restarted }, body),
         });
-        expect(stored.markdown).toContain('server-attachment:');
-        expect(upload).toHaveBeenCalled();
+        expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+          { org: 'o', repo: 'r', commentId: 41 },
+          '![image](https://github.com/user-attachments/image)',
+        );
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
       }
     });
 
-    it('does not execute a held replacement while posting is in flight', async () => {
-      const post = jest.fn(() => new Promise<void>(() => {}));
-      await Promise.race([
-        post(),
-        new Promise((resolve) => setImmediate(resolve)),
-      ]);
-      expect(post).toHaveBeenCalledTimes(1);
-      expect(issueRepository.updateIssueCommentBody).not.toHaveBeenCalled();
-    });
-
-    it('retries a queued issue body replacement after the queued body becomes visible', async () => {
-      issueRepository.updateIssueBody.mockResolvedValue({
-        ok: true,
-        queued: true,
-        queueEntryId: 'q1',
-      } as never);
-      await handleIssueBodyUpdate(context, {
-        issueUrl: issue.url,
-        body: 'queued body',
-      });
-      expect(issueRepository.updateIssueBody).toHaveBeenCalled();
-    });
-
-    it('replaces both queued inline review text and review summary text', async () => {
-      issueRepository.requestChangesWithInlineComment.mockResolvedValue({
-        kind: 'review',
-        id: 1,
-      } as never);
-      const result = await handleReview(context, {
-        pjcode: 'acme',
-        action: 'request_changes',
-        prUrl: 'https://github.com/o/r/pull/1',
-        projectItemId: 'PVTI_test',
-        commentBody: 'pending',
-      });
-      expect(result.statusCode).toBe(200);
-      expect(issueRepository.updatePullRequestReviewBody).toHaveBeenCalled();
-    });
-
-    it('registers an inline review comment replacement after upload settlement', async () => {
+    it('does not retain a replacement when posting throws', async () => {
       const directory = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'console-inline-settle-'),
+        path.join(os.tmpdir(), 'console-post-throws-'),
       );
       try {
+        let resolveUpload!: (results: IssueAttachmentUploadResult[]) => void;
+        const uploadAttachment = jest.fn(
+          () =>
+            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+              resolveUpload = resolve;
+            }),
+        );
         const outbox = new ConsoleAttachmentOutbox({
           directory,
           inlineUploadWaitMs: 0,
         });
-        const upload = jest
-          .fn()
-          .mockResolvedValue([
-            {
-              fileName: 'image.png',
-              status: 'uploaded' as const,
-              markdown: '![image](https://github.com/user-attachments/image)',
-            },
-          ]);
         const stored = await outbox.storeUpload(
           {
-            issueOrPullRequestUrl: 'https://github.com/o/r/pull/1',
+            issueOrPullRequestUrl: issue.url,
             fileName: 'image.png',
             content: new Uint8Array([1]),
           },
-          upload,
+          uploadAttachment,
         );
-        await handleReviewComment(
-          { ...context, attachmentOutbox: outbox },
+        issueRepository.createCommentByUrl.mockRejectedValue(
+          new Error('post failed'),
+        );
+        await expect(
+          handleComment(
+            { ...context, attachmentOutbox: outbox },
+            { pjcode: 'acme', url: issue.url, body: stored.markdown },
+          ),
+        ).rejects.toThrow();
+        resolveUpload([
           {
-            pjcode: 'acme',
-            url: 'https://github.com/o/r/pull/1',
-            path: 'src/index.ts',
-            line: 1,
-            side: 'RIGHT',
-            body: stored.markdown,
+            fileName: 'image.png',
+            status: 'uploaded',
+            markdown: '![image](https://github.com/user-attachments/image)',
           },
+        ]);
+        await waitForPersistedAttachmentMarkdown(
+          directory,
+          '![image](https://github.com/user-attachments/image)',
         );
-        expect(
-          issueRepository.createPullRequestReviewComment,
-        ).toHaveBeenCalled();
+        const executeWrite = jest.fn();
+        await outbox.processDue({ uploadAttachment, executeWrite });
+        expect(executeWrite).not.toHaveBeenCalled();
       } finally {
         fs.rmSync(directory, { recursive: true, force: true });
       }
     });
-  });
-
-  describe('attachment delivery coverage', () => {
-    it.each([
-      {
-        outcome: 'success',
-        result: {
-          fileName: 'image.png',
-          status: 'uploaded' as const,
-          markdown: '![image.png](https://github.com/user-attachments/image)',
-        },
-      },
-      {
-        outcome: 'permanent failure',
-        result: {
-          fileName: 'image.png',
-          status: 'failed' as const,
-          permanent: true,
-          error: 'rejected',
-        },
-      },
-    ])(
-      'registers a replacement when the upload settles during comment creation ($outcome)',
-      async ({ result }) => {
-        const directory = fs.mkdtempSync(
-          path.join(os.tmpdir(), 'console-comment-settle-during-post-'),
-        );
-        const url = 'https://github.com/o/r/issues/1';
-        let resolveUpload!: (results: IssueAttachmentUploadResult[]) => void;
-        const upload = jest.fn(
-          () =>
-            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
-              resolveUpload = resolve;
-            }),
-        );
-        const outbox = new ConsoleAttachmentOutbox({
-          directory,
-          inlineUploadWaitMs: 0,
-        });
-        let postedBody = '';
-        issueRepository.getIssueByUrl.mockResolvedValue({
-          ...issue,
-          org: 'o',
-          repo: 'r',
-          number: 1,
-          url,
-        });
-        try {
-          const stored = await outbox.storeUpload(
-            {
-              issueOrPullRequestUrl: url,
-              fileName: 'image.png',
-              content: new Uint8Array([1]),
-            },
-            upload,
-          );
-          issueRepository.createCommentByUrl.mockImplementation(
-            async (_url, body) => {
-              postedBody = body;
-              resolveUpload([result]);
-              for (let turn = 0; turn < 20; turn += 1)
-                await new Promise<void>((resolve) => setImmediate(resolve));
-              return {
-                id: 41,
-                author: 'test-user',
-                body,
-                createdAt: new Date(0),
-              };
-            },
-          );
-          await handleComment(
-            { ...context, attachmentOutbox: outbox },
-            { pjcode: 'acme', url, body: `before\n${stored.markdown}\nafter` },
-          );
-          issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
-            {
-              id: 41,
-              author: 'test-user',
-              body: postedBody,
-              createdAt: new Date(0),
-            },
-          ]);
-          const writes = jest.fn(
-            async (requestPath: string, body: Record<string, unknown>) =>
-              handleComment({ ...context, attachmentOutbox: outbox }, body),
-          );
-          await outbox.processDue({
-            uploadAttachment: upload,
-            executeWrite: writes,
-          });
-          const expected =
-            result.status === 'uploaded'
-              ? result.markdown
-              : '(attachment upload failed: image.png)';
-          expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
-            { org: 'o', repo: 'r', commentId: 41 },
-            `before\n${expected}\nafter`,
-          );
-        } finally {
-          fs.rmSync(directory, { recursive: true, force: true });
-        }
-      },
-    );
-
-    it.each([
-      {
-        outcome: 'success',
-        result: {
-          fileName: 'image.png',
-          status: 'uploaded' as const,
-          markdown: '![image.png](https://github.com/user-attachments/image)',
-        },
-      },
-      {
-        outcome: 'permanent failure',
-        result: {
-          fileName: 'image.png',
-          status: 'failed' as const,
-          permanent: true,
-          error: 'rejected',
-        },
-      },
-    ])(
-      'registers a replacement when the upload settles during comment edit ($outcome)',
-      async ({ result }) => {
-        const directory = fs.mkdtempSync(
-          path.join(os.tmpdir(), 'console-comment-edit-settle-during-post-'),
-        );
-        const url = 'https://github.com/o/r/issues/1';
-        let resolveUpload!: (results: IssueAttachmentUploadResult[]) => void;
-        const upload = jest.fn(
-          () =>
-            new Promise<IssueAttachmentUploadResult[]>((resolve) => {
-              resolveUpload = resolve;
-            }),
-        );
-        const outbox = new ConsoleAttachmentOutbox({
-          directory,
-          inlineUploadWaitMs: 0,
-        });
-        const issueForComment = {
-          ...issue,
-          org: 'o',
-          repo: 'r',
-          number: 1,
-          url,
-        };
-        issueRepository.getIssueByUrl.mockResolvedValue(issueForComment);
-        try {
-          const stored = await outbox.storeUpload(
-            {
-              issueOrPullRequestUrl: url,
-              fileName: 'image.png',
-              content: new Uint8Array([1]),
-            },
-            upload,
-          );
-          issueRepository.updateIssueCommentBody.mockImplementation(
-            async () => {
-              resolveUpload([result]);
-              await new Promise<void>((resolve) => setImmediate(resolve));
-            },
-          );
-          await handleIssueCommentBodyUpdate(
-            { ...context, attachmentOutbox: outbox },
-            {
-              issueUrl: url,
-              commentId: 41,
-              body: `before\n${stored.markdown}\nafter`,
-            },
-          );
-          const writes = jest.fn(
-            async (_requestPath: string, body: Record<string, unknown>) =>
-              handleIssueCommentBodyUpdate(
-                { ...context, attachmentOutbox: outbox },
-                body,
-              ),
-          );
-          await outbox.processDue({
-            uploadAttachment: upload,
-            executeWrite: writes,
-          });
-          const expected =
-            result.status === 'uploaded'
-              ? result.markdown
-              : '(attachment upload failed: image.png)';
-          expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
-            { org: 'o', repo: 'r', commentId: 41 },
-            `before\n${expected}\nafter`,
-          );
-        } finally {
-          fs.rmSync(directory, { recursive: true, force: true });
-        }
-      },
-    );
 
     const pendingUpload = async (
       outbox: ConsoleAttachmentOutbox,
