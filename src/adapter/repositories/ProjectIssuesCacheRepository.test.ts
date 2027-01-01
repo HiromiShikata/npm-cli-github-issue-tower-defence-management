@@ -969,10 +969,10 @@ describe('restoreIssueDateFields', () => {
     for (const field of dateFields) {
       expect({
         field,
-        restored: restoreIssueDateFields({ [field]: new Date(iso) }),
+        value: restoreIssueDateFields({ [field]: new Date(iso) })[field],
       }).toEqual({
         field,
-        restored: restoreIssueDateFields({ [field]: iso }),
+        value: restoreIssueDateFields({ [field]: iso })[field],
       });
     }
   });
