@@ -55,6 +55,7 @@ import {
   hasPendingPersistedConsoleActionsAhead,
   hedgeUnansweredDirectSends,
   holdPersistedConsoleActions,
+  isConsoleActionInFlight,
   loadPersistedConsoleActions,
   markPersistedSubmitFailed,
   markPersistedSubmitRateLimited,
@@ -1374,7 +1375,9 @@ export const useConsoleActionQueue = (
     dismiss,
     dismissError,
     consoleQueuedSubmits: persistedSubmits.filter(
-      (submit) => submit.failedReason === undefined,
+      (submit) =>
+        submit.failedReason === undefined &&
+        !isConsoleActionInFlight(submit.id),
     ),
     consoleFailedSubmits: persistedSubmits.filter(
       (submit) => submit.failedReason !== undefined,

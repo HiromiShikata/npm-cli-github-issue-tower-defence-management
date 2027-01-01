@@ -83,6 +83,9 @@ export {
 
 const inFlightActionIds = new Set<string>();
 const inFlightDeliveries = new Map<string, Promise<unknown>>();
+
+export const isConsoleActionInFlight = (id: string): boolean =>
+  inFlightDeliveries.has(id);
 const deliveryControllers = new Map<string, AbortController>();
 const persistSourceByActionId = new Map<string, ClientDiagnosticSource>();
 const LEGACY_DELIVERY_STORAGE_KEY = 'console-action-delivery-queue';

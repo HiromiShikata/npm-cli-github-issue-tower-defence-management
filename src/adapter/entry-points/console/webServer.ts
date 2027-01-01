@@ -26,6 +26,7 @@ import {
   timingSafeEqual,
   X509Certificate,
 } from 'crypto';
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as http2 from 'http2';
@@ -3877,34 +3878,62 @@ const createOperationUpgradeHandler = (
           )
             parsedBody.predecessorActionId = envelope.predecessorActionId;
           const startedAt = new Date();
-          const result = await handleOperationApi(
-            options,
-            apiPath,
-            parsedBody,
-            null,
-            pressedOperationsByServerOptions.get(options),
-          );
-          console.info(
-            formatConsoleRequestLogLine({
-              startedAt,
-              method: 'POST',
-              pathname: apiPath,
-              statusCode: result?.statusCode ?? 404,
-              bytesSent: 0,
-              durationMs: Date.now() - startedAt.getTime(),
-              remoteAddress: request.socket.remoteAddress,
-              outcome: 'completed',
-            }),
-          );
-          if (ws.readyState === ws.OPEN) {
-            ws.send(
-              JSON.stringify(
-                result === null
-                  ? { statusCode: 404, payload: { error: 'Not Found' } }
-                  : { statusCode: result.statusCode, payload: result.body },
-              ),
+          const response = Object.assign(new EventEmitter(), {
+            writableFinished: false,
+            writableEnded: false,
+            statusCode: 0,
+          });
+          const onClose = (): void => {
+            response.emit('close');
+          };
+          socket.once('close', onClose);
+          const actionId = actionIdOfRequestBody(parsedBody);
+          const receipt =
+            actionId === null
+              ? null
+              : startConsoleActionReceipt({
+                  actionId,
+                  route: apiPath,
+                  response,
+                  write: (line) => console.log(line),
+                  now: () => new Date(),
+                });
+          try {
+            const result = await handleOperationApi(
+              options,
+              apiPath,
+              parsedBody,
+              receipt,
+              pressedOperationsByServerOptions.get(options),
             );
-            ws.close();
+            console.info(
+              formatConsoleRequestLogLine({
+                startedAt,
+                method: 'POST',
+                pathname: apiPath,
+                statusCode: result?.statusCode ?? 404,
+                bytesSent: 0,
+                durationMs: Date.now() - startedAt.getTime(),
+                remoteAddress: request.socket.remoteAddress,
+                outcome: 'completed',
+              }),
+            );
+            if (ws.readyState === ws.OPEN) {
+              ws.send(
+                JSON.stringify(
+                  result === null
+                    ? { statusCode: 404, payload: { error: 'Not Found' } }
+                    : { statusCode: result.statusCode, payload: result.body },
+                ),
+              );
+              response.statusCode = result?.statusCode ?? 404;
+              response.writableEnded = true;
+              response.writableFinished = true;
+              ws.close();
+            }
+          } finally {
+            socket.removeListener('close', onClose);
+            receipt?.finish();
           }
         })().catch(() => {
           ws.close(1011);
