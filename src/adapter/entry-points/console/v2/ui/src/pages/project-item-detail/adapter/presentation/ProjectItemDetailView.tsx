@@ -401,12 +401,14 @@ const CommentPanel = ({
   foldSettings,
   onCreateTask,
   canCreateTask,
+  hasDefaultRepository,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
   onCreateTask: (comment: Comment) => void;
   canCreateTask: boolean;
+  hasDefaultRepository: boolean;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -443,6 +445,7 @@ const CommentPanel = ({
             <button
               data-action="CreateTaskStatus"
               type="button"
+              disabled={!hasDefaultRepository}
               onClick={() => onCreateTask(comment)}
             >
               Task
@@ -774,7 +777,12 @@ export const ProjectItemDetailView = ({
             setTaskComment(selectedComment);
             setTaskTitle('');
           }}
-          canCreateTask={screen.issueWritesEnabled === true}
+          canCreateTask={screen.issueOperationsEnabled === true}
+          hasDefaultRepository={
+            screen.defaultNameWithOwner !== null &&
+            screen.defaultNameWithOwner !== undefined &&
+            screen.defaultNameWithOwner !== ''
+          }
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>

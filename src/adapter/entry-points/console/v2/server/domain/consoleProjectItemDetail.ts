@@ -79,7 +79,7 @@ export type ConsoleRelatedPullRequest = {
 };
 
 export type ConsoleProjectItemDetail = {
-  issueWritesEnabled?: boolean;
+  issueOperationsEnabled?: boolean;
   projectItemId: string;
   url: string;
   title: string;

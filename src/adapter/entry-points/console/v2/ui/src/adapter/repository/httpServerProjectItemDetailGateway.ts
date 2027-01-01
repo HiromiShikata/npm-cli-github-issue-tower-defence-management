@@ -59,7 +59,7 @@ const source = z.object({
   url: z.string(),
 });
 const responseSchema = z.object({
-  issueWritesEnabled: z.boolean().optional(),
+  issueOperationsEnabled: z.boolean().optional(),
   projectItemId: z.string().min(1),
   url: z.string(),
   title: z.string(),
@@ -107,9 +107,9 @@ export const createHttpServerProjectItemDetailGateway = (
     return {
       kind: 'found',
       detail: {
-        ...(parsed.issueWritesEnabled === undefined
+        ...(parsed.issueOperationsEnabled === undefined
           ? {}
-          : { issueWritesEnabled: parsed.issueWritesEnabled }),
+          : { issueOperationsEnabled: parsed.issueOperationsEnabled }),
         projectItemId: parsed.projectItemId,
         body: parsed.body,
         updatedAt: new Date(parsed.updatedAt),

@@ -757,7 +757,8 @@ describe('dexieLocalStore', () => {
       resolveServerCallStarted = resolve;
     });
     let resolveServerCall:
-      ((result: ServerOperationSubmitResult) => void) | undefined;
+      | ((result: ServerOperationSubmitResult) => void)
+      | undefined;
     const serverCall = new Promise<ServerOperationSubmitResult>((resolve) => {
       resolveServerCall = resolve;
     });

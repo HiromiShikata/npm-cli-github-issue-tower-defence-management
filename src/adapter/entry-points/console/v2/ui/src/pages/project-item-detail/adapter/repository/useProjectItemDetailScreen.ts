@@ -297,7 +297,8 @@ export const useProjectItemDetailScreen = (
                 ? current
                 : {
                     ...current,
-                    issueWritesEnabled: detail.issueWritesEnabled ?? false,
+                    issueOperationsEnabled:
+                      detail.issueOperationsEnabled ?? false,
                   },
             ),
         )(pjcode, projectItemId);

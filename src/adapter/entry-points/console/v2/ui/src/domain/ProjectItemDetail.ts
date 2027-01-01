@@ -9,7 +9,7 @@ import type {
 } from './PullRequestContent';
 
 export type ProjectItemDetail = {
-  issueWritesEnabled?: boolean;
+  issueOperationsEnabled?: boolean;
   projectItemId: string;
   body: string;
   updatedAt: Date;

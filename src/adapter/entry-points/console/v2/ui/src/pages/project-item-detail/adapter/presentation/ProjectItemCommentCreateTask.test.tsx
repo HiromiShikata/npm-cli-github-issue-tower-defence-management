@@ -17,6 +17,7 @@ const makeScreen = (): ScreenData => ({
     githubProjectUrl: 'https://github.com/example/project',
   },
   defaultNameWithOwner: 'example/repository',
+  issueOperationsEnabled: true,
   stories: [],
   rejectedOperationCount: 0,
   items: [

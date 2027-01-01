@@ -12,7 +12,7 @@ import type { ScreenData } from '../../../../usecase/screenData';
 import { ProjectItemDetailView } from './ProjectItemDetailView';
 
 type ScreenDataWithIssueWritesEnabled = ScreenData & {
-  issueWritesEnabled: boolean;
+  issueOperationsEnabled: boolean;
 };
 
 const makeScreen = (options?: {
@@ -22,7 +22,7 @@ const makeScreen = (options?: {
   story?: boolean;
   pullRequest?: PullRequestMergeStatus | null;
   files?: ChangedFile[];
-  issueWritesEnabled?: boolean;
+  issueOperationsEnabled?: boolean;
 }): ScreenDataWithIssueWritesEnabled => ({
   snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
   project: {
@@ -88,19 +88,19 @@ const makeScreen = (options?: {
       }),
     ),
   },
-  issueWritesEnabled: options?.issueWritesEnabled ?? false,
+  issueOperationsEnabled: options?.issueOperationsEnabled ?? false,
 });
 
 describe('ProjectItemDetailView', () => {
   it.each([
-    { issueWritesEnabled: false, expectedActionCount: 0 },
-    { issueWritesEnabled: true, expectedActionCount: 1 },
+    { issueOperationsEnabled: false, expectedActionCount: 0 },
+    { issueOperationsEnabled: true, expectedActionCount: 1 },
   ])(
-    'renders the create-task action only when issue writes are enabled: $issueWritesEnabled',
-    ({ issueWritesEnabled, expectedActionCount }) => {
+    'renders the create-task action only when issue writes are enabled: $issueOperationsEnabled',
+    ({ issueOperationsEnabled, expectedActionCount }) => {
       const markup = renderToStaticMarkup(
         <ProjectItemDetailView
-          screen={makeScreen({ commentCount: 1, issueWritesEnabled })}
+          screen={makeScreen({ commentCount: 1, issueOperationsEnabled })}
           projectItemId="item"
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}

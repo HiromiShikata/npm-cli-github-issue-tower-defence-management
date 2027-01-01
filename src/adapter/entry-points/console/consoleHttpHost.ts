@@ -76,7 +76,7 @@ type ConsoleV2HostInput = {
     resolveContentRepository?: (url: string) => IssueRepository;
     resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
-    issueWritesEnabled?: boolean;
+    issueOperationsEnabled?: boolean;
     attachmentRepository?: IssueAttachmentRepository;
     isRepositoryConfigured?: (owner: string, repository: string) => boolean;
     writeLogLine?: (line: string) => void;
@@ -292,7 +292,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
             ...result,
             detail: {
               ...result.detail,
-              issueWritesEnabled: input.v2.issueWritesEnabled,
+              issueOperationsEnabled: input.v2.issueOperationsEnabled,
             },
           }
         : result;
@@ -400,7 +400,7 @@ export const createConsoleHttpRequestListener = (input: {
     resolveContentRepository?: (url: string) => IssueRepository;
     resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
-    issueWritesEnabled?: boolean;
+    issueOperationsEnabled?: boolean;
     attachmentRepository?: IssueAttachmentRepository;
     isRepositoryConfigured?: (owner: string, repository: string) => boolean;
     writeLogLine?: (line: string) => void;
