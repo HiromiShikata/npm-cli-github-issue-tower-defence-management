@@ -255,7 +255,7 @@ export const useProjectItemDetailScreen = (
               projectItemId,
             ),
           );
-        if (result === 'found') {
+        if (result === 'found' && reloaded.screen.itemDetail?.detail == null) {
           const refreshed = await screenDataReadLatest({
             localStore: store.repositories,
             clock: { now: () => new Date() },
