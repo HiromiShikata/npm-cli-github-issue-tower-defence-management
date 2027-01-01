@@ -181,7 +181,12 @@ it('closes the console sync notifications only after the push processing has fin
     events.push('fetch');
     return {
       ok: true,
-      json: async () => ({ revision: 2, mode: 'full', tabs: {}, removedTabs: [] }),
+      json: async () => ({
+        revision: 2,
+        mode: 'full',
+        tabs: {},
+        removedTabs: [],
+      }),
     };
   };
   await writeStoredConsoleLists({ pjcode: 'project-a', revision: 1, tabs: {} });
