@@ -558,9 +558,7 @@ const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
   const keysToDelete = [...groupImageKeys].filter((key) =>
     releaseKeys.has(key),
   );
-  const keysToPut = [...addKeys].filter(
-    (key) => !groupImageKeys.has(key),
-  );
+  const keysToPut = [...addKeys].filter((key) => !groupImageKeys.has(key));
   const operations = [
     ...keysToDelete.map((key) => ({
       key,
@@ -829,7 +827,9 @@ const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys) => {
   );
   protectedKeysByClient.set(pinGroupId, next);
   protectedKeysVersion += 1;
-  return enqueuePinsWrite(() => writeBoardImagePins(pinGroupId, addKeys, releaseKeys));
+  return enqueuePinsWrite(() =>
+    writeBoardImagePins(pinGroupId, addKeys, releaseKeys),
+  );
 };
 
 self.addEventListener('message', (event) => {
@@ -875,11 +875,13 @@ self.addEventListener('message', (event) => {
       ) {
         continue;
       }
-      writes.push(applyBoardImagePins(
-        `${BOARD_PIN_GROUP_PREFIX}${group.boardKey}`,
-        keysFromProxyUrls(group.imageProxyUrls),
-        keysFromProxyUrls(group.releasedImageProxyUrls),
-      ));
+      writes.push(
+        applyBoardImagePins(
+          `${BOARD_PIN_GROUP_PREFIX}${group.boardKey}`,
+          keysFromProxyUrls(group.imageProxyUrls),
+          keysFromProxyUrls(group.releasedImageProxyUrls),
+        ),
+      );
     }
     event.waitUntil(
       Promise.all(writes).then(

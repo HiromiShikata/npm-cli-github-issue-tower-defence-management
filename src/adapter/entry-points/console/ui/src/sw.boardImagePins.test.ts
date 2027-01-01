@@ -276,9 +276,13 @@ describe('service worker board image pins', () => {
     const firstHarness = createHarness(stores, [new Error('pin write failed')]);
 
     await expect(
-      sendBoardProtectionWithReply(firstHarness, [boardGroup('board-a', [source])]),
+      sendBoardProtectionWithReply(firstHarness, [
+        boardGroup('board-a', [source]),
+      ]),
     ).resolves.toBe(false);
-    expect(stores.get(pinCacheName)?.has(pinKey('board-a', source))).toBe(false);
+    expect(stores.get(pinCacheName)?.has(pinKey('board-a', source))).toBe(
+      false,
+    );
 
     const restartedHarness = createHarness(stores);
     await expect(

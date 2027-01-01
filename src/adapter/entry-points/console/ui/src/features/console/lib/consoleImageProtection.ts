@@ -12,8 +12,8 @@ export const sendConsoleImageProtectionToServiceWorker = async (
   const registration = await container.ready;
   if (boardGroups === undefined) {
     registration.active?.postMessage({
-    type: 'console-image-protect',
-    imageProxyUrls,
+      type: 'console-image-protect',
+      imageProxyUrls,
     });
     return false;
   }
@@ -24,7 +24,10 @@ export const sendConsoleImageProtectionToServiceWorker = async (
       channel.port1.close();
     };
   });
-  registration.active?.postMessage({ type: 'console-image-protect', imageProxyUrls, boardGroups }, [channel.port2]);
+  registration.active?.postMessage(
+    { type: 'console-image-protect', imageProxyUrls, boardGroups },
+    [channel.port2],
+  );
   return result;
 };
 
@@ -40,17 +43,23 @@ export const sendConsoleImageProtectionAdditionToServiceWorker = async (
   const registration = await container.ready;
   if (boardGroups === undefined) {
     registration.active?.postMessage({
-    type: 'console-image-protect',
-    ...(boardGroups === undefined
-      ? { addedImageProxyUrls: addedProxyUrls }
-      : { boardGroups }),
+      type: 'console-image-protect',
+      ...(boardGroups === undefined
+        ? { addedImageProxyUrls: addedProxyUrls }
+        : { boardGroups }),
     });
     return false;
   }
   const channel = new MessageChannel();
   const result = new Promise<boolean>((resolve) => {
-    channel.port1.onmessage = (event) => { resolve(event.data?.written === true); channel.port1.close(); };
+    channel.port1.onmessage = (event) => {
+      resolve(event.data?.written === true);
+      channel.port1.close();
+    };
   });
-  registration.active?.postMessage({ type: 'console-image-protect', boardGroups }, [channel.port2]);
+  registration.active?.postMessage(
+    { type: 'console-image-protect', boardGroups },
+    [channel.port2],
+  );
   return result;
 };

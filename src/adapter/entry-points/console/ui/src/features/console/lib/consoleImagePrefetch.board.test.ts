@@ -258,39 +258,52 @@ describe('board item image protection', () => {
       fetchImage: () => Promise.resolve(),
       protectImages,
     });
-    prefetcher.protectItems(['alpha'], [
-      { boardKey: 'alpha', itemUrls: ['alpha'] },
-    ]);
+    prefetcher.protectItems(
+      ['alpha'],
+      [{ boardKey: 'alpha', itemUrls: ['alpha'] }],
+    );
     await Promise.resolve();
-    prefetcher.protectItems(['beta'], [
-      { boardKey: 'alpha', itemUrls: ['alpha'] },
-      { boardKey: 'beta', itemUrls: ['beta'] },
-    ]);
+    prefetcher.protectItems(
+      ['beta'],
+      [
+        { boardKey: 'alpha', itemUrls: ['alpha'] },
+        { boardKey: 'beta', itemUrls: ['beta'] },
+      ],
+    );
     await Promise.resolve();
 
     expect(protectImages).toHaveBeenLastCalledWith(
       ['alpha', 'beta'],
       expect.arrayContaining([
-        expect.objectContaining({ boardKey: 'alpha', imageProxyUrls: ['alpha'] }),
+        expect.objectContaining({
+          boardKey: 'alpha',
+          imageProxyUrls: ['alpha'],
+        }),
       ]),
     );
   });
 
   it('keeps unresolved boards and released keys in the next report', async () => {
-    const protectImages = jest.fn().mockReturnValue(new Promise<boolean>(() => {}));
+    const protectImages = jest
+      .fn()
+      .mockReturnValue(new Promise<boolean>(() => {}));
     const prefetcher = createImagePrefetcher({
       concurrency: 1,
       buildProxyUrl: (src, itemUrl) => `${itemUrl}:${src}`,
       fetchImage: () => Promise.resolve(),
       protectImages,
     });
-    prefetcher.protectItems(['alpha'], [
-      { boardKey: 'alpha', itemUrls: ['alpha'] },
-    ]);
-    prefetcher.protectItems(['beta'], [
-      { boardKey: 'alpha', itemUrls: [] },
-      { boardKey: 'beta', itemUrls: ['beta'] },
-    ]);
+    prefetcher.protectItems(
+      ['alpha'],
+      [{ boardKey: 'alpha', itemUrls: ['alpha'] }],
+    );
+    prefetcher.protectItems(
+      ['beta'],
+      [
+        { boardKey: 'alpha', itemUrls: [] },
+        { boardKey: 'beta', itemUrls: ['beta'] },
+      ],
+    );
 
     expect(protectImages).toHaveBeenLastCalledWith(
       ['alpha', 'beta'],
@@ -315,10 +328,10 @@ describe('board item image protection', () => {
     const groups = [{ boardKey: 'alpha', itemUrls: ['alpha'] }];
     prefetcher.protectItems(['alpha'], groups);
     await Promise.resolve();
-    prefetcher.protectItems(['beta'], [
-      ...groups,
-      { boardKey: 'beta', itemUrls: ['beta'] },
-    ]);
+    prefetcher.protectItems(
+      ['beta'],
+      [...groups, { boardKey: 'beta', itemUrls: ['beta'] }],
+    );
     await Promise.resolve();
 
     expect(protectImages).toHaveBeenLastCalledWith(

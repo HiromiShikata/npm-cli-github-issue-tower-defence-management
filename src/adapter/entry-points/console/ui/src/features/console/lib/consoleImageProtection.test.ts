@@ -20,21 +20,34 @@ describe('sendConsoleImageProtectionToServiceWorker', () => {
       value: { ready: Promise.resolve({ active: { postMessage } }) },
     });
 
-    await expect(sendConsoleImageProtectionToServiceWorker([
-      '/api/img?url=a&itemUrl=b',
-      '/api/img?url=c&itemUrl=d',
-    ], [
-      { boardKey: 'board-a', imageProxyUrls: [], releasedImageProxyUrls: [] },
-    ])).resolves.toBe(true);
+    await expect(
+      sendConsoleImageProtectionToServiceWorker(
+        ['/api/img?url=a&itemUrl=b', '/api/img?url=c&itemUrl=d'],
+        [
+          {
+            boardKey: 'board-a',
+            imageProxyUrls: [],
+            releasedImageProxyUrls: [],
+          },
+        ],
+      ),
+    ).resolves.toBe(true);
 
     expect(postMessage).toHaveBeenCalledTimes(1);
-    expect(postMessage).toHaveBeenCalledWith({
-      type: 'console-image-protect',
-      imageProxyUrls: [],
-      boardGroups: [
-        { boardKey: 'board-a', imageProxyUrls: [], releasedImageProxyUrls: [] },
-      ],
-    }, expect.any(Array));
+    expect(postMessage).toHaveBeenCalledWith(
+      {
+        type: 'console-image-protect',
+        imageProxyUrls: [],
+        boardGroups: [
+          {
+            boardKey: 'board-a',
+            imageProxyUrls: [],
+            releasedImageProxyUrls: [],
+          },
+        ],
+      },
+      expect.any(Array),
+    );
   });
 
   it('waits for the service worker to become ready before posting', async () => {
