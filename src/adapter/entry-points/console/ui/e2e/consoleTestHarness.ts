@@ -2146,7 +2146,6 @@ export const startConsoleE2eHarness = async (options?: {
   mediaResponse?: { body: Buffer; contentType: string };
   mediaResponseDelayMs?: number;
   mediaTcpProxy?: { bytesPerSecond: number };
-  stallCommentsBodyIssueNumber?: number;
   holdCommentPosts?: boolean;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
@@ -2873,29 +2872,7 @@ export const startConsoleE2eHarness = async (options?: {
     response: ServerResponse;
     body: Buffer;
   }[] = [];
-  if (
-    options?.mediaTcpProxy !== undefined ||
-    options?.stallCommentsBodyIssueNumber !== undefined
-  ) {
-    const stallCommentsBodyIssueNumber = options?.stallCommentsBodyIssueNumber;
-    let stalledCommentsBodyCount = 0;
-    const isFirstStalledCommentsRequest = (
-      request: IncomingMessage,
-    ): boolean => {
-      if (stallCommentsBodyIssueNumber === undefined) return false;
-      if (request.method !== 'GET') return false;
-      const requestUrl = new URL(request.url ?? '/', 'http://127.0.0.1');
-      if (requestUrl.pathname !== '/api/comments') return false;
-      if (
-        !requestUrl.searchParams
-          .get('url')
-          ?.endsWith(`/issues/${stallCommentsBodyIssueNumber}`)
-      ) {
-        return false;
-      }
-      stalledCommentsBodyCount += 1;
-      return stalledCommentsBodyCount === 1;
-    };
+  if (options?.mediaTcpProxy !== undefined) {
     const forwardProxyRequest = (
       request: IncomingMessage,
       response: ServerResponse,
@@ -2905,7 +2882,6 @@ export const startConsoleE2eHarness = async (options?: {
       const isMedia =
         request.url?.startsWith('/api/img') === true ||
         request.url?.startsWith('/api/media') === true;
-      const stallThisBody = isFirstStalledCommentsRequest(request);
       if (isMedia) proxyInFlightMediaRequests += 1;
       response.once('close', () => {
         proxyInFlightRequests -= 1;
@@ -2924,15 +2900,6 @@ export const startConsoleE2eHarness = async (options?: {
             upstreamResponse.statusCode ?? 502,
             upstreamResponse.headers,
           );
-          if (stallThisBody) {
-            // Sends the headers and the first bytes of the body, then never
-            // finishes it, so the client keeps the request open mid-body.
-            upstreamResponse.once('data', (chunk: Buffer) => {
-              response.write(chunk.subarray(0, 1000));
-            });
-            upstreamResponse.resume();
-            return;
-          }
           if (!isMedia) {
             upstreamResponse.pipe(response);
             return;
