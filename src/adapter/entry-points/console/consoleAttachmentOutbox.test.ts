@@ -1647,6 +1647,83 @@ describe('console attachment outbox', () => {
     }
   });
 
+  test('defers triage without an actionId and retries commentless after commentPosted', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
+    try {
+      let now = 1_700_000_000_000;
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        now: () => now,
+        inlineUploadWaitMs: 0,
+      });
+      const upload = uploadMock()
+        .mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce([
+          {
+            fileName: 'a.txt',
+            status: 'uploaded',
+            markdown: '[a.txt](https://github.com/user-attachments/a)',
+          },
+        ]) satisfies jest.MockedFunction<
+        IssueAttachmentRepository['uploadAttachment']
+      >;
+      const context = makeContext(outbox, upload);
+      const uploadResponse = await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'a.txt', contentBase64: 'AQI=' }],
+      });
+      const placeholder = markdownFromUploadResponse(uploadResponse);
+      const attachmentId = placeholderIdOf(placeholder);
+      await outbox.deferWrite(
+        '/api/triage',
+        {
+          pjcode: 'acme',
+          action: 'set_status',
+          issueUrl,
+          projectItemId: 'PVTI_1',
+          statusName: 'Todo',
+          commentBody: `See ${placeholder}`,
+        },
+        [attachmentId],
+      );
+      const write = jest
+        .fn<ReturnType<ExecuteWrite>, Parameters<ExecuteWrite>>()
+        .mockResolvedValueOnce({
+          statusCode: 502,
+          body: { ok: false, commentPosted: true },
+        })
+        .mockResolvedValueOnce({
+          statusCode: 200,
+          body: { ok: true },
+        });
+      now += 60_000;
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: write,
+      });
+      expect(write.mock.calls[0][0]).toBe('/api/triage');
+      expect(write.mock.calls[0][1]).toEqual(
+        expect.objectContaining({
+          commentBody: 'See [a.txt](https://github.com/user-attachments/a)',
+        }),
+      );
+      now += 30_000;
+      await outbox.processDue({
+        uploadAttachment: upload,
+        executeWrite: write,
+      });
+      expect(write.mock.calls[1][1]).not.toHaveProperty('commentBody');
+    } finally {
+      renameSpy.mockRestore();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test('returns permanent upload failures immediately and does not retain them', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
