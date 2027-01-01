@@ -3,16 +3,18 @@ import { storyEntriesMatchWrittenFields } from './storyEntriesMatch';
 import type { ConsoleStoryEntry } from './types';
 
 const story = (
-  overrides: Partial<ConsoleStoryEntry> & Pick<ConsoleStoryEntry, 'storyOptionId'>,
-): ConsoleStoryEntry => ({
-  storyName: 'Alpha',
-  color: 'BLUE',
-  description: '',
-  openItemCount: 0,
-  storyViewUrl: null,
-  items: [],
-  ...overrides,
-} as ConsoleStoryEntry);
+  overrides: Partial<ConsoleStoryEntry> &
+    Pick<ConsoleStoryEntry, 'storyOptionId'>,
+): ConsoleStoryEntry =>
+  ({
+    storyName: 'Alpha',
+    color: 'BLUE',
+    description: '',
+    openItemCount: 0,
+    storyViewUrl: null,
+    items: [],
+    ...overrides,
+  }) as ConsoleStoryEntry;
 
 describe('storyEntriesMatchWrittenFields', () => {
   it.each([
