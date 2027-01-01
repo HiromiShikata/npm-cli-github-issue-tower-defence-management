@@ -170,6 +170,10 @@ import {
 import { unresumableSessionArchive } from './unresumableSessionArchive';
 import { resumableSessionSelect } from './resumableSessionSelect';
 import { checkIssueSilentDispatchAllowed } from './checkIssueSilentDispatchAllowed';
+import {
+  rateLimitedStopMessage,
+  readUnlessRateLimited,
+} from './commentReadRateLimit';
 import { notifyFinishedIssuePreparationRunWithRetry } from './notifyFinishedIssuePreparationRetry';
 import {
   checkStoryGate,
@@ -1186,9 +1190,8 @@ program
           .map((s) => s.trim())
           .filter(Boolean)
       : null;
-    const sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(
-      options,
-      {
+    const sessionEndFlagsRead = await readUnlessRateLimited(() =>
+      notifyFinishedSessionEndFlagsResolve(options, {
         token,
         readTokenSource: createGithubAppReadTokenSource(
           config.githubAppPrivateKeyPaths ?? [],
@@ -1198,8 +1201,15 @@ program
             author,
             notifyAllowedIssueAuthors,
           ),
-      },
+      }),
     );
+    if (sessionEndFlagsRead.deferred) {
+      console.warn(
+        `notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${sessionEndFlagsRead.error.message}`,
+      );
+      return;
+    }
+    const sessionEndFlags = sessionEndFlagsRead.value;
 
     const notifyFleetConfigFilePath = resolveFleetConfigFilePath(
       options.fleetConfigFilePath ?? null,
@@ -1527,15 +1537,26 @@ program
       issueCommentRepository,
     );
 
-    const result = await useCase.run({
-      issueUrl: options.issueUrl,
-      allowedIssueAuthors,
-      labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
-      labelsNotRequiringPullRequest:
-        config.labelsNotRequiringPullRequest ?? null,
-      developerAgentNames: config.developerAgentNames ?? null,
-      defaultAgentName: config.defaultAgentName ?? null,
-    });
+    let result: Awaited<ReturnType<typeof useCase.run>>;
+    try {
+      result = await useCase.run({
+        issueUrl: options.issueUrl,
+        allowedIssueAuthors,
+        labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
+        labelsNotRequiringPullRequest:
+          config.labelsNotRequiringPullRequest ?? null,
+        developerAgentNames: config.developerAgentNames ?? null,
+        defaultAgentName: config.defaultAgentName ?? null,
+      });
+    } catch (error) {
+      if (error instanceof GitHubRateLimitError) {
+        console.error(
+          rateLimitedStopMessage('checkIssueReviewReadiness', error),
+        );
+        return process.exit(1);
+      }
+      throw error;
+    }
 
     process.stdout.write(`${JSON.stringify(result)}\n`);
   });

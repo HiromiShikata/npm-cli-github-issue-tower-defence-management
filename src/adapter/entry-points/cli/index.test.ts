@@ -3826,6 +3826,50 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         }
       });
 
+      it('ends without the notify run and without a fatal error when reading the session-end comments rejects with GitHubRateLimitError', async () => {
+        jest.useFakeTimers();
+        const { GitHubRateLimitError } =
+          await import('../../repositories/issue/githubRateLimitRetry');
+        const { GitHubIssueCommentRepository } =
+          await import('../../repositories/GitHubIssueCommentRepository');
+        jest.mocked(GitHubIssueCommentRepository).mockImplementationOnce(() =>
+          mock<InstanceType<typeof GitHubIssueCommentRepository>>({
+            getCommentsFromIssue: jest
+              .fn()
+              .mockRejectedValue(
+                new GitHubRateLimitError(
+                  'All GitHub App read tokens are exhausted for the core bucket',
+                  null,
+                ),
+              ),
+          }),
+        );
+        const sessionLogFilePath = writeWorkerSessionLog([
+          overloadedEndingLine,
+        ]);
+        const mockRun = jest.fn().mockResolvedValue(undefined);
+        useNotifyRun(mockRun);
+        const consoleWarnSpy = jest
+          .spyOn(console, 'warn')
+          .mockImplementation(() => undefined);
+        const handleFatalError = jest.fn();
+
+        try {
+          await runCliProgramUnderFakeTimers(
+            notifyFinishedArgv(['--sessionLogFilePath', sessionLogFilePath]),
+            handleFatalError,
+          );
+
+          expect(handleFatalError).not.toHaveBeenCalled();
+          expect(mockRun).not.toHaveBeenCalled();
+          expect(consoleWarnSpy).toHaveBeenCalledWith(
+            expect.stringContaining('will retry next cycle'),
+          );
+        } finally {
+          consoleWarnSpy.mockRestore();
+        }
+      });
+
       it('ends in the fatal error handler with the error when run rejects with an error other than GitHubRateLimitError', async () => {
         jest.useFakeTimers();
         const runError = new Error('GitHub API returned 502 Bad Gateway');
