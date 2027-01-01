@@ -8384,7 +8384,7 @@ describe('StartPreparationUseCase', () => {
 
     it.each([
       { name: 'null', allowedIssueAuthors: null },
-      { name: 'empty', allowedIssueAuthors: [] as string[] },
+      { name: 'empty', allowedIssueAuthors: [] },
     ])(
       'posts nothing and moves nothing when the allowed author list is $name',
       async ({ allowedIssueAuthors }) => {
