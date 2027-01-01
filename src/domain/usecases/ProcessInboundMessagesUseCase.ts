@@ -2485,30 +2485,14 @@ export class ProcessInboundMessagesUseCase {
       message.channel === 'chat'
         ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
         : null;
-    const conversationRecordedInBody = (
-      task: CandidateTask,
-      key: string,
-    ): boolean =>
-      (task.body ?? '').split('\n').some((line) => {
-        const trimmedLine = line.trim();
-        const prefix = `Conversation id: ${key}`;
-        return trimmedLine === prefix || trimmedLine.startsWith(`${prefix}/`);
-      });
     const conversationRecordingTasksOf = async (
       tasks: CandidateTask[],
       key: string,
       bodyMatches: (task: CandidateTask) => boolean,
-      includeBodyMatchesWithoutLookup: boolean,
     ): Promise<CandidateTask[]> => {
       const taskRepository = this.dependencies.taskRepository;
       const bodyMatchedTasks = tasks.filter((task) => bodyMatches(task));
       const tasksNeedingLookup = tasks.filter((task) => !bodyMatches(task));
-      if (
-        !includeBodyMatchesWithoutLookup &&
-        taskRepository.taskRecordsConversation === undefined &&
-        taskRepository.filterTasksRecordingConversation === undefined
-      )
-        return [];
       if (tasksNeedingLookup.length === 0) return bodyMatchedTasks;
       const candidatesNeedingLookup = tasksNeedingLookup.map(
         ({ matchedKeys: _matchedKeys, ...task }) => task,
@@ -2546,12 +2530,7 @@ export class ProcessInboundMessagesUseCase {
     ): Promise<CandidateTask[]> => {
       if (message.channel !== 'chat') return tasks;
       if (conversationKey === null) return [];
-      return conversationRecordingTasksOf(
-        tasks,
-        conversationKey,
-        (task) => conversationRecordedInBody(task, conversationKey),
-        false,
-      );
+      return conversationRecordingTasksOf(tasks, conversationKey, () => false);
     };
     const senderFollowUpCandidates = async (): Promise<CandidateTask[]> => {
       const taskRepository = this.dependencies.taskRepository;
@@ -2719,7 +2698,6 @@ export class ProcessInboundMessagesUseCase {
         mentionedTasks,
         chatSpaceName,
         (task) => chatSpaceRecordedInTaskBody(task.body ?? '', chatSpaceName),
-        true,
       );
       return eligibleCandidatesOf(
         trackerKey,
