@@ -154,6 +154,13 @@ const acquireConsoleWriteLockForPatch = (lockPath: string): boolean => {
 
 const consoleListWriteRetryDelayMs = 5 * 1000;
 
+const pendingConsoleWritesByStorageKey = new Map<string, Array<() => void>>();
+
+const getConsoleWriteQueueKey = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+): string => JSON.stringify([consoleDataOutputDir, pjcode]);
+
 const applyWhenConsoleWriteLockIsFree = (
   consoleDataOutputDir: string,
   pjcode: string,
@@ -314,26 +321,28 @@ export const removeItemFromConsoleLists = (
 };
 
 export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
-  private readonly pendingConsoleWrites = new Map<string, Array<() => void>>();
-
   constructor(
     private readonly consoleDataOutputDir: string,
     private readonly pjcode: string,
   ) {}
 
   private applyWhenConsoleWriteLockIsFree = (apply: () => void): void => {
-    const pending = this.pendingConsoleWrites.get(this.pjcode);
+    const queueKey = getConsoleWriteQueueKey(
+      this.consoleDataOutputDir,
+      this.pjcode,
+    );
+    const pending = pendingConsoleWritesByStorageKey.get(queueKey);
     if (pending !== undefined) {
       pending.push(apply);
       return;
     }
 
     const queue = [apply];
-    this.pendingConsoleWrites.set(this.pjcode, queue);
+    pendingConsoleWritesByStorageKey.set(queueKey, queue);
     const applyNext = (): void => {
       const next = queue[0];
       if (next === undefined) {
-        this.pendingConsoleWrites.delete(this.pjcode);
+        pendingConsoleWritesByStorageKey.delete(queueKey);
         return;
       }
       applyWhenConsoleWriteLockIsFree(
