@@ -87,7 +87,7 @@ const expectSelectorIsPressable = async (page: Page) => {
 
 const expectTabsRemainReachable = async (page: Page) => {
   const reachable = await page.evaluate(() => {
-    const scroll = document.querySelector<HTMLElement>('.console-tab-scroll');
+    const scroll = document.querySelector<HTMLElement>('.console-tabbar-bottom');
     const tabs = document.querySelectorAll<HTMLElement>('.console-tab');
     if (scroll === null || tabs.length === 0) return false;
     scroll.scrollLeft = scroll.scrollWidth;

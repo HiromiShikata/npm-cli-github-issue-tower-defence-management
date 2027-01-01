@@ -91,6 +91,19 @@ test('the selector does not overlap top row status text at narrow viewport width
         throw new Error('Tab row geometry is missing');
       }
 
+      await topRow.evaluate((element) => {
+        element.scrollLeft = element.scrollWidth;
+      });
+      const lastStatusBox = await statusElements.last().boundingBox();
+      expect(lastStatusBox).not.toBeNull();
+      if (lastStatusBox === null) {
+        throw new Error('Last status geometry is missing');
+      }
+      expect(lastStatusBox.x).toBeGreaterThanOrEqual(topRowBox.x);
+      expect(lastStatusBox.x + lastStatusBox.width).toBeLessThanOrEqual(
+        topRowBox.x + topRowBox.width,
+      );
+
       expect(selectorBox.x).toBeGreaterThanOrEqual(selectorRowBox.x);
       expect(selectorBox.y).toBeGreaterThanOrEqual(selectorRowBox.y);
       expect(selectorBox.x + selectorBox.width).toBeLessThanOrEqual(
@@ -107,9 +120,6 @@ test('the selector does not overlap top row status text at narrow viewport width
 
         expect(statusBox.x).toBeGreaterThanOrEqual(topRowBox.x);
         expect(statusBox.y).toBeGreaterThanOrEqual(topRowBox.y);
-        expect
-          .soft(statusBox.x + statusBox.width)
-          .toBeLessThanOrEqual(topRowBox.x + topRowBox.width);
         expect
           .soft(statusBox.y)
           .toBeGreaterThanOrEqual(topRowBox.y);
