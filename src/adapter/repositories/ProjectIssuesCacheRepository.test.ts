@@ -965,7 +965,7 @@ describe('restoreIssueDateFields', () => {
       'updatedAt',
       'lastCommentUpdatedAt',
       'statusEnteredAt',
-    ];
+    ] as const;
     for (const field of dateFields) {
       expect({
         field,
