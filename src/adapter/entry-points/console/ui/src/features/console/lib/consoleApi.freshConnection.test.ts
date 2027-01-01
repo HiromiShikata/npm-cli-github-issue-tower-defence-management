@@ -1,3 +1,5 @@
+import { deliverConsoleAction } from '../hooks/consoleActionDelivery';
+import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import {
   ConsoleOperationRejectedError,
   ConsoleOperationTimeoutError,
@@ -5,6 +7,7 @@ import {
   SUBMIT_HEDGE_DELAY_MS,
   SUBMIT_REQUEST_TIMEOUT_MS,
 } from './consoleApi';
+import { CONSOLE_SOCKET_HEDGE_DELAY_MS, CONSOLE_SOCKET_STAGGER_MS } from './consoleOperationSocket';
 
 class TestSocket {
   static instances: TestSocket[] = [];
@@ -89,9 +92,7 @@ describe('operation delivery on fresh connections', () => {
     }).catch((error: unknown) => error);
     await jest.advanceTimersByTimeAsync(14999);
     let settled = false;
-    void outcome.then(() => {
-      settled = true;
-    });
+    void outcome.then(() => { settled = true; });
     await Promise.resolve();
     expect(settled).toBe(false);
     await jest.advanceTimersByTimeAsync(1);
@@ -108,9 +109,10 @@ describe('operation delivery on fresh connections', () => {
     await jest.advanceTimersByTimeAsync(1);
     const calls = (globalThis.fetch as jest.Mock).mock.calls;
     expect(calls).toHaveLength(2);
-    expect(
-      calls.map((call) => JSON.parse(String(call[1].body)).actionId),
-    ).toEqual(['same-action', 'same-action']);
+    expect(calls.map((call) => JSON.parse(String(call[1].body)).actionId)).toEqual([
+      'same-action',
+      'same-action',
+    ]);
     expect(TestSocket.instances).toHaveLength(0);
     await jest.advanceTimersByTimeAsync(500);
     expect(TestSocket.instances).toHaveLength(1);
@@ -119,8 +121,7 @@ describe('operation delivery on fresh connections', () => {
   });
 
   it('does not open a WebSocket when the second HTTP attempt succeeds', async () => {
-    globalThis.fetch = jest
-      .fn()
+    globalThis.fetch = jest.fn()
       .mockImplementationOnce(() => new Promise(() => undefined))
       .mockResolvedValueOnce({
         ok: true,
@@ -227,71 +228,63 @@ describe('operation delivery on fresh connections', () => {
     await expect(outcome).resolves.toEqual({ ok: true });
   });
   it('stops opening sockets after a socket response', async () => {
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      value: 'visible',
-    });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     const outcome = postConsoleOperation('/api/triage', {
-      actionId: 'stop-on-response',
-      action: 'close',
+      actionId: 'stop-on-response', action: 'close',
     });
     await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
     expect(TestSocket.instances).toHaveLength(0);
     await jest.advanceTimersByTimeAsync(500);
     expect(TestSocket.instances).toHaveLength(1);
-    TestSocket.instances[0].emit(
-      'message',
-      new MessageEvent('message', {
-        data: JSON.stringify({ statusCode: 200, payload: { ok: true } }),
-      }),
-    );
+    TestSocket.instances[0].emit('message', new MessageEvent('message', {
+      data: JSON.stringify({ statusCode: 200, payload: { ok: true } }),
+    }));
     await expect(outcome).resolves.toEqual({ ok: true });
     await jest.advanceTimersByTimeAsync(SUBMIT_REQUEST_TIMEOUT_MS);
     expect(TestSocket.instances).toHaveLength(1);
   });
 
   it('does not open more sockets while the page is hidden', async () => {
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      value: 'visible',
-    });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     const outcome = postConsoleOperation('/api/triage', {
-      actionId: 'stop-when-hidden',
-      action: 'close',
+      actionId: 'stop-when-hidden', action: 'close',
     }).catch((error: unknown) => error);
     await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
     expect(TestSocket.instances).toHaveLength(0);
     await jest.advanceTimersByTimeAsync(500);
     expect(TestSocket.instances).toHaveLength(1);
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      value: 'hidden',
-    });
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' });
     document.dispatchEvent(new Event('visibilitychange'));
-    await jest.advanceTimersByTimeAsync(
-      SUBMIT_REQUEST_TIMEOUT_MS - SUBMIT_HEDGE_DELAY_MS - 500,
-    );
+    await jest.advanceTimersByTimeAsync(SUBMIT_REQUEST_TIMEOUT_MS - SUBMIT_HEDGE_DELAY_MS - 500);
     expect(await outcome).toBeInstanceOf(ConsoleOperationTimeoutError);
     expect(TestSocket.instances).toHaveLength(1);
   });
 
-  it('does not open another socket while the same action socket is unanswered', async () => {
-    Object.defineProperty(document, 'visibilityState', {
-      configurable: true,
-      value: 'visible',
-    });
-    const outcome = postConsoleOperation('/api/triage', {
-      actionId: 'single-socket',
-      action: 'close',
-    }).catch((error: unknown) => error);
+
+
+  it.each(['direct', 'persisted'] as const)('opens staggered sockets after the fetch hedge for %s delivery', async (kind) => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    const action: ConsoleOfflineQueuedAction = { id: 'hedge-action', actionId: 'hedge-action', message: 'comment', color: 'green', enqueuedAt: 1, itemUrl: 'https://github.com/example/repository/issues/1', projectItemId: 'item', itemNumber: 1, itemTitle: null, repo: 'example/repository', nameWithOwner: 'example/repository', isPr: false, apiPath: '/api/comment', requestBody: { body: 'comment' } };
+    const outcome = kind === 'direct' ? postConsoleOperation('/api/comment', { actionId: action.id, body: 'comment' }) : deliverConsoleAction(action);
     await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(CONSOLE_SOCKET_HEDGE_DELAY_MS - 1);
     expect(TestSocket.instances).toHaveLength(0);
-    await jest.advanceTimersByTimeAsync(500);
+    await jest.advanceTimersByTimeAsync(1);
     expect(TestSocket.instances).toHaveLength(1);
-    await jest.advanceTimersByTimeAsync(3000);
-    const socketCount = TestSocket.instances.length;
-    await jest.advanceTimersByTimeAsync(SUBMIT_REQUEST_TIMEOUT_MS);
-    await outcome;
-    expect(socketCount).toBe(1);
+    TestSocket.instances[0].emit('open', new Event('open'));
+    await jest.advanceTimersByTimeAsync(CONSOLE_SOCKET_STAGGER_MS - 1);
+    expect(TestSocket.instances).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(TestSocket.instances).toHaveLength(2);
+    TestSocket.instances[1].emit('open', new Event('open'));
+    await jest.advanceTimersByTimeAsync(CONSOLE_SOCKET_STAGGER_MS);
+    expect(TestSocket.instances).toHaveLength(3);
+    TestSocket.instances[2].emit('open', new Event('open'));
+    TestSocket.instances[1].emit('message', new MessageEvent('message', { data: JSON.stringify({ statusCode: 200, payload: { ok: true } }) }));
+    await expect(outcome).resolves.toMatchObject({ ok: true });
+    expect(TestSocket.instances[0].close).toHaveBeenCalled();
+    expect(TestSocket.instances[2].close).toHaveBeenCalled();
   });
+
 });

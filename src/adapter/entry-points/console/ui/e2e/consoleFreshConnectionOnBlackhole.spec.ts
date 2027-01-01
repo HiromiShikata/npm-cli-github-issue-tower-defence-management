@@ -6,7 +6,7 @@ import { chromium, expect, test } from '@playwright/test';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 
 test.describe('operation delivery through an unresponsive connection', () => {
-  for (const outage of ['existing', 'all'] as const) {
+  for (const outage of ['existing', 'all', 'all-six-seconds'] as const) {
     test(`delivers when ${outage} connections blackhole`, async () => {
       const harness = await startConsoleE2eHarness({ https: true });
       const target = new URL(harness.appRootUrl);
@@ -69,18 +69,20 @@ test.describe('operation delivery through an unresponsive connection', () => {
           .click();
         await page.waitForTimeout(3000);
         for (const pair of pairs) pair.blocked = true;
-        blockNew = outage === 'all';
-        await page.waitForTimeout(outage === 'all' ? 20000 : 1);
+        blockNew = outage !== 'existing';
+        await page.waitForTimeout(outage === 'all' ? 20000 : outage === 'all-six-seconds' ? 6000 : 1);
+        const restoredAt = Date.now();
         blockNew = false;
         await expect
           .poll(() => harness.actionArrivalAt(), {
-            timeout: outage === 'all' ? 5000 : 7000,
+            timeout: outage !== 'existing' ? 5000 : 7000,
           })
           .not.toBeNull();
         const arrived = harness.actionArrivalAt();
         expect(arrived).not.toBeNull();
+        if (outage !== 'existing') expect((arrived ?? Infinity) - restoredAt).toBeLessThanOrEqual(5000);
         expect((arrived ?? Infinity) - pressedAt).toBeLessThanOrEqual(
-          outage === 'all' ? 28000 : 10000,
+          outage === 'all' ? 28000 : outage === 'all-six-seconds' ? 14000 : 10000,
         );
         await expect(page.locator('body')).not.toContainText(/\d+ queued/, {
           timeout: 5000,
