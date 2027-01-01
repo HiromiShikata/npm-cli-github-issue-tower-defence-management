@@ -562,6 +562,7 @@ export class ProcessInboundMessagesUseCase {
       const taskText =
         (await this.dependencies.taskRepository.findTaskTextByIssueUrl?.(
           issueUrl,
+          { rethrowOnError: true },
         )) ?? null;
       const headerOfMessage = inboundTaskCommentHeaderOf(message);
       const alreadyWritten =

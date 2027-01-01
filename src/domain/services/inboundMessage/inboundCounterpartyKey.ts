@@ -775,7 +775,11 @@ export const isInboundTaskTextMentioningCounterparty = (
   ownDomains: readonly string[],
   rules: InboundCounterpartyKeyRules,
 ): boolean => {
-  const keys = counterpartyKeysOfInboundMessage(message, ownDomains, rules);
+  const keys = counterpartyKeysOfInboundMessage(
+    message,
+    ownDomains,
+    rules,
+  ).filter((key) => key.kind !== 'smsOrigin');
   if (
     message.channel === 'gmail' &&
     !message.isSentByMailbox &&

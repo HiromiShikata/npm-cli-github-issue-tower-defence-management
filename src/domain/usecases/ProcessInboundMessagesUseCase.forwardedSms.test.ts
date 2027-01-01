@@ -157,6 +157,7 @@ const executeWith = async (options: {
   commentLock?: InboundCommentLock;
   commentDelayMilliseconds?: number;
   taskLookupError?: Error;
+  mentionCandidates?: CandidateTask[];
 }) => {
   const recordedTasksFor = options.recordedTasksFor ?? recordedTasksOfDefault;
   const writtenComments =
@@ -171,7 +172,7 @@ const executeWith = async (options: {
     async (
       _scope: InboundTaskSearchScope,
       _terms: string | string[],
-    ): Promise<CandidateTask[]> => [],
+    ): Promise<CandidateTask[]> => options.mentionCandidates ?? [],
   );
   const commentOnTask = jest.fn(async (issueUrl: string, body: string) => {
     if (options.commentDelayMilliseconds !== undefined)
@@ -185,8 +186,15 @@ const executeWith = async (options: {
   });
   const createTask = jest.fn(async () => createdTask);
   const findTaskTextByIssueUrl = jest.fn(
-    async (issueUrl: string): Promise<InboundTaskText | null> => {
-      if (options.taskLookupError !== undefined) throw options.taskLookupError;
+    async (
+      issueUrl: string,
+      lookupOptions?: { rethrowOnError?: boolean },
+    ): Promise<InboundTaskText | null> => {
+      if (options.taskLookupError !== undefined) {
+        if (lookupOptions?.rethrowOnError === true)
+          throw options.taskLookupError;
+        return null;
+      }
       const fixed = options.taskTexts?.[issueUrl];
       if (fixed !== undefined) return fixed;
       const comments = writtenComments.get(issueUrl);
@@ -432,5 +440,44 @@ describe('duplicate comment lookup failure', () => {
     }).catch(() => undefined);
 
     expect(writtenComments.has(originRecordedTaskUrl)).toBe(false);
+  });
+
+  it('keeps the run going when a task lookup used for gating fails', async () => {
+    const actual = await executeWith({
+      message: smsMessage,
+      triageCategory: 'record',
+      triageIssueUrl: null,
+      taskLookupError: new Error('lookup failed'),
+    });
+
+    expect(actual.result).toBeDefined();
+  });
+});
+
+describe('forwarded SMS origin number in task text', () => {
+  it('does not record a forwarded SMS on an open task whose body only contains the origin number', async () => {
+    const unrelatedTaskUrl = 'https://github.com/example/tasks/issues/103';
+    const actual = await executeWith({
+      message: smsMessage,
+      triageCategory: 'record',
+      triageIssueUrl: unrelatedTaskUrl,
+      mentionCandidates: [
+        { issueUrl: unrelatedTaskUrl, title: 'Unrelated task' },
+      ],
+      taskTexts: {
+        [unrelatedTaskUrl]: {
+          issueUrl: unrelatedTaskUrl,
+          title: 'Unrelated task',
+          body: 'Budget line 191 is pending.',
+          inboundWrittenComments: [],
+          otherComments: [],
+        },
+      },
+    });
+
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      unrelatedTaskUrl,
+      expect.any(String),
+    );
   });
 });
