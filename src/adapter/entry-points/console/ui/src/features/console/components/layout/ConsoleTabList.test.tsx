@@ -1,4 +1,4 @@
-import { fireEvent, render } from '@testing-library/react';
+import { fireEvent, render, waitFor } from '@testing-library/react';
 import type { ConsoleTabName } from '../../logic/types';
 import { ConsoleTabList } from './ConsoleTabList';
 
@@ -961,6 +961,69 @@ describe('ConsoleTabList held indicator placement', () => {
     expect(selector?.getAttribute('style')).toBe('right: 72px; top: 35px;');
     expect(topRow?.querySelector('.console-tab-held-slot')).not.toBeNull();
     expect(container.querySelector('.console-tab-version-slot')).toBeNull();
+  });
+
+  it('moves the selector around a held indicator added and removed after the first render', async () => {
+    mockVersionSelectorLayout({ topWidth: 400, heldSlotLeft: 350 });
+    const { container, rerender } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        versionSelector={<span data-testid="version-selector" />}
+      />,
+    );
+    const selector = () =>
+      container.querySelector('.console-tab-version-selector') as HTMLElement;
+
+    expect(selector().style.right).toBe('8px');
+
+    rerender(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        heldIndicator={<span data-testid="held-probe">Held probe</span>}
+        versionSelector={<span data-testid="version-selector" />}
+      />,
+    );
+    await waitFor(() => expect(selector().style.right).toBe('72px'));
+
+    rerender(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        versionSelector={<span data-testid="version-selector" />}
+      />,
+    );
+    await waitFor(() => expect(selector().style.right).toBe('8px'));
+  });
+
+  it('moves the selector to the tab row after upper-row content changes without a rerender', async () => {
+    const layout = { topWidth: 400, topRowChildRight: 230 };
+    mockVersionSelectorLayout(layout);
+    const { container, getByTestId } = render(
+      <ConsoleTabList
+        {...baseProps}
+        activeTab="prs"
+        counts={counts}
+        settingsButton={
+          <span data-testid="header-content">short header</span>
+        }
+        versionSelector={<span data-testid="version-selector" />}
+      />,
+    );
+    const selector = container.querySelector('.console-tab-version-selector');
+    expect(selector?.closest('.console-tabbar-top')).not.toBeNull();
+
+    layout.topRowChildRight = 380;
+    getByTestId('header-content').textContent = 'longer header content';
+
+    await waitFor(() => {
+      const selector = container.querySelector('.console-tab-version-selector');
+      expect(selector?.closest('.console-tab-version-slot')).not.toBeNull();
+    });
   });
 
   it('places the selector in the tab row when it does not fit in the upper row', () => {
