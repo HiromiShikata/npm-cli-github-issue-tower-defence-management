@@ -534,23 +534,18 @@ const loadBoardImagePinsIndex = async (pins) => {
   if (boardImagePinsIndex !== null) {
     return boardImagePinsIndex;
   }
-  try {
-    const index = new Map();
-    for (const pin of await readImagePins(pins)) {
-      if (!isBoardPinGroupId(pin.clientId)) {
-        continue;
-      }
-      if (!index.has(pin.clientId)) {
-        index.set(pin.clientId, new Set());
-      }
-      index.get(pin.clientId).add(pin.imageKey);
+  const index = new Map();
+  for (const pin of await readImagePins(pins)) {
+    if (!isBoardPinGroupId(pin.clientId)) {
+      continue;
     }
-    boardImagePinsIndex = index;
-    return index;
-  } catch (cause) {
-    boardImagePinsIndex = null;
-    throw cause;
+    if (!index.has(pin.clientId)) {
+      index.set(pin.clientId, new Set());
+    }
+    index.get(pin.clientId).add(pin.imageKey);
   }
+  boardImagePinsIndex = index;
+  return index;
 };
 
 const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
@@ -583,15 +578,16 @@ const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
   const results = await Promise.allSettled(
     operations.map((operation) => operation.promise),
   );
-  for (let index = 0; index < results.length; index += 1) {
-    if (results[index].status === 'fulfilled') {
-      if (operations[index].type === 'delete') {
-        groupImageKeys.delete(operations[index].key);
-      } else {
-        groupImageKeys.add(operations[index].key);
-      }
+  operations.forEach((operation, position) => {
+    if (results[position].status !== 'fulfilled') {
+      return;
     }
-  }
+    if (operation.type === 'delete') {
+      groupImageKeys.delete(operation.key);
+    } else {
+      groupImageKeys.add(operation.key);
+    }
+  });
   const firstFailure = results.find((result) => result.status === 'rejected');
   if (firstFailure !== undefined) {
     boardImagePinsIndex = null;
