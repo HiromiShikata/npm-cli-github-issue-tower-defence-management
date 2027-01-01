@@ -211,6 +211,8 @@ body {
 }
 
 .console-tab-version-slot {
+  display: flex;
+  justify-content: flex-end;
   flex: 0 0 56px;
   width: 56px;
 }
