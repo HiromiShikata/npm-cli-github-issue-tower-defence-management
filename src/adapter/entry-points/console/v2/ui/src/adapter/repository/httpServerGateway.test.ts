@@ -4,6 +4,7 @@ import { ServerOperationUnsupportedKindError } from '../../usecase/adapter-inter
 import {
   createHttpServerGateway,
   OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS,
+  READ_REQUEST_TIMEOUT_MILLISECONDS,
   ServerGatewayContractError,
 } from './httpServerGateway';
 
@@ -448,6 +449,31 @@ describe('createHttpServerGateway submitOperation', () => {
     expect(request?.signal.aborted).toBe(true);
     resolveFetch?.(response(200, { kind: 'applied' }));
     await expect(submission).resolves.toEqual({ kind: 'applied' });
+  });
+
+  it('aborts an unanswered read request so a sync pass can end', async () => {
+    vi.useFakeTimers();
+    let request: Request | undefined;
+    const fetch = async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      request = new Request(input, init);
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new Error('aborted')),
+        );
+      });
+    };
+    const gateway = createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch,
+    });
+    const read = gateway.readChangesAfter('P', 0).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(READ_REQUEST_TIMEOUT_MILLISECONDS);
+    expect(request?.signal.aborted).toBe(true);
+    await expect(read).resolves.toBeInstanceOf(Error);
+    vi.useRealTimers();
   });
 
   it('returns notReached for a temporarily unavailable operation endpoint', async () => {
