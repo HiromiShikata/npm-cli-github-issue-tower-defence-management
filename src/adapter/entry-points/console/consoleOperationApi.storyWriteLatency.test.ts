@@ -197,6 +197,65 @@ describe('a story write answers without a full issue refetch', () => {
     );
   });
 
+  it('does not restore the old order when an earlier list build finishes after a move', async () => {
+    const stories = fourStories();
+    const accepted = [stories[1], stories[0], stories[2], stories[3]];
+    let releaseIssueRead!: () => void;
+    let releaseIssueReadStarted!: () => void;
+    let issueReadCount = 0;
+    const issueReadStarted = new Promise<void>((resolve) => {
+      releaseIssueReadStarted = resolve;
+    });
+    const issueReadReleased = new Promise<void>((resolve) => {
+      releaseIssueRead = resolve;
+    });
+    issueRepository.getAllIssues.mockImplementation(async () => {
+      issueReadCount += 1;
+      if (issueReadCount === 1) {
+        releaseIssueReadStarted();
+        await issueReadReleased;
+      }
+      return {
+        issues: [],
+        project: projectWithStories(stories),
+        cacheUsed: false,
+      };
+    });
+    projectRepository.getProject
+      .mockResolvedValueOnce(projectWithStories(stories))
+      .mockResolvedValueOnce(projectWithStories(stories))
+      .mockResolvedValue(projectWithStories(accepted));
+    projectRepository.updateStoryList.mockResolvedValue(accepted);
+    const rebuild = createConsoleListsRebuilder({
+      consoleDataOutputDir: dataDir,
+      consoleProjectConfigDirectory: configDir,
+      resolveProjectRepository: () => projectRepository,
+      resolveIssueRepository: () => issueRepository,
+      updateProjectCacheEntry: null,
+    });
+
+    const earlierBuild = rebuild('acme', projectWithStories(stories), {
+      refreshIssues: true,
+    });
+    await issueReadStarted;
+
+    const response = await handleReorderStory(contextWith(stories), {
+      pjcode: 'acme',
+      storyOptionId: 'opt-b',
+      direction: 'up',
+    });
+
+    expect(response.statusCode).toBe(200);
+    expect(readStories().map(({ storyName }) => storyName)).toEqual(
+      accepted.map(({ name }) => name),
+    );
+    releaseIssueRead();
+    await earlierBuild;
+    expect(readStories().map(({ storyName }) => storyName)).toEqual(
+      accepted.map(({ name }) => name),
+    );
+  });
+
   it('rename response is followed by a list containing the accepted name', async () => {
     const stories = fourStories();
     const accepted = [
