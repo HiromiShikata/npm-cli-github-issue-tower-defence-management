@@ -782,6 +782,16 @@ describe('consoleOperationApi', () => {
               );
             },
           );
+          issueRepository.getIssueOrPullRequestComments.mockImplementationOnce(
+            async () => [
+              {
+                id: 41,
+                author: 'u',
+                body: issueRepository.updateIssueCommentBody.mock.calls[0][1],
+                createdAt: new Date(0),
+              },
+            ],
+          );
           await handleIssueCommentBodyUpdate(
             { ...context, attachmentOutbox: outbox },
             {
@@ -805,7 +815,9 @@ describe('consoleOperationApi', () => {
             result.status === 'uploaded'
               ? result.markdown
               : '(attachment upload failed: image.png)';
-          expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+          expect(
+            issueRepository.updateIssueCommentBody,
+          ).toHaveBeenLastCalledWith(
             { org: 'o', repo: 'r', commentId: 41 },
             `before\n${expected}\nafter`,
           );
@@ -1290,49 +1302,38 @@ describe('consoleOperationApi', () => {
           recoveredIssue,
         );
         issueRepository.updateIssueBody.mockResolvedValue(undefined);
-        const recoveredContext = {
-          ...context,
-          attachmentOutbox: outbox,
-          priorAttempt: {
-            statusCode: 200,
+        const actionId = 'recovered-issue-attachment';
+        const recordedAtMs = Date.now();
+        consoleActionResultStore.writeConsoleActionRecord(
+          baseDir,
+          actionId,
+          {
+            statusCode: 500,
             body: {
-              ok: true,
+              ok: false,
               issueCreationPending: true,
               issueUrl: url,
               effectiveTitle: 'Recovered task',
               createdFrom: 'o/r',
               assignee: 'user',
             },
-            recordedAtMs: 0,
+            recordedAtMs,
           },
-        };
-        issueRepository.get.mockResolvedValue(recoveredIssue);
-        const response = await handleCreateIssue(
-          {
-            ...context,
-            attachmentOutbox: outbox,
-            priorAttempt: {
-              statusCode: 200,
-              body: {
-                ok: true,
-                issueCreationPending: true,
-                issueUrl: url,
-                effectiveTitle: 'Recovered task',
-                createdFrom: 'o/r',
-                assignee: 'user',
-              },
-              recordedAtMs: 0,
-            },
-          },
-          {
-            actionId: 'recovered-issue-attachment',
-            pjcode: 'acme',
-            title: 'Recovered task',
-            storyName: '',
-            nameWithOwner: 'o/r',
-            body: postedBody,
-          },
+          recordedAtMs,
         );
+        issueRepository.get.mockResolvedValue(recoveredIssue);
+        const recoveredContext = {
+          ...context,
+          attachmentOutbox: outbox,
+        };
+        const response = await handleCreateIssue(recoveredContext, {
+          actionId,
+          pjcode: 'acme',
+          title: 'Recovered task',
+          storyName: '',
+          nameWithOwner: 'o/r',
+          body: postedBody,
+        });
         expect(response.statusCode).toBe(200);
         await outbox.processDue({
           uploadAttachment,
@@ -1856,49 +1857,6 @@ describe('consoleOperationApi', () => {
         ).toHaveBeenCalledTimes(1);
       },
     );
-
-    it('logs a deferred attachment registration failure for a review summary without an id', async () => {
-      const directory = fs.mkdtempSync(
-        path.join(os.tmpdir(), 'console-review-summary-without-id-'),
-      );
-      const attachmentOutbox = new ConsoleAttachmentOutbox({
-        directory,
-        inlineUploadWaitMs: 0,
-      });
-      const errorLog = jest.spyOn(console, 'error').mockImplementation();
-      const url = 'https://github.com/o/r/pull/1';
-      try {
-        const upload = await pendingUpload(attachmentOutbox, url);
-        issueRepository.getAllIssues.mockResolvedValueOnce({
-          issues: [projectItemFor('PVTI_review_summary_without_id', url, true)],
-          project,
-          cacheUsed: false,
-        });
-        issueRepository.requestChangesWithInlineComment.mockResolvedValue([
-          { kind: 'reviewSummary' },
-        ]);
-
-        await handleReview(
-          { ...context, attachmentOutbox },
-          {
-            pjcode: 'acme',
-            action: 'request_changes',
-            prUrl: url,
-            projectItemId: 'PVTI_review_summary_without_id',
-            commentBody: upload.markdown,
-          },
-        );
-
-        expect(errorLog).toHaveBeenCalledWith(
-          '[console-operation-api] failed to register a deferred attachment update:',
-          { issueUrl: url, target: { kind: 'reviewSummary' } },
-          expect.any(Error),
-        );
-      } finally {
-        errorLog.mockRestore();
-        fs.rmSync(directory, { recursive: true, force: true });
-      }
-    });
 
     it('keeps an already uploaded image out of the deferred rewrite queue', async () => {
       const directory = fs.mkdtempSync(

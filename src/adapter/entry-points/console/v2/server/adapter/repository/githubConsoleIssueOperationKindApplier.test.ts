@@ -124,6 +124,7 @@ const createIssueRepositoryFake = (): IssueRepositoryFake => ({
   updateIssueBody: jest.fn(),
   updateIssueCommentBody: jest.fn(),
   getPullRequestReviewBody: jest.fn(),
+  findPullRequestReviewIdByBodyContaining: jest.fn(),
   updatePullRequestReviewBody: jest.fn(),
   updateNextActionDate: jest.fn(),
   updateNextActionHour: jest.fn(),
