@@ -81,6 +81,7 @@ export const createConsoleV2StoryWriteTurn = (input: {
         const waitingEntry = {
           waiting: true,
           start: () => {
+            clearTimeout(limit);
             waitingEntry.waiting = false;
             v2Running = true;
             Promise.resolve()

@@ -127,7 +127,8 @@ const withStoryRepositoryRequestLimits = <R extends object>(repository: R): R =>
         property === 'updateStoryOptionColor' ||
         property === 'updateIssue' ||
         property === 'closeIssueByUrl' ||
-        property === 'clearProjectField'
+        property === 'clearProjectField' ||
+        property === 'updateStoryList'
       )
         return (...args: unknown[]): unknown =>
           Reflect.apply(value, target, args);
@@ -214,9 +215,9 @@ const updateStoryList = async (
       .resolveProjectRepository(project.url)
       .updateStoryList(project, stories);
   } catch (error) {
-    if (error instanceof StoryGithubRequestTimedOutError) {
-      await readLiveProject(dependencies, project);
-    }
+    const readBack = await readLiveProject(dependencies, project);
+    if (readBack !== null && sameStoryContent(readBack.story.stories, stories))
+      return readBack;
     throw error;
   }
   const readBack = await readLiveProject(dependencies, project);
