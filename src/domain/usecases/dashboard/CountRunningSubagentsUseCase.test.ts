@@ -18,7 +18,11 @@ const worker = (
   sessionIds,
 });
 
-const codex = (pid: number, ppid: number, sessionIds: string[] = []): ProcessFact => ({
+const codex = (
+  pid: number,
+  ppid: number,
+  sessionIds: string[] = [],
+): ProcessFact => ({
   pid,
   ppid,
   kind: 'codex-launcher',
@@ -102,7 +106,12 @@ describe('countRunningSubagentsByWorkerKey', () => {
     {
       name: 'terminates on a parent cycle or missing parent',
       facts: [codex(12, 13), other(13, 12), codex(14, 99)],
-      expected: { claude: [], codex: [], unreadable: [], unattributed: [12, 14] },
+      expected: {
+        claude: [],
+        codex: [],
+        unreadable: [],
+        unattributed: [12, 14],
+      },
     },
   ])('$name', ({ facts, expected }) => {
     const result = countRunningSubagentsByWorkerKey(facts);
@@ -146,7 +155,9 @@ describe('countRunningSubagentsByWorkerKey', () => {
   });
 
   it('does not attribute a codex run that no live worker holds', () => {
-    const result = countRunningSubagentsByWorkerKey([codex(20, 1, ['session-id'])]);
+    const result = countRunningSubagentsByWorkerKey([
+      codex(20, 1, ['session-id']),
+    ]);
     expect(result.codexByWorkerKey).toEqual(new Map());
     expect(result.unattributedCodexPids).toEqual([20]);
   });
