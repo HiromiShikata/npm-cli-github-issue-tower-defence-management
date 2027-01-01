@@ -1294,6 +1294,43 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     },
   );
 
+  it('writes the API error token fingerprint as the last line when the Awaiting Workspace keep follows a send-back', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Awaiting Workspace',
+    });
+    const agentReport = ownerConfirmationReportRowAt(0);
+    const sendBack = createMockComment({
+      content: 'Please check the scope again.',
+      createdAt: apiErrorTokenRowAt(1),
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue
+      .mockResolvedValueOnce([agentReport])
+      .mockResolvedValue([agentReport, sendBack]);
+    mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      thresholdForAutoReject: 3,
+      deferPreparation: true,
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => 'e'.repeat(16),
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://github.com/user/repo/issues/1',
+      }),
+      `Auto Status Check: AWAITING_WORKSPACE\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+    );
+  });
+
   it('writes no token fingerprint line when the dispatch did not end with an API error', async () => {
     const issue = createMockIssue({
       url: 'https://github.com/user/repo/issues/1',
