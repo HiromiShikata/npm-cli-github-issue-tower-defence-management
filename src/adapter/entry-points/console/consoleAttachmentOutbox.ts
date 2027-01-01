@@ -401,10 +401,6 @@ export class ConsoleAttachmentOutbox {
           },
         )
         .replace(
-          /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+) -->\)/g,
-          (match, id: string) => byId.get(id)?.markdown ?? match,
-        )
-        .replace(
           /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+)\)/g,
           (match, id: string) => {
             const markdown = byId.get(id)?.markdown;
@@ -762,14 +758,9 @@ export class ConsoleAttachmentOutbox {
     );
   }
   public async markdownFor(id: string): Promise<string | null> {
-    const normalizedId = id.replace(/\s*-->\s*$/, '');
     return (
-      (
-        await this.readEntry(
-          this.attachmentPath(normalizedId),
-          isAttachmentRecord,
-        )
-      )?.markdown ?? null
+      (await this.readEntry(this.attachmentPath(id), isAttachmentRecord))
+        ?.markdown ?? null
     );
   }
   public async referencedIds(text: string): Promise<string[]> {
