@@ -37,10 +37,7 @@ export const prefetchConsoleProjectSettings = async (
     pjcodes.map(async (pjcode) => {
       const initialStoredValue = readStoredProjectSettings()[pjcode];
       const config = await fetchProjectReadmeConfig(pjcode).catch(() => null);
-      if (
-        config !== null &&
-        config.maximumPreparingIssuesCount !== null
-      ) {
+      if (config !== null && config.maximumPreparingIssuesCount !== null) {
         await storeConsoleProjectSettingsServerValue(
           pjcode,
           config.maximumPreparingIssuesCount,
@@ -63,7 +60,9 @@ export const loadConsoleProjectSettings = (
   );
 };
 
-const hasPendingProjectSettingsAction = async (pjcode: string): Promise<boolean> =>
+const hasPendingProjectSettingsAction = async (
+  pjcode: string,
+): Promise<boolean> =>
   (await durableSubmitQueueStore.listActions()).some((action) => {
     const projectSettingsAction = action as {
       pjcode?: string;
@@ -85,9 +84,9 @@ export const storeConsoleProjectSettingsServerValue = async (
   if (await hasPendingProjectSettingsAction(pjcode)) return false;
   const stored = readStoredProjectSettings();
   if (
-    (expectedStoredValue === null
+    expectedStoredValue === null
       ? Object.hasOwn(stored, pjcode)
-      : stored[pjcode] !== expectedStoredValue)
+      : stored[pjcode] !== expectedStoredValue
   ) {
     return false;
   }

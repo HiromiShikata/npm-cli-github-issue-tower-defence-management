@@ -86,9 +86,9 @@ describe('useConsoleProjectSettings offline acceptance', () => {
         maximumPreparingIssuesCount: 4,
       }),
     );
-    expect(
-      [...new Set(putAction.mock.calls.map(([action]) => action.projectItemId))],
-    ).toEqual(['project-settings:acme']);
+    expect([
+      ...new Set(putAction.mock.calls.map(([action]) => action.projectItemId)),
+    ]).toEqual(['project-settings:acme']);
     expect(postMock).not.toHaveBeenCalled();
     expect(result.current.isOpen).toBe(false);
   });
@@ -114,9 +114,7 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     expect(result.current.inputValues.acme).toBe('9');
   });
 
-  it.each([
-    { stored: { acme: 7 }, expected: '3' },
-  ])(
+  it.each([{ stored: { acme: 7 }, expected: '3' }])(
     'stores every server value for the next open even when $stored was already stored',
     async ({ stored, expected }) => {
       localStorage.setItem('console-project-settings', JSON.stringify(stored));
