@@ -35,10 +35,11 @@ jest.mock('./consoleApi', () => ({
   hasLocalItemEssentialsCopy: jest.fn(async () => false),
   readLocalItemDetailCopies: jest.fn(async () => null),
   readLocalItemMarkdownSources: jest.fn(async () => null),
-  storeLocalItemDetailCopies: jest.fn(async () => undefined),
+  storeFetchedItemDetailCopies: jest.fn(async () => undefined),
 }));
 
 import { sharedConsoleImagePrefetcher } from './consoleImagePrefetch';
+import { storeFetchedItemDetailCopies } from './consoleApi';
 import { enqueueConsoleItemDetailPrefetch } from './consoleItemDetailPrefetch';
 import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
 
@@ -54,6 +55,12 @@ describe('shared item detail prefetch video gate wiring', () => {
       'workflow-blocker',
     );
     await flushMicrotasks();
+
+    expect(storeFetchedItemDetailCopies).toHaveBeenCalledWith(
+      itemUrl,
+      '![image](https://github.com/user-attachments/assets/image)',
+      [],
+    );
 
     const dependencies = (prefetchAttachmentVideos as jest.Mock).mock
       .calls[0][4] as {

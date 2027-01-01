@@ -1,6 +1,6 @@
 import {
   type ConsoleApiClient,
-  storeLocalItemDetailCopies,
+  storeFetchedItemDetailCopies,
 } from './consoleApi';
 import {
   createItemDetailPrefetcher,
@@ -11,10 +11,12 @@ import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 
 jest.mock('./consoleApi', () => ({
   ...jest.requireActual('./consoleApi'),
-  storeLocalItemDetailCopies: jest.fn(),
+  storeFetchedItemDetailCopies: jest.fn(),
 }));
 
-const mockStoreLocalItemDetailCopies = jest.mocked(storeLocalItemDetailCopies);
+const mockStoreFetchedItemDetailCopies = jest.mocked(
+  storeFetchedItemDetailCopies,
+);
 
 const target = (url: string): ItemDetailPrefetchTarget => ({
   url,
@@ -51,11 +53,11 @@ const flushMicrotasks = async (): Promise<void> => {
 
 describe('item detail prefetch local store concurrency', () => {
   afterEach(() => {
-    mockStoreLocalItemDetailCopies.mockReset();
+    mockStoreFetchedItemDetailCopies.mockReset();
   });
 
   it("releases a target's concurrency unit before its local store resolves", async () => {
-    mockStoreLocalItemDetailCopies.mockImplementation(
+    mockStoreFetchedItemDetailCopies.mockImplementation(
       () => new Promise<void>(() => {}),
     );
     const started: string[] = [];
@@ -78,7 +80,9 @@ describe('item detail prefetch local store concurrency', () => {
   });
 
   it('warns and abandons a target when its local store fails', async () => {
-    mockStoreLocalItemDetailCopies.mockRejectedValue(new Error('store failed'));
+    mockStoreFetchedItemDetailCopies.mockRejectedValue(
+      new Error('store failed'),
+    );
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const prefetcher = createItemDetailPrefetcher({
       client: createClient([]),
@@ -102,7 +106,7 @@ describe('item detail prefetch local store concurrency', () => {
   it('does not requeue a target whose local store is pending at foreground interruption', async () => {
     const gate = createConsoleRequestPriorityGate({ backgroundLimit: 1 });
     let resolveStore!: () => void;
-    mockStoreLocalItemDetailCopies.mockImplementation(
+    mockStoreFetchedItemDetailCopies.mockImplementation(
       () =>
         new Promise<void>((resolve) => {
           resolveStore = resolve;
@@ -139,7 +143,7 @@ describe('item detail prefetch local store concurrency', () => {
     await flushMicrotasks();
 
     expect(bodyFetchCountByUrl.get('pending-store')).toBe(1);
-    expect(mockStoreLocalItemDetailCopies).toHaveBeenCalledTimes(1);
+    expect(mockStoreFetchedItemDetailCopies).toHaveBeenCalledTimes(1);
     expect(prefetcher.pendingCount()).toBe(0);
   });
 });

@@ -1,6 +1,6 @@
 import {
   type ConsoleApiClient,
-  storeLocalItemDetailCopies,
+  storeFetchedItemDetailCopies,
 } from './consoleApi';
 import {
   createItemDetailPrefetcher,
@@ -10,7 +10,7 @@ import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 
 jest.mock('./consoleApi', () => ({
   ...jest.requireActual('./consoleApi'),
-  storeLocalItemDetailCopies: jest.fn(),
+  storeFetchedItemDetailCopies: jest.fn(),
 }));
 
 const target = (url: string): ItemDetailPrefetchTarget => ({
@@ -32,7 +32,7 @@ const client = (
   fetchPullRequestStatus: async () => ({}) as never,
 });
 describe('console item detail prefetch pause behavior', () => {
-  afterEach(() => jest.mocked(storeLocalItemDetailCopies).mockReset());
+  afterEach(() => jest.mocked(storeFetchedItemDetailCopies).mockReset());
 
   it('pausing preserves queued work and resume processes every queued target', async () => {
     let releaseBody!: () => void;
@@ -47,7 +47,7 @@ describe('console item detail prefetch pause behavior', () => {
     const secondBody = new Promise<string>((resolve) => {
       releaseSecondBody = () => resolve('body-two');
     });
-    jest.mocked(storeLocalItemDetailCopies).mockImplementation(
+    jest.mocked(storeFetchedItemDetailCopies).mockImplementation(
       () =>
         new Promise<void>((resolve) => {
           releaseStore = resolve;
@@ -73,7 +73,7 @@ describe('console item detail prefetch pause behavior', () => {
     for (
       let tick = 0;
       tick < 300 &&
-      jest.mocked(storeLocalItemDetailCopies).mock.calls.length < 1;
+      jest.mocked(storeFetchedItemDetailCopies).mock.calls.length < 1;
       tick += 1
     ) {
       await new Promise((resolve) => setTimeout(resolve, 0));
@@ -81,7 +81,7 @@ describe('console item detail prefetch pause behavior', () => {
     prefetcher.pause();
     expect(prefetcher.pendingCount()).toBeGreaterThanOrEqual(0);
     expect(abortedBodies).not.toContain('one');
-    expect(jest.mocked(storeLocalItemDetailCopies)).toHaveBeenCalledTimes(1);
+    expect(jest.mocked(storeFetchedItemDetailCopies)).toHaveBeenCalledTimes(1);
     releaseStore();
     prefetcher.resume();
     releaseSecondBody();
