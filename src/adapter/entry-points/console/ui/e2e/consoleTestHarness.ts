@@ -1476,6 +1476,13 @@ const createStubIssueRepository = (
       offlineNeverOpenedTaskDetail,
       relatedPullRequestBodyImage,
       extraGithubIssues,
+    ).map((issue) =>
+      commentSync !== undefined && issue.url === commentSync.itemUrl
+        ? {
+            ...issue,
+            updatedAt: commentSync.latestUpdatedAt ?? E2E_INITIAL_UPDATED_AT,
+          }
+        : issue,
     ),
     project: buildE2eProject(),
     cacheUsed: false,
@@ -2141,6 +2148,9 @@ const installGatedSyncWrites = (
     realFs.renameSync = originalRenameSync;
   };
 };
+
+/** Board updatedAt of the comment-sync item before any comment is added; the real board always sets one. */
+const E2E_INITIAL_UPDATED_AT = new Date('2026-06-17T06:12:40.000Z');
 
 export const startConsoleE2eHarness = async (options?: {
   https?: boolean;
