@@ -130,7 +130,6 @@ describe('createConsoleStatusChangeProcessor submitItems ordering and batch fail
     );
     await flushMicrotasks();
 
-    // The newer read answers first when it was already requested; the older read answers last.
     if (reads.length === 2) await answerRead(1, 'Done');
     await answerRead(0, 'Todo by human');
     if (reads.length === 2 && !answered.has(1)) await answerRead(1, 'Done');
