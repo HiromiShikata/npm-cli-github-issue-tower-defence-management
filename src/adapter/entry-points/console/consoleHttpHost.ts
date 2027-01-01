@@ -1,6 +1,7 @@
 import * as http from 'node:http';
 import { sha256Hex } from './consoleAccessTokenReplacementRecord';
 import { consoleV2AccessTokensPresented } from './v2/server/adapter/http/consoleV2AccessToken';
+import type { ConsoleV2HttpRequest } from './v2/server/adapter/http/consoleV2HttpRequest';
 import {
   handleConsoleV2NodeHttpRequest,
   consoleV2WaitMilliseconds,
@@ -61,6 +62,7 @@ type ConsoleV2HostInput = {
   v2: {
     accessToken: string;
     revokedAccessTokenSha256s?: readonly string[];
+    authorizeAccessToken?: (request: ConsoleV2HttpRequest) => boolean;
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
@@ -244,6 +246,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       input.v2.resolveGithubToken ?? null,
     ),
     revokedAccessTokenSha256s: input.v2.revokedAccessTokenSha256s ?? [],
+    authorizeAccessToken: input.v2.authorizeAccessToken,
     readChangesAfter,
     readFullSnapshot,
     streamPollIntervalMilliseconds: 1000,
@@ -277,6 +280,7 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     handleV1: input.handleV1,
     accessToken: input.v2.accessToken,
     revokedAccessTokenSha256s: input.v2.revokedAccessTokenSha256s ?? [],
+    authorizeAccessToken: input.v2.authorizeAccessToken,
     v2Handler,
     v2UiListener,
     logError: input.v2.logError,
@@ -288,6 +292,7 @@ const createConsoleHttpRequestListenerCore =
     handleV1: ConsoleHttpRequestListener | undefined;
     accessToken: string;
     revokedAccessTokenSha256s: readonly string[];
+    authorizeAccessToken?: (request: ConsoleV2HttpRequest) => boolean;
     v2Handler: ReturnType<typeof createHandler>;
     v2UiListener: ConsoleHttpRequestListener;
     logError: (error: unknown) => void;
@@ -321,6 +326,7 @@ const createConsoleHttpRequestListenerCore =
           logError: input.logError,
           accessToken: input.accessToken,
           revokedAccessTokenSha256s: input.revokedAccessTokenSha256s,
+          authorizeAccessToken: input.authorizeAccessToken,
         },
         request,
         response,
@@ -390,6 +396,7 @@ const createConsoleHttpRequestListenerWithoutRevocationGate = (input: {
   v2: {
     accessToken: string;
     revokedAccessTokenSha256s?: readonly string[];
+    authorizeAccessToken?: (request: ConsoleV2HttpRequest) => boolean;
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
@@ -430,12 +437,14 @@ const createConsoleHttpRequestListenerWithoutRevocationGate = (input: {
       handleV1: input.handleV1,
       accessToken: input.v2.accessToken,
       revokedAccessTokenSha256s: input.v2.revokedAccessTokenSha256s ?? [],
+      authorizeAccessToken: input.v2.authorizeAccessToken,
       v2Handler: createHandler({
         accessToken: input.v2.accessToken,
         resolveRepositoryToken: repositoryTokenResolverOf(
           input.v2.resolveGithubToken ?? null,
         ),
         revokedAccessTokenSha256s: input.v2.revokedAccessTokenSha256s ?? [],
+        authorizeAccessToken: input.v2.authorizeAccessToken,
         readChangesAfter: async () => ({ kind: 'unknownProject' as const }),
         readFullSnapshot: async () => ({ kind: 'unknownProject' as const }),
         streamPollIntervalMilliseconds: 1000,

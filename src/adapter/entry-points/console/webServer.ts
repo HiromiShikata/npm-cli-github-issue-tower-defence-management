@@ -261,6 +261,7 @@ import {
   createConsoleHttpRequestListener,
   type ConsoleHttpRequestListener,
 } from './consoleHttpHost';
+import type { ConsoleV2HttpRequest } from './v2/server/adapter/http/consoleV2HttpRequest';
 import {
   formatConsoleRequestLogLine,
   redactConsoleRequestLogPathname,
@@ -416,7 +417,7 @@ export type ConsoleTokenSource = 'query' | 'header' | 'cookie';
 const getPresentedConsoleTokens = (input: {
   queryToken: string | string[] | null;
   headerToken: string | string[] | undefined;
-  cookieToken: string | null;
+  cookieToken: string | string[] | null;
 }): Array<{ via: ConsoleTokenSource; token: string }> =>
   [
     ...(Array.isArray(input.queryToken)
@@ -431,7 +432,9 @@ const getPresentedConsoleTokens = (input: {
         : []),
     ...(input.cookieToken === null
       ? []
-      : [{ via: 'cookie' as const, token: input.cookieToken }]),
+      : Array.isArray(input.cookieToken)
+        ? input.cookieToken.map((token) => ({ via: 'cookie' as const, token }))
+        : [{ via: 'cookie' as const, token: input.cookieToken }]),
   ].filter(({ token }) => token.length > 0);
 
 const getPresentedConsoleToken = (input: {
@@ -485,9 +488,9 @@ export const authorizeConsoleRequest = (input: {
   previousAccessTokens?: PreviousConsoleAccessToken[];
   secure: boolean;
   now: Date;
-  queryToken: string | null;
+  queryToken: string | string[] | null;
   headerToken: string | string[] | undefined;
-  cookieToken: string | null;
+  cookieToken: string | string[] | null;
   consoleAccessTokenReplacementRecord?: ConsoleAccessTokenReplacementRecord;
   revokedConsoleAccessTokenSha256?: readonly string[];
   onPreviousAccepted?: (tokenSha256: string) => void;
@@ -3700,6 +3703,60 @@ const projectCachesFor = (options: WebServerOptions) => {
   return state;
 };
 
+const consoleV2CookieTokens = (cookieHeader: string | undefined): string[] => {
+  if (typeof cookieHeader !== 'string' || cookieHeader.length === 0) {
+    return [];
+  }
+  const tokens: string[] = [];
+  for (const segment of cookieHeader.split(';')) {
+    const separatorIndex = segment.indexOf('=');
+    if (separatorIndex === -1) {
+      continue;
+    }
+    if (segment.slice(0, separatorIndex).trim() === CONSOLE_TOKEN_COOKIE) {
+      tokens.push(segment.slice(separatorIndex + 1).trim());
+    }
+  }
+  return tokens;
+};
+
+export const authorizeConsoleV2Request = (
+  options: WebServerOptions,
+  secure: boolean,
+  request: ConsoleV2HttpRequest,
+): boolean => {
+  const authorization = authorizeConsoleRequest({
+    accessToken: options.accessToken,
+    previousAccessToken: options.previousAccessToken ?? null,
+    previousAccessTokens: options.previousAccessTokens,
+    consoleAccessTokenReplacementRecord:
+      currentConsoleAccessTokenReplacementRecord(options),
+    onPreviousAccepted: (tokenSha256) =>
+      options.consoleAccessTokenReplacementStore?.recordAcceptance(tokenSha256),
+    revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
+    secure,
+    now: new Date(),
+    queryToken: request.url.searchParams
+      .getAll('k')
+      .filter((token) => token !== ''),
+    headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+    cookieToken: consoleV2CookieTokens(request.headers.cookie),
+  });
+  if (authorization.outcome === 'rejected') {
+    return false;
+  }
+  if (authorization.outcome === 'previous' && !authorization.handoff) {
+    console.info(
+      formatRecordAcceptedConsoleAccessTokenLog({
+        pathname: redactConsoleRequestLogPathname(request.url.pathname),
+        via: authorization.via,
+        userAgent: request.headers['user-agent'],
+      }),
+    );
+  }
+  return true;
+};
+
 const createRequestHandler = (
   options: WebServerOptions,
   secure: boolean,
@@ -3748,6 +3805,8 @@ const createRequestHandler = (
           ? undefined
           : (id: string) => attachmentOutbox.readAttachment(id),
       revokedAccessTokenSha256s: options.revokedConsoleAccessTokenSha256 ?? [],
+      authorizeAccessToken: (request) =>
+        authorizeConsoleV2Request(options, secure, request),
       changeLogBaseDirectory:
         options.consoleDataOutputDir === null
           ? null

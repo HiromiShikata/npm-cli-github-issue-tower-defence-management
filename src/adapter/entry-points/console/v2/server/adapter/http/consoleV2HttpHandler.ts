@@ -44,6 +44,7 @@ import {
 export type ConsoleV2HttpHandlerDependencies = {
   accessToken: string;
   revokedAccessTokenSha256s?: readonly string[];
+  authorizeAccessToken?: (request: ConsoleV2HttpRequest) => boolean;
   readChangesAfter: (
     projectCode: string,
     cursorRevision: number,
@@ -163,16 +164,17 @@ export const createConsoleV2HttpHandler =
   (dependencies: ConsoleV2HttpHandlerDependencies) =>
   async (request: ConsoleV2HttpRequest): Promise<ConsoleV2HttpResponse> => {
     if (request.url.pathname.startsWith('/v2/api/')) {
-      if (
-        !consoleV2AccessTokenMatches(
-          dependencies.accessToken,
-          consoleV2AccessTokenPresented(
-            request,
-            dependencies.revokedAccessTokenSha256s ?? [],
-          ),
-        )
-      )
-        return consoleV2Json(401, 'Unauthorized');
+      const authorized =
+        dependencies.authorizeAccessToken !== undefined
+          ? dependencies.authorizeAccessToken(request)
+          : consoleV2AccessTokenMatches(
+              dependencies.accessToken,
+              consoleV2AccessTokenPresented(
+                request,
+                dependencies.revokedAccessTokenSha256s ?? [],
+              ),
+            );
+      if (!authorized) return consoleV2Json(401, 'Unauthorized');
 
       if (request.url.pathname === '/v2/api/projects') {
         if (request.method !== 'GET')
