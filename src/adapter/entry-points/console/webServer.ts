@@ -2986,7 +2986,7 @@ const handleTokenedRequest = async (
         const result =
           consoleSyncSegments[2] === 'lists'
             ? syncService.readLists(options.consoleDataOutputDir, pjcode, since)
-            : syncService.readDetails(
+            : await syncService.readDetails(
                 options.consoleDataOutputDir,
                 pjcode,
                 since,

@@ -1,4 +1,5 @@
 import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
+import { notifyConsoleDetailWrites } from './consoleItemDetailMemory';
 import type { ConsoleStoredLists } from './consoleListSync';
 import { openConsoleSyncDatabase } from './consoleSyncDatabase';
 
@@ -167,16 +168,19 @@ export const readStoredConsoleDetail = (
     return (record as ConsoleStoredDetail | undefined) ?? null;
   });
 
-export const writeConsoleDetails = (
+export const writeConsoleDetails = async (
   pjcode: string,
   details: Array<{ projectItemId: string; revision: number; detail: object }>,
-): Promise<void> =>
-  runTransaction('projectDetails', 'readwrite', async (transaction) => {
+): Promise<void> => {
+  await runTransaction('projectDetails', 'readwrite', async (transaction) => {
     const store = transaction.objectStore('projectDetails');
     for (const entry of details) {
       store.put({ pjcode, ...entry });
     }
   });
+  const projectItemIds = details.map((entry) => entry.projectItemId);
+  notifyConsoleDetailWrites(pjcode, projectItemIds);
+};
 
 export const deleteConsoleDetails = (
   pjcode: string,

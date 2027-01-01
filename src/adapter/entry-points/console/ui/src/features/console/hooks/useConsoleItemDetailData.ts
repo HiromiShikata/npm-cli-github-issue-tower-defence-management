@@ -5,10 +5,14 @@ import {
   readLocalItemBodyCopy,
 } from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
-import { readConsoleItemDetailMemory } from '../lib/consoleItemDetailMemory';
+import {
+  readConsoleItemDetailMemory,
+  subscribeToConsoleDetailWrites,
+} from '../lib/consoleItemDetailMemory';
 import { itemDetailLoadsRelatedPullRequests } from '../lib/consoleItemDetailResources';
 import { sharedConsoleRequestPriorityGate } from '../lib/consoleRequestPriorityGate';
 import { readStoredItemDetailValues } from '../lib/consoleStoredItemDetail';
+import type { ResourceCache } from '../lib/resourceCache';
 import type {
   ConsoleChangedFile,
   ConsoleComment,
@@ -74,6 +78,38 @@ export type ConsoleItemDetailData = {
   unconfirmedSections: string[];
 };
 
+/** The revision of the last device copy this module applied per item, so an older copy arriving late cannot replace a newer one. */
+const appliedStoredRevisions = new Map<string, number>();
+const APPLIED_STORED_REVISIONS_MAX_ENTRIES = 500;
+
+const storedRevisionKey = (pjcode: string, projectItemId: string): string =>
+  `${pjcode}\u0000${projectItemId}`;
+
+const rememberAppliedStoredRevision = (
+  pjcode: string,
+  projectItemId: string,
+  revision: number,
+): void => {
+  const mapKey = storedRevisionKey(pjcode, projectItemId);
+  appliedStoredRevisions.delete(mapKey);
+  appliedStoredRevisions.set(mapKey, revision);
+  while (appliedStoredRevisions.size > APPLIED_STORED_REVISIONS_MAX_ENTRIES) {
+    const oldest = appliedStoredRevisions.keys().next().value;
+    if (oldest === undefined) return;
+    appliedStoredRevisions.delete(oldest);
+  }
+};
+
+/** Replaces the cached value even when an older copy is already there; ResourceCache.seed alone would keep the older one. */
+const replaceCachedValue = <T>(
+  cache: ResourceCache<T>,
+  key: string,
+  value: T,
+): void => {
+  cache.invalidate(key);
+  cache.seed(key, value, true);
+};
+
 export const useConsoleItemDetailData = (
   caches: ConsoleCaches,
   item: ConsoleListItem | null,
@@ -126,6 +162,67 @@ export const useConsoleItemDetailData = (
     )
       return;
     let active = true;
+    const projectItemId = item.projectItemId;
+    const storedKey = key ?? '';
+    const applyStoredRecord = (record: unknown): void => {
+      if (!active || record === null || typeof record !== 'object') return;
+      const detail = (record as { detail?: unknown }).detail;
+      if (typeof detail !== 'object' || detail === null) return;
+      const revision = (record as { revision?: unknown }).revision;
+      if (typeof revision === 'number') {
+        const applied = appliedStoredRevisions.get(
+          storedRevisionKey(pjcode, projectItemId),
+        );
+        if (applied !== undefined && revision <= applied) return;
+        rememberAppliedStoredRevision(pjcode, projectItemId, revision);
+      }
+      const values = readStoredItemDetailValues(detail, item.url);
+      if (values.body !== undefined)
+        replaceCachedValue(caches.body, storedKey, values.body);
+      if (values.comments !== undefined)
+        replaceCachedValue(caches.comments, storedKey, values.comments);
+      if (values.state !== undefined)
+        replaceCachedValue(caches.state, storedKey, values.state);
+      if (values.crossReferences !== undefined)
+        replaceCachedValue(
+          caches.crossReferences,
+          storedKey,
+          values.crossReferences,
+        );
+      if (values.files !== undefined)
+        replaceCachedValue(caches.files, storedKey, values.files);
+      if (values.commits !== undefined)
+        replaceCachedValue(caches.commits, storedKey, values.commits);
+      if (values.pullRequestStatus !== undefined)
+        replaceCachedValue(
+          caches.prStatus,
+          storedKey,
+          values.pullRequestStatus,
+        );
+      if (values.relatedPullRequests !== undefined)
+        replaceCachedValue(
+          caches.relatedPrs,
+          storedKey,
+          values.relatedPullRequests,
+        );
+      for (const [relatedUrl, files] of values.relatedFilesByUrl)
+        replaceCachedValue(caches.files, relatedUrl, files);
+      for (const [relatedUrl, commits] of values.relatedCommitsByUrl)
+        replaceCachedValue(caches.commits, relatedUrl, commits);
+    };
+    const readStoredDetail = (): Promise<void> =>
+      readStoredConsoleDetail(pjcode, projectItemId)
+        .then(applyStoredRecord)
+        .catch((error: unknown) =>
+          console.error('Failed to read stored detail', error),
+        );
+    const unsubscribeFromDetailWrites = subscribeToConsoleDetailWrites(
+      (changedPjcode, projectItemIds) => {
+        if (changedPjcode !== pjcode || !projectItemIds.includes(projectItemId))
+          return;
+        void readStoredDetail();
+      },
+    );
     if (
       key !== null &&
       caches.body.peek(key) !== undefined &&
@@ -140,6 +237,7 @@ export const useConsoleItemDetailData = (
       setStoredDetailSettled(true);
       return () => {
         active = false;
+        unsubscribeFromDetailWrites();
       };
     }
     setStoredDetailReady(false);
@@ -147,77 +245,19 @@ export const useConsoleItemDetailData = (
     void readLocalItemBodyCopy(item.url)
       .then((body) => {
         if (!active || body === null) return;
-        if (caches.body.peek(key ?? '') === undefined)
-          caches.body.seed(key ?? '', body, true);
+        if (caches.body.peek(storedKey) === undefined)
+          caches.body.seed(storedKey, body, true);
         setStoredDetailReady(true);
       })
       .catch(() => undefined);
-    void readStoredConsoleDetail(pjcode, item.projectItemId)
-      .then((record: unknown) => {
-        if (!active || record === null || typeof record !== 'object') return;
-        const detail = (record as { detail?: unknown }).detail;
-        if (typeof detail !== 'object' || detail === null) return;
-        const values = readStoredItemDetailValues(detail, item.url);
-        const storedKey = key ?? '';
-        if (
-          values.body !== undefined &&
-          caches.body.peek(storedKey) === undefined
-        )
-          caches.body.seed(storedKey, values.body, true);
-        if (
-          values.comments !== undefined &&
-          caches.comments.peek(storedKey) === undefined
-        )
-          caches.comments.seed(storedKey, values.comments, true);
-        if (
-          values.state !== undefined &&
-          caches.state.peek(storedKey) === undefined
-        )
-          caches.state.seed(storedKey, values.state, true);
-        if (
-          values.crossReferences !== undefined &&
-          caches.crossReferences.peek(storedKey) === undefined
-        )
-          caches.crossReferences.seed(storedKey, values.crossReferences, true);
-        if (
-          values.files !== undefined &&
-          caches.files.peek(storedKey) === undefined
-        )
-          caches.files.seed(storedKey, values.files, true);
-        if (
-          values.commits !== undefined &&
-          caches.commits.peek(storedKey) === undefined
-        )
-          caches.commits.seed(storedKey, values.commits, true);
-        if (
-          values.pullRequestStatus !== undefined &&
-          caches.prStatus.peek(storedKey) === undefined
-        )
-          caches.prStatus.seed(storedKey, values.pullRequestStatus, true);
-        if (
-          values.relatedPullRequests !== undefined &&
-          caches.relatedPrs.peek(storedKey) === undefined
-        )
-          caches.relatedPrs.seed(storedKey, values.relatedPullRequests, true);
-        for (const [relatedUrl, files] of values.relatedFilesByUrl) {
-          if (caches.files.peek(relatedUrl) === undefined)
-            caches.files.seed(relatedUrl, files, true);
-        }
-        for (const [relatedUrl, commits] of values.relatedCommitsByUrl) {
-          if (caches.commits.peek(relatedUrl) === undefined)
-            caches.commits.seed(relatedUrl, commits, true);
-        }
-      })
-      .catch((error: unknown) =>
-        console.error('Failed to read stored detail', error),
-      )
-      .finally(() => {
-        if (!active) return;
-        setStoredDetailReady(true);
-        setStoredDetailSettled(true);
-      });
+    void readStoredDetail().finally(() => {
+      if (!active) return;
+      setStoredDetailReady(true);
+      setStoredDetailSettled(true);
+    });
     return () => {
       active = false;
+      unsubscribeFromDetailWrites();
     };
   }, [caches, isPr, item, key, pjcode]);
 

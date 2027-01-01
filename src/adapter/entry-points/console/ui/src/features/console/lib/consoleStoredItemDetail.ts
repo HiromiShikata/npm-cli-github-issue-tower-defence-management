@@ -81,6 +81,32 @@ const relatedPullRequestUrlsOf = (payload: unknown): string[] => {
 };
 
 /**
+ * Reads a legacy flat stored detail, whose values sit at the top level of the
+ * detail instead of under `payloads`. Each value is taken as stored, and a
+ * value that is absent or of the wrong shape stays undefined.
+ */
+const readLegacyFlatValues = (
+  detail: Record<string, unknown>,
+  values: ConsoleStoredItemDetailValues,
+): ConsoleStoredItemDetailValues => {
+  if (typeof detail.body === 'string') values.body = detail.body;
+  if (Array.isArray(detail.comments))
+    values.comments = detail.comments as ConsoleComment[];
+  if (isRecord(detail.state))
+    values.state = detail.state as ConsoleIssueState;
+  if (Array.isArray(detail.crossReferences))
+    values.crossReferences = detail.crossReferences as ConsoleCrossReference[];
+  if (Array.isArray(detail.files))
+    values.files = detail.files as ConsoleChangedFile[];
+  if (Array.isArray(detail.commits))
+    values.commits = detail.commits as ConsoleCommit[];
+  if (isRecord(detail.pullRequestStatus))
+    values.pullRequestStatus =
+      detail.pullRequestStatus as ConsolePullRequestStatus;
+  return values;
+};
+
+/**
  * Reads the values of one stored item detail. A value whose payload is absent
  * from the stored detail stays undefined, so the caller does not seed it.
  */
@@ -92,8 +118,11 @@ export const readStoredItemDetailValues = (
     relatedFilesByUrl: new Map(),
     relatedCommitsByUrl: new Map(),
   };
-  if (!isRecord(detail) || !isRecord(detail.payloads)) {
+  if (!isRecord(detail)) {
     return values;
+  }
+  if (!isRecord(detail.payloads)) {
+    return readLegacyFlatValues(detail, values);
   }
   const payloads = detail.payloads;
   const payloadOf = (endpointPath: string, url: string): unknown =>

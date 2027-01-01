@@ -62,13 +62,19 @@ const isDetailResponse = (value: unknown): value is DetailResponse =>
   'nextOffset' in value &&
   (value.nextOffset === null || typeof value.nextOffset === 'number');
 
-const readDetailsBody = (
+const readDetailsBody = async (
   service: ReturnType<typeof createConsoleSyncService>,
   dataDirectory: string,
   projectCode: string,
   since: number | null,
-): DetailResponse => {
-  const result = service.readDetails(dataDirectory, projectCode, since, 0, 100);
+): Promise<DetailResponse> => {
+  const result = await service.readDetails(
+    dataDirectory,
+    projectCode,
+    since,
+    0,
+    100,
+  );
   if (result.kind !== 'ok') throw new Error(result.message);
   if (!isDetailResponse(result.body))
     throw new Error('unexpected detail response');
@@ -153,10 +159,10 @@ describe('console detail sync delivery across restart', () => {
     });
   });
 
-  it('returns only a changed detail after a restart', () => {
+  it('returns only a changed detail after a restart', async () => {
     const stateDirectory = path.join(dataDirectory, 'state');
     const firstService = createConsoleSyncService(100, stateDirectory);
-    const first = readDetailsBody(
+    const first = await readDetailsBody(
       firstService,
       dataDirectory,
       projectCode,
@@ -166,7 +172,7 @@ describe('console detail sync delivery across restart', () => {
     writeDetail(dataDirectory, projectCode, 'changed-item', 'after');
 
     const restartedService = createConsoleSyncService(1, stateDirectory);
-    const delta = readDetailsBody(
+    const delta = await readDetailsBody(
       restartedService,
       dataDirectory,
       projectCode,
@@ -187,7 +193,7 @@ describe('console detail sync delivery across restart', () => {
     const stateDirectory = path.join(dataDirectory, 'state');
     const firstService = createConsoleSyncService(100, stateDirectory);
     readListsBody(firstService, dataDirectory, projectCode, null);
-    readDetailsBody(firstService, dataDirectory, projectCode, null);
+    await readDetailsBody(firstService, dataDirectory, projectCode, null);
 
     writeList(dataDirectory, projectCode, 'after');
     writeDetail(dataDirectory, projectCode, 'changed-item', 'after');
@@ -197,7 +203,7 @@ describe('console detail sync delivery across restart', () => {
       projectCode,
       null,
     );
-    const changedDetails = readDetailsBody(
+    const changedDetails = await readDetailsBody(
       firstService,
       dataDirectory,
       projectCode,
@@ -231,7 +237,7 @@ describe('console detail sync delivery across restart', () => {
       projectCode,
       null,
     );
-    const restartedDetails = readDetailsBody(
+    const restartedDetails = await readDetailsBody(
       restartedService,
       dataDirectory,
       projectCode,
@@ -252,17 +258,17 @@ describe('console detail sync delivery across restart', () => {
     );
   });
 
-  it('keeps another project served data unchanged when one project detail changes', () => {
+  it('keeps another project served data unchanged when one project detail changes', async () => {
     const otherProjectCode = 'other-project';
     createDetails(dataDirectory, otherProjectCode);
     const service = createConsoleSyncService(100);
-    const firstProject = readDetailsBody(
+    const firstProject = await readDetailsBody(
       service,
       dataDirectory,
       projectCode,
       null,
     );
-    const otherProject = readDetailsBody(
+    const otherProject = await readDetailsBody(
       service,
       dataDirectory,
       otherProjectCode,
@@ -270,13 +276,13 @@ describe('console detail sync delivery across restart', () => {
     );
 
     writeDetail(dataDirectory, projectCode, 'changed-item', 'project one');
-    const changedProject = readDetailsBody(
+    const changedProject = await readDetailsBody(
       service,
       dataDirectory,
       projectCode,
       firstProject.revision,
     );
-    const unchangedOtherProject = readDetailsBody(
+    const unchangedOtherProject = await readDetailsBody(
       service,
       dataDirectory,
       otherProjectCode,
@@ -299,10 +305,10 @@ describe('console detail sync delivery across restart', () => {
     });
   });
 
-  it('returns an empty delta after a restart without a source change', () => {
+  it('returns an empty delta after a restart without a source change', async () => {
     const stateDirectory = path.join(dataDirectory, 'state');
     const firstService = createConsoleSyncService(100, stateDirectory);
-    const first = readDetailsBody(
+    const first = await readDetailsBody(
       firstService,
       dataDirectory,
       projectCode,
@@ -310,7 +316,7 @@ describe('console detail sync delivery across restart', () => {
     );
 
     const restartedService = createConsoleSyncService(1, stateDirectory);
-    const delta = readDetailsBody(
+    const delta = await readDetailsBody(
       restartedService,
       dataDirectory,
       projectCode,
@@ -322,10 +328,10 @@ describe('console detail sync delivery across restart', () => {
     expect(delta.revision).toBe(first.revision);
   });
 
-  it('reports a removed detail after a restart', () => {
+  it('reports a removed detail after a restart', async () => {
     const stateDirectory = path.join(dataDirectory, 'state');
     const firstService = createConsoleSyncService(100, stateDirectory);
-    const first = readDetailsBody(
+    const first = await readDetailsBody(
       firstService,
       dataDirectory,
       projectCode,
@@ -343,7 +349,7 @@ describe('console detail sync delivery across restart', () => {
     );
 
     const restartedService = createConsoleSyncService(1, stateDirectory);
-    const delta = readDetailsBody(
+    const delta = await readDetailsBody(
       restartedService,
       dataDirectory,
       projectCode,
@@ -362,10 +368,10 @@ describe('console detail sync delivery across restart', () => {
     ],
   ])(
     'resets after a restart when persisted state contains %s',
-    (_description, corruptedState) => {
+    async (_description, corruptedState) => {
       const stateDirectory = path.join(dataDirectory, 'state');
       const firstService = createConsoleSyncService(100, stateDirectory);
-      const first = readDetailsBody(
+      const first = await readDetailsBody(
         firstService,
         dataDirectory,
         projectCode,
@@ -375,7 +381,7 @@ describe('console detail sync delivery across restart', () => {
       fs.writeFileSync(path.join(stateDirectory, 'state.json'), corruptedState);
 
       const restartedService = createConsoleSyncService(100, stateDirectory);
-      const reset = readDetailsBody(
+      const reset = await readDetailsBody(
         restartedService,
         dataDirectory,
         projectCode,
@@ -385,7 +391,7 @@ describe('console detail sync delivery across restart', () => {
       expect(reset.mode).toBe('reset');
       expect(reset.details).toEqual([]);
 
-      const full = readDetailsBody(
+      const full = await readDetailsBody(
         restartedService,
         dataDirectory,
         projectCode,
@@ -400,11 +406,11 @@ describe('console detail sync delivery across restart', () => {
     },
   );
 
-  it('returns all details when the state directory does not exist', () => {
+  it('returns all details when the state directory does not exist', async () => {
     const stateDirectory = path.join(dataDirectory, 'not-created-yet');
     const service = createConsoleSyncService(100, stateDirectory);
 
-    const full = readDetailsBody(service, dataDirectory, projectCode, null);
+    const full = await readDetailsBody(service, dataDirectory, projectCode, null);
 
     expect(full.mode).toBe('full');
     expect(full.details.map(({ projectItemId }) => projectItemId)).toEqual([
