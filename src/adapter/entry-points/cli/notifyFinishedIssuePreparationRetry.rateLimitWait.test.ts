@@ -28,8 +28,6 @@ const runWithRecordedDependencies = (
   sleptMilliseconds: number[];
 } => {
   const sleptMilliseconds: number[] = [];
-  // Built as a variable, not an inline literal, so the injected clock does not
-  // trip excess-property checks against the current parameter type.
   const dependencies = {
     sleep: async (milliseconds: number): Promise<void> => {
       sleptMilliseconds.push(milliseconds);
@@ -219,8 +217,6 @@ describe('notifyFinishedIssuePreparationRunWithRetry waiting for a rate-limit re
       .mockResolvedValueOnce();
     let releaseWait: () => void = () => undefined;
     const sleptMilliseconds: number[] = [];
-    // Controllable sleep: the wait lasts until the test releases it, so the
-    // test observes the run while it is waiting for the reset time.
     const dependencies = {
       sleep: (milliseconds: number): Promise<void> => {
         sleptMilliseconds.push(milliseconds);
