@@ -1190,3 +1190,142 @@ describe('guarded writes without an owner-seen value', () => {
     expect(queue.list()).toHaveLength(1);
   });
 });
+
+describe('resendQueuedRateLimitWrites after a failed check', () => {
+  const failingCheck = new Error('console check failed');
+  const noSends: string[] = [];
+
+  it.each([
+    {
+      name: 'stops at the failed entry when continueAfterFailedCheck is not set',
+      continueAfterFailedCheck: undefined,
+      expectedSent: noSends,
+      expectedFailed: 1,
+    },
+    {
+      name: 'continues to the next entry when continueAfterFailedCheck is true',
+      continueAfterFailedCheck: true,
+      expectedSent: ['b'],
+      expectedFailed: 1,
+    },
+    {
+      name: 'passes the error and attempt count to continueAfterFailedCheck and continues when it returns true',
+      continueAfterFailedCheck: (error: unknown, resendAttempts: number) =>
+        error === failingCheck && resendAttempts === 1,
+      expectedSent: ['b'],
+      expectedFailed: 1,
+    },
+    {
+      name: 'stops at the failed entry when continueAfterFailedCheck returns false',
+      continueAfterFailedCheck: () => false,
+      expectedSent: noSends,
+      expectedFailed: 1,
+    },
+  ])(
+    '$name',
+    async ({ continueAfterFailedCheck, expectedSent, expectedFailed }) => {
+      const queue = inMemoryQueue([
+        queuedWrite({ id: 'a', args: ['issue-1', 'a'] }),
+        queuedWrite({ id: 'b', args: ['issue-1', 'b'] }),
+      ]);
+      const calls: string[] = [];
+      const result = await resendQueuedRateLimitWrites({
+        queue,
+        resolveTarget: () => ({
+          postComment: async (...args: unknown[]) => {
+            calls.push(String(args[1]));
+          },
+        }),
+        shouldSend: async (item) => {
+          if (item.id === 'a') throw failingCheck;
+          return true;
+        },
+        continueAfterFailedCheck,
+        now: () => NOW,
+        log: () => undefined,
+      });
+
+      expect(result.sent).toBe(expectedSent.length);
+      expect(result.failed).toBe(expectedFailed);
+      expect(calls).toEqual(expectedSent);
+    },
+  );
+
+  it('calls onFailedCheckAtAttemptCap with the entry and error at the last resend attempt and removes the entry when it returns true', async () => {
+    const atCap = queuedWrite({
+      id: 'a',
+      resendAttempts: RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS - 1,
+    });
+    const queue = inMemoryQueue([atCap]);
+    const seen: Array<{ id: string; error: unknown }> = [];
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ postComment: async () => undefined }),
+      shouldSend: async () => {
+        throw failingCheck;
+      },
+      retainFailed: true,
+      onFailedCheckAtAttemptCap: (item, error) => {
+        seen.push({ id: item.id, error });
+        return true;
+      },
+      now: () => NOW,
+      log: () => undefined,
+    });
+
+    expect(seen).toEqual([{ id: 'a', error: failingCheck }]);
+    expect(queue.list()).toEqual([]);
+  });
+
+  it('keeps the entry with its final attempt count when onFailedCheckAtAttemptCap returns false', async () => {
+    const atCap = queuedWrite({
+      id: 'a',
+      resendAttempts: RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS - 1,
+    });
+    const queue = inMemoryQueue([atCap]);
+    await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({ postComment: async () => undefined }),
+      shouldSend: async () => {
+        throw failingCheck;
+      },
+      retainFailed: true,
+      onFailedCheckAtAttemptCap: () => false,
+      now: () => NOW,
+      log: () => undefined,
+    });
+
+    expect(queue.list()).toEqual([
+      expect.objectContaining({
+        id: 'a',
+        resendAttempts: RATE_LIMIT_WRITE_MAX_RESEND_ATTEMPTS,
+      }),
+    ]);
+  });
+
+  it('reads each entry again from the queue before sending it, so a change made while an earlier entry was being sent is seen', async () => {
+    const queue = inMemoryQueue([
+      queuedWrite({ id: 'a', args: ['issue-1', 'send-a'] }),
+      queuedWrite({ id: 'b', args: ['issue-1', 'send-b'] }),
+    ]);
+    const calls: string[] = [];
+    const result = await resendQueuedRateLimitWrites({
+      queue,
+      resolveTarget: () => ({
+        postComment: async (...args: unknown[]) => {
+          calls.push(String(args[1]));
+          if (args[1] === 'send-a') {
+            const b = queue.list().find((item) => item.id === 'b');
+            if (b !== undefined)
+              queue.update({ ...b, rateLimitResetAt: RESET_AT });
+          }
+        },
+      }),
+      now: () => NOW,
+      log: () => undefined,
+    });
+
+    expect(calls).toEqual(['send-a']);
+    expect(result).toEqual({ sent: 1, failed: 0, waitingUntil: RESET_AT });
+  });
+});
