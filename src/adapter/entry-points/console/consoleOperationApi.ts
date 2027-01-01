@@ -3172,13 +3172,12 @@ export const runConsoleOperationOnce = async (
     const first = pendingActionResults.keys().next().value;
     if (typeof first === 'string') pendingActionResults.delete(first);
   }
-  const priorAttemptRecord = stored ?? context.priorAttempt;
   const priorAttempt =
-    priorAttemptRecord?.body.commentPosted === true ||
-    priorAttemptRecord?.body.merged === true ||
-    priorAttemptRecord?.body.issueCreated === true ||
-    priorAttemptRecord?.body.issueCreationPending === true
-      ? priorAttemptRecord
+    stored?.body.commentPosted === true ||
+    stored?.body.merged === true ||
+    stored?.body.issueCreated === true ||
+    stored?.body.issueCreationPending === true
+      ? stored
       : null;
   const operationResult = operation({
     ...context,
