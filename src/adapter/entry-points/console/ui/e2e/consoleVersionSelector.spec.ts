@@ -29,10 +29,10 @@ test('the selector remains visible and clickable at supported viewport widths', 
   const harness = await startConsoleE2eHarness();
   try {
     for (const viewport of [
-      { width: 360, height: 850 },
-      { width: 411, height: 850 },
-      { width: 412, height: 850 },
-      { width: 1280, height: 800 },
+      { width: 360, height: 850, selectorInBottomRow: true },
+      { width: 411, height: 850, selectorInBottomRow: true },
+      { width: 412, height: 850, selectorInBottomRow: true },
+      { width: 1280, height: 800, selectorInBottomRow: false },
     ]) {
       await page.setViewportSize(viewport);
       await page.goto(harness.appUrl);
@@ -82,9 +82,18 @@ test('the selector does not overlap top row status text at narrow viewport width
 
       await expect(selector).toHaveCount(1);
       await expect(selector).toHaveClass(/console-tab-version-selector/);
-      await expect(selector.locator('xpath=..')).toHaveClass(
-        /console-tab-version-slot/,
-      );
+      if (viewport.selectorInBottomRow) {
+        await expect(selector.locator('xpath=..')).toHaveClass(
+          /console-tab-version-slot/,
+        );
+      } else {
+        await expect(selector.locator('xpath=..')).not.toHaveClass(
+          /console-tab-version-slot/,
+        );
+        await expect(tabRow.locator('.console-tab-version-slot')).toHaveCount(
+          0,
+        );
+      }
       const selectorRowBox = await tabRow.boundingBox();
       expect(selectorRowBox).not.toBeNull();
       if (selectorRowBox === null) {
@@ -135,7 +144,7 @@ test('the selector does not overlap top row status text at narrow viewport width
         selector.locator(
           'xpath=ancestor::div[contains(@class, "console-tabbar-top")]',
         ),
-      ).toHaveCount(0);
+      ).toHaveCount(viewport.selectorInBottomRow ? 0 : 1);
     }
   } finally {
     await harness.stop();

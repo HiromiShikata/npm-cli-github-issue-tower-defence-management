@@ -880,9 +880,8 @@ describe('ConsoleTabList held indicator placement', () => {
     expect(topRow?.lastElementChild).toHaveClass(
       'console-tab-version-selector',
     );
-    expect(slot).not.toBeNull();
-    expect(slot).toBeEmptyDOMElement();
-    expect(bottomRow?.nextElementSibling).toBe(slot);
+    expect(slot).toBeNull();
+    expect(bottomRow?.nextElementSibling).toBeNull();
     expect(topRow?.lastElementChild).toContainElement(
       getByTestId('version-selector'),
     );
