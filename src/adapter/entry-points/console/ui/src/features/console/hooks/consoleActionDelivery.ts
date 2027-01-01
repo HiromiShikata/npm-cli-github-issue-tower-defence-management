@@ -29,7 +29,7 @@ import {
   type ConsoleSocketReply,
   createStatusSocketFallback,
   resolveBeforeDeadline,
-  sendConsoleOperationOverStaggeredSockets,
+  sendConsoleOperationOverSharedSocket,
   startConsoleActionRetry,
   stopConsoleActionRetry,
 } from '../lib/consoleOperationSocket';
@@ -991,7 +991,7 @@ const deliverConsoleActionRequest = async (
   try {
     requestStartedAt = performance.now();
     const result = useSocket
-      ? await sendConsoleOperationOverStaggeredSockets({
+      ? await sendConsoleOperationOverSharedSocket({
           apiPath: action.apiPath,
           body: requestBody,
           predecessorActionId: action.predecessorActionId,

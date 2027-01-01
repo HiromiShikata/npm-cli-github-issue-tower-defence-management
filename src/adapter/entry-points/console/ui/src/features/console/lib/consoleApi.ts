@@ -19,7 +19,7 @@ import {
   CONSOLE_STATUS_FETCH_TIMEOUT_MS,
   createStatusSocketFallback,
   resolveBeforeDeadline,
-  sendConsoleOperationOverStaggeredSockets,
+  sendConsoleOperationOverSharedSocket,
   startConsoleActionRetry,
   stopConsoleActionRetry,
 } from './consoleOperationSocket';
@@ -1216,7 +1216,7 @@ const postConsoleOperationPayload = async (
     try {
       const socketResult =
         useSocket && socketAvailable
-          ? await sendConsoleOperationOverStaggeredSockets({
+          ? await sendConsoleOperationOverSharedSocket({
               apiPath,
               body: requestBody,
               predecessorActionId,
