@@ -1117,7 +1117,7 @@ test('sends a checkbox toggle and a title change, and clears them when the serve
     kind: 'IssueBodyUpdate',
     body: checkedBody,
   });
-  await expect(page.getByTestId('rejected-operation-count')).toHaveText('0');
+  await expect(page.getByTestId('rejected-operation-count')).toHaveCount(0);
 });
 
 test('shows a rejected checkbox toggle as failed, returns it to the server value, and lets the title change go on', async ({

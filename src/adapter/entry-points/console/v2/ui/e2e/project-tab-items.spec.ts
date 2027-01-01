@@ -295,16 +295,16 @@ const seedDatabase = async (page: Page) => {
 };
 
 const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
-  await expect
-    .poll(() =>
-      page
-        .getByTestId('item-row')
-        .evaluateAll((rows) =>
-          rows.map((row) =>
-            row.closest('[data-item-id]')?.getAttribute('data-item-id'),
-          ),
+  const readIds = () =>
+    page
+      .getByTestId('item-row')
+      .evaluateAll((rows) =>
+        rows.map((row) =>
+          row.closest('[data-item-id]')?.getAttribute('data-item-id'),
         ),
-    )
+      );
+  await expect
+    .poll(() => readIds())
     .toEqual(
       Array.from(
         { length: 40 },
@@ -312,6 +312,14 @@ const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
           `item-${expectedPrefix}-${String(itemIndex).padStart(2, '0')}`,
       ),
     );
+  const ids = await readIds();
+  expect(ids).toEqual(
+    Array.from(
+      { length: 40 },
+      (_, itemIndex) =>
+        `item-${expectedPrefix}-${String(itemIndex).padStart(2, '0')}`,
+    ),
+  );
 };
 
 const openTab = async (
