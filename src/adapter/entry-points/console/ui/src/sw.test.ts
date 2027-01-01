@@ -2602,3 +2602,330 @@ describe('sw.js leaves the /v2/ console scope to the network and out of its cach
     },
   );
 });
+
+describe('sw.js cached-first navigation refresh (design N1)', () => {
+  const OLD_BUNDLE = '/assets/old.js';
+  const NEW_BUNDLE = '/assets/new.js';
+  const SHARED_BUNDLE = '/assets/shared.js';
+  const STALE_BUNDLE = '/assets/stale.js';
+
+  const shellDocumentHtml = (bundlePaths: string[]): string =>
+    `<!doctype html><html><head>${bundlePaths
+      .map((bundlePath) => `<script type="module" src="${bundlePath}"></script>`)
+      .join('')}</head><body></body></html>`;
+
+  const htmlResponse = (body: string, status = 200): UndiciResponse =>
+    new UndiciResponse(body, {
+      status,
+      headers: { 'content-type': 'text/html; charset=utf-8' },
+    });
+
+  const requestedUrl = (input: unknown): string =>
+    typeof input === 'string' ? input : (input as { url: string }).url;
+
+  const requestedPaths = (harness: SwHarness): string[] =>
+    harness.mockFetch.mock.calls.map(([input]) =>
+      new URL(requestedUrl(input), ORIGIN).pathname,
+    );
+
+  const navigationRequest = (path: string): FakeFetchRequest => ({
+    method: 'GET',
+    url: `${ORIGIN}${path}`,
+    mode: 'navigate',
+  });
+
+  function seedShell(
+    harness: SwHarness,
+    bundlePaths: string[],
+  ): UndiciResponse {
+    const savedShell = htmlResponse(shellDocumentHtml(bundlePaths));
+    harness.seedCacheEntry(SHELL_CACHE_NAME, '/', savedShell);
+    for (const bundlePath of bundlePaths) {
+      harness.seedCacheEntry(
+        SHELL_CACHE_NAME,
+        bundlePath,
+        new UndiciResponse(`saved ${bundlePath}`),
+      );
+    }
+    return savedShell;
+  }
+
+  function routeShellFetch(
+    harness: SwHarness,
+    shell: () => Promise<UndiciResponse>,
+  ): void {
+    harness.mockFetch.mockImplementation((input: unknown) => {
+      const requestPath = new URL(requestedUrl(input), ORIGIN).pathname;
+      if (requestPath === '/') {
+        return shell();
+      }
+      return Promise.resolve(new UndiciResponse(`network ${requestPath}`));
+    });
+  }
+
+  it.each(['/', '/projects/some-project'])(
+    'sends %s with a token query to the network even when a shell is cached',
+    async (pagePath) => {
+      const harness = createSwHarness();
+      seedShell(harness, [OLD_BUNDLE]);
+      const networkResponse = new UndiciResponse('network-with-token');
+      harness.mockFetch.mockResolvedValue(networkResponse);
+
+      const event = dispatchFetchEvent(harness, {
+        method: 'GET',
+        url: `${ORIGIN}${pagePath}?k=token-value`,
+        mode: 'navigate',
+      });
+
+      await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+        networkResponse,
+      );
+      expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+      const requested = new URL(
+        requestedUrl(harness.mockFetch.mock.calls[0][0]),
+        ORIGIN,
+      );
+      expect(requested.searchParams.get('k')).toBe('token-value');
+    },
+  );
+
+  it('does not fetch any bundle when the refreshed shell HTML equals the saved one', async () => {
+    const harness = createSwHarness();
+    const savedShellHtml = shellDocumentHtml([OLD_BUNDLE]);
+    harness.seedCacheEntry(SHELL_CACHE_NAME, '/', htmlResponse(savedShellHtml));
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      OLD_BUNDLE,
+      new UndiciResponse('saved old'),
+    );
+    routeShellFetch(harness, () =>
+      Promise.resolve(htmlResponse(savedShellHtml)),
+    );
+
+    const event = dispatchFetchEvent(
+      harness,
+      navigationRequest('/projects/some-project'),
+    );
+    await event.respondWith.mock.calls[0][0];
+
+    expect(requestedPaths(harness)).toEqual(['/']);
+  });
+
+  it('keeps the parts the returned old screen references and removes only parts neither screen references', async () => {
+    const harness = createSwHarness();
+    seedShell(harness, [OLD_BUNDLE, SHARED_BUNDLE]);
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      STALE_BUNDLE,
+      new UndiciResponse('saved stale'),
+    );
+    routeShellFetch(harness, () =>
+      Promise.resolve(htmlResponse(shellDocumentHtml([NEW_BUNDLE, SHARED_BUNDLE]))),
+    );
+
+    const event = dispatchFetchEvent(
+      harness,
+      navigationRequest('/projects/some-project'),
+    );
+    await event.respondWith.mock.calls[0][0];
+
+    const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+    const storedShell = shellCache.get('/') as UndiciResponse | undefined;
+    await expect(storedShell?.text()).resolves.toContain(NEW_BUNDLE);
+    expect(shellCache.has(NEW_BUNDLE)).toBe(true);
+    expect(shellCache.has(SHARED_BUNDLE)).toBe(true);
+    expect(shellCache.has(OLD_BUNDLE)).toBe(true);
+    expect(shellCache.has(STALE_BUNDLE)).toBe(false);
+  });
+
+  const failedRefreshCases: {
+    name: string;
+    serverShell: () => Promise<UndiciResponse>;
+  }[] = [
+    {
+      name: 'a 401 response',
+      serverShell: () => Promise.resolve(htmlResponse('unauthorized', 401)),
+    },
+    {
+      name: 'a 500 response',
+      serverShell: () => Promise.resolve(htmlResponse('server error', 500)),
+    },
+    {
+      name: 'a rejected request',
+      serverShell: () => Promise.reject(new Error('shell fetch failed')),
+    },
+  ];
+
+  it.each(failedRefreshCases)(
+    'changes nothing and logs a warning when the refresh fails with $name',
+    async ({ serverShell }) => {
+      const warnSpy = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const harness = createSwHarness();
+      const savedShell = seedShell(harness, [OLD_BUNDLE]);
+      harness.seedCacheEntry(
+        SHELL_CACHE_NAME,
+        STALE_BUNDLE,
+        new UndiciResponse('saved stale'),
+      );
+      routeShellFetch(harness, serverShell);
+
+      const event = dispatchFetchEvent(
+        harness,
+        navigationRequest('/projects/some-project'),
+      );
+      await event.respondWith.mock.calls[0][0];
+      await flushMicrotasks();
+
+      const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME).store;
+      expect(shellCache.get('/')).toBe(savedShell);
+      expect(shellCache.has(OLD_BUNDLE)).toBe(true);
+      expect(shellCache.has(STALE_BUNDLE)).toBe(true);
+      expect(requestedPaths(harness)).toEqual(['/']);
+      expect(warnSpy).toHaveBeenCalled();
+      warnSpy.mockRestore();
+    },
+  );
+
+  it('runs one background refresh at a time while navigations are answered from the saved shell', async () => {
+    const harness = createSwHarness();
+    const savedShell = seedShell(harness, [OLD_BUNDLE]);
+    let resolveRefresh: (response: UndiciResponse) => void = () => undefined;
+    routeShellFetch(
+      harness,
+      () =>
+        new Promise<UndiciResponse>((resolve) => {
+          resolveRefresh = resolve;
+        }),
+    );
+    const handler = harness.listeners.fetch;
+    if (handler === undefined) {
+      throw new Error('sw.js did not register a fetch listener');
+    }
+    const waitUntilPromises: Promise<unknown>[] = [];
+    const firstEvent = createFetchEvent(
+      navigationRequest('/projects/first'),
+      waitUntilPromises,
+    );
+    const secondEvent = createFetchEvent(
+      navigationRequest('/projects/second'),
+      waitUntilPromises,
+    );
+    handler(firstEvent);
+    handler(secondEvent);
+
+    await expect(firstEvent.respondWith.mock.calls[0][0]).resolves.toBe(
+      savedShell,
+    );
+    await expect(secondEvent.respondWith.mock.calls[0][0]).resolves.toBe(
+      savedShell,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(requestedPaths(harness).filter((path) => path === '/')).toHaveLength(
+      1,
+    );
+
+    resolveRefresh(htmlResponse(shellDocumentHtml([OLD_BUNDLE])));
+    await Promise.all(waitUntilPromises);
+  });
+
+  const refreshMessageCases: {
+    name: string;
+    serverShell: () => Promise<UndiciResponse>;
+    expected: { updated: boolean; current: boolean };
+  }[] = [
+    {
+      name: 'the refreshed shell replaces the saved one',
+      serverShell: () =>
+        Promise.resolve(htmlResponse(shellDocumentHtml([NEW_BUNDLE]))),
+      expected: { updated: true, current: true },
+    },
+    {
+      name: 'the saved shell already equals the server HTML',
+      serverShell: () =>
+        Promise.resolve(htmlResponse(shellDocumentHtml([OLD_BUNDLE]))),
+      expected: { updated: false, current: true },
+    },
+    {
+      name: 'the refresh fails with a 500 response',
+      serverShell: () => Promise.resolve(htmlResponse('server error', 500)),
+      expected: { updated: false, current: false },
+    },
+  ];
+
+  it.each(refreshMessageCases)(
+    'replies with the refresh outcome when $name',
+    async ({ serverShell, expected }) => {
+      const warnSpy = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      const harness = createSwHarness();
+      seedShell(harness, [OLD_BUNDLE]);
+      routeShellFetch(harness, serverShell);
+      const messageHandler = harness.listeners.message;
+      if (messageHandler === undefined) {
+        throw new Error('sw.js did not register a message listener');
+      }
+      const channel = new MessageChannel();
+      const replyTimeoutMarker = null;
+      let replyTimeoutId: ReturnType<typeof setTimeout> | undefined;
+      const reply = Promise.race<unknown>([
+        new Promise<unknown>((resolve) => {
+          channel.port2.once('message', resolve);
+        }),
+        new Promise<unknown>((resolve) => {
+          replyTimeoutId = setTimeout(
+            () => resolve(replyTimeoutMarker),
+            200,
+          );
+        }),
+      ]);
+      const waitUntilPromises: Promise<unknown>[] = [];
+      messageHandler({
+        data: { type: 'refresh-console-shell' },
+        ports: [channel.port1],
+        waitUntil: jest.fn((promise: Promise<unknown>) => {
+          waitUntilPromises.push(promise);
+        }),
+      });
+
+      await expect(reply).resolves.toEqual(expected);
+      if (replyTimeoutId !== undefined) clearTimeout(replyTimeoutId);
+      await Promise.all(waitUntilPromises);
+      channel.port1.close();
+      channel.port2.close();
+      warnSpy.mockRestore();
+    },
+  );
+
+  it('leaves a /v2/ navigation out of the service worker even when a shell is saved', async () => {
+    const harness = createSwHarness();
+    seedShell(harness, [OLD_BUNDLE]);
+
+    const event = dispatchFetchEvent(
+      harness,
+      navigationRequest('/v2/projects/acme/prs'),
+    );
+
+    expect(event.respondWith).not.toHaveBeenCalled();
+    expect(requestedPaths(harness)).toEqual([]);
+  });
+
+  it('leaves the mermaid frame navigation to the network even when a shell is saved', async () => {
+    const harness = createSwHarness();
+    seedShell(harness, [OLD_BUNDLE]);
+    const networkResponse = new UndiciResponse('network-frame');
+    harness.mockFetch.mockResolvedValue(networkResponse);
+
+    const event = dispatchFetchEvent(
+      harness,
+      navigationRequest('/mermaid-frame.html'),
+    );
+
+    await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+      networkResponse,
+    );
+    expect(requestedPaths(harness)).toContain('/mermaid-frame.html');
+  });
+});
