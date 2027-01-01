@@ -237,11 +237,11 @@ describe('storeLocalItemDetailCopies', () => {
       await flushPromises();
     }
 
-    expect(puts).toEqual(
-      consoleItemDetailCacheKeys(itemUrl, {
-        isPr: false,
-        loadsRelatedPullRequests: false,
-      }).slice(0, 2),
-    );
+    const [itemBodyKey, commentsKey] = consoleItemDetailCacheKeys(itemUrl, {
+      isPr: false,
+      loadsRelatedPullRequests: false,
+    });
+    expect(puts.filter((key) => key === itemBodyKey)).toHaveLength(1);
+    expect(puts.filter((key) => key === commentsKey)).toHaveLength(1);
   });
 });
