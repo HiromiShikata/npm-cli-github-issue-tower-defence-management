@@ -1332,21 +1332,15 @@ const addChoreLabel = async (
   return null;
 };
 
-const attachmentPlaceholderResponse = async (
+const attachmentTextResolveInto = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
   textField: 'body' | 'commentBody',
   text: string,
-): Promise<ConsoleOperationResponse | null> => {
-  if (context.attachmentOutbox === undefined) return null;
+): Promise<void> => {
+  if (context.attachmentOutbox === undefined) return;
   const resolved = await context.attachmentOutbox.resolveText(text);
-  if (resolved.ids.length === 0) return null;
-  if (!resolved.pending) {
-    body[textField] = resolved.text;
-    return null;
-  }
-  body[textField] = resolved.text;
-  return null;
+  if (resolved.ids.length > 0) body[textField] = resolved.text;
 };
 
 const hasPendingAttachmentLine = (
@@ -1563,13 +1557,12 @@ const handleReviewImpl = async (
     return elapsedActionResult;
   const elapsedAction = elapsedActionResult;
   if (isNonEmptyString(body.commentBody)) {
-    const deferred = await attachmentPlaceholderResponse(
+    await attachmentTextResolveInto(
       context,
       body,
       'commentBody',
       body.commentBody,
     );
-    if (deferred !== null) return deferred;
   }
   if (action === 'close') {
     const configuredPjcode = resolveConfiguredPjcode(context, body);
@@ -2113,13 +2106,12 @@ const handleTriageImpl = async (
     return elapsedActionResult;
   const elapsedAction = elapsedActionResult;
   if (isNonEmptyString(body.commentBody)) {
-    const deferred = await attachmentPlaceholderResponse(
+    await attachmentTextResolveInto(
       context,
       body,
       'commentBody',
       body.commentBody,
     );
-    if (deferred !== null) return deferred;
   }
 
   if (action === 'close' || action === 'close_not_planned') {
@@ -2961,13 +2953,7 @@ const handleCommentImpl = async (
   if (repositoryFailure !== null) {
     return repositoryFailure;
   }
-  const deferred = await attachmentPlaceholderResponse(
-    context,
-    body,
-    'body',
-    commentBody,
-  );
-  if (deferred !== null) return deferred;
+  await attachmentTextResolveInto(context, body, 'body', commentBody);
   const resolvedCommentBody = body.body;
   if (!isNonEmptyString(resolvedCommentBody)) {
     return badRequest('body is required');
@@ -4571,13 +4557,7 @@ export const handleReviewComment = async (
   if (repositoryFailure !== null) {
     return repositoryFailure;
   }
-  const deferred = await attachmentPlaceholderResponse(
-    context,
-    body,
-    'body',
-    commentBody,
-  );
-  if (deferred !== null) return deferred;
+  await attachmentTextResolveInto(context, body, 'body', commentBody);
   const resolvedCommentBody = body.body;
   if (!isNonEmptyString(resolvedCommentBody)) {
     return badRequest('body is required');
