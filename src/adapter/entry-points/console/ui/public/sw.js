@@ -528,27 +528,76 @@ const replaceClientImagePins = async (clientId, keys) => {
   );
 };
 
+let boardImagePinsIndex = null;
+
+const loadBoardImagePinsIndex = async (pins) => {
+  if (boardImagePinsIndex !== null) {
+    return boardImagePinsIndex;
+  }
+  try {
+    const index = new Map();
+    for (const pin of await readImagePins(pins)) {
+      if (!isBoardPinGroupId(pin.clientId)) {
+        continue;
+      }
+      if (!index.has(pin.clientId)) {
+        index.set(pin.clientId, new Set());
+      }
+      index.get(pin.clientId).add(pin.imageKey);
+    }
+    boardImagePinsIndex = index;
+    return index;
+  } catch (cause) {
+    boardImagePinsIndex = null;
+    throw cause;
+  }
+};
+
 const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
   const releaseKeys = new Set(
     [...releasedKeys].filter((key) => !addKeys.has(key)),
   );
   const pins = await caches.open(IMAGE_PINS_CACHE);
-  const groupPins = (await readImagePins(pins)).filter(
-    (pin) => pin.clientId === pinGroupId,
+  const index = await loadBoardImagePinsIndex(pins);
+  const groupImageKeys = index.get(pinGroupId) ?? new Set();
+  const keysToDelete = [...groupImageKeys].filter((key) =>
+    releaseKeys.has(key),
   );
-  const groupImageKeys = new Set(groupPins.map((pin) => pin.imageKey));
-  await Promise.all(
-    groupPins
-      .filter((pin) => releaseKeys.has(pin.imageKey))
-      .map((pin) => pins.delete(pin.request)),
-  );
-  await Promise.all(
-    Array.from(addKeys)
-      .filter((key) => !groupImageKeys.has(key))
-      .map((key) =>
+  const keysToPut = [...addKeys].filter((key) => !groupImageKeys.has(key));
+  const operations = [
+    ...keysToDelete.map((key) => ({
+      key,
+      type: 'delete',
+      promise: Promise.resolve().then(() =>
+        pins.delete(buildImagePinUrl(pinGroupId, key)),
+      ),
+    })),
+    ...keysToPut.map((key) => ({
+      key,
+      type: 'put',
+      promise: Promise.resolve().then(() =>
         pins.put(buildImagePinUrl(pinGroupId, key), new Response(null)),
       ),
+    })),
+  ];
+  const results = await Promise.allSettled(
+    operations.map((operation) => operation.promise),
   );
+  for (let index = 0; index < results.length; index += 1) {
+    if (results[index].status === 'fulfilled') {
+      if (operations[index].type === 'delete') {
+        groupImageKeys.delete(operations[index].key);
+      } else {
+        groupImageKeys.add(operations[index].key);
+      }
+    }
+  }
+  const firstFailure = results.find((result) => result.status === 'rejected');
+  if (firstFailure !== undefined) {
+    boardImagePinsIndex = null;
+    throw firstFailure.reason;
+  }
+  index.set(pinGroupId, groupImageKeys);
 };
 
 let protectedImageKeysWriteChain = Promise.resolve();
