@@ -19,10 +19,13 @@ const response = (): Response =>
 
 describe('direct operation send hedge', () => {
   let originalFetch: typeof fetch;
+  let originalWebSocket: typeof WebSocket;
   let originalVisibilityState: PropertyDescriptor | undefined;
 
   beforeEach(() => {
     originalFetch = global.fetch;
+    originalWebSocket = globalThis.WebSocket;
+    globalThis.WebSocket = undefined as unknown as typeof WebSocket;
     originalVisibilityState = Object.getOwnPropertyDescriptor(
       document,
       'visibilityState',
@@ -32,6 +35,7 @@ describe('direct operation send hedge', () => {
 
   afterEach(() => {
     global.fetch = originalFetch;
+    globalThis.WebSocket = originalWebSocket;
     if (originalVisibilityState === undefined) {
       Reflect.deleteProperty(document, 'visibilityState');
     } else {
