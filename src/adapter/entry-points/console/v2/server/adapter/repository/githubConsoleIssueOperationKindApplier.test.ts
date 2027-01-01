@@ -225,7 +225,10 @@ const createOptionalOperationLedgerRepository = ():
   ConsoleOperationLedgerRepository | undefined => undefined;
 
 const runStoryWriteExclusively: ConsoleStoryWriteExclusively = async (task) =>
-  task(async (write) => write());
+  task(
+    async (write) => write(),
+    () => false,
+  );
 
 const createContext = (repository: IssueRepository) => ({
   runStoryWriteExclusively,

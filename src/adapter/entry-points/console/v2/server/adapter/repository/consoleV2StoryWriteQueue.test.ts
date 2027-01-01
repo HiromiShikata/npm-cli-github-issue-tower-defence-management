@@ -233,4 +233,41 @@ describe('runConsoleV2StoryWriteExclusively', () => {
     }
     await expect(second).resolves.toBe('second');
   });
+
+  it.each([
+    { admittedDuringWrite: false, followed: true },
+    { admittedDuringWrite: true, followed: false },
+  ])(
+    'reports a V1 story request as following the write: admitted during write $admittedDuringWrite',
+    async ({ admittedDuringWrite, followed }) => {
+      jest.useFakeTimers();
+      try {
+        const write = deferred<void>();
+        const turn = createConsoleV2StoryWriteTurn({
+          v1AnswerLimitMilliseconds: 60_000,
+          logError: jest.fn(),
+        });
+        const admitV1 = (): void =>
+          turn.runV1StoryRequest((release) => release());
+        const task = turn.runV2StoryWrite(
+          async (sendV2StoryWrite, v1StoryRequestFollowedV2Write) => {
+            await sendV2StoryWrite(() => write.promise);
+            if (!admittedDuringWrite) admitV1();
+            return v1StoryRequestFollowedV2Write();
+          },
+        );
+
+        await flushMicrotasks();
+        if (admittedDuringWrite) {
+          admitV1();
+          jest.advanceTimersByTime(10_000);
+        }
+        write.resolve();
+
+        await expect(task).resolves.toBe(followed);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
 });

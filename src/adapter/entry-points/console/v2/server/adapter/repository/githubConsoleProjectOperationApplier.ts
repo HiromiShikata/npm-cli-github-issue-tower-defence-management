@@ -584,6 +584,7 @@ const applyStoryOperationUntilConfirmed = async (
   project: Project,
   operation: ConsoleOperation,
   sendStoryWrite: ConsoleV2StoryWriteSend,
+  v1StoryRequestFollowedStoryWrite: () => boolean,
 ): Promise<ConsoleOperationOutcome> => {
   for (let attempt = 1; attempt <= storyWriteAttemptLimit; attempt += 1) {
     try {
@@ -596,6 +597,15 @@ const applyStoryOperationUntilConfirmed = async (
       );
     } catch (error) {
       if (!(error instanceof StoryListNotConfirmedError)) throw error;
+      if (
+        operation.kind !== 'DeleteStory' &&
+        v1StoryRequestFollowedStoryWrite()
+      ) {
+        const changed = await readLiveProject(dependencies, project);
+        if (changed !== null)
+          await notifyStoriesChanged(dependencies, projectCode, changed);
+        return { kind: 'applied' };
+      }
       console.error(
         `GitHub story write attempt ${attempt} of ${storyWriteAttemptLimit} was not confirmed:`,
         error,
@@ -703,14 +713,16 @@ export const createGithubConsoleProjectOperationApplier = (
                   dependencies.resolveContentRepository(issueUrl),
                 ),
             };
-          return await dependencies.runStoryWriteExclusively((sendStoryWrite) =>
-            applyStoryOperationUntilConfirmed(
-              storyDependencies,
-              projectCode,
-              project,
-              operation,
-              sendStoryWrite,
-            ),
+          return await dependencies.runStoryWriteExclusively(
+            (sendStoryWrite, v1StoryRequestFollowedStoryWrite) =>
+              applyStoryOperationUntilConfirmed(
+                storyDependencies,
+                projectCode,
+                project,
+                operation,
+                sendStoryWrite,
+                v1StoryRequestFollowedStoryWrite,
+              ),
           );
         } catch (error) {
           if (error instanceof ConsoleV2StoryWriteOvertakenByV1Error)

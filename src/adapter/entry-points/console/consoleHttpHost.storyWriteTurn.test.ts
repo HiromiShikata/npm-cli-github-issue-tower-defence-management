@@ -205,6 +205,7 @@ describe('consoleHttpHost story write turn', () => {
         storyWriteTurn: harness.turn,
       });
 
+      await new Promise<void>((resolve) => setImmediate(resolve));
       listener(harness.request('/api/addstory'), harness.response());
       expect(v1Handler).not.toHaveBeenCalled();
       expect(harness.events).toEqual(['v2:read']);

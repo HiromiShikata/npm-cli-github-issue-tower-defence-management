@@ -9,7 +9,7 @@ import type { ConsoleOperationKindApplier } from '../../usecase/adapter-interfac
 import {
   createConsoleV2StoryWriteTurn,
   runConsoleV2StoryWriteExclusively,
-  type ConsoleV2StoryWriteSend,
+  type ConsoleV2StoryWriteTask,
 } from './consoleV2StoryWriteQueue';
 import {
   createGithubConsoleProjectOperationApplier,
@@ -536,6 +536,93 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     );
   });
 
+  const changeColorByV1DuringReadBack = (
+    dependencies: TestDependencies,
+  ): void => {
+    const turn = createConsoleV2StoryWriteTurn({
+      v1AnswerLimitMilliseconds: 60_000,
+      v2WaitLimitMilliseconds: 15_000,
+      logError: jest.fn(),
+    });
+    dependencies.runStoryWriteExclusively = turn.runV2StoryWrite;
+    const projectRepository =
+      dependencies.resolveProjectRepository('project-url');
+    let liveStories = stories;
+    let readCount = 0;
+    projectRepository.getProject.mockImplementation(async () => {
+      readCount += 1;
+      if (readCount === 2)
+        turn.runV1StoryRequest((release) => {
+          liveStories = liveStories.map((story) =>
+            story.id === 'story-c' ? { ...story, color: 'RED' } : story,
+          );
+          release();
+        });
+      return projectWithStories(liveStories);
+    });
+    projectRepository.updateStoryList.mockImplementation(
+      async (_project, written) => {
+        liveStories = written.map((story) => ({
+          id: story.id ?? 'created-option',
+          name: story.name,
+          color: story.color,
+          description: story.description,
+        }));
+        return liveStories;
+      },
+    );
+  };
+
+  it('does not repeat an answered write that a V1 request followed during the read back', async () => {
+    const dependencies = makeDependencies();
+    changeColorByV1DuringReadBack(dependencies);
+    const projectRepository =
+      dependencies.resolveProjectRepository('project-url');
+
+    await expect(
+      createGithubConsoleProjectOperationApplier(dependencies).apply(
+        'acme',
+        operation('StoryReorder', {
+          kind: 'StoryReorder',
+          storyOptionId: 'story-a',
+          direction: 'down',
+          targetStoryOptionId: null,
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
+    expect(dependencies.onProjectStoriesChanged).toHaveBeenCalledWith(
+      'acme',
+      projectWithStories([
+        stories[1],
+        stories[0],
+        { ...stories[2], color: 'RED' },
+      ]),
+    );
+  });
+
+  it('still cleans up a deleted story when a V1 request followed the write', async () => {
+    const dependencies = makeDependencies();
+    changeColorByV1DuringReadBack(dependencies);
+    const issueRepository = dependencies.resolveContentRepository('issue-url');
+    issueRepository.getAllIssues.mockResolvedValue({
+      issues: [storyIssue(stories[0], 'https://github.com/org/repo/issues/1')],
+      project: projectWithStories(stories),
+      cacheUsed: false,
+    });
+
+    await expect(
+      createGithubConsoleProjectOperationApplier(dependencies).apply(
+        'acme',
+        operation('DeleteStory', {
+          kind: 'DeleteStory',
+          storyOptionId: 'story-a',
+        }),
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(issueRepository.closeIssueByUrl).toHaveBeenCalled();
+  });
+
   it('returns retryable after 15 seconds while holding the send and blocks queued writes', async () => {
     jest.useFakeTimers();
     try {
@@ -557,7 +644,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
           settleStoryWrite = resolve;
         },
       );
-      projectRepository.updateStoryList.mockImplementation(() => storyWrite);
+      projectRepository.updateStoryList.mockImplementationOnce(() => storyWrite);
       const applier = createGithubConsoleProjectOperationApplier(dependencies);
       const operationRequest = operation('StoryAdd', {
         kind: 'StoryAdd',
@@ -1471,9 +1558,7 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     const queuedTaskStarts: string[] = [];
     const dependencies = {
       ...makeDependencies(),
-      runStoryWriteExclusively: <T>(
-        task: (sendStoryWrite: ConsoleV2StoryWriteSend) => Promise<T>,
-      ) => {
+      runStoryWriteExclusively: <T>(task: ConsoleV2StoryWriteTask<T>) => {
         queuedTaskStarts.push('queued');
         return runConsoleV2StoryWriteExclusively(task);
       },
@@ -1575,9 +1660,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       });
       const storyWriteTaskStarted = jest.fn();
       dependencies.runStoryWriteExclusively = (task) =>
-        turn.runV2StoryWrite(async (sendStoryWrite) => {
+        turn.runV2StoryWrite(async (sendStoryWrite, followed) => {
           storyWriteTaskStarted();
-          return task(sendStoryWrite);
+          return task(sendStoryWrite, followed);
         });
       const applier = createGithubConsoleProjectOperationApplier(dependencies);
 

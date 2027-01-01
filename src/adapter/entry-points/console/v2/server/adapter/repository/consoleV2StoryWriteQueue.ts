@@ -2,10 +2,13 @@ export type ConsoleV2StoryWriteSend = <T>(
   write: () => Promise<T>,
 ) => Promise<T>;
 
+export type ConsoleV2StoryWriteTask<T> = (
+  sendV2StoryWrite: ConsoleV2StoryWriteSend,
+  v1StoryRequestFollowedV2Write: () => boolean,
+) => Promise<T>;
+
 export type ConsoleV2StoryWriteTurn = {
-  runV2StoryWrite: <T>(
-    task: (sendV2StoryWrite: ConsoleV2StoryWriteSend) => Promise<T>,
-  ) => Promise<T>;
+  runV2StoryWrite: <T>(task: ConsoleV2StoryWriteTask<T>) => Promise<T>;
   runV1StoryRequest: (
     handle: (release: () => void, disarmAnswerLimit: () => void) => void,
   ) => void;
@@ -124,20 +127,24 @@ export const createConsoleV2StoryWriteTurn = (input: {
     }, v2WaitLimitMilliseconds);
   };
 
-  const runTask = async <T>(
-    task: (sendV2StoryWrite: ConsoleV2StoryWriteSend) => Promise<T>,
-  ): Promise<T> => {
+  const runTask = async <T>(task: ConsoleV2StoryWriteTask<T>): Promise<T> => {
     const v1SequenceAtStart = v1StartedSequence;
+    let v1SequenceAtAnswer: number | null = null;
+    const v1StoryRequestFollowedV2Write = (): boolean =>
+      v1SequenceAtAnswer === v1SequenceAtStart &&
+      v1StartedSequence > v1SequenceAtAnswer;
     const sendV2StoryWrite: ConsoleV2StoryWriteSend = async <R>(
       write: () => Promise<R>,
     ) => {
       if (v1StartedSequence !== v1SequenceAtStart)
         throw new ConsoleV2StoryWriteOvertakenByV1Error();
       const rawWrite = Promise.resolve().then(write);
+      v1SequenceAtAnswer = null;
       activeWrites.add(rawWrite);
       void rawWrite.catch(() => undefined);
       void rawWrite
         .finally(() => {
+          v1SequenceAtAnswer = v1StartedSequence;
           activeWrites.delete(rawWrite);
           admitPendingV1();
           schedule();
@@ -145,13 +152,11 @@ export const createConsoleV2StoryWriteTurn = (input: {
         .catch(() => undefined);
       return rawWrite;
     };
-    return task(sendV2StoryWrite);
+    return task(sendV2StoryWrite, v1StoryRequestFollowedV2Write);
   };
 
   return {
-    runV2StoryWrite: <T>(
-      task: (sendV2StoryWrite: ConsoleV2StoryWriteSend) => Promise<T>,
-    ): Promise<T> =>
+    runV2StoryWrite: <T>(task: ConsoleV2StoryWriteTask<T>): Promise<T> =>
       new Promise<T>((resolve, reject) => {
         const request = {
           waiting: true,

@@ -5,7 +5,7 @@ import type { IssueAttachmentRepository } from '../../../../../../../domain/usec
 import type { ConsoleOperationKindApplier } from '../../usecase/adapter-interface/consoleOperationApplier';
 import type { ConsoleProjectItemLocator } from '../../usecase/adapter-interface/consoleProjectItemLocator';
 import type { ConsoleOperationLedgerRepository } from '../../usecase/adapter-interface/consoleOperationLedgerRepository';
-import type { ConsoleV2StoryWriteSend } from './consoleV2StoryWriteQueue';
+import type { ConsoleV2StoryWriteTask } from './consoleV2StoryWriteQueue';
 
 export type GitHubConsoleOperationApplierContext = {
   resolveProject: (projectCode: string) => Promise<Project | null>;
@@ -34,7 +34,7 @@ export type GitHubConsoleOperationApplierContext = {
 };
 
 export type ConsoleStoryWriteExclusively = <T>(
-  task: (sendStoryWrite: ConsoleV2StoryWriteSend) => Promise<T>,
+  task: ConsoleV2StoryWriteTask<T>,
 ) => Promise<T>;
 
 export type ConsoleProjectOperationReadmeGateway = {
