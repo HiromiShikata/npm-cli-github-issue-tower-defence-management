@@ -82,6 +82,7 @@ import { FetchWebhookRepository } from '../../repositories/FetchWebhookRepositor
 import { OpenAiLiveSessionRepository } from '../../repositories/OpenAiLiveSessionRepository';
 import { OpenAiLiveSessionSideband } from '../../repositories/OpenAiLiveSessionSideband';
 import { GitHubIssueCommentRepository } from '../../repositories/GitHubIssueCommentRepository';
+import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
@@ -349,6 +350,7 @@ const notifyFinishedSessionEndFlagsResolve = async (
   boundary: {
     token: string;
     isTrustedAuthor: (author: string) => boolean;
+    readTokenSource: ReadTokenSource;
   },
 ): Promise<NotifyFinishedSessionEndFlags> => {
   const explicitSessionEndFlags: NotifyFinishedSessionEndFlags = {
@@ -366,6 +368,9 @@ const notifyFinishedSessionEndFlagsResolve = async (
   const failureStreakBoundaryAt = failureCycleBoundaryAt({
     comments: await new GitHubIssueCommentRepository(
       boundary.token,
+      undefined,
+      undefined,
+      boundary.readTokenSource,
     ).getCommentsFromIssue({ url: options.issueUrl }),
     isTrustedAuthor: boundary.isTrustedAuthor,
   });
@@ -921,6 +926,8 @@ program
       const revertIssueCommentRepository = new GitHubIssueCommentRepository(
         token,
         localStorageCacheRepository,
+        undefined,
+        readTokenSource,
       );
       const revertConsoleDataOutputDir = config.consoleDataOutputDir ?? null;
       const revertUseCase = new RevertOrphanedPreparationUseCase(
@@ -1183,6 +1190,9 @@ program
       options,
       {
         token,
+        readTokenSource: createGithubAppReadTokenSource(
+          config.githubAppPrivateKeyPaths ?? [],
+        ),
         isTrustedAuthor: (author: string) =>
           isAuthorAuthorizedForAutoStatusCheck(
             author,
@@ -2076,6 +2086,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       consoleProjectConfigDirectory:
         config.consoleProjectConfigDirectory ?? null,
       defaultToken: token,
+      readTokenSource,
       localStorageRepository,
       logError: (message) => console.error(message),
     }),

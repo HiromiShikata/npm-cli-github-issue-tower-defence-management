@@ -290,11 +290,13 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
                 response.headers,
                 nowMs,
               );
-              writeSecondaryRateLimitState(
-                nowMs + backoffMs,
-                nowMs,
-                stateFilePath,
-              );
+              if (token === this.token) {
+                writeSecondaryRateLimitState(
+                  nowMs + backoffMs,
+                  nowMs,
+                  stateFilePath,
+                );
+              }
               throw new GitHubRateLimitError(
                 `HTTP ${response.status} GitHub API secondary rate limit exceeded`,
                 new Date(nowMs + backoffMs).toISOString(),

@@ -613,6 +613,8 @@ export class HandleScheduledEventUseCaseHandler {
     const issueCommentRepository = new GitHubIssueCommentRepository(
       input.credentials.bot.github.token,
       localStorageCacheRepository,
+      undefined,
+      readTokenSource,
     );
     const setupTowerDefenceProjectUseCase = new SetupTowerDefenceProjectUseCase(
       projectRepository,
