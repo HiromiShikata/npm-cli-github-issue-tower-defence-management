@@ -5,6 +5,7 @@ import {
 } from './consoleAccessTokenReplacementRecord';
 import {
   authorizeConsoleV2Request,
+  createConsoleV2AccessTokenAuthorizer,
   type ConsoleV2AuthorizationOptions,
   type ConsoleV2RequestForAuthorization,
 } from './webServer';
@@ -226,5 +227,26 @@ describe('authorizeConsoleV2Request', () => {
     );
 
     expect(recordAcceptance).not.toHaveBeenCalled();
+  });
+});
+
+describe('createConsoleV2AccessTokenAuthorizer', () => {
+  it('decides once per request object so the acceptance is logged and recorded once', () => {
+    const infoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => undefined);
+    const recordAcceptance = jest.fn();
+    const authorize = createConsoleV2AccessTokenAuthorizer(
+      optionsOf({ recordAcceptance }),
+      true,
+    );
+    const request = requestOf('', { 'x-pv-token': recordOnlyToken });
+
+    expect(authorize(request)).toBe(true);
+    expect(authorize(request)).toBe(true);
+
+    expect(recordAcceptance).toHaveBeenCalledTimes(1);
+    expect(infoSpy).toHaveBeenCalledTimes(1);
+    infoSpy.mockRestore();
   });
 });

@@ -3774,6 +3774,22 @@ export const authorizeConsoleV2Request = (
   return true;
 };
 
+export const createConsoleV2AccessTokenAuthorizer = (
+  options: ConsoleV2AuthorizationOptions,
+  secure: boolean,
+): ((request: ConsoleV2RequestForAuthorization) => boolean) => {
+  const decisions = new WeakMap<ConsoleV2RequestForAuthorization, boolean>();
+  return (request) => {
+    const known = decisions.get(request);
+    if (known !== undefined) {
+      return known;
+    }
+    const decision = authorizeConsoleV2Request(options, secure, request);
+    decisions.set(request, decision);
+    return decision;
+  };
+};
+
 const createRequestHandler = (
   options: WebServerOptions,
   secure: boolean,
@@ -3822,8 +3838,10 @@ const createRequestHandler = (
           ? undefined
           : (id: string) => attachmentOutbox.readAttachment(id),
       revokedAccessTokenSha256s: options.revokedConsoleAccessTokenSha256 ?? [],
-      authorizeAccessToken: (request) =>
-        authorizeConsoleV2Request(options, secure, request),
+      authorizeAccessToken: createConsoleV2AccessTokenAuthorizer(
+        options,
+        secure,
+      ),
       changeLogBaseDirectory:
         options.consoleDataOutputDir === null
           ? null

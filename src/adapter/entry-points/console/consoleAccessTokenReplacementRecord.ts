@@ -186,7 +186,13 @@ const inheritRecordFromSiblingFiles = (input: {
     modifiedAt: number;
     record: ConsoleAccessTokenReplacementRecord;
   } | null = null;
-  for (const name of fs.readdirSync(directory)) {
+  let names: string[];
+  try {
+    names = fs.readdirSync(directory);
+  } catch {
+    return null;
+  }
+  for (const name of names) {
     if (!isSiblingRecordFileName(name, ownName)) {
       continue;
     }

@@ -1118,6 +1118,23 @@ describe('record recovery inherits the replaced tokens from a sibling record fil
     expect(fs.existsSync(ownPath)).toBe(true);
   });
 
+  it('starts with an empty record when the record directory does not exist yet', () => {
+    const missingDirectory = path.join(directory, 'not-yet-created');
+
+    const record = loadConsoleAccessTokenReplacementRecordAtStartup({
+      filePath: path.join(missingDirectory, siblingName(3001)),
+      currentToken,
+      now: startupTime,
+      reportError: (message) => errorLines.push(message),
+      reportInfo: (message) => infoLines.push(message),
+    });
+
+    expect(record).toEqual({ currentTokenSha256: null, replacedTokens: [] });
+    expect(errorLines).toEqual([]);
+    expect(infoLines).toHaveLength(1);
+    expect(infoLines[0]).toContain('started with an empty record');
+  });
+
   it('starts with an empty record and reports errors when the own record and its backup are both corrupt', () => {
     const ownPath = path.join(directory, siblingName(3001));
     fs.writeFileSync(ownPath, '{not json', 'utf8');
