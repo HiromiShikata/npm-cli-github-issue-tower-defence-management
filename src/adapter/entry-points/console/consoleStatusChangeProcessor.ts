@@ -128,7 +128,7 @@ export const createConsoleStatusChangeProcessor = (
       if (pending.get(url) === entry) pending.delete(url);
     }
   };
-  const submitItems = async (
+  const writeItems = async (
     request: ConsoleStatusChangeItemsRequest,
     trigger: ConsoleStatusChangeTrigger,
   ): Promise<boolean> => {
@@ -168,21 +168,36 @@ export const createConsoleStatusChangeProcessor = (
           requests++;
         },
       );
+      const itemFailures: unknown[] = [];
       for (const outcome of outcomes) {
-        if (outcome.outcome === 'issue')
-          await writeProjectItem(pjcode, outcome.itemId, outcome.issue);
-        else if (outcome.outcome === 'deleted')
-          await writeProjectItem(pjcode, outcome.itemId, null);
-        else
-          deps.log(
-            `status change skipped item ${outcome.itemId} project=${pjcode} reason=${outcome.outcome}`,
-          );
+        try {
+          if (outcome.outcome === 'issue')
+            await writeProjectItem(pjcode, outcome.itemId, outcome.issue);
+          else if (outcome.outcome === 'deleted')
+            await writeProjectItem(pjcode, outcome.itemId, null);
+          else
+            deps.log(
+              `status change skipped item ${outcome.itemId} project=${pjcode} reason=${outcome.outcome}`,
+            );
+        } catch (error) {
+          itemFailures.push(error);
+        }
       }
       const result = await deps.rewriteLists(pjcode);
       deps.log(
         `status change project=${pjcode} trigger=${trigger} items=${request.itemIds.length} durationMs=${deps.now() - started} ${result} requests=${requests}`,
       );
-      return true;
+      for (const error of itemFailures) {
+        deps.rateLimitPause.recordFailure(pjcode, error);
+        const message =
+          error instanceof Error
+            ? error.message.replace(/token\s*[=:]\s*\S+/gi, 'token=[redacted]')
+            : 'unknown error';
+        deps.log(
+          `status change project=${pjcode} trigger=${trigger} items=${request.itemIds.length} durationMs=${deps.now() - started} item write failed ${message}`,
+        );
+      }
+      return itemFailures.length === 0;
     } catch (error) {
       deps.rateLimitPause.recordFailure(pjcode, error);
       const message =
@@ -194,6 +209,27 @@ export const createConsoleStatusChangeProcessor = (
       );
       return false;
     }
+  };
+  const itemTails = new Map<string, Promise<void>>();
+  const submitItems = (
+    request: ConsoleStatusChangeItemsRequest,
+    trigger: ConsoleStatusChangeTrigger,
+  ): Promise<boolean> => {
+    const itemIds = [...new Set(request.itemIds)];
+    const previous = Promise.all(
+      itemIds.map((itemId) => itemTails.get(itemId) ?? Promise.resolve()),
+    );
+    const operation = previous.then(() => writeItems(request, trigger));
+    const settled = operation.then(
+      () => undefined,
+      () => undefined,
+    );
+    for (const itemId of itemIds) itemTails.set(itemId, settled);
+    void settled.then(() => {
+      for (const itemId of itemIds)
+        if (itemTails.get(itemId) === settled) itemTails.delete(itemId);
+    });
+    return operation;
   };
   return {
     submitItems,
