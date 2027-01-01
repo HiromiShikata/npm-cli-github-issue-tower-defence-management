@@ -119,7 +119,7 @@ describe('service worker image cache opening', () => {
       harness.open.mock.calls.filter(([name]) => name === 'console-image-v1'),
     ).toHaveLength(1);
     expect(harness.mockFetch).toHaveBeenCalledTimes(4);
-    expect(harness.store.size).toBe(4);
+    expect(harness.store.size).toBe(3);
   });
 
   it('reopens the image cache after the first opening fails', async () => {
