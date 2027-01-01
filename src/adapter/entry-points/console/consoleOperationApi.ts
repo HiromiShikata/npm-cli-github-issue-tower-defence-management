@@ -140,7 +140,6 @@ export type ConsoleProjectRepositoryResolver = (
 
 export type ConsoleOperationContext = {
   resolveIssueRepository: ConsoleIssueRepositoryResolver;
-  // Issue repository whose cache is the cache of the project URL's board; null or absent only in tests that do not exercise story colour writes.
   resolveIssueRepositoryForProjectUrl?:
     ((projectUrl: string) => IssueRepository) | null;
   resolveProject: ConsoleProjectResolver;
