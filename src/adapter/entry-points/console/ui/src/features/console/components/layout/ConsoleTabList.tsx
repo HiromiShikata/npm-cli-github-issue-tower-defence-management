@@ -93,9 +93,9 @@ export const ConsoleTabList = ({
       const topStyle = getComputedStyle(topBar);
       const gap = Number.parseFloat(topStyle.columnGap);
       const paddingRight = Number.parseFloat(topStyle.paddingRight);
-      const heldSlot = topBar.querySelector<HTMLElement>(
-        '.console-tab-held-slot',
-      );
+      const heldSlot = hasHeldIndicator
+        ? topBar.querySelector<HTMLElement>('.console-tab-held-slot')
+        : null;
       const rightLimit =
         heldSlot === null
           ? topBar.getBoundingClientRect().right - paddingRight
@@ -136,11 +136,26 @@ export const ConsoleTabList = ({
       }
     };
     measurePlacement();
-    if (typeof ResizeObserver === 'undefined') return undefined;
-    const observer = new ResizeObserver(measurePlacement);
-    if (topBarRef.current !== null) observer.observe(topBarRef.current);
-    return () => observer.disconnect();
-  }, [hasVersionSelector]);
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(measurePlacement);
+    if (observer !== null && topBarRef.current !== null) {
+      observer.observe(topBarRef.current);
+    }
+    const mutationObserver = new MutationObserver(measurePlacement);
+    if (topBarRef.current !== null) {
+      mutationObserver.observe(topBarRef.current, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+    return () => {
+      observer?.disconnect();
+      mutationObserver.disconnect();
+    };
+  }, [hasHeldIndicator, hasVersionSelector]);
 
   useEffect(() => {
     if (!isDropdownOpen) return;
