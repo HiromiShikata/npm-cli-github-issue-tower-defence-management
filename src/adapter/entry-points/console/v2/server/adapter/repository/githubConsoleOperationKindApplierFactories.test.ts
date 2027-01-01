@@ -11,7 +11,8 @@ describe('githubConsoleOperationKindApplierFactories', () => {
       resolveProject: async () => null,
       repositoryNameWithOwner: 'owner/name',
       writeLogLine: () => undefined,
-      runStoryWriteExclusively: async (task) => task(),
+      runStoryWriteExclusively: async (task) =>
+        task(async (write) => write()),
       logError: () => undefined,
       now: () => new Date('2026-12-28T00:00:00Z'),
       resolveContentRepository: () => mock<IssueRepository>(),
@@ -53,7 +54,8 @@ describe('githubConsoleOperationKindApplierFactories', () => {
         }) satisfies Project,
       repositoryNameWithOwner: 'owner/name',
       writeLogLine: () => undefined,
-      runStoryWriteExclusively: async (task) => task(),
+      runStoryWriteExclusively: async (task) =>
+        task(async (write) => write()),
       logError: () => undefined,
       now: () => new Date('2026-12-28T00:00:00Z'),
       resolveContentRepository: () => mock<IssueRepository>(),

@@ -9,6 +9,7 @@ import type { ConsoleOperationKindApplier } from '../../usecase/adapter-interfac
 import {
   createConsoleV2StoryWriteTurn,
   runConsoleV2StoryWriteExclusively,
+  type ConsoleV2StoryWriteSend,
 } from './consoleV2StoryWriteQueue';
 import {
   createGithubConsoleProjectOperationApplier,
@@ -1451,7 +1452,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     const queuedTaskStarts: string[] = [];
     const dependencies = {
       ...makeDependencies(),
-      runStoryWriteExclusively: <T>(task: () => Promise<T>) => {
+      runStoryWriteExclusively: <T>(
+        task: (sendStoryWrite: ConsoleV2StoryWriteSend) => Promise<T>,
+      ) => {
         queuedTaskStarts.push('queued');
         return runConsoleV2StoryWriteExclusively(task);
       },
@@ -1553,9 +1556,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       });
       const storyWriteTaskStarted = jest.fn();
       dependencies.runStoryWriteExclusively = (task) =>
-        turn.runV2StoryWrite(async () => {
+        turn.runV2StoryWrite(async (sendStoryWrite) => {
           storyWriteTaskStarted();
-          return task();
+          return task(sendStoryWrite);
         });
       const applier = createGithubConsoleProjectOperationApplier(dependencies);
 
