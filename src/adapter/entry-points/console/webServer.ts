@@ -261,7 +261,6 @@ import {
   createConsoleHttpRequestListener,
   type ConsoleHttpRequestListener,
 } from './consoleHttpHost';
-import type { ConsoleV2HttpRequest } from './v2/server/adapter/http/consoleV2HttpRequest';
 import {
   formatConsoleRequestLogLine,
   redactConsoleRequestLogPathname,
@@ -472,7 +471,10 @@ export const describePresentedConsoleToken = (input: {
 };
 
 const currentConsoleAccessTokenReplacementRecord = (
-  options: WebServerOptions,
+  options: Pick<
+    WebServerOptions,
+    'consoleAccessTokenReplacementRecord' | 'consoleAccessTokenReplacementStore'
+  >,
 ): ConsoleAccessTokenReplacementRecord | undefined =>
   options.consoleAccessTokenReplacementStore?.snapshot() ??
   options.consoleAccessTokenReplacementRecord;
@@ -3720,10 +3722,25 @@ const consoleV2CookieTokens = (cookieHeader: string | undefined): string[] => {
   return tokens;
 };
 
+export type ConsoleV2RequestForAuthorization = {
+  url: URL;
+  headers: Readonly<Record<string, string | undefined>>;
+};
+
+export type ConsoleV2AuthorizationOptions = Pick<
+  WebServerOptions,
+  | 'accessToken'
+  | 'previousAccessToken'
+  | 'previousAccessTokens'
+  | 'revokedConsoleAccessTokenSha256'
+  | 'consoleAccessTokenReplacementRecord'
+  | 'consoleAccessTokenReplacementStore'
+>;
+
 export const authorizeConsoleV2Request = (
-  options: WebServerOptions,
+  options: ConsoleV2AuthorizationOptions,
   secure: boolean,
-  request: ConsoleV2HttpRequest,
+  request: ConsoleV2RequestForAuthorization,
 ): boolean => {
   const authorization = authorizeConsoleRequest({
     accessToken: options.accessToken,

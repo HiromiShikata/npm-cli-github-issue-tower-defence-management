@@ -1,18 +1,17 @@
-import * as http from 'node:http';
-import { AddressInfo } from 'node:net';
 import {
   sha256Hex,
   type ConsoleAccessTokenReplacementRecord,
   type ConsoleAccessTokenReplacementStore,
 } from './consoleAccessTokenReplacementRecord';
-import { handleConsoleV2NodeHttpRequest } from './v2/server/adapter/http/consoleV2NodeHttpServer';
-import { authorizeConsoleV2Request } from './webServer';
-import type { WebServerOptions } from './webServer';
+import {
+  authorizeConsoleV2Request,
+  type ConsoleV2AuthorizationOptions,
+  type ConsoleV2RequestForAuthorization,
+} from './webServer';
 
 const currentToken = 'v2-auth-current-token';
 const previousToken = 'v2-auth-previous-token';
 const recordOnlyToken = 'v2-auth-record-only-token';
-const revokedToken = 'v2-auth-revoked-token';
 const unknownToken = 'v2-auth-unknown-token';
 const now = new Date();
 const eightDaysAgo = new Date(now.getTime() - 8 * 24 * 60 * 60 * 1000);
@@ -38,33 +37,27 @@ const optionsOf = (input: {
   previousToken?: { token: string; expiresAt: Date } | null;
   revoked?: string[];
   recordAcceptance?: jest.Mock;
-}): WebServerOptions =>
-  ({
-    accessToken: currentToken,
-    previousAccessToken: input.previousToken ?? null,
-    previousAccessTokens: [],
-    revokedConsoleAccessTokenSha256: input.revoked ?? [],
-    consoleAccessTokenReplacementStore: storeOf(
-      input.record ??
-        replacementRecord([
-          {
-            tokenSha256: sha256Hex(recordOnlyToken),
-            replacedAt: oneHourAgo,
-          },
-        ]),
-      input.recordAcceptance,
-    ),
-  }) as unknown as WebServerOptions;
+}): ConsoleV2AuthorizationOptions => ({
+  accessToken: currentToken,
+  previousAccessToken: input.previousToken ?? null,
+  previousAccessTokens: [],
+  revokedConsoleAccessTokenSha256: input.revoked ?? [],
+  consoleAccessTokenReplacementStore: storeOf(
+    input.record ??
+      replacementRecord([
+        {
+          tokenSha256: sha256Hex(recordOnlyToken),
+          replacedAt: oneHourAgo,
+        },
+      ]),
+    input.recordAcceptance,
+  ),
+});
 
 const requestOf = (
   query: string,
   headers: Record<string, string> = {},
-): {
-  method: string;
-  url: URL;
-  headers: Record<string, string | undefined>;
-} => ({
-  method: 'GET',
+): ConsoleV2RequestForAuthorization => ({
   url: new URL(`https://console.example.invalid/v2/api/projects${query}`),
   headers,
 });
@@ -200,9 +193,9 @@ describe('authorizeConsoleV2Request', () => {
   ])(
     'returns $expected for $name',
     ({ options, request, secure, expected }) => {
-      expect(
-        authorizeConsoleV2Request(options(), secure, request() as never),
-      ).toBe(expected);
+      expect(authorizeConsoleV2Request(options(), secure, request())).toBe(
+        expected,
+      );
     },
   );
 
@@ -211,12 +204,14 @@ describe('authorizeConsoleV2Request', () => {
     const accepted = authorizeConsoleV2Request(
       optionsOf({ recordAcceptance }),
       true,
-      requestOf('', { 'x-pv-token': recordOnlyToken }) as never,
+      requestOf('', { 'x-pv-token': recordOnlyToken }),
     );
 
     expect(accepted).toBe(true);
     expect(recordAcceptance).toHaveBeenCalledWith(sha256Hex(recordOnlyToken));
-    const logged = infoSpy.mock.calls.map((call) => String(call[0])).join('\n');
+    const logged = infoSpy.mock.calls
+      .map((call: unknown[]) => String(call[0]))
+      .join('\n');
     expect(logged).toContain('accepted replaced access token from record');
     expect(logged).not.toContain(recordOnlyToken);
     expect(logged).not.toContain(sha256Hex(recordOnlyToken));
@@ -227,67 +222,9 @@ describe('authorizeConsoleV2Request', () => {
     authorizeConsoleV2Request(
       optionsOf({ recordAcceptance }),
       true,
-      requestOf('', { 'x-pv-token': currentToken }) as never,
+      requestOf('', { 'x-pv-token': currentToken }),
     );
 
     expect(recordAcceptance).not.toHaveBeenCalled();
-  });
-});
-
-describe('v2 API response to a replaced token over HTTP', () => {
-  let server: http.Server;
-  let baseUrl: string;
-  let infoSpy: jest.SpyInstance;
-
-  beforeEach(async () => {
-    infoSpy = jest.spyOn(console, 'info').mockImplementation(() => undefined);
-    const options = optionsOf({});
-    server = http.createServer((request, response) => {
-      void handleConsoleV2NodeHttpRequest(
-        {
-          handle: async () => ({
-            kind: 'json',
-            statusCode: 200,
-            body: { ok: true },
-          }),
-          logError: () => undefined,
-          accessToken: currentToken,
-          authorizeAccessToken: (consoleRequest) =>
-            authorizeConsoleV2Request(options, true, consoleRequest),
-        },
-        request,
-        response,
-      );
-    });
-    await new Promise<void>((resolve) =>
-      server.listen(0, '127.0.0.1', () => resolve()),
-    );
-    const address = server.address() as AddressInfo;
-    baseUrl = `http://127.0.0.1:${address.port}`;
-  });
-
-  afterEach(async () => {
-    infoSpy.mockRestore();
-    await new Promise<void>((resolve) => server.close(() => resolve()));
-  });
-
-  it('accepts a record-only token without setting a cookie or the current token header', async () => {
-    const response = await fetch(`${baseUrl}/v2/api/projects`, {
-      headers: { 'x-pv-token': recordOnlyToken },
-    });
-
-    expect(response.status).toBe(200);
-    expect(response.headers.get('set-cookie')).toBeNull();
-    expect(
-      response.headers.get('x-tdpm-console-current-access-token'),
-    ).toBeNull();
-  });
-
-  it('answers 401 to a token the record does not hold', async () => {
-    const response = await fetch(`${baseUrl}/v2/api/projects`, {
-      headers: { 'x-pv-token': unknownToken },
-    });
-
-    expect(response.status).toBe(401);
   });
 });

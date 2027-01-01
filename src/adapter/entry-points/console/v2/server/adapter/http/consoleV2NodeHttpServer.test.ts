@@ -119,3 +119,62 @@ describe('handleConsoleV2NodeHttpRequest with revoked tokens', () => {
     expect(handle).not.toHaveBeenCalled();
   });
 });
+
+describe('handleConsoleV2NodeHttpRequest with an injected access-token authorizer', () => {
+  let server: http.Server | undefined;
+
+  afterEach(async () => {
+    await new Promise<void>((resolve) =>
+      server ? server.close(() => resolve()) : resolve(),
+    );
+    server = undefined;
+  });
+
+  it('uses the injected decision instead of the configured token and never sets a cookie or token header', async () => {
+    const handle = jest.fn().mockResolvedValue({
+      kind: 'json',
+      statusCode: 200,
+      body: {},
+    });
+    const authorizeAccessToken = jest.fn(
+      (request: { headers: Readonly<Record<string, string | undefined>> }) =>
+        request.headers['x-pv-token'] === 'replaced-token',
+    );
+    server = http.createServer((request, response) => {
+      void handleConsoleV2NodeHttpRequest(
+        {
+          handle,
+          logError: jest.fn(),
+          accessToken: 'secret-token',
+          authorizeAccessToken,
+        },
+        request,
+        response,
+      );
+    });
+    await new Promise<void>((resolve) =>
+      server?.listen(0, '127.0.0.1', () => resolve()),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string') {
+      throw new Error('server has no port');
+    }
+    const baseUrl = `http://127.0.0.1:${address.port}`;
+
+    const accepted = await fetch(`${baseUrl}/v2/api/projects`, {
+      headers: { 'x-pv-token': 'replaced-token' },
+    });
+    expect(accepted.status).toBe(200);
+    expect(accepted.headers.get('set-cookie')).toBeNull();
+    expect(
+      accepted.headers.get('x-tdpm-console-current-access-token'),
+    ).toBeNull();
+
+    const rejected = await fetch(`${baseUrl}/v2/api/projects`, {
+      headers: { 'x-pv-token': 'secret-token' },
+    });
+    expect(rejected.status).toBe(401);
+    expect(handle).toHaveBeenCalledTimes(1);
+    expect(authorizeAccessToken).toHaveBeenCalledTimes(2);
+  });
+});
