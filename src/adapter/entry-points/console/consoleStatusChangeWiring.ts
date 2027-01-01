@@ -42,6 +42,8 @@ export type ConsoleStatusChangeWiringOptions = {
   consoleDataOutputDir: string;
   resolveGithubToken?: ConsoleGithubTokenResolver | null;
   resolveIssueRepository?: ((url: string) => IssueRepository) | null;
+  resolveProjectItemRepository?:
+    ((projectUrl: string) => IssueRepository) | null;
   resolveProject?:
     ((pjcode: string) => Promise<{ project: Project } | null>) | null;
   resolveProjectRepository?: ConsoleProjectRepositoryResolver | null;
@@ -196,13 +198,10 @@ export const createConsoleStatusChangeWiring = (
     onRequest: () => void,
   ): Promise<ProjectItemReadOutcome[]> => {
     const project = await projectFor(pjcode);
-    const owner = project === null ? null : extractProjectOwner(project.url);
     const repository =
-      owner === null
+      project === null
         ? undefined
-        : options.resolveIssueRepository?.(
-            `https://github.com/${owner}/${owner}/issues/0`,
-          );
+        : options.resolveProjectItemRepository?.(project.url);
     if (repository === undefined || !isItemOutcomeReader(repository))
       throw new Error(`issue repository cannot read items of ${pjcode}`);
     const started = startRead();

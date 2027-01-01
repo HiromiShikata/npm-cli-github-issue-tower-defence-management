@@ -1845,6 +1845,14 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubToken,
       resolveGithubTokenByRepository,
     );
+  const resolveProjectItemRepository = (projectUrl: string): IssueRepository =>
+    withConsoleGithubTokenFallback(
+      buildIssueRepositoryForToken(resolveGithubTokenByProjectUrl(projectUrl)),
+      () => resolveGithubTokenByProjectUrl(projectUrl),
+      extractProjectOwner(projectUrl),
+      resolveTokenCandidates,
+      buildIssueRepositoryForToken,
+    );
   const projectRepositoryByToken = new Map<string, GraphqlProjectRepository>();
   projectRepositoryByToken.set(token, projectRepository);
   const buildProjectRepositoryForToken = (
@@ -1997,6 +2005,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveProjectName(owner, repository) !== null,
     resolveProjectRepository,
     resolveUnqueuedProjectRepository: resolvePrimaryProjectRepository,
+    resolveProjectItemRepository,
     invalidateProject,
     updateProjectCacheEntry,
     issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
