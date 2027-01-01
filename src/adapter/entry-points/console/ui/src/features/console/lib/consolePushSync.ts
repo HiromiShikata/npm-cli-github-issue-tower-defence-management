@@ -8,6 +8,28 @@ import {
 import { syncConsoleProjectLists } from './consoleListSync';
 
 export const CONSOLE_PUSH_NOTIFICATION_TAG = 'tdpm-console-sync';
+export const CONSOLE_PUSH_NOTIFICATION_BODY = 'Updating saved data';
+
+type ConsoleSyncNotificationRegistration = {
+  getNotifications: (options: {
+    tag: string;
+  }) => Promise<ReadonlyArray<{ close: () => void }>>;
+};
+
+export const closeConsoleSyncNotifications = async (
+  registration: ConsoleSyncNotificationRegistration,
+): Promise<void> => {
+  const notifications = await registration.getNotifications({
+    tag: CONSOLE_PUSH_NOTIFICATION_TAG,
+  });
+  for (const notification of notifications) {
+    notification.close();
+  }
+};
+
+export const closeConsoleSyncNotificationsWhenReady = (
+  registration: Promise<ConsoleSyncNotificationRegistration>,
+): Promise<void> => registration.then(closeConsoleSyncNotifications);
 
 const MAX_ITEM_DETAIL_REQUESTS = 4;
 
@@ -155,7 +177,7 @@ export const handleConsolePush = async (input: {
   await input.showNotification('TDPM console', {
     tag: CONSOLE_PUSH_NOTIFICATION_TAG,
     silent: true,
-    body: 'Open the console to see the lists.',
+    body: CONSOLE_PUSH_NOTIFICATION_BODY,
   });
   if (failures.length > 0) {
     const firstFailure = failures[0];
