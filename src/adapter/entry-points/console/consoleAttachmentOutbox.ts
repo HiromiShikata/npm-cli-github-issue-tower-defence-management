@@ -17,11 +17,12 @@ type AttachmentRecord = {
   nextAttemptAt: number;
   markdown: string | null;
   permanent: boolean;
+  finishedAt?: number;
   results?: IssueAttachmentUploadResult[];
 };
 type DeferredWrite = {
   id: string;
-  path: '/api/comment' | '/api/triage' | '/api/review';
+  path: '/api/comment' | '/api/triage' | '/api/review' | '/api/issuebody';
   body: Record<string, unknown>;
   attachmentIds: string[];
   attempt: number;
@@ -60,7 +61,8 @@ const isDeferredWrite = (value: unknown): value is DeferredWrite =>
   typeof value.id === 'string' &&
   (value.path === '/api/comment' ||
     value.path === '/api/triage' ||
-    value.path === '/api/review') &&
+    value.path === '/api/review' ||
+    value.path === '/api/issuebody') &&
   isRecord(value.body) &&
   Array.isArray(value.attachmentIds) &&
   value.attachmentIds.every((id) => typeof id === 'string') &&
@@ -186,6 +188,29 @@ export class ConsoleAttachmentOutbox {
   }
   private async removeAttachment(attachment: AttachmentRecord): Promise<void> {
     await fs.rm(attachment.filePath, { force: true });
+    await fs.rm(this.attachmentPath(attachment.id), { force: true });
+  }
+  private async removeExpiredAttachments(
+    attachments: AttachmentRecord[],
+    writes: DeferredWrite[],
+  ): Promise<void> {
+    const referencedIds = new Set(
+      writes.flatMap((write) => write.attachmentIds),
+    );
+    const expiration = this.now() - 7 * 24 * 60 * 60 * 1000;
+    for (const attachment of attachments) {
+      if (attachment.markdown === null) continue;
+      if (attachment.finishedAt === undefined) {
+        attachment.finishedAt = this.now();
+        await this.atomicWrite(this.attachmentPath(attachment.id), attachment);
+        continue;
+      }
+      if (
+        attachment.finishedAt <= expiration &&
+        !referencedIds.has(attachment.id)
+      )
+        await this.removeAttachment(attachment);
+    }
   }
   public async readAttachment(
     id: string,
@@ -291,6 +316,7 @@ export class ConsoleAttachmentOutbox {
           attachment.markdown = uploaded.markdown;
           attachment.results = results;
           attachment.nextAttemptAt = Number.MAX_SAFE_INTEGER;
+          attachment.finishedAt = this.now();
         } else {
           const failed = results[0];
           attachment.results = results;
@@ -300,6 +326,7 @@ export class ConsoleAttachmentOutbox {
           if (attachment.permanent) {
             attachment.markdown = `(attachment upload failed: ${attachment.fileName})`;
             attachment.nextAttemptAt = Number.MAX_SAFE_INTEGER;
+            attachment.finishedAt = this.now();
           } else {
             attachment.nextAttemptAt = Math.max(
               failed?.status === 'failed'
@@ -394,14 +421,6 @@ export class ConsoleAttachmentOutbox {
       );
       if (completed !== null) {
         await fs.rm(this.writePath(write.id), { force: true });
-        const remaining = (await this.writes()).flatMap(
-          (candidate) => candidate.attachmentIds,
-        );
-        for (const id of write.attachmentIds) {
-          const attachment = byId.get(id);
-          if (attachment && !attachment.permanent && !remaining.includes(id))
-            await this.removeAttachment(attachment);
-        }
         return;
       }
       const replacedValue = this.replacePlaceholders(write.body, byId);
@@ -419,14 +438,6 @@ export class ConsoleAttachmentOutbox {
           id: write.id,
         });
         await fs.rm(this.writePath(write.id), { force: true });
-        const remaining = (await this.writes()).flatMap(
-          (candidate) => candidate.attachmentIds,
-        );
-        for (const id of write.attachmentIds) {
-          const attachment = byId.get(id);
-          if (attachment && !attachment.permanent && !remaining.includes(id))
-            await this.removeAttachment(attachment);
-        }
       } else if (
         write.path === '/api/comment' &&
         isCommentNotFound(response) &&
@@ -514,6 +525,10 @@ export class ConsoleAttachmentOutbox {
           await processReadyWrites();
         }),
       );
+      await this.removeExpiredAttachments(
+        await this.attachments(),
+        await this.writes(),
+      );
     })().finally(() => {
       this.processing = null;
       if (this.rerunRequested) {
@@ -572,7 +587,6 @@ export class ConsoleAttachmentOutbox {
         isAttachmentRecord,
       ));
     if (outcome?.permanent === true) {
-      await this.removeAttachment(outcome);
       return {
         markdown: '',
         uploaded: false,
@@ -581,7 +595,6 @@ export class ConsoleAttachmentOutbox {
       };
     }
     if (outcome?.markdown !== null && outcome !== null) {
-      await this.removeAttachment(outcome);
       return {
         markdown: outcome.markdown,
         uploaded: true,
