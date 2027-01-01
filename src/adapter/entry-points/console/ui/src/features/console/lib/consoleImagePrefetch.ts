@@ -720,7 +720,7 @@ export const createImagePrefetcher = (options: {
   protectImages?: (
     proxyUrls: string[],
     boardGroups?: BoardImageProtectionGroup[],
-  ) => void;
+  ) => void | Promise<boolean | void>;
   protectAddedImages?: (
     addedProxyUrls: string[],
     boardGroups?: BoardImageProtectionGroup[],
@@ -796,7 +796,7 @@ export const createImagePrefetcher = (options: {
   let lastPostedBoardGroups: Map<string, Set<string>> | undefined;
   const pendingBoards = new Map<
     string,
-    { sequence: number; released: Set<string>; failed: boolean }
+    { sequence: number; released: Set<string>; needsResend: boolean }
   >();
   let boardSequence = 0;
   let protectedImagesReportTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1112,6 +1112,9 @@ export const createImagePrefetcher = (options: {
     if (
       lastPostedProxyUrls !== undefined &&
       sameSet(lastPostedProxyUrls, proxyUrlSet) &&
+      !Array.from(pendingBoards.values()).some(
+        (pending) => pending.needsResend,
+      ) &&
       ((lastPostedBoardGroups === undefined &&
         nextProxyUrlsByBoardKey === undefined) ||
         (!boardGroupsChanged && nextProxyUrlsByBoardKey !== undefined))
@@ -1135,7 +1138,7 @@ export const createImagePrefetcher = (options: {
       .filter(
         (boardKey) =>
           lastPostedBoardGroups === undefined ||
-          pendingBoards.get(boardKey)?.failed === true ||
+          pendingBoards.get(boardKey)?.needsResend === true ||
           !sameSet(
             lastPostedBoardGroups.get(boardKey) ?? new Set<string>(),
             nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>(),
@@ -1151,7 +1154,7 @@ export const createImagePrefetcher = (options: {
           if (!next.has(proxyUrl)) released.add(proxyUrl);
         for (const proxyUrl of next) released.delete(proxyUrl);
         const sequence = ++boardSequence;
-        pendingBoards.set(boardKey, { sequence, released, failed: false });
+        pendingBoards.set(boardKey, { sequence, released, needsResend: false });
         return {
           boardKey,
           imageProxyUrls: Array.from(next),
@@ -1170,7 +1173,7 @@ export const createImagePrefetcher = (options: {
           const pending = pendingBoards.get(boardKey);
           if (pending === undefined || pending.sequence !== sequence) continue;
           if (written) pendingBoards.delete(boardKey);
-          else pending.failed = true;
+          else pending.needsResend = true;
         }
       })
       .catch(() => undefined);
@@ -1200,6 +1203,13 @@ export const createImagePrefetcher = (options: {
     if (groups !== undefined) {
       const next = new Map(lastPostedBoardGroups ?? []);
       for (const group of boardGroupsForAddition ?? []) {
+        const released = new Set(pendingBoards.get(group.boardKey)?.released);
+        for (const proxyUrl of proxyUrls) released.delete(proxyUrl);
+        pendingBoards.set(group.boardKey, {
+          sequence: ++boardSequence,
+          released,
+          needsResend: true,
+        });
         next.set(
           group.boardKey,
           new Set([...(next.get(group.boardKey) ?? []), ...proxyUrls]),
