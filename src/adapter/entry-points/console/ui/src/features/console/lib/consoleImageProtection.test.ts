@@ -1,5 +1,3 @@
-import { MessageChannel as NodeMessageChannel } from 'node:worker_threads';
-
 import {
   sendConsoleImageProtectionAdditionToServiceWorker,
   sendConsoleImageProtectionToServiceWorker,
@@ -67,80 +65,6 @@ describe('sendConsoleImageProtectionToServiceWorker', () => {
     await expect(
       sendConsoleImageProtectionToServiceWorker(['/api/img?x']),
     ).resolves.toBeUndefined();
-  });
-});
-
-describe('sendConsoleImageProtectionToServiceWorker with board groups', () => {
-  const boardGroups = [
-    {
-      boardKey: 'board-a',
-      imageProxyUrls: ['/api/img?url=a'],
-      releasedImageProxyUrls: [],
-    },
-  ];
-  const originalMessageChannel = globalThis.MessageChannel;
-
-  beforeAll(() => {
-    Object.defineProperty(globalThis, 'MessageChannel', {
-      configurable: true,
-      writable: true,
-      value: NodeMessageChannel,
-    });
-  });
-
-  afterAll(() => {
-    Object.defineProperty(globalThis, 'MessageChannel', {
-      configurable: true,
-      writable: true,
-      value: originalMessageChannel,
-    });
-  });
-
-  afterEach(() => {
-    Reflect.deleteProperty(navigator, 'serviceWorker');
-  });
-
-  it.each([{ written: true }, { written: false }])(
-    'posts board protection with a reply port and returns written $written',
-    async ({ written }) => {
-      const postMessage = jest.fn((_message: unknown, ports: MessagePort[]) => {
-        ports[0].postMessage({ written });
-      });
-      Object.defineProperty(navigator, 'serviceWorker', {
-        configurable: true,
-        value: { ready: Promise.resolve({ active: { postMessage } }) },
-      });
-
-      await expect(
-        sendConsoleImageProtectionToServiceWorker(
-          ['/api/img?url=a'],
-          boardGroups,
-        ),
-      ).resolves.toBe(written);
-
-      expect(postMessage).toHaveBeenCalledWith(
-        {
-          type: 'console-image-protect',
-          imageProxyUrls: ['/api/img?url=a'],
-          boardGroups,
-        },
-        [expect.anything()],
-      );
-    },
-  );
-
-  it('reports the boards as unwritten when there is no active worker', async () => {
-    Object.defineProperty(navigator, 'serviceWorker', {
-      configurable: true,
-      value: { ready: Promise.resolve({ active: null }) },
-    });
-
-    await expect(
-      sendConsoleImageProtectionToServiceWorker(
-        ['/api/img?url=a'],
-        boardGroups,
-      ),
-    ).resolves.toBe(false);
   });
 });
 

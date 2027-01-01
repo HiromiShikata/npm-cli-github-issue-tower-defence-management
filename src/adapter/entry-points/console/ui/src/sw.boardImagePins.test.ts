@@ -240,31 +240,6 @@ const sendBoardProtection = async (
   await Promise.allSettled(harness.waitUntilPromises.splice(0));
 };
 
-const sendBoardProtectionWithReply = async (
-  harness: Harness,
-  boardGroups: MessageEventShape['data']['boardGroups'],
-): Promise<boolean | undefined> => {
-  const channel = new MessageChannel();
-  const reply = new Promise<boolean | undefined>((resolve) => {
-    channel.port1.on('message', (message: { written?: boolean }) => {
-      resolve(message.written);
-    });
-  });
-  const waitUntil = jest.fn((promise: Promise<unknown>) => {
-    harness.waitUntilPromises.push(promise);
-  });
-  harness.listeners.message({
-    data: { type: 'console-image-protect', imageProxyUrls: [], boardGroups },
-    ports: [channel.port2],
-    waitUntil,
-  });
-  await Promise.allSettled(harness.waitUntilPromises.splice(0));
-  return Promise.race([
-    reply,
-    new Promise<undefined>((resolve) => setTimeout(resolve, 50)),
-  ]);
-};
-
 const boardGroup = (
   boardKey: string,
   sources: string[],
@@ -313,6 +288,13 @@ describe('service worker board image pins', () => {
         [pinKey('board-b', other), expect.any(UndiciResponse)],
       ]),
     );
+
+    const pinPutCountAfterRelease = harness.pinCache.put.mock.calls.length;
+    await sendBoardProtection(harness, [boardGroup('board-a', [released])]);
+    expect(harness.pinCache.put).toHaveBeenCalledTimes(
+      pinPutCountAfterRelease + 1,
+    );
+    expect(harness.pinCache.keys).toHaveBeenCalledTimes(1);
   });
 
   it('honours pins from an earlier service worker instance after restart', async () => {
@@ -354,25 +336,19 @@ describe('service worker board image pins', () => {
     const source = imageUrl('restart-retry');
     const firstHarness = createHarness(stores, [new Error('pin write failed')]);
 
-    await expect(
-      sendBoardProtectionWithReply(firstHarness, [
-        boardGroup('board-a', [source]),
-      ]),
-    ).resolves.toBe(false);
+    await sendBoardProtection(firstHarness, [boardGroup('board-a', [source])]);
     expect(stores.get(pinCacheName)?.has(pinKey('board-a', source))).toBe(
       false,
     );
 
     const restartedHarness = createHarness(stores);
-    await expect(
-      sendBoardProtectionWithReply(restartedHarness, [
-        boardGroup('board-a', [source]),
-      ]),
-    ).resolves.toBe(true);
+    await sendBoardProtection(restartedHarness, [
+      boardGroup('board-a', [source]),
+    ]);
     expect(stores.get(pinCacheName)?.has(pinKey('board-a', source))).toBe(true);
   });
 
-  it('warns when a board pin write fails and replies with written false', async () => {
+  it('warns when a board pin write fails', async () => {
     const error = new Error('pin write failed');
     const warn = jest
       .spyOn(console, 'warn')
@@ -381,11 +357,7 @@ describe('service worker board image pins', () => {
     const source = imageUrl('warn-on-failure');
 
     try {
-      await expect(
-        sendBoardProtectionWithReply(harness, [
-          boardGroup('board-a', [source]),
-        ]),
-      ).resolves.toBe(false);
+      await sendBoardProtection(harness, [boardGroup('board-a', [source])]);
       expect(warn).toHaveBeenCalledWith(
         'Failed to write console board image pins:',
         error,
