@@ -5,6 +5,8 @@ import {
 } from './inboundForwardedSms';
 
 const OWNER_ADDRESS = 'owner-placeholder@gmail.com';
+const FORWARDING_ADDRESS = 'forwarding-placeholder@gmail.com';
+const MAILBOX_ADDRESS = 'mailbox-placeholder@example.com';
 
 const messageFrom = (
   senderAddress: string,
@@ -99,6 +101,20 @@ describe('withForwardedSmsOrigin', () => {
       name: 'an owner-sent forwarded SMS takes the origin as its sender',
       input: messageFrom(OWNER_ADDRESS, 'SMS from 191', 'From: 191\n\nnotice'),
       ownMailboxAddresses: [OWNER_ADDRESS],
+      expected: {
+        senderAddress: '191',
+        senderDisplayName: null,
+        forwardedSmsOrigin: '191',
+      },
+    },
+    {
+      name: 'a forwarding address other than the mailbox takes the origin as its sender',
+      input: messageFrom(
+        FORWARDING_ADDRESS,
+        'SMS from 191',
+        'From: 191\n\nnotice',
+      ),
+      ownMailboxAddresses: [MAILBOX_ADDRESS, FORWARDING_ADDRESS],
       expected: {
         senderAddress: '191',
         senderDisplayName: null,

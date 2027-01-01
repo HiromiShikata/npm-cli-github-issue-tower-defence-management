@@ -224,4 +224,27 @@ describe('parseInboundServeConfig', () => {
   ])('rejects $name and names $key', ({ raw, key }) => {
     expect(() => parseInboundServeConfig(raw)).toThrow(key);
   });
+  it('parses optional forwarding addresses and leaves them absent when not configured', () => {
+    expect(
+      parseInboundServeConfig({
+        ...valid,
+        gmail: {
+          ...valid.gmail,
+          forwardingAddresses: ['forwarding-placeholder@gmail.com'],
+        },
+      }).gmail.forwardingAddresses,
+    ).toEqual(['forwarding-placeholder@gmail.com']);
+    expect(
+      parseInboundServeConfig(valid).gmail.forwardingAddresses,
+    ).toBeUndefined();
+  });
+
+  it('rejects a forwarding address list with an empty entry', () => {
+    expect(() =>
+      parseInboundServeConfig({
+        ...valid,
+        gmail: { ...valid.gmail, forwardingAddresses: [''] },
+      }),
+    ).toThrow('forwardingAddresses must be an array of non-empty strings');
+  });
 });
