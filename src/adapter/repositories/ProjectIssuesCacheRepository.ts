@@ -174,6 +174,9 @@ export type CachedIssueDateFields = Pick<
 >;
 
 const readValidDate = (value: unknown): Date | null => {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : new Date(value.getTime());
+  }
   if (typeof value !== 'string') {
     return null;
   }

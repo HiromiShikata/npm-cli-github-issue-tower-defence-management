@@ -134,13 +134,13 @@ import { FileSystemWorkerSessionLogRepository } from '../../repositories/FileSys
 import {
   createConsoleGithubTokenResolver,
   createConsoleGithubTokenCandidatesResolver,
-  extractProjectOwner,
   extractRepositoryReference,
   withConsoleGithubTokenFallback,
   createConsoleGithubTokenResolverByProjectUrl,
   createConsoleGithubTokenResolverByRepository,
   createConsoleGithubTokenResolverByItemUrl,
   createConsoleRepositoryProjectNameResolver,
+  createConsoleProjectRepositoryByUrlResolver,
   createConsoleProjectRepositoryResolver,
 } from '../console/consoleGithubTokenResolver';
 import {
@@ -179,6 +179,7 @@ import {
   buildPjcodeToProjectUrl,
   createConsoleProjectLoader,
   createConsoleProjectResolver,
+  createConsoleCacheKeyResolverByProjectUrl,
   createConsoleProjectUrlToPjcodeResolver,
   createPjcodeConfigChecker,
   createProjectIssuesCacheRepositoryResolver,
@@ -1845,36 +1846,70 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubToken,
       resolveGithubTokenByRepository,
     );
-  const projectRepositoryByToken = new Map<string, GraphqlProjectRepository>();
-  projectRepositoryByToken.set(token, projectRepository);
-  const buildProjectRepositoryForToken = (
+  const localStorageCacheRepositoryByCacheKey = new Map<
+    string,
+    LocalStorageCacheRepository
+  >([[projectName, localStorageCacheRepository]]);
+  const resolveLocalStorageCacheRepositoryForCacheKey = (
+    cacheKey: string,
+  ): LocalStorageCacheRepository => {
+    const alreadyBuilt = localStorageCacheRepositoryByCacheKey.get(cacheKey);
+    if (alreadyBuilt !== undefined) {
+      return alreadyBuilt;
+    }
+    const built = new LocalStorageCacheRepository(
+      localStorageRepository,
+      projectCacheDirectory(cacheKey),
+    );
+    localStorageCacheRepositoryByCacheKey.set(cacheKey, built);
+    return built;
+  };
+  const projectRepositoryByTokenAndCacheKey = new Map<
+    string,
+    GraphqlProjectRepository
+  >();
+  projectRepositoryByTokenAndCacheKey.set(
+    `${projectName}\n${token}`,
+    projectRepository,
+  );
+  const buildProjectRepositoryForTokenAndCacheKey = (
     repositoryToken: string,
+    cacheKey: string,
   ): GraphqlProjectRepository => {
-    const alreadyBuilt = projectRepositoryByToken.get(repositoryToken);
+    const repositoryKey = `${cacheKey}\n${repositoryToken}`;
+    const alreadyBuilt = projectRepositoryByTokenAndCacheKey.get(repositoryKey);
     if (alreadyBuilt !== undefined) {
       return alreadyBuilt;
     }
     const built = new GraphqlProjectRepository(
       ...buildGithubRepositoryParams(localStorageRepository, repositoryToken),
-      localStorageCacheRepository,
+      resolveLocalStorageCacheRepositoryForCacheKey(cacheKey),
     );
-    projectRepositoryByToken.set(repositoryToken, built);
+    projectRepositoryByTokenAndCacheKey.set(repositoryKey, built);
     return built;
   };
-  const resolvePrimaryProjectRepository =
-    createConsoleProjectRepositoryResolver<GraphqlProjectRepository>(
+  const resolveCacheKeyForProjectUrl =
+    createConsoleCacheKeyResolverByProjectUrl(projectName, pjcodeToProjectUrl);
+  const resolvePrimaryProjectRepository = (
+    url: string,
+  ): GraphqlProjectRepository =>
+    createConsoleProjectRepositoryResolver(
       resolveGithubToken,
-      buildProjectRepositoryForToken,
+      (repositoryToken: string) =>
+        buildProjectRepositoryForTokenAndCacheKey(
+          repositoryToken,
+          resolveCacheKeyForProjectUrl(url),
+        ),
       resolveGithubTokenByProjectUrl,
-    );
-  const rawResolveProjectRepository = (url: string): GraphqlProjectRepository =>
-    withConsoleGithubTokenFallback(
-      resolvePrimaryProjectRepository(url),
-      () => resolveGithubTokenByProjectUrl(url),
-      extractProjectOwner(url),
+    )(url);
+  const rawResolveProjectRepository =
+    createConsoleProjectRepositoryByUrlResolver<GraphqlProjectRepository>({
+      resolveCacheKeyForProjectUrl,
+      resolveGithubToken,
+      resolveGithubTokenByProjectUrl,
       resolveTokenCandidates,
-      buildProjectRepositoryForToken,
-    );
+      buildProjectRepositoryForTokenAndCacheKey,
+    });
   const resolveProjectRepository = (
     projectUrl: string,
   ): GraphqlProjectRepository =>
