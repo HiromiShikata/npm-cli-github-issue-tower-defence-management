@@ -4273,6 +4273,7 @@ export type ConsoleListsRebuildOptions = {
   itemReadStartedAt?: Record<string, number>;
   refreshIssues: boolean;
   refreshCachedList?: boolean;
+  storyOptions?: FieldOption[];
 };
 
 export type ConsoleListsRebuilder = (
@@ -4369,12 +4370,14 @@ export const createConsoleListsRebuilder =
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
+    let discardedReason: 'lock' | 'stale' | null = null;
     const written = writeConsoleLists({
       consoleDataOutputDir: deps.consoleDataOutputDir,
       pjcode,
       assigneeLogin: settings.manager,
       project: freshProject,
       issues,
+      storyOptions: options.storyOptions,
       generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
       refreshCachedList: options.refreshCachedList,
       itemReadStartedAt: options.itemReadStartedAt,
@@ -4382,10 +4385,14 @@ export const createConsoleListsRebuilder =
       consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
       urlOfStoryView: settings.urlOfStoryView,
       defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
+      onDiscarded: (reason) => {
+        discardedReason = reason;
+      },
     });
     if (!written) {
-      if (options.refreshCachedList)
+      if (options.storyOptions !== undefined || discardedReason !== 'stale') {
         throw new Error(`Console list rewrite discarded for ${pjcode}`);
+      }
       return;
     }
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
@@ -4501,25 +4508,31 @@ const finishStoryWrite = async (
     isIssueCacheReadyForStoryWrite(issueRepository, project);
   if (!ready) {
     const warmUpPromise = issueCacheWarmUpsInFlight.get(project.id);
-    const backgroundTask = (warmUpPromise ?? Promise.resolve())
-      .then(() =>
-        runStoryWriteExclusively(
-          () =>
-            context.rebuildConsoleLists?.(pjcode, project, options) ??
-            Promise.resolve(),
-        ),
-      )
-      .catch((error: unknown) => {
-        console.error(
-          'Failed to rebuild the console lists after a story write for pjcode:',
-          pjcode,
-          error,
-        );
-      });
-    return { statusCode: 200, body: { ok: true, stories }, backgroundTask };
+    try {
+      await (warmUpPromise ?? Promise.resolve());
+      await runStoryWriteExclusively(
+        () =>
+          context.rebuildConsoleLists?.(pjcode, project, {
+            ...options,
+            refreshCachedList: true,
+            storyOptions: stories,
+          }) ?? Promise.resolve(),
+      );
+    } catch (error) {
+      rethrowPressedRateLimit(error);
+      const message = error instanceof Error ? error.message : String(error);
+      return badGateway(
+        `The story change was written to GitHub, but rebuilding the console lists failed, so the screen may show the previous state. ${message}`,
+      );
+    }
+    return { statusCode: response.statusCode, body: { ok: true, stories } };
   }
   try {
-    await context.rebuildConsoleLists?.(pjcode, project, options);
+    await context.rebuildConsoleLists?.(pjcode, project, {
+      ...options,
+      refreshCachedList: true,
+      storyOptions: stories,
+    });
   } catch (error) {
     rethrowPressedRateLimit(error);
     if (error instanceof ConsoleProjectRebuildError) {

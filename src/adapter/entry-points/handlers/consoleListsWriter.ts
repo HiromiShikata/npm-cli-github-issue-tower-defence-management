@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { Issue } from '../../../domain/entities/Issue';
-import type { Project } from '../../../domain/entities/Project';
+import type { FieldOption, Project } from '../../../domain/entities/Project';
 import {
   ConsoleLists,
   ConsoleListItem,
@@ -33,6 +33,7 @@ export type ConsoleListsWriterParams = {
   assigneeLogin: string | null | undefined;
   project: Project;
   issues: Issue[];
+  storyOptions?: FieldOption[];
   workflowBlockerStoryName?: string | null | undefined;
   consoleVisibleAssigneeLogins?: string[] | null;
   urlOfStoryView?: string | null;
@@ -41,6 +42,7 @@ export type ConsoleListsWriterParams = {
   itemReadStartedAt?: Record<string, number>;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
+  onDiscarded?: (reason: 'lock' | 'stale') => void;
 };
 
 export const formatConsoleGeneratedAt = (date: Date): string =>
@@ -455,7 +457,10 @@ export const writeConsoleLists = (
   const sourceReadAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
   const lockAcquired = acquireLock(lockPath);
-  if (!lockAcquired) return false;
+  if (!lockAcquired) {
+    params.onDiscarded?.('lock');
+    return false;
+  }
 
   try {
     const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
@@ -468,7 +473,13 @@ export const writeConsoleLists = (
         )
       : sourceReadAt;
     const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
-      project: params.project,
+      project:
+        params.storyOptions === undefined || params.project.story === null
+          ? params.project
+          : {
+              ...params.project,
+              story: { ...params.project.story, stories: params.storyOptions },
+            },
       issues: params.issues,
       pjcode,
       assigneeLogin,
@@ -484,6 +495,7 @@ export const writeConsoleLists = (
       newestGeneratedAtMs !== null &&
       generatedAtMsOf(generatedAt) < newestGeneratedAtMs
     ) {
+      params.onDiscarded?.('stale');
       return false;
     }
     const listsWithOwnerMoves = filterMovedItems(
