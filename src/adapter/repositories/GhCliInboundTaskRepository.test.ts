@@ -7434,43 +7434,6 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     ).rejects.toThrow(Error);
     expect(runCommand).not.toHaveBeenCalled();
   });
-
-  it.each([
-    { name: 'default matching', ignoreWhitespace: undefined, expected: 0 },
-    {
-      name: 'whitespace-insensitive matching',
-      ignoreWhitespace: true,
-      expected: 1,
-    },
-  ])(
-    'matches a task whose name spacing differs only when ignoreWhitespace is set: $name',
-    async ({ ignoreWhitespace, expected }) => {
-      const runCommand = repositorySearchRunner([
-        {
-          html_url: 'https://github.com/example-org/example-tasks/issues/8',
-          title: 'Sample Cleaning Store North task',
-          body: 'Sample Cleaning Store North follow-up',
-        },
-      ]);
-      const repository = new GhCliInboundTaskRepository(
-        { runCommand, spawnInteractive: () => undefined },
-        'hs-test-login',
-        undefined,
-        noWaitGitHubSearchPacer,
-      );
-
-      const tasks = await repository.searchOpenTasksMentioning(
-        {
-          taskRepository: 'example-org/example-tasks',
-          projectUrl: 'https://github.com/users/example-org/projects/7',
-        },
-        'SampleCleaningStoreNorth',
-        { includeTitle: true, includeComments: true, ignoreWhitespace },
-      );
-
-      expect(tasks).toHaveLength(expected);
-    },
-  );
 });
 
 describe('GhCliInboundTaskRepository conversation record search in comments', () => {
@@ -7541,4 +7504,77 @@ describe('GhCliInboundTaskRepository conversation record search in comments', ()
       'https://github.com/o/r/issues/38',
     ]);
   });
+});
+
+describe('GhCliInboundTaskRepository whitespace-insensitive board match', () => {
+  const boardPage = {
+    stdout: JSON.stringify({
+      data: {
+        user: {
+          projectV2: {
+            items: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  content: {
+                    __typename: 'Issue',
+                    url: 'https://github.com/example-org/example-tasks/issues/21',
+                    title: 'Sample Cleaning Store North follow-up',
+                    body: 'Older open task outside the recent window',
+                    state: 'OPEN',
+                    updatedAt: '2026-01-01T00:00:00Z',
+                    comments: { totalCount: 0, nodes: [] },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    }),
+    stderr: '',
+    exitCode: 0,
+  };
+
+  it.each([
+    { name: 'default matching', ignoreWhitespace: undefined, expected: 0 },
+    {
+      name: 'whitespace-insensitive matching over the open board',
+      ignoreWhitespace: true,
+      expected: 1,
+    },
+  ])(
+    'finds an older open board task whose name spacing differs, with no search hit: $name',
+    async ({ ignoreWhitespace, expected }) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args)) return boardPage;
+        if (isBoardRecentItemsCall(args))
+          return { stdout: emptyBoardPageStdout, stderr: '', exitCode: 0 };
+        if (args.includes('search/issues'))
+          return {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          };
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+      const repository = new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+        undefined,
+        noWaitGitHubSearchPacer,
+      );
+
+      const tasks = await repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
+        'SampleCleaningStoreNorth',
+        { includeTitle: true, includeComments: true, ignoreWhitespace },
+      );
+
+      expect(tasks).toHaveLength(expected);
+    },
+  );
 });

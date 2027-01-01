@@ -698,6 +698,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     string,
     Promise<SearchItem[]>
   >();
+  private readonly openBoardTasksCache = new Map<
+    string,
+    Promise<CandidateTask[]>
+  >();
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
@@ -711,6 +715,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
 
   beginSearchCycle(): void {
     this.recentOpenIssueItemsCache.clear();
+    this.openBoardTasksCache.clear();
   }
 
   endSearchCycle(): void {}
@@ -798,10 +803,22 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         options?.ignoreWhitespace === true,
       ),
     );
-    const tasks = this.mergeCandidateTasks(recentMatches, filteredItems).slice(
-      0,
-      candidateLimit,
+    const searchedTasks = this.mergeCandidateTasks(
+      recentMatches,
+      filteredItems,
     );
+    const boardTasks =
+      options?.ignoreWhitespace === true
+        ? await this.openBoardTasksMentioningIgnoringWhitespace(
+            searchScope,
+            term,
+          )
+        : [];
+    const searchedUrls = new Set(searchedTasks.map((task) => task.issueUrl));
+    const tasks = [
+      ...searchedTasks,
+      ...boardTasks.filter((task) => !searchedUrls.has(task.issueUrl)),
+    ].slice(0, candidateLimit);
     if (options?.includeCommentBodies !== true) return tasks;
     return Promise.all(
       tasks.map(async (task) => {
@@ -813,6 +830,25 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             .filter((body) => !isInboundTaskCommentBody(body)),
         };
       }),
+    );
+  }
+
+  private openBoardTasksMentioningIgnoringWhitespace(
+    searchScope: InboundTaskSearchScope,
+    term: string,
+  ): Promise<CandidateTask[]> {
+    let listing = this.openBoardTasksCache.get(searchScope.projectUrl);
+    if (listing === undefined) {
+      listing = this.listOpenBoardTasks(searchScope);
+      this.openBoardTasksCache.set(searchScope.projectUrl, listing);
+    }
+    const needle = withoutWhitespace(term).toLowerCase();
+    return listing.then((tasks) =>
+      tasks.filter((task) =>
+        [task.title, task.body ?? '', ...(task.commentBodies ?? [])].some(
+          (text) => withoutWhitespace(text).toLowerCase().includes(needle),
+        ),
+      ),
     );
   }
 
