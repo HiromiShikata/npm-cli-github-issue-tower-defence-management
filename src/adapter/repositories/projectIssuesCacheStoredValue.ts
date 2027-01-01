@@ -13,6 +13,8 @@ type StoredValue =
       [key: string]: StoredValue;
     };
 
+const CONVERSION_CHUNK_ISSUES = 50;
+
 const isToJsonValue = (value: object): value is ToJsonValue =>
   'toJSON' in value && typeof value.toJSON === 'function';
 
@@ -62,10 +64,17 @@ export const convertCachedProjectIssuesToStoredValue = async (
   if (takenInPendingFileNames !== undefined)
     metadata.takenInPendingFileNames = takenInPendingFileNames;
   const issues: StoredValue[] = [];
-  for (let offset = 0; offset < cached.issues.length; offset += 500) {
-    for (const issue of cached.issues.slice(offset, offset + 500))
+  for (
+    let offset = 0;
+    offset < cached.issues.length;
+    offset += CONVERSION_CHUNK_ISSUES
+  ) {
+    for (const issue of cached.issues.slice(
+      offset,
+      offset + CONVERSION_CHUNK_ISSUES,
+    ))
       issues.push(convertValue(issue, false) ?? {});
-    if (offset + 500 < cached.issues.length)
+    if (offset + CONVERSION_CHUNK_ISSUES < cached.issues.length)
       await new Promise<void>((resolve) => setImmediate(resolve));
   }
   return { ...metadata, issues };
