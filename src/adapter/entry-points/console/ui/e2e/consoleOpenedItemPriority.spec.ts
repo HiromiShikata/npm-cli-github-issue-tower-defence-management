@@ -34,6 +34,7 @@ test('shows the opened item description and comments before 76 background summar
       imagesPerItem: 3,
       imageDelayMs: 100,
     },
+    stallCommentsBodyIssueNumber: 4001,
   });
   const responseBodySizeLogs: Promise<void>[] = [];
   try {
@@ -179,6 +180,7 @@ test('shows the opened item description and comments within the detail budget wi
       imagesPerItem: 3,
       imageDelayMs: 100,
     },
+    stallCommentsBodyIssueNumber: 4001,
   });
   const responseBodySizeLogs: Promise<void>[] = [];
   try {
