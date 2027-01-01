@@ -6349,22 +6349,26 @@ export class ApiV3CheerioRestIssueRepository
 
   getIssueOrPullRequestComments = async (
     url: string,
-    options?: { issueUpdatedAt?: Date },
+    options?: { issueUpdatedAt?: Date; bypassCache?: boolean },
   ): Promise<IssueComment[]> => {
     const { owner, repo, issueNumber } = this.parseIssueUrl(url);
+    const bypassCache = options?.bypassCache === true;
     const storedIssueCommentListKey = buildStoredIssueCommentListKey(
       owner,
       repo,
       issueNumber,
     );
-    const issueUpdatedAt = options?.issueUpdatedAt?.toISOString() ?? null;
+    const issueUpdatedAt = bypassCache
+      ? null
+      : (options?.issueUpdatedAt?.toISOString() ?? null);
     const storedValue: unknown =
       await this.localStorageCacheRepository.getSingle(
         storedIssueCommentListKey,
       );
-    const storedIssueCommentList = isStoredIssueCommentList(storedValue)
-      ? storedValue
-      : null;
+    const storedIssueCommentList =
+      !bypassCache && isStoredIssueCommentList(storedValue)
+        ? storedValue
+        : null;
     const revalidationRevisionAtReadStart =
       readStoredIssueCommentListRevalidationRevision(storedValue);
     const reusableStoredComments =

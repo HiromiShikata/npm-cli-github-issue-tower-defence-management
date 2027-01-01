@@ -1349,6 +1349,12 @@ const attachmentPlaceholderResponse = async (
   return null;
 };
 
+const hasPendingAttachmentLine = (
+  text: string,
+  attachmentIds: readonly string[],
+): boolean =>
+  attachmentIds.some((id) => text.includes(`server-attachment:${id}`));
+
 const deferPostedTextTargetAttachmentUpdates = async (
   context: ConsoleOperationContext,
   issueUrl: string,
@@ -1429,6 +1435,16 @@ const handleReviewImpl = async (
         statusCode: 404,
         body: { ok: false, error: 'review not found' },
       };
+    }
+    if (
+      body.commentBodyUpdateFromOutbox === true &&
+      Array.isArray(body.attachmentIds) &&
+      !hasPendingAttachmentLine(
+        currentBody,
+        body.attachmentIds.filter((id): id is string => typeof id === 'string'),
+      )
+    ) {
+      return ok();
     }
     const resolved =
       context.attachmentOutbox === undefined
@@ -6099,8 +6115,15 @@ export const handleIssueBodyUpdate = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
-  if (issue === null) {
+  const issueForWrite = await readIssueForWritePreRead(
+    issueRepository,
+    issueUrl,
+  );
+  const currentIssue =
+    body.issueBodyUpdateFromOutbox === true
+      ? await issueRepository.getIssueByUrl(issueUrl, { bypassCache: true })
+      : issueForWrite;
+  if (issueForWrite === null || currentIssue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
   const outbox = context.attachmentOutbox;
@@ -6108,10 +6131,23 @@ export const handleIssueBodyUpdate = async (
     outbox === undefined
       ? { ids: [], pending: false, text: newBody }
       : body.issueBodyUpdateFromOutbox === true
-        ? await outbox.resolveText(issue.body)
+        ? await outbox.resolveText(currentIssue.body)
         : await outbox.resolveText(newBody);
-  const updateResult = await runWithOwnerSeen({ body: issue.body }, () =>
-    issueRepository.updateIssueBody(issue, resolution.text),
+  if (
+    body.issueBodyUpdateFromOutbox === true &&
+    !hasPendingAttachmentLine(
+      currentIssue.body,
+      Array.isArray(body.attachmentIds)
+        ? body.attachmentIds.filter(
+            (id): id is string => typeof id === 'string',
+          )
+        : [],
+    )
+  ) {
+    return ok();
+  }
+  const updateResult = await runWithOwnerSeen({ body: currentIssue.body }, () =>
+    issueRepository.updateIssueBody(issueForWrite, resolution.text),
   );
   if (
     body.issueBodyUpdateFromOutbox !== true &&
@@ -6181,7 +6217,9 @@ export const handleIssueCommentBodyUpdate = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const issue = await issueRepository.getIssueByUrl(issueUrl);
+  const issue = isDeferredAttachmentUpdate
+    ? await issueRepository.getIssueByUrl(issueUrl, { bypassCache: true })
+    : await issueRepository.getIssueByUrl(issueUrl);
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
@@ -6203,7 +6241,9 @@ export const handleIssueCommentBodyUpdate = async (
     const commentsValue =
       body.commentKind === 'review'
         ? await issueRepository.listPullRequestReviewComments(issueUrl)
-        : await issueRepository.getIssueOrPullRequestComments(issueUrl);
+        : await issueRepository.getIssueOrPullRequestComments(issueUrl, {
+            bypassCache: true,
+          });
     const comments = commentsValue;
     const currentComment: { id?: number; body: string } | undefined =
       comments.find((comment) =>
@@ -6225,6 +6265,9 @@ export const handleIssueCommentBodyUpdate = async (
     }
     currentCommentId = currentComment.id;
     commentBody = currentComment.body;
+    if (!hasPendingAttachmentLine(commentBody, deferredAttachmentIds)) {
+      return ok();
+    }
     resolution = await attachmentOutbox.resolveText(commentBody);
   }
   if (resolution.pending && context.attachmentOutbox !== undefined) {

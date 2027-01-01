@@ -358,7 +358,7 @@ export interface IssueRepository {
   getIssueOrPullRequestBody: (url: string) => Promise<string>;
   getIssueOrPullRequestComments: (
     url: string,
-    options?: { issueUpdatedAt?: Date },
+    options?: { issueUpdatedAt?: Date; bypassCache?: boolean },
   ) => Promise<IssueComment[]>;
   listPullRequestReviewComments: (pullRequestUrl: string) => Promise<
     Array<{
