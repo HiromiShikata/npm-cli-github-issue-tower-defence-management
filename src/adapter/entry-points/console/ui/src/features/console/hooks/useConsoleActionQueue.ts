@@ -17,6 +17,7 @@ import {
   ConsoleOperationTimeoutError,
   isNetworkError,
   setConsoleActionPredecessor,
+  setConsoleActionPressedAt,
   setElapsedCommentFailureHandler,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
@@ -973,6 +974,10 @@ export const useConsoleActionQueue = (
           (typeof payload.requestBody.actionId === 'string'
             ? payload.requestBody.actionId
             : generateId());
+        setConsoleActionPressedAt(
+          persistedId,
+          new Date(createdAt).toISOString(),
+        );
         const descriptor: ConsoleOfflineQueuedAction = {
           message: action.message,
           color: action.color,
