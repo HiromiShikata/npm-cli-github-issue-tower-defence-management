@@ -96,7 +96,9 @@ export type ConsoleTabDataState = {
   isAllTabsSettled: boolean;
   error: string | null;
   lastRefreshedAt: number | null;
-  refreshSingleTab: (tabName: ConsoleTabName) => Promise<void>;
+  refreshSingleTab: (
+    tabName: ConsoleTabName,
+  ) => Promise<ConsoleTabSnapshot | null>;
   streamPatchSeq: number;
 };
 
@@ -884,16 +886,16 @@ export const useConsoleTabData = (
   }, [pjcode]);
 
   const refreshSingleTab = useCallback(
-    async (tabName: ConsoleTabName): Promise<void> => {
+    async (tabName: ConsoleTabName): Promise<ConsoleTabSnapshot | null> => {
       if (pjcode === null) {
-        return;
+        return null;
       }
       const applied = await refreshProjectListsOnce(pjcode, {
         afterWrite: true,
       });
       const next = snapshotsFromStored(applied.stored, false);
       const tabSnapshot = next[tabName];
-      if (tabSnapshot === null) return;
+      if (tabSnapshot === null) return null;
       setLastRefreshedAt(Date.now());
       const registryEntry =
         snapshotRegistry.current.get(pjcode) ?? emptySnapshots();
@@ -918,6 +920,7 @@ export const useConsoleTabData = (
           ? previous
           : nextState;
       });
+      return tabSnapshot;
     },
     [pjcode],
   );

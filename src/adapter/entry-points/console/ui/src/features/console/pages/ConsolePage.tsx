@@ -1100,10 +1100,9 @@ export const ConsolePage = () => {
   );
 
   const caches = useConsoleCaches();
-  const refreshQueuedTab = useCallback(
-    () => refreshSingleTab('queued'),
-    [refreshSingleTab],
-  );
+  const refreshQueuedTab = useCallback(async (): Promise<void> => {
+    await refreshSingleTab('queued');
+  }, [refreshSingleTab]);
   const operations = useConsoleOperations(pjcode, caches, refreshQueuedTab);
   const [{ initialCommentDrafts, recovery }] = useState(() => {
     const recovery = recoverUnsentCommentSends();
@@ -2256,11 +2255,9 @@ export const ConsolePage = () => {
     [pendingStoryWrites, storyEntriesBeforeWrites],
   );
   const latestConfirmedStoryEntriesRef = useRef(storyEntriesBeforeWrites);
-  const latestServerStoryEntriesRef = useRef(pendingAppliedStoryEntries);
   const latestStoriesGeneratedAtRef = useRef(storiesSnapshot?.generatedAt);
   const storyDeliveryRefreshChainRef = useRef(Promise.resolve());
   latestConfirmedStoryEntriesRef.current = storyEntriesBeforeWrites;
-  latestServerStoryEntriesRef.current = pendingAppliedStoryEntries;
   latestStoriesGeneratedAtRef.current = storiesSnapshot?.generatedAt;
   const storyEntriesWithClosedOverlay = useMemo(
     () =>
@@ -2789,11 +2786,12 @@ export const ConsolePage = () => {
   );
 
   const applyStoryListFromServer = useCallback(async (): Promise<void> => {
-    await refreshSingleTab('stories');
+    const fresh = await refreshSingleTab('stories');
+    if (fresh === null) return;
+    const serverStories = JSON.stringify(fresh.stories);
     setLocalStoryEntriesOverride((previous) => {
       if (previous === null || previous.pjcode !== pjcode) return previous;
-      return JSON.stringify(previous.stories) ===
-        JSON.stringify(latestServerStoryEntriesRef.current)
+      return JSON.stringify(previous.stories) === serverStories
         ? null
         : previous;
     });
