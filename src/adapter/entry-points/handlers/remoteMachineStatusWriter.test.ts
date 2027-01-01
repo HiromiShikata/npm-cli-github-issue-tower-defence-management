@@ -313,6 +313,7 @@ describe('writeRemoteMachineStatus', () => {
     expect(runner).toHaveBeenCalledWith(
       buildSshInvocation(host, REMOTE_METRICS_COMMAND, controlSocketPath),
       REMOTE_COMMAND_TIMEOUT_MS,
+      expect.any(Function),
     );
     expect(runner).toHaveBeenCalledWith(
       buildSshInvocation(
@@ -321,6 +322,7 @@ describe('writeRemoteMachineStatus', () => {
         controlSocketPath,
       ),
       REMOTE_SUBAGENT_FACTS_TIMEOUT_MS,
+      expect.any(Function),
     );
     expect(
       JSON.parse(
