@@ -260,12 +260,23 @@ const markdown = (
       index = indentedDiffFence.next;
       continue;
     }
-    const fence = fenceMarkerOf(line);
+    const fence = checkboxesEnabled
+      ? fenceMarkerOf(line)
+      : line.startsWith('```')
+        ? '```'
+        : null;
     if (fence !== null) {
-      const language = line.trim().slice(fence.length).trim();
+      const language = checkboxesEnabled
+        ? line.trim().slice(fence.length).trim()
+        : line.slice(fence.length).trim();
       const code: string[] = [];
       index += 1;
-      while (index < lines.length && !lines[index].trim().startsWith(fence)) {
+      while (
+        index < lines.length &&
+        !(checkboxesEnabled
+          ? lines[index].trim().startsWith(fence)
+          : lines[index].startsWith(fence))
+      ) {
         code.push(lines[index]);
         index += 1;
       }
@@ -314,7 +325,7 @@ const markdown = (
       }
       blocks.push(
         <blockquote key={`quote-${index}`}>
-          {markdown(quote.join('\n'))}
+          {markdown(quote.join('\n'), undefined, checkboxesEnabled)}
         </blockquote>,
       );
       continue;
@@ -357,8 +368,14 @@ const markdown = (
       );
       continue;
     }
-    if (UNORDERED_ITEM_PATTERN.test(line) || ORDERED_ITEM_PATTERN.test(line)) {
-      const ordered = ORDERED_ITEM_PATTERN.test(line);
+    const orderedItemPattern = checkboxesEnabled
+      ? ORDERED_ITEM_PATTERN
+      : /^\s*\d+\.\s+/;
+    const listItemMarkerPattern = checkboxesEnabled
+      ? LIST_ITEM_MARKER_PATTERN
+      : /^\s*(?:[-*+]\s+|\d+\.\s+)/;
+    if (UNORDERED_ITEM_PATTERN.test(line) || orderedItemPattern.test(line)) {
+      const ordered = orderedItemPattern.test(line);
       const List = ordered ? 'ol' : 'ul';
       const items: {
         key: string;
@@ -368,14 +385,17 @@ const markdown = (
       while (index < lines.length) {
         if (
           ordered
-            ? ORDERED_ITEM_PATTERN.test(lines[index])
+            ? orderedItemPattern.test(lines[index])
             : UNORDERED_ITEM_PATTERN.test(lines[index])
         ) {
           const checkbox = parseMarkdownCheckboxLine(lines[index]);
-          if (checkboxes !== undefined && checkbox !== null) {
-            const checkboxIndex = checkboxes.nextIndex;
-            const onToggle = checkboxes.onToggle;
-            checkboxes.nextIndex += 1;
+          if (
+            checkbox !== null &&
+            (checkboxes !== undefined || !checkboxesEnabled)
+          ) {
+            const checkboxIndex = checkboxes?.nextIndex ?? 0;
+            const onToggle = checkboxes?.onToggle ?? (() => undefined);
+            if (checkboxes !== undefined) checkboxes.nextIndex += 1;
             items.push({
               key: `${index}-${lines[index]}`,
               content: (
@@ -396,7 +416,7 @@ const markdown = (
             items.push({
               key: `${index}-${lines[index]}`,
               content: inlineMarkdown(
-                lines[index].replace(LIST_ITEM_MARKER_PATTERN, ''),
+                lines[index].replace(listItemMarkerPattern, ''),
               ),
               nested: [],
             });
@@ -427,17 +447,24 @@ const markdown = (
     while (
       index < lines.length &&
       lines[index].trim() &&
-      !/^(#{1,6})\s|^> /.test(lines[index]) &&
-      fenceMarkerOf(lines[index]) === null &&
-      !LIST_ITEM_MARKER_PATTERN.test(lines[index]) &&
-      !/^\s+```diff\s*$/.test(lines[index])
+      !(checkboxesEnabled
+        ? /^(#{1,6})\s|^> /.test(lines[index]) ||
+          fenceMarkerOf(lines[index]) !== null ||
+          LIST_ITEM_MARKER_PATTERN.test(lines[index]) ||
+          /^\s+```diff\s*$/.test(lines[index])
+        : /^(#{1,6})\s|^```|^\s+```diff\s*$|^> |^\s*[-*+]\s+|^\s*\d+\.\s+/.test(
+            lines[index],
+          ))
     ) {
       paragraph.push(lines[index]);
       index += 1;
     }
-    blocks.push(
-      <p key={`paragraph-${index}`}>{inlineMarkdown(paragraph.join('\n'))}</p>,
-    );
+    const paragraphText = paragraph.join('\n');
+    const paragraphContent =
+      !checkboxesEnabled && paragraph.some((line) => /^\s+```/.test(line))
+        ? paragraphText
+        : inlineMarkdown(paragraphText);
+    blocks.push(<p key={`paragraph-${index}`}>{paragraphContent}</p>);
   }
   return blocks;
 };
@@ -524,7 +551,7 @@ const CommentPanel = ({
               <time className="console-comment-time">
                 {dateText(comment.createdAt)}
               </time>
-              <p>{markdown(comment.body)}</p>
+              <p>{markdown(comment.body, undefined, issueOperationsEnabled)}</p>
             </article>
           ))
         : null}
