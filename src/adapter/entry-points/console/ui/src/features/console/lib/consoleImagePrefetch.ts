@@ -720,7 +720,7 @@ export const createImagePrefetcher = (options: {
   protectImages?: (
     proxyUrls: string[],
     boardGroups?: BoardImageProtectionGroup[],
-  ) => void | Promise<boolean | void>;
+  ) => void;
   protectAddedImages?: (
     addedProxyUrls: string[],
     boardGroups?: BoardImageProtectionGroup[],
@@ -794,11 +794,6 @@ export const createImagePrefetcher = (options: {
   let boardGroups: BoardImageGroup[] | undefined;
   let lastPostedProxyUrls: Set<string> | undefined;
   let lastPostedBoardGroups: Map<string, Set<string>> | undefined;
-  const pendingBoards = new Map<
-    string,
-    { sequence: number; released: Set<string>; needsResend: boolean }
-  >();
-  let boardSequence = 0;
   let protectedImagesReportTimer: ReturnType<typeof setTimeout> | undefined;
   let protectedImagesReportMaxTimer: ReturnType<typeof setTimeout> | undefined;
   let networkRetryTimer: ReturnType<typeof setTimeout> | undefined;
@@ -1112,9 +1107,6 @@ export const createImagePrefetcher = (options: {
     if (
       lastPostedProxyUrls !== undefined &&
       sameSet(lastPostedProxyUrls, proxyUrlSet) &&
-      !Array.from(pendingBoards.values()).some(
-        (pending) => pending.needsResend,
-      ) &&
       ((lastPostedBoardGroups === undefined &&
         nextProxyUrlsByBoardKey === undefined) ||
         (!boardGroupsChanged && nextProxyUrlsByBoardKey !== undefined))
@@ -1128,62 +1120,25 @@ export const createImagePrefetcher = (options: {
       lastPostedBoardGroups = undefined;
       return;
     }
-    if (groups === undefined) pendingBoards.clear();
     const boardKeys = new Set([
       ...(lastPostedBoardGroups?.keys() ?? []),
       ...nextProxyUrlsByBoardKey.keys(),
-      ...pendingBoards.keys(),
     ]);
-    const payload: BoardImageProtectionGroup[] = Array.from(boardKeys)
-      .filter(
-        (boardKey) =>
-          lastPostedBoardGroups === undefined ||
-          pendingBoards.get(boardKey)?.needsResend === true ||
-          !sameSet(
-            lastPostedBoardGroups.get(boardKey) ?? new Set<string>(),
-            nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>(),
-          ),
-      )
-      .map((boardKey) => {
+    const payload: BoardImageProtectionGroup[] = Array.from(boardKeys).map(
+      (boardKey) => {
         const next = nextProxyUrlsByBoardKey.get(boardKey) ?? new Set<string>();
         const previous =
           lastPostedBoardGroups?.get(boardKey) ?? new Set<string>();
-        const pending = pendingBoards.get(boardKey);
-        const released = new Set(pending?.released ?? []);
-        for (const proxyUrl of previous)
-          if (!next.has(proxyUrl)) released.add(proxyUrl);
-        for (const proxyUrl of next) released.delete(proxyUrl);
-        const sequence = ++boardSequence;
-        pendingBoards.set(boardKey, { sequence, released, needsResend: false });
         return {
           boardKey,
           imageProxyUrls: Array.from(next),
-          releasedImageProxyUrls: Array.from(released),
+          releasedImageProxyUrls: Array.from(previous).filter(
+            (proxyUrl) => !next.has(proxyUrl),
+          ),
         };
-      });
-    const sentSequences = payload.map(
-      ({ boardKey }) =>
-        [boardKey, pendingBoards.get(boardKey)?.sequence] as const,
+      },
     );
-    const result = options.protectImages(proxyUrls, payload);
-    Promise.resolve(result)
-      .then((written) => {
-        if (written === undefined) return;
-        for (const [boardKey, sequence] of sentSequences) {
-          const pending = pendingBoards.get(boardKey);
-          if (pending === undefined || pending.sequence !== sequence) continue;
-          if (written) pendingBoards.delete(boardKey);
-          else pending.needsResend = true;
-        }
-      })
-      .catch((error) => {
-        console.warn('Failed to send console image protection:', error);
-        for (const [boardKey, sequence] of sentSequences) {
-          const pending = pendingBoards.get(boardKey);
-          if (pending === undefined || pending.sequence !== sequence) continue;
-          pending.needsResend = true;
-        }
-      });
+    options.protectImages(proxyUrls, payload);
     lastPostedProxyUrls = proxyUrlSet;
     lastPostedBoardGroups = nextProxyUrlsByBoardKey;
   };
@@ -1210,13 +1165,6 @@ export const createImagePrefetcher = (options: {
     if (groups !== undefined) {
       const next = new Map(lastPostedBoardGroups ?? []);
       for (const group of boardGroupsForAddition ?? []) {
-        const released = new Set(pendingBoards.get(group.boardKey)?.released);
-        for (const proxyUrl of proxyUrls) released.delete(proxyUrl);
-        pendingBoards.set(group.boardKey, {
-          sequence: ++boardSequence,
-          released,
-          needsResend: true,
-        });
         next.set(
           group.boardKey,
           new Set([...(next.get(group.boardKey) ?? []), ...proxyUrls]),
