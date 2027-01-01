@@ -281,7 +281,8 @@ type DetailCopyIndex = Map<string, DetailCopy[]>;
 
 const storedCopyOf = (tab: string, stored: unknown): DetailCopy => {
   const usable =
-    isRecord(stored) && stored.formatVersion === CONSOLE_ITEM_DETAIL_FORMAT_VERSION;
+    isRecord(stored) &&
+    stored.formatVersion === CONSOLE_ITEM_DETAIL_FORMAT_VERSION;
   return {
     tab,
     sourceUpdatedAt:
@@ -451,7 +452,12 @@ const adoptCurrentCopy = async (
   }
   for (const copy of entries) {
     if (copy.tab === target.tab) continue;
-    await removeDetailFile(dataDirectory, pjcode, target.projectItemId, copy.tab);
+    await removeDetailFile(
+      dataDirectory,
+      pjcode,
+      target.projectItemId,
+      copy.tab,
+    );
   }
   copies.set(target.projectItemId, [
     { tab: target.tab, sourceUpdatedAt: target.updatedAt },
@@ -485,7 +491,10 @@ const pruneDetailsOffBoard = async (
   }
 };
 
-const logItemFailure = (target: ConsoleItemDetailTarget, error: unknown): void => {
+const logItemFailure = (
+  target: ConsoleItemDetailTarget,
+  error: unknown,
+): void => {
   const message = error instanceof Error ? error.message : String(error);
   console.error(
     `Console item detail write failed for ${target.url}: ${message}`,
@@ -538,7 +547,12 @@ export const writeConsoleItemDetailFiles = async (params: {
     let currentInRound = 0;
     for (const target of board.targets) {
       if (
-        await adoptCurrentCopy(params.dataDirectory, params.pjcode, copies, target)
+        await adoptCurrentCopy(
+          params.dataDirectory,
+          params.pjcode,
+          copies,
+          target,
+        )
       ) {
         currentInRound += 1;
         continue;
