@@ -49,6 +49,10 @@ test('shows the opened item description and comments before 76 background summar
     page.on('requestfailed', forgetComment);
     let openedCommentsResponseLogged = false;
     let otherCommentsResponseLogged = false;
+    let resolveOtherCommentsHeaders: () => void = () => undefined;
+    const otherCommentsHeaders = new Promise<void>((resolve) => {
+      resolveOtherCommentsHeaders = resolve;
+    });
     page.on('response', (response) => {
       const responseUrl = new URL(response.url());
       if (
@@ -70,6 +74,7 @@ test('shows the opened item description and comments before 76 background summar
         responseBodySizeLogs.push(
           logResponseBodySize(response, 'other item comments'),
         );
+        resolveOtherCommentsHeaders();
       }
     });
     const cdpSession = await page.context().newCDPSession(page);
@@ -88,6 +93,7 @@ test('shows the opened item description and comments before 76 background summar
       .poll(() => inFlightComments.size, { timeout: 20_000, intervals: [20] })
       .toBeGreaterThan(0);
 
+    await otherCommentsHeaders;
     const openedAt = Date.now();
     await openedRow.click();
     const detail = page.locator('.console-detail');
@@ -188,6 +194,10 @@ test('shows the opened item description and comments within the detail budget wi
     page.on('requestfailed', forgetComment);
     let openedCommentsResponseLogged = false;
     let otherCommentsResponseLogged = false;
+    let resolveOtherCommentsHeaders: () => void = () => undefined;
+    const otherCommentsHeaders = new Promise<void>((resolve) => {
+      resolveOtherCommentsHeaders = resolve;
+    });
     page.on('response', (response) => {
       const responseUrl = new URL(response.url());
       if (
@@ -209,6 +219,7 @@ test('shows the opened item description and comments within the detail budget wi
         responseBodySizeLogs.push(
           logResponseBodySize(response, 'other item comments'),
         );
+        resolveOtherCommentsHeaders();
       }
     });
     await page.goto(harness.appUrl);
@@ -220,6 +231,7 @@ test('shows the opened item description and comments within the detail budget wi
       .poll(() => inFlightComments.size, { timeout: 20_000, intervals: [20] })
       .toBeGreaterThan(0);
 
+    await otherCommentsHeaders;
     const openedAt = Date.now();
     await openedRow.click();
     const detail = page.locator('.console-detail');
