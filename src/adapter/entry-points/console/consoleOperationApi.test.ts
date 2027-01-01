@@ -586,12 +586,14 @@ describe('consoleOperationApi', () => {
         issueRepository.createCommentByUrl.mockRejectedValue(
           new Error('post failed'),
         );
-        await expect(
-          handleComment(
-            { ...context, attachmentOutbox: outbox },
-            { pjcode: 'acme', url: issue.url, body: stored.markdown },
-          ),
-        ).rejects.toThrow();
+        const response = await handleComment(
+          { ...context, attachmentOutbox: outbox },
+          { pjcode: 'acme', url: issue.url, body: stored.markdown },
+        );
+        expect(response).toEqual({
+          statusCode: 200,
+          body: { ok: false, error: 'post failed' },
+        });
         resolveUpload([
           {
             fileName: 'image.png',
@@ -668,8 +670,12 @@ describe('consoleOperationApi', () => {
             async (_url, body) => {
               postedBody = body;
               resolveUpload([result]);
-              for (let turn = 0; turn < 20; turn += 1)
-                await new Promise<void>((resolve) => setImmediate(resolve));
+              await waitForPersistedAttachmentMarkdown(
+                directory,
+                result.status === 'uploaded'
+                  ? result.markdown
+                  : '(attachment upload failed: image.png)',
+              );
               return {
                 id: 41,
                 author: 'test-user',
@@ -768,7 +774,12 @@ describe('consoleOperationApi', () => {
           issueRepository.updateIssueCommentBody.mockImplementation(
             async () => {
               resolveUpload([result]);
-              await new Promise<void>((resolve) => setImmediate(resolve));
+              await waitForPersistedAttachmentMarkdown(
+                directory,
+                result.status === 'uploaded'
+                  ? result.markdown
+                  : '(attachment upload failed: image.png)',
+              );
             },
           );
           await handleIssueCommentBodyUpdate(
@@ -852,33 +863,22 @@ describe('consoleOperationApi', () => {
           { fileName: 'image.png', status: 'uploaded', markdown },
         ]);
         await waitForPersistedAttachmentMarkdown(directory, markdown);
-        const attachmentId = stored.markdown.match(
-          /server-attachment:([0-9a-f-]+)/i,
-        )?.[1];
-        if (attachmentId === undefined) {
-          throw new Error('stored markdown did not contain an attachment id');
-        }
-        await outbox.deferCommentBodyUpdate({
-          issueUrl: url,
-          commentId: 41,
-          commentKind: 'issue',
-          body: postedBody,
-          attachmentIds: [attachmentId],
-        });
+        const restarted = new ConsoleAttachmentOutbox({ directory });
         issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
           { id: 41, body: postedBody, author: 'user', createdAt: new Date(0) },
         ]);
-        await outbox.processDue({
+        await restarted.processDue({
           uploadAttachment,
           executeWrite: async (requestPath, body) =>
             requestPath === '/api/comment'
-              ? handleComment({ ...context, attachmentOutbox: outbox }, body)
+              ? handleComment({ ...context, attachmentOutbox: restarted }, body)
               : handleIssueBodyUpdate(
-                  { ...context, attachmentOutbox: outbox },
+                  { ...context, attachmentOutbox: restarted },
                   body,
                 ),
         });
-        expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledWith(
+        expect(issueRepository.updateIssueCommentBody).toHaveBeenCalledTimes(2);
+        expect(issueRepository.updateIssueCommentBody).toHaveBeenLastCalledWith(
           { org: 'o', repo: 'r', commentId: 41 },
           `before\n${markdown}\nafter`,
         );
@@ -1306,11 +1306,34 @@ describe('consoleOperationApi', () => {
             recordedAtMs: 0,
           },
         };
-        await outbox.deferWrite(
-          '/api/issuebody',
-          { issueUrl: url, issueBodyUpdateFromOutbox: true, body: postedBody },
-          await outbox.referencedIds(stored.markdown),
+        issueRepository.get.mockResolvedValue(recoveredIssue);
+        const response = await handleCreateIssue(
+          {
+            ...context,
+            attachmentOutbox: outbox,
+            priorAttempt: {
+              statusCode: 200,
+              body: {
+                ok: true,
+                issueCreationPending: true,
+                issueUrl: url,
+                effectiveTitle: 'Recovered task',
+                createdFrom: 'o/r',
+                assignee: 'user',
+              },
+              recordedAtMs: 0,
+            },
+          },
+          {
+            actionId: 'recovered-issue-attachment',
+            pjcode: 'acme',
+            title: 'Recovered task',
+            storyName: '',
+            nameWithOwner: 'o/r',
+            body: postedBody,
+          },
         );
+        expect(response.statusCode).toBe(200);
         await outbox.processDue({
           uploadAttachment,
           executeWrite: async (requestPath, body) =>
