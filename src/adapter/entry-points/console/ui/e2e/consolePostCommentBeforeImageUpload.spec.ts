@@ -3,8 +3,11 @@ import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const ITEM_TITLE =
   'Resolve the shared GitHub token rate-limit exhaustion blocker';
+const ISSUE_URL =
+  'https://github.com/HiromiShikata/npm-cli-github-issue-tower-defence-management/issues/720';
 const COMMENT_TEXT = 'Please check the image';
 const FILE_NAME = 'comment-image.png';
+const FOLLOW_UP_FILE_NAME = 'follow-up-image.png';
 const RATE_LIMIT_REASON =
   'asset upload policy request to https://github.com/upload/policies/assets was rate-limited (HTTP 429)';
 const IMAGE = Buffer.from(
@@ -29,12 +32,6 @@ for (const viewport of [
       browser,
     }) => {
       const retryNotBeforeEpochMs = Date.now() + 60_000;
-      let visibleComments: Array<{
-        id: number;
-        author: string;
-        body: string;
-        createdAt: Date;
-      }> = [];
       const harness = await startConsoleE2eHarness({
         mediaResponse: { body: IMAGE, contentType: 'image/png' },
         uploadAttachmentFailures: [
@@ -46,7 +43,7 @@ for (const viewport of [
             retryNotBeforeEpochMs,
           },
         ],
-        getIssueOrPullRequestComments: async () => visibleComments,
+        commentSync: { itemUrl: ISSUE_URL, initialComments: [] },
       });
       const context = await browser.newContext({ viewport });
       try {
@@ -60,9 +57,7 @@ for (const viewport of [
           mimeType: 'image/png',
           buffer: IMAGE,
         });
-        await expect
-          .poll(() => harness.uploadAttachmentCalls.length)
-          .toBe(1);
+        await expect.poll(() => harness.uploadAttachmentCalls.length).toBe(1);
         await page
           .getByRole('button', {
             name: 'Comment & Awaiting Workspace',
@@ -73,7 +68,9 @@ for (const viewport of [
         await expect.poll(() => harness.commentCalls.length).toBe(1);
         await expect
           .poll(() =>
-            harness.githubWriteOrder.some((write) => write.method === 'updateStatus'),
+            harness.githubWriteOrder.some(
+              (write) => write.method === 'updateStatus',
+            ),
           )
           .toBe(true);
         expect(harness.commentCalls[0]?.body).toContain(COMMENT_TEXT);
@@ -86,17 +83,11 @@ for (const viewport of [
         await expect(page.locator('.console-error-toast')).toHaveCount(0);
         await expect(page.getByRole('alert')).toHaveCount(0);
 
-        const pendingBody = harness.commentCalls[0]!.body;
-        visibleComments = [
-          {
-            id: 1,
-            author: 'HiromiShikata',
-            body: pendingBody,
-            createdAt: new Date(0),
-          },
-        ];
-        await page.close();
-        await context.close();
+        expect(
+          harness.githubWriteOrder.some(
+            (write) => write.statusName === 'Awaiting Workspace',
+          ),
+        ).toBe(true);
 
         await harness.runAttachmentRetryPass(0);
         expect(harness.uploadAttachmentCalls).toHaveLength(1);
@@ -109,14 +100,14 @@ for (const viewport of [
           .poll(() => harness.updateIssueCommentBodyCalls.length)
           .toBe(1);
         const attachedBody = harness.updateIssueCommentBodyCalls[0]!.newBody;
-        visibleComments = [
-          { ...visibleComments[0]!, body: attachedBody },
-        ];
         expect(attachedBody).toContain(
           `![${FILE_NAME}](https://example.com/${FILE_NAME})`,
         );
         expect(attachedBody).not.toContain('attachment upload pending');
         expect(harness.commentCalls).toHaveLength(1);
+
+        await page.close();
+        await context.close();
 
         const reopenedContext = await browser.newContext({ viewport });
         try {
@@ -125,15 +116,34 @@ for (const viewport of [
           const reopenedComposer = reopenedPage.locator(
             '.console-composer-input',
           );
-          await reopenedComposer.fill(`${COMMENT_TEXT}\n\n${pendingBody}`);
+          await reopenedPage.getByLabel('Attach files').setInputFiles({
+            name: FOLLOW_UP_FILE_NAME,
+            mimeType: 'image/png',
+            buffer: IMAGE,
+          });
+          await expect.poll(() => harness.uploadAttachmentCalls.length).toBe(3);
+          const followUpPlaceholder = `![uploading ${encodeURIComponent(FOLLOW_UP_FILE_NAME)}]()`;
+          await expect(reopenedComposer).not.toHaveValue(
+            new RegExp(`uploading ${encodeURIComponent(FOLLOW_UP_FILE_NAME)}`),
+          );
+          await reopenedComposer.fill(
+            `${COMMENT_TEXT}\n\n${followUpPlaceholder}`,
+          );
           await reopenedPage
             .getByRole('button', { name: 'Comment', exact: true })
             .click();
           await expect.poll(() => harness.commentCalls.length).toBe(2);
-          await expect(reopenedPage.locator('.console-error-toast')).toHaveCount(
-            0,
+          expect(harness.commentCalls[1]?.body).toContain(
+            `![${FOLLOW_UP_FILE_NAME}](https://example.com/${FOLLOW_UP_FILE_NAME})`,
           );
+          expect(harness.commentCalls[1]?.body).not.toContain(
+            followUpPlaceholder,
+          );
+          await expect(
+            reopenedPage.locator('.console-error-toast'),
+          ).toHaveCount(0);
           await expect(reopenedPage.getByRole('alert')).toHaveCount(0);
+          await expect(reopenedPage.locator('.console-comment')).toHaveCount(2);
         } finally {
           await reopenedContext.close();
         }
