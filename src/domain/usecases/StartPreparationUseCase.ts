@@ -57,7 +57,10 @@ import {
   windowFreeRatioOfUtilization,
 } from './OauthTokenSelectUseCase';
 import { PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS } from './LiveSessionOauthTokenSelectUseCase';
-import { previousDispatchTokenKeepDecision } from './previousDispatchTokenKeepDecision';
+import {
+  previousDispatchTokenKeepDecision,
+  previousDispatchTokenKeepLimitOf,
+} from './previousDispatchTokenKeepDecision';
 import { lastDispatchEndTokenFingerprintOf } from './countConsecutiveDispatchFailures';
 import {
   AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
@@ -1422,7 +1425,13 @@ export class StartPreparationUseCase {
       const previousTokenDecision = previousTokenWithinWindow
         ? previousDispatchTokenKeepDecision(
             previousTokenUsage,
-            previousTokenCandidate?.limit ?? null,
+            previousTokenUsage !== null && previousTokenCandidate !== null
+              ? previousDispatchTokenKeepLimitOf(
+                  previousTokenUsage.sevenDayUtilization,
+                  previousTokenCandidate.limit,
+                  normalConcurrentLimit,
+                )
+              : null,
             previousTokenRunningCount,
             nowEpochSeconds,
           )
