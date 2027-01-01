@@ -410,7 +410,12 @@ describe('console detail sync delivery across restart', () => {
     const stateDirectory = path.join(dataDirectory, 'not-created-yet');
     const service = createConsoleSyncService(100, stateDirectory);
 
-    const full = await readDetailsBody(service, dataDirectory, projectCode, null);
+    const full = await readDetailsBody(
+      service,
+      dataDirectory,
+      projectCode,
+      null,
+    );
 
     expect(full.mode).toBe('full');
     expect(full.details.map(({ projectItemId }) => projectItemId)).toEqual([

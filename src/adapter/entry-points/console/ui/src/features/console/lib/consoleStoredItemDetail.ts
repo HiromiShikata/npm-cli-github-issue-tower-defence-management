@@ -92,8 +92,7 @@ const readLegacyFlatValues = (
   if (typeof detail.body === 'string') values.body = detail.body;
   if (Array.isArray(detail.comments))
     values.comments = detail.comments as ConsoleComment[];
-  if (isRecord(detail.state))
-    values.state = detail.state as ConsoleIssueState;
+  if (isRecord(detail.state)) values.state = detail.state as ConsoleIssueState;
   if (Array.isArray(detail.crossReferences))
     values.crossReferences = detail.crossReferences as ConsoleCrossReference[];
   if (Array.isArray(detail.files))
