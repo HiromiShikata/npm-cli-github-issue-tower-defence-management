@@ -75,27 +75,19 @@ body {
   -webkit-overflow-scrolling: touch;
 }
 
-.console-tabbar-top-measuring
-  > :not(.console-tab-version-selector):not(.console-tab-held-slot) {
-  flex: 0 0 auto;
-  min-width: max-content;
-  width: max-content;
-  max-width: none;
-  overflow: visible;
-  text-overflow: clip;
-  white-space: nowrap;
-}
-
 .console-tab-version-selector {
   margin-left: auto;
   flex: none;
   display: flex;
   align-items: center;
-  position: sticky;
-  right: 0;
+  position: absolute;
   width: max-content;
   background: #161b22;
   z-index: 1;
+}
+
+.console-tab-version-slot > .console-tab-version-selector {
+  position: static;
 }
 
 .console-version-selector {
