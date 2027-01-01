@@ -13,6 +13,8 @@ import { createLocalStorageCacheConsoleProjectItemSource } from './v2/server/ada
 import { consoleChangeLogReadChangesAfter } from './v2/server/usecase/consoleChangeLogReadChangesAfter';
 import { consoleChangeLogReadFullSnapshot } from './v2/server/usecase/consoleChangeLogReadFullSnapshot';
 import { createConsoleV2HttpHandler as createHandler } from './v2/server/adapter/http/consoleV2HttpHandler';
+import type { ConsoleV2RepositoryTokenResolver } from './v2/server/adapter/http/consoleV2GitHubUpstream';
+import type { ConsoleV2LocalAttachmentReader } from './v2/server/adapter/http/consoleV2LocalAttachment';
 import { consoleProjectItemDetailRead } from './v2/server/usecase/consoleProjectItemDetailRead';
 import { consoleOperationApply } from './v2/server/usecase/consoleOperationApply';
 import { consoleOperationDispatcher } from './v2/server/usecase/consoleOperationDispatcher';
@@ -33,6 +35,13 @@ import { fetchProjectReadmeWithCache } from '../cli/projectConfig';
 import type { ConsoleGithubTokenResolver } from './consoleGithubTokenResolver';
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 
+const repositoryTokenResolverOf = (
+  resolveGithubToken: ((repositoryOwner: string) => string) | null,
+): ConsoleV2RepositoryTokenResolver | undefined =>
+  resolveGithubToken === null
+    ? undefined
+    : (owner) => resolveGithubToken(owner);
+
 export type ConsoleHttpRequestListener = (
   request: http.IncomingMessage,
   response: http.ServerResponse,
@@ -52,6 +61,7 @@ type ConsoleV2HostInput = {
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
+    readLocalAttachment?: ConsoleV2LocalAttachmentReader;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
     resolveProject?: (projectCode: string) => Promise<Project | null>;
     listProjectCodes?: () => Promise<string[]>;
@@ -227,11 +237,15 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
       : consoleChangeLogReadFullSnapshot(appendDependencies, 1000);
   const v2Handler = createHandler({
     accessToken: input.v2.accessToken,
+    resolveRepositoryToken: repositoryTokenResolverOf(
+      input.v2.resolveGithubToken ?? null,
+    ),
     readChangesAfter,
     readFullSnapshot,
     streamPollIntervalMilliseconds: 1000,
     waitMilliseconds: consoleV2WaitMilliseconds,
     logError: input.v2.logError,
+    readLocalAttachment: input.v2.readLocalAttachment,
     readProjectItemDetail: consoleProjectItemDetailRead({
       projectItemLocator,
       resolveContentRepository,
@@ -316,6 +330,7 @@ export const createConsoleHttpRequestListener = (input: {
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
+    readLocalAttachment?: ConsoleV2LocalAttachmentReader;
     projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
     projectIssuesCacheRepositoryResolver?: (
       pjcode: string,
@@ -353,11 +368,15 @@ export const createConsoleHttpRequestListener = (input: {
       accessToken: input.v2.accessToken,
       v2Handler: createHandler({
         accessToken: input.v2.accessToken,
+        resolveRepositoryToken: repositoryTokenResolverOf(
+          input.v2.resolveGithubToken ?? null,
+        ),
         readChangesAfter: async () => ({ kind: 'unknownProject' as const }),
         readFullSnapshot: async () => ({ kind: 'unknownProject' as const }),
         streamPollIntervalMilliseconds: 1000,
         waitMilliseconds: consoleV2WaitMilliseconds,
         logError: input.v2.logError,
+        readLocalAttachment: input.v2.readLocalAttachment,
       }),
       v2UiListener: createConsoleV2UiStaticListener({
         uiDistDir: input.v2.uiDistDir,
