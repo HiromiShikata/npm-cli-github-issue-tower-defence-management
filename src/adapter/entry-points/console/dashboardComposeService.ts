@@ -70,6 +70,12 @@ export const readRemoteMachineStatus = (
       capturedAtMs: asDateMs(entry.capturedAt),
       runqueue: parseRunqueue(entry.runqueue),
       ioPressureSome60: asFiniteNumber(entry.ioPressureSome60),
+      ...(Object.prototype.hasOwnProperty.call(entry, 'workerCpuPct')
+        ? { workerCpuPct: asFiniteNumber(entry.workerCpuPct) }
+        : {}),
+      ...(Object.prototype.hasOwnProperty.call(entry, 'workerToolCallCount')
+        ? { workerToolCallCount: asFiniteNumber(entry.workerToolCallCount) }
+        : {}),
     });
   }
   return machines;
@@ -319,6 +325,12 @@ export const parseMachineStatusFile = (
     capturedAtMs: asDateMs(value.capturedAt),
     runqueue: parseRunqueue(value.runqueue),
     ioPressureSome60: asFiniteNumber(value.ioPressureSome60),
+    ...(Object.prototype.hasOwnProperty.call(value, 'workerCpuPct')
+      ? { workerCpuPct: asFiniteNumber(value.workerCpuPct) }
+      : {}),
+    ...(Object.prototype.hasOwnProperty.call(value, 'workerToolCallCount')
+      ? { workerToolCallCount: asFiniteNumber(value.workerToolCallCount) }
+      : {}),
   };
 };
 

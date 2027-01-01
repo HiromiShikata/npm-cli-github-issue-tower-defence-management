@@ -128,8 +128,24 @@ export class WakeInboundRecordedIssuesUseCase {
       issueCommentRepository: {
         getCommentsFromIssue(issue: { url: string }): Promise<unknown[]>;
       };
+      isWokenForMessage?: (
+        issueUrl: string,
+        messageId: string,
+      ) => Promise<boolean>;
     },
   ) {}
+
+  private isWokenForEntry = async (
+    entry: InboundWakePending,
+  ): Promise<boolean> => {
+    const messageId = entry.messageSource?.messageId;
+    if (
+      this.dependencies.isWokenForMessage === undefined ||
+      messageId === undefined
+    )
+      return false;
+    return this.dependencies.isWokenForMessage(entry.issueUrl, messageId);
+  };
   async execute(input: {
     projectUrl: string;
     nowIso: string;
@@ -214,7 +230,12 @@ export class WakeInboundRecordedIssuesUseCase {
             continue;
           }
         }
+        const alreadyWokenEntries = new Set<InboundWakePending>();
+        for (const dueEntry of dueEntries)
+          if (await this.isWokenForEntry(dueEntry))
+            alreadyWokenEntries.add(dueEntry);
         const canDrop = dueEntries.every((dueEntry) => {
+          if (alreadyWokenEntries.has(dueEntry)) return true;
           const recordTime = recordCommentTimeOf(
             comments,
             dueEntry.messageSource,
@@ -234,7 +255,10 @@ export class WakeInboundRecordedIssuesUseCase {
         if (canDrop) {
           result.skipped.push({
             issueUrl: entry.issueUrl,
-            reason: 'agentReportAfterRecord',
+            reason:
+              alreadyWokenEntries.size > 0
+                ? 'alreadyWokenForMessage'
+                : 'agentReportAfterRecord',
           });
           continue;
         }

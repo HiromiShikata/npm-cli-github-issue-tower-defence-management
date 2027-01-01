@@ -44,6 +44,10 @@ const metricsOutput = [
   'some avg10=41.73 avg60=32.95 avg300=33.76 total=17568765422',
   '#TDPM-SEP',
   '202603.example.com',
+  '#TDPM-SEP',
+  'user_usec 1000',
+  '#TDPM-SEP',
+  '8',
 ].join('\n');
 
 describe('describeRemoteCommandFailure', () => {
@@ -164,6 +168,7 @@ describe('writeRemoteMachineStatus subagent count failure logging', () => {
     await writeRemoteMachineStatus({
       dashboardDataDir,
       workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
       reportError,
       now: new Date('2026-11-28T00:00:00.000Z'),
       runRemoteCommand: (invocation) =>
@@ -191,6 +196,7 @@ describe('writeRemoteMachineStatus subagent count failure logging', () => {
           reachable: true,
           memPct: 25,
           subagentCounts: null,
+          unmeasuredClaudeIssueUrls: [],
         },
       ],
     });
@@ -248,6 +254,7 @@ describe('writeRemoteMachineStatus subagent count failure logging', () => {
       await writeRemoteMachineStatus({
         dashboardDataDir,
         workerHostsPath,
+        workerLogDirectory: makeTempDirectory(),
         reportError,
         now: new Date('2026-11-28T00:00:00.000Z'),
         runRemoteCommand: (invocation, timeoutMs) =>
@@ -273,6 +280,7 @@ describe('writeRemoteMachineStatus subagent count failure logging', () => {
             reachable: true,
             memPct: 25,
             subagentCounts: null,
+            unmeasuredClaudeIssueUrls: [],
           },
         ],
       });

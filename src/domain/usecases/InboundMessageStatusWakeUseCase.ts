@@ -14,6 +14,7 @@ import {
   InboundStatusWakePendingRepository,
 } from './adapter-interfaces/InboundStatusWakePendingRepository';
 import { agentCommentWakeTargetStatusNamesOf } from './IssueAgentCommentWakeUseCase';
+import { messageWakeCommentKeyOf } from './agentCommentWakeRateLimit';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 
 export type InboundMessageStatusWakeResult =
@@ -281,7 +282,7 @@ export class InboundMessageStatusWakeUseCase {
     const wakeLog = this.dependencies.wakeLog;
     const wakeClaimKey = {
       issueUrl: issue.url,
-      commentKey: `message:${params.message.messageId}`,
+      commentKey: messageWakeCommentKeyOf(params.message.messageId),
     };
     if (decision.kind === 'skip') {
       if (decision.reason === 'statusEnteredAfterComment' && wakeLog) {

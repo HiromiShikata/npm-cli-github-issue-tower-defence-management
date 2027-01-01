@@ -567,6 +567,12 @@ export const resendQueuedRateLimitWrites = async (params: {
     item: RateLimitQueuedWrite,
   ) => Record<string, (...args: unknown[]) => Promise<unknown>> | undefined;
   retainFailed?: boolean;
+  continueAfterFailedCheck?:
+    boolean | ((error: unknown, resendAttempts: number) => boolean);
+  onFailedCheckAtAttemptCap?: (
+    item: RateLimitQueuedWrite,
+    error: unknown,
+  ) => boolean | Promise<boolean>;
   shouldSend?: (item: RateLimitQueuedWrite) => Promise<boolean>;
   confirmAcceptedBeforeRestart?: (
     item: RateLimitQueuedWrite,
@@ -594,7 +600,10 @@ export const resendQueuedRateLimitWrites = async (params: {
     }
   };
   const queueItems = params.queue.list();
-  for (const item of queueItems) {
+  for (const queuedItem of queueItems) {
+    const item =
+      params.queue.list().find((candidate) => candidate.id === queuedItem.id) ??
+      queuedItem;
     if (locallyRemovedIds.has(item.id)) continue;
     if (
       item.completedAt !== undefined ||
@@ -652,6 +661,9 @@ export const resendQueuedRateLimitWrites = async (params: {
           params.log(
             `[console-write-queue] id=${item.id} method=${item.method} failed after ${resendAttempts} attempts: ${error instanceof Error ? error.message : String(error)}`,
           );
+          const handled =
+            (await params.onFailedCheckAtAttemptCap?.(item, error)) === true;
+          if (handled) removeLocally(item.id);
         }
         if (
           !params.retainFailed &&
@@ -665,6 +677,12 @@ export const resendQueuedRateLimitWrites = async (params: {
           params.queue.update({ ...item, resendAttempts });
         }
         waitingUntil = null;
+        if (
+          params.continueAfterFailedCheck === true ||
+          (typeof params.continueAfterFailedCheck === 'function' &&
+            params.continueAfterFailedCheck(error, resendAttempts))
+        )
+          continue;
         break;
       }
       if (!shouldSend) {

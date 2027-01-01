@@ -4,6 +4,15 @@ import {
   createPressedOperationRuntime,
   withConsoleOperationMarkers,
 } from './consolePressedOperationQueue';
+import {
+  createConsolePressedOperationComparison,
+  type ConsolePressedOperationComparison,
+} from './consolePressedOperationComparison';
+import {
+  fetchProjectReadme,
+  parseProjectReadmeConfig,
+} from '../cli/projectConfig';
+import { extractProjectOwner } from './consoleGithubTokenResolver';
 import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import {
   isClientDisconnect,
@@ -17,6 +26,7 @@ import {
   timingSafeEqual,
   X509Certificate,
 } from 'crypto';
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as http2 from 'http2';
@@ -25,6 +35,7 @@ import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
+import { WebSocketServer } from 'ws';
 import { getConsoleWebPushSubscriptionStore } from './webPush/consoleWebPushSubscriptionStore';
 import {
   handleConsoleWebPushSubscriptionRequest,
@@ -42,10 +53,6 @@ import type {
   ConsoleFieldOption,
   ConsoleStoryEntry,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
-import {
-  ComposeDashboardUseCase,
-  dashboardComposeInputHasProjectData,
-} from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
 import {
   OWNER_CALL_FILE_DIRECTORY_NAME,
   OWNER_CALL_FILE_EXTENSION,
@@ -205,11 +212,15 @@ import {
 } from './consoleStatusLabelSync';
 import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
+import { readProjectRowWithFreshness } from './dashboardComposeService';
+import { computeDashboardContent } from './dashboardComposeWorker';
 import {
-  buildComposeDashboardInput,
-  readProjectRowWithFreshness,
-} from './dashboardComposeService';
-import { readWorkerHostCredentialAlert } from '../handlers/workerHostCredentialAlertFile';
+  createCoalescedRunner,
+  runDashboardComposeInWorker,
+  terminateDashboardComposeWorkers,
+  type DashboardComposeWorkerRequest,
+} from './dashboardComposeWorkerClient';
+export { resolveDashboardFilePath } from './dashboardComposeWorker';
 import {
   buildLegoChownDockerArgs,
   buildLegoDockerArgs,
@@ -732,6 +743,8 @@ export type WebServerOptions = {
   liveSessionSideband?: LiveSessionSidebandConnector | null;
   liveSessionCloser?: LiveSessionCloser | null;
   resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
+  resolveIssueRepositoryForProjectUrl?:
+    ((projectUrl: string) => IssueRepository) | null;
   resolveUnqueuedIssueRepository?: ConsoleIssueRepositoryResolver | null;
   resolveProject?: ConsoleProjectResolver | null;
   isPjcodeConfigured?: ConsolePjcodeValidator | null;
@@ -795,24 +808,6 @@ export type AttachmentMediaFetcher = (
   headers: Record<string, string>;
   body: NodeJS.ReadableStream | null;
 }>;
-
-const DASHBOARD_FILE_NAME = 'tdpm.txt';
-
-export const resolveDashboardFilePath = (
-  dashboardDir: string,
-  requestPath: string,
-): string | null => {
-  if (requestPath !== DASHBOARD_REQUEST_PATH) {
-    return null;
-  }
-  const candidate = path.join(dashboardDir, DASHBOARD_FILE_NAME);
-  const resolvedRoot = path.resolve(dashboardDir);
-  const resolvedCandidate = path.resolve(candidate);
-  if (resolvedCandidate !== path.join(resolvedRoot, DASHBOARD_FILE_NAME)) {
-    return null;
-  }
-  return resolvedCandidate;
-};
 
 export const isOwnerCallFileRequestPath = (requestPath: string): boolean =>
   requestPath.startsWith(FLAT_IN_TMUX_PREFIX) &&
@@ -2081,6 +2076,15 @@ const operationContextOf = (
     options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
   const resolveIssueRepository = (url: string): IssueRepository =>
     withConsoleOperationMarkers(resolveRawIssueRepository(url));
+  const resolveRawIssueRepositoryForProjectUrl =
+    options.resolveIssueRepositoryForProjectUrl ?? null;
+  const resolveIssueRepositoryForProjectUrl =
+    resolveRawIssueRepositoryForProjectUrl === null
+      ? null
+      : (projectUrl: string): IssueRepository =>
+          withConsoleOperationMarkers(
+            resolveRawIssueRepositoryForProjectUrl(projectUrl),
+          );
   const consoleDataOutputDir = options.consoleDataOutputDir;
   const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
   const workflowOwningPjcode = resolveWorkflowOwningPjcode(
@@ -2101,6 +2105,7 @@ const operationContextOf = (
   return {
     rebuildConsoleLists,
     resolveIssueRepository,
+    resolveIssueRepositoryForProjectUrl,
     resolveProject,
     isPjcodeConfigured,
     resolveGithubTokenCandidates: options.resolveGithubTokenCandidates,
@@ -2210,6 +2215,36 @@ const dispatchPressedOperationReplay = async (
   if (dispatch === null)
     throw new Error('Queued console operation is unavailable');
   return dispatch;
+};
+
+const pressedOperationComparisonOf = (
+  options: WebServerOptions,
+): ConsolePressedOperationComparison | undefined => {
+  const context = operationContextOf(options);
+  if (context === null) return undefined;
+  return createConsolePressedOperationComparison({
+    resolveIssueRepository: context.resolveIssueRepository,
+    resolveProject: context.resolveProject,
+    readLiveProject: async (project) =>
+      (await context
+        .resolveProjectRepository?.(project.url)
+        .getProject(project.id)) ?? null,
+    readMaxPreparingIssuesCount: async (project) => {
+      const owner = extractProjectOwner(project.url);
+      const readme =
+        owner === null || !options.resolveGithubToken
+          ? null
+          : await fetchProjectReadme(
+              project.url,
+              options.resolveGithubToken(owner),
+            );
+      return readme === null
+        ? null
+        : (parseProjectReadmeConfig(readme, project.url)
+            .maximumPreparingIssuesCount ?? null);
+    },
+    log: console.log,
+  });
 };
 
 const pressedOperationPaths = new Set([
@@ -2975,48 +3010,27 @@ const handleTokenedRequest = async (
   sendNotFound(response);
 };
 
-const readStaticDashboardContent = (
-  dashboardDir: string | null,
+const dashboardComposeRequest = (
+  options: WebServerOptions,
   requestPath: string,
-): Buffer | null => {
-  if (dashboardDir === null) {
-    return null;
-  }
-  const dashboardFilePath = resolveDashboardFilePath(dashboardDir, requestPath);
-  if (dashboardFilePath === null) {
-    return null;
-  }
-  return readStaticFile(dashboardFilePath);
-};
+): DashboardComposeWorkerRequest => ({
+  dashboardDataDir: options.dashboardDataDir,
+  dashboardProjectNames: options.dashboardProjectNames,
+  consoleDataOutputDir: options.consoleDataOutputDir,
+  dashboardDir: options.dashboardDir,
+  requestPath,
+});
 
 export const resolveDashboardContent = (
   options: WebServerOptions,
   requestPath: string,
-): Buffer | null => {
-  if (options.dashboardDataDir !== null) {
-    const composeDashboardInput = {
-      ...buildComposeDashboardInput({
-        dashboardDataDir: options.dashboardDataDir,
-        projectNames: options.dashboardProjectNames,
-        consoleDataOutputDir: options.consoleDataOutputDir,
-      }),
-      workerHostCredentialAlert:
-        options.consoleDataOutputDir === null
-          ? null
-          : readWorkerHostCredentialAlert(options.consoleDataOutputDir),
-    };
-    if (
-      dashboardComposeInputHasProjectData(composeDashboardInput) ||
-      composeDashboardInput.workerHostCredentialAlert !== null
-    ) {
-      const dashboardText = new ComposeDashboardUseCase().run(
-        composeDashboardInput,
-      );
-      return Buffer.from(dashboardText, 'utf-8');
-    }
-  }
-  return readStaticDashboardContent(options.dashboardDir, requestPath);
-};
+): Buffer | null =>
+  computeDashboardContent(dashboardComposeRequest(options, requestPath));
+
+const dashboardComposeRunners = new WeakMap<
+  WebServerOptions,
+  (request: DashboardComposeWorkerRequest) => Promise<Buffer | null>
+>();
 
 export const handleWebRequest = async (
   options: WebServerOptions,
@@ -3024,6 +3038,7 @@ export const handleWebRequest = async (
   response: http.ServerResponse,
   secure = false,
   redirectQueryToken = true,
+  dashboardComposeRunner = runDashboardComposeInWorker,
 ): Promise<void> => {
   try {
     response.setHeader(
@@ -3082,7 +3097,9 @@ export const handleWebRequest = async (
       requestUrl,
       authorization,
     );
-    const dashboardContent = resolveDashboardContent(options, requestPath);
+    const dashboardContent = await dashboardComposeRunner(
+      dashboardComposeRequest(options, requestPath),
+    );
     if (dashboardContent === null) {
       sendNotFound(response);
       return;
@@ -3564,6 +3581,8 @@ const createRequestHandler = (
   secure: boolean,
   redirectQueryToken = true,
 ) => {
+  const dashboardComposeRunner =
+    dashboardComposeRunners.get(options) ?? runDashboardComposeInWorker;
   const projectIssuesCacheRepositoryResolver =
     projectCachesFor(options).resolver;
   const projectIssuesCacheRepository =
@@ -3582,6 +3601,7 @@ const createRequestHandler = (
       response,
       secure,
       redirectQueryToken,
+      dashboardComposeRunner,
     ).catch((error: unknown) => {
       if (isClientDisconnect(error, request)) {
         logClientDisconnect(error, request.url);
@@ -3656,6 +3676,10 @@ type ConsoleWebServer = http.Server & {
 export const createWebServer = (
   options: WebServerOptions,
 ): ConsoleWebServer => {
+  dashboardComposeRunners.set(
+    options,
+    createCoalescedRunner(runDashboardComposeInWorker),
+  );
   const syncStateParent =
     options.consoleActionStoreDir ?? options.consoleDataOutputDir;
   const consoleSyncService = (options.consoleSyncService ??=
@@ -3678,6 +3702,7 @@ export const createWebServer = (
     http.createServer(createRequestHandler(options, false)),
     { consoleSyncService },
   );
+  server.on('upgrade', createOperationUpgradeHandler(options, false, server));
   serverDrainStates.set(server, drainState);
   if (syncStateParent !== null) {
     const context = operationContextOf(options);
@@ -3688,6 +3713,7 @@ export const createWebServer = (
       context === null
         ? undefined
         : (actionId) => readStoredActionRecordFor(context, actionId),
+      pressedOperationComparisonOf(options),
     );
     pressedOperationsByServerOptions.set(options, pressed);
     if (options.issueRepository != null) {
@@ -3755,6 +3781,168 @@ const secureServerSockets = new WeakMap<
   Set<net.Socket>
 >();
 
+const createOperationUpgradeHandler = (
+  options: WebServerOptions,
+  secure: boolean,
+  server: http.Server | http2.Http2SecureServer,
+): ((
+  request: http.IncomingMessage,
+  socket: net.Socket,
+  head: Buffer,
+) => void) => {
+  const operationSockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: options.requestBodyMaxBytes ?? 10 * 1024 * 1024,
+  });
+  return (
+    request: http.IncomingMessage,
+    socket: net.Socket,
+    head: Buffer,
+  ): void => {
+    const rejectUpgrade = (status: number): void => {
+      socket.end(
+        `HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : 'Not Found'}\r\nConnection: close\r\n\r\n`,
+      );
+    };
+    if (
+      request.url !== '/api/operations/ws' ||
+      request.headers.upgrade?.toLowerCase() !== 'websocket'
+    ) {
+      const response = new http.ServerResponse(request);
+      response.shouldKeepAlive = false;
+      response.once('finish', () => socket.end());
+      response.assignSocket(socket);
+      server.emit('request', request, response);
+      return;
+    }
+    if (request.headers.origin !== undefined) {
+      try {
+        if (
+          new URL(request.headers.origin).origin !==
+          `${secure ? 'https' : 'http'}://${request.headers.host}`
+        ) {
+          rejectUpgrade(403);
+          return;
+        }
+      } catch {
+        rejectUpgrade(403);
+        return;
+      }
+    }
+    const authorization = authorizeConsoleRequest({
+      accessToken: options.accessToken,
+      previousAccessToken: options.previousAccessToken ?? null,
+      previousAccessTokens: options.previousAccessTokens,
+      secure,
+      now: new Date(),
+      queryToken: null,
+      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+      cookieToken: extractCookieToken(request.headers.cookie, secure),
+    });
+    if (authorization.outcome === 'rejected') {
+      rejectUpgrade(401);
+      return;
+    }
+    operationSockets.handleUpgrade(request, socket, head, (ws) => {
+      ws.on('error', () => undefined);
+      ws.once('message', (data, isBinary) => {
+        void (async () => {
+          const envelope = isBinary ? null : parseRequestBody(data.toString());
+          const apiPath = envelope?.apiPath;
+          const body = envelope?.body;
+          if (
+            typeof apiPath !== 'string' ||
+            (!pressedOperationPaths.has(apiPath) &&
+              ![
+                '/api/actionstatus',
+                '/api/timer',
+                '/api/createworkflowissue',
+                '/api/createtaskstatus',
+                CONSOLE_TIMER_SETTINGS_REQUEST_PATH,
+              ].includes(apiPath)) ||
+            !isRecord(body)
+          ) {
+            ws.send(
+              JSON.stringify({
+                statusCode: 400,
+                payload: { error: 'invalid request' },
+              }),
+            );
+            ws.close();
+            return;
+          }
+          const parsedBody = body;
+          if (
+            typeof envelope?.predecessorActionId === 'string' &&
+            envelope.predecessorActionId.length > 0
+          )
+            parsedBody.predecessorActionId = envelope.predecessorActionId;
+          const startedAt = new Date();
+          const response = Object.assign(new EventEmitter(), {
+            writableFinished: false,
+            writableEnded: false,
+            statusCode: 0,
+          });
+          const onClose = (): void => {
+            response.emit('close');
+          };
+          socket.once('close', onClose);
+          const actionId = actionIdOfRequestBody(parsedBody);
+          const receipt =
+            actionId === null
+              ? null
+              : startConsoleActionReceipt({
+                  actionId,
+                  route: apiPath,
+                  response,
+                  write: (line) => console.log(line),
+                  now: () => new Date(),
+                });
+          try {
+            const result = await handleOperationApi(
+              options,
+              apiPath,
+              parsedBody,
+              receipt,
+              pressedOperationsByServerOptions.get(options),
+            );
+            console.info(
+              formatConsoleRequestLogLine({
+                startedAt,
+                method: 'POST',
+                pathname: apiPath,
+                statusCode: result?.statusCode ?? 404,
+                bytesSent: 0,
+                durationMs: Date.now() - startedAt.getTime(),
+                remoteAddress: request.socket.remoteAddress,
+                outcome: 'completed',
+              }),
+            );
+            if (ws.readyState === ws.OPEN) {
+              ws.send(
+                JSON.stringify(
+                  result === null
+                    ? { statusCode: 404, payload: { error: 'Not Found' } }
+                    : { statusCode: result.statusCode, payload: result.body },
+                ),
+              );
+              response.statusCode = result?.statusCode ?? 404;
+              response.writableEnded = true;
+              response.writableFinished = true;
+              ws.close();
+            }
+          } finally {
+            socket.removeListener('close', onClose);
+            receipt?.finish();
+          }
+        })().catch(() => {
+          ws.close(1011);
+        });
+      });
+    });
+  };
+};
+
 const createSecureConsoleServer = (
   credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
   options: WebServerOptions,
@@ -3771,6 +3959,7 @@ const createSecureConsoleServer = (
     Reflect.apply(handler, undefined, [request, response]);
   };
   server.on('request', invokeHttp2CompatibilityHandler);
+  server.on('upgrade', createOperationUpgradeHandler(options, true, server));
   const sockets = new Set<net.Socket>();
   secureServerSockets.set(server, sockets);
   server.on('connection', (socket) => {
@@ -4377,6 +4566,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
     ...(resources?.pendingHttpsServers ?? []),
   ].filter((pendingServer) => pendingServer !== secureServer);
   await Promise.all([
+    terminateDashboardComposeWorkers(),
     closeServer(server, () => server.closeAllConnections()),
     ...(secureServer == null
       ? []

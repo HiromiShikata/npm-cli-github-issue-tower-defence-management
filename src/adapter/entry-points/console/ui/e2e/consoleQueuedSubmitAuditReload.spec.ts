@@ -233,28 +233,41 @@ test('offline queued console actions survive reload and produce received, outcom
     await expect(deliveringPage.locator('.console-offline-bar')).toContainText(
       '5 queued',
     );
+    const isSubmitRemovalAuditLineFor = (
+      line: string,
+      actionId: string,
+    ): boolean => {
+      if (!line.startsWith('[console-client-diagnostic] ')) return false;
+      const event = JSON.parse(
+        line.slice('[console-client-diagnostic] '.length),
+      ) as { type?: string; actionId?: string };
+      return (
+        event.type === 'submit_removal_audit' && event.actionId === actionId
+      );
+    };
+    const isActionReceiptLineFor = (
+      line: string,
+      actionId: string,
+    ): boolean => {
+      if (!line.startsWith('[console-action-receipt] ')) return false;
+      const receipt = JSON.parse(
+        line.slice('[console-action-receipt] '.length),
+      ) as { actionId?: string };
+      return receipt.actionId === actionId;
+    };
     await context.setOffline(false);
     await expect
       .poll(
-        () => {
-          const receiptCount = serverLogLines.filter(
-            (line) =>
-              line.startsWith('[console-action-receipt] ') &&
-              hasQueuedActionId(line),
-          ).length;
-          const auditCount = serverLogLines.filter((line) => {
-            if (
-              !line.startsWith('[console-client-diagnostic] ') ||
-              !hasQueuedActionId(line)
-            )
-              return false;
-            const event = JSON.parse(
-              line.slice('[console-client-diagnostic] '.length),
-            ) as { type?: string };
-            return event.type === 'submit_removal_audit';
-          }).length;
-          return receiptCount >= 10 && auditCount >= 5;
-        },
+        () =>
+          actionIds.every(
+            (actionId) =>
+              serverLogLines.some((line) =>
+                isSubmitRemovalAuditLineFor(line, actionId),
+              ) &&
+              serverLogLines.filter((line) =>
+                isActionReceiptLineFor(line, actionId),
+              ).length >= 2,
+          ),
         { timeout: 30000 },
       )
       .toBe(true);
