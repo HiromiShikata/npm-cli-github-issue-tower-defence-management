@@ -1,4 +1,6 @@
 import 'fake-indexeddb/auto';
+import { IDBFactory } from 'fake-indexeddb';
+import type { ConsoleComment } from '../logic/types';
 import {
   createConsoleApiClient,
   createConsoleLocalCopyReaders,
@@ -10,8 +12,6 @@ import {
   writeConsoleDetails,
 } from './consoleDeviceStore';
 import { consoleStoredPayloadKey } from './consoleStoredItemDetail';
-import type { ConsoleComment } from '../logic/types';
-import { IDBFactory } from 'fake-indexeddb';
 
 class StoredResponse {
   readonly ok = true;

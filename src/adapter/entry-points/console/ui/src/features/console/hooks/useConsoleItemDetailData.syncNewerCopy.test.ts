@@ -1,10 +1,10 @@
 import 'fake-indexeddb/auto';
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { syncConsoleProjectDetails } from '../lib/consoleDetailSync';
 import {
   createConsoleApiClient,
   createConsoleLocalCopyReaders,
 } from '../lib/consoleApi';
+import { syncConsoleProjectDetails } from '../lib/consoleDetailSync';
 import {
   readStoredConsoleDetail,
   writeConsoleDetails,
