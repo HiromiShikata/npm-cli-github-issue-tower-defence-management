@@ -1,0 +1,218 @@
+import type {
+  CandidateTask,
+  InboundMessage,
+} from '../entities/inboundMessage/InboundMessage';
+import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundProcessedStateRepository } from './adapter-interfaces/InboundProcessedStateRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
+import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import { buildInboundDistinctiveNamesPrompt } from '../services/inboundMessage/inboundDistinctiveNames';
+import { ProcessInboundMessagesUseCase } from './ProcessInboundMessagesUseCase';
+
+const project: InboundIngestProjectConfig = {
+  projectCode: 'example',
+  taskRepository: 'example-owner/example-tasks',
+  projectUrl: 'https://github.com/users/example-owner/projects/7',
+  criteriaFilePath: '/unused',
+  skipLabelIds: [],
+  newTaskLabelNames: ['inbound-message'],
+  newTaskLabelRules: [],
+  maxNewTasksPer10Minutes: 5,
+};
+
+const callNotice: InboundMessage = {
+  messageId: 'm1',
+  channel: 'gmail',
+  conversationId: 'thread-1',
+  senderAddress: '090-0000-0000',
+  senderDisplayName: null,
+  sentAtIso: '2026-12-23T00:00:00Z',
+  subject: '着信 090-0000-0000',
+  body: 'Sample Cleaning Store North needs a callback.',
+  labelIds: [],
+  isSentByMailbox: false,
+};
+
+const nameTask: CandidateTask = {
+  issueUrl: 'https://github.com/example-owner/example-tasks/issues/10',
+  title: 'Sample Cleaning Store North investigation',
+  body: 'Handle Sample Cleaning Store North alerts',
+};
+
+type Fakes = {
+  triage: jest.MockedFunction<InboundTriageRepository['runTriage']>;
+  search: jest.Mock;
+  anySearch: jest.Mock;
+  recordingSearch: jest.Mock;
+  taskRecordsConversation: jest.Mock;
+  commentOnTask: jest.Mock;
+  createTask: jest.Mock;
+};
+
+const fakesWith = (
+  extractionRawText = '{"names":["Sample Cleaning Store North"]}',
+): Fakes => {
+  const triage = jest.fn<
+    ReturnType<InboundTriageRepository['runTriage']>,
+    Parameters<InboundTriageRepository['runTriage']>
+  >(async ({ prompt }) => {
+    if (prompt === buildInboundDistinctiveNamesPrompt(callNotice))
+      return { rawText: extractionRawText, inputTokens: 2, outputTokens: 3 };
+    return {
+      rawText: JSON.stringify({
+        judgements: [{ messageId: 'm1', category: 'ignore' }],
+      }),
+      inputTokens: 1,
+      outputTokens: 1,
+    };
+  });
+  return {
+    triage,
+    search: jest.fn(async () => []),
+    anySearch: jest.fn(async () => []),
+    recordingSearch: jest.fn(async () => []),
+    taskRecordsConversation: jest.fn(async () => false),
+    commentOnTask: jest.fn(async () => undefined),
+    createTask: jest.fn(async () => ({
+      issueUrl: 'https://github.com/example-owner/example-tasks/issues/12',
+      title: 'Created task',
+    })),
+  };
+};
+
+const execute = (fakes: Fakes, message: InboundMessage = callNotice) => {
+  const taskRepository: InboundTaskRepository = {
+    searchOpenTasksMentioning: fakes.search,
+    searchOpenTasksMentioningAny: fakes.anySearch,
+    searchOpenTasksRecordingConversation: fakes.recordingSearch,
+    taskRecordsConversation: fakes.taskRecordsConversation,
+    commentOnTask: fakes.commentOnTask,
+    createTask: fakes.createTask,
+    findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
+  };
+  const processedStateRepository: InboundProcessedStateRepository = {
+    isProcessed: async () => false,
+    markProcessed: jest.fn(async () => undefined),
+  };
+  return new ProcessInboundMessagesUseCase({
+    taskRepository,
+    processedStateRepository,
+    triageRepository: { runTriage: fakes.triage },
+    threadIdOfRfcMessageId: jest.fn(async () => null),
+    skippedMessageLog: { append: jest.fn(async () => undefined) },
+  }).execute({
+    project,
+    triageModel: 'triage-model',
+    criteriaText: 'criteria',
+    messages: [message],
+    reserveNewTask: () => true,
+  });
+};
+
+describe('ProcessInboundMessagesUseCase call notice distinctive names', () => {
+  it('extracts a non-empty call notice body and appends the matching task with its shared name', async () => {
+    const fakes = fakesWith();
+    fakes.search.mockImplementation(async (_scope: unknown, term: string) =>
+      term === 'Sample Cleaning Store North' ? [nameTask] : [],
+    );
+
+    await execute(fakes);
+
+    expect(
+      fakes.triage.mock.calls.filter(
+        ([input]) =>
+          input.prompt === buildInboundDistinctiveNamesPrompt(callNotice),
+      ),
+    ).toHaveLength(1);
+    expect(fakes.search).toHaveBeenCalledWith(
+      project,
+      'Sample Cleaning Store North',
+      expect.objectContaining({ ignoreWhitespace: true }),
+    );
+    expect(fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '').toContain(
+      '(shares name: Sample Cleaning Store North;',
+    );
+  });
+
+  it('does not extract a ringing-only call notice or search a distinctive name', async () => {
+    const fakes = fakesWith();
+
+    await execute(fakes, { ...callNotice, body: '' });
+
+    expect(fakes.triage).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: buildInboundDistinctiveNamesPrompt({ ...callNotice, body: '' }),
+      }),
+    );
+    expect(fakes.search).not.toHaveBeenCalledWith(
+      project,
+      'Sample Cleaning Store North',
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    {
+      name: 'a non-call-notice non-chat message',
+      message: { ...callNotice, subject: 'Message 000-0000-0000' },
+      extracts: false,
+    },
+    {
+      name: 'a chat message',
+      message: {
+        ...callNotice,
+        channel: 'chat' as const,
+        subject: 'Chat update',
+        senderAddress: 'chat:1',
+      },
+      extracts: true,
+    },
+  ])(
+    '$name keeps its distinctive-name extraction behavior',
+    async ({ message, extracts }) => {
+      const fakes = fakesWith();
+
+      await execute(fakes, message);
+
+      expect(
+        fakes.triage.mock.calls.some(
+          ([input]) =>
+            input.prompt === buildInboundDistinctiveNamesPrompt(message),
+        ),
+      ).toBe(extracts);
+    },
+  );
+
+  it.each([
+    {
+      name: 'triage rejection',
+      rawText: null,
+      errorText: 'name extraction failed',
+    },
+    { name: 'invalid JSON', rawText: 'not json', errorText: 'invalid JSON' },
+  ])(
+    'continues the batch and logs a distinctive-name extraction error for $name',
+    async ({ rawText, errorText }) => {
+      const fakes = fakesWith(rawText ?? '{"names":[]}');
+      if (rawText === null)
+        fakes.triage.mockImplementationOnce(async () => {
+          throw new Error('name extraction failed');
+        });
+      const consoleError = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      try {
+        const result = await execute(fakes);
+
+        expect(result.outcomes).not.toContainEqual(
+          expect.objectContaining({ outcome: 'failed' }),
+        );
+        expect(consoleError).toHaveBeenCalled();
+        expect(consoleError.mock.calls.flat().join(' ')).toContain(errorText);
+      } finally {
+        consoleError.mockRestore();
+      }
+    },
+  );
+});

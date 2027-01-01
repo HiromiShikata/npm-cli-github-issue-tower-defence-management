@@ -7434,6 +7434,43 @@ describe('GhCliInboundTaskRepository searchOpenTasksMentioningAny', () => {
     ).rejects.toThrow(Error);
     expect(runCommand).not.toHaveBeenCalled();
   });
+
+  it.each([
+    { name: 'default matching', ignoreWhitespace: undefined, expected: 0 },
+    {
+      name: 'whitespace-insensitive matching',
+      ignoreWhitespace: true,
+      expected: 1,
+    },
+  ])(
+    'matches a task whose name spacing differs only when ignoreWhitespace is set: $name',
+    async ({ ignoreWhitespace, expected }) => {
+      const runCommand = repositorySearchRunner([
+        {
+          html_url: 'https://github.com/example-org/example-tasks/issues/8',
+          title: 'Sample Cleaning Store North task',
+          body: 'Sample Cleaning Store North follow-up',
+        },
+      ]);
+      const repository = new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+        undefined,
+        noWaitGitHubSearchPacer,
+      );
+
+      const tasks = await repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
+        'SampleCleaningStoreNorth',
+        { includeTitle: true, includeComments: true, ignoreWhitespace },
+      );
+
+      expect(tasks).toHaveLength(expected);
+    },
+  );
 });
 
 describe('GhCliInboundTaskRepository conversation record search in comments', () => {

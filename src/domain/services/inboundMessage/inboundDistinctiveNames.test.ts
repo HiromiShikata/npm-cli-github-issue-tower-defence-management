@@ -24,6 +24,30 @@ const message = (
 
 describe('inbound distinctive names', () => {
   it.each([
+    {
+      name: 'call notice accepts a transcript name split by a newline',
+      channel: 'gmail' as const,
+      subject: '着信 090-0000-0000',
+      body: 'Caller said Sample Cleaning Store\nNorth needs a callback.',
+      expected: ['Sample Cleaning Store North'],
+    },
+    {
+      name: 'chat keeps rejecting a name whose spacing differs from the message',
+      channel: 'chat' as const,
+      subject: 'Chat update',
+      body: 'Caller said Sample Cleaning Store\nNorth needs a callback.',
+      expected: [],
+    },
+  ])('$name', ({ channel, subject, body, expected }) => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names: ['Sample Cleaning Store North'] }),
+        message(subject, body, channel),
+      ),
+    ).toEqual(expected);
+  });
+
+  it.each([
     ['lowercase', 'name: surveyprotokey', ['surveyprotokey']],
     ['all-caps', 'product: ACMELEDGER', ['ACMELEDGER']],
     ['CamelCase', 'Project: AcmeLedger', ['AcmeLedger']],
