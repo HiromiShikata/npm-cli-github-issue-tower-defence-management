@@ -31,6 +31,7 @@ import {
 import { ConsoleUnwrittenOperationsBar } from '../components/operations/ConsoleUnwrittenOperationsBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
+  discardHeldAttachmentsUnlessReferenced,
   loadUnsettledConsoleActions,
   setAttachmentTaskDeliverer,
   subscribeConsoleActionDelivered,
@@ -4048,7 +4049,7 @@ export const ConsolePage = () => {
                     console.error(error);
                   }
                   try {
-                    await attachmentBlobStore.deleteAttachments(heldId);
+                    await discardHeldAttachmentsUnlessReferenced([heldId]);
                   } catch (error: unknown) {
                     console.error(error);
                   }
