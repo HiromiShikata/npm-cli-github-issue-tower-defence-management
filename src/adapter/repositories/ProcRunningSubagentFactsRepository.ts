@@ -10,6 +10,8 @@ type ListFiles = (directoryPath: string) => string[];
 type ReadLink = (filePath: string) => string;
 type ModifiedTimeMs = (filePath: string) => number;
 
+export const ACTIVE_SUBAGENT_WINDOW_MS = 10 * 60 * 1000;
+
 const basename = (value: string): string => path.basename(value);
 
 const environmentOf = (raw: string): Record<string, string> => {
@@ -43,6 +45,7 @@ export class ProcRunningSubagentFactsRepository {
       fs.readlinkSync(filePath),
     private readonly modifiedTimeMs: ModifiedTimeMs = (filePath) =>
       fs.statSync(filePath).mtimeMs,
+    private readonly nowMs: () => number = () => Date.now(),
   ) {}
 
   private startedAtMsOf = (stat: string): number => {
@@ -118,6 +121,7 @@ export class ProcRunningSubagentFactsRepository {
             ? 'codex-launcher'
             : 'other';
         const workerKey = worker ? environment.CLAUDE_CODE_OAUTH_TOKEN : null;
+        let sessionIds: string[] = [];
         let unfinishedClaudeSubagentCount: number | null = null;
         if (worker) {
           try {
@@ -143,6 +147,7 @@ export class ProcRunningSubagentFactsRepository {
                 continue;
               }
               if (transcriptModifiedMs < startedAtMs) continue;
+              sessionIds.push(session);
               const subagentsDirectory = path.join(
                 projectDirectory,
                 session,
@@ -160,14 +165,35 @@ export class ProcRunningSubagentFactsRepository {
                 ) {
                   throw new Error('subagent metadata is not an object');
                 }
-                if (!('finished' in parsed && parsed.finished === true))
-                  count += 1;
+                if ('finished' in parsed && parsed.finished === true) continue;
+                try {
+                  const subagentTranscriptModifiedMs = this.modifiedTimeMs(
+                    path.join(
+                      subagentsDirectory,
+                      file
+                        .replace(/^subagent-/, 'agent-')
+                        .replace(/\.meta\.json$/, '.jsonl'),
+                    ),
+                  );
+                  if (
+                    subagentTranscriptModifiedMs >= startedAtMs &&
+                    subagentTranscriptModifiedMs >=
+                      this.nowMs() - ACTIVE_SUBAGENT_WINDOW_MS
+                  )
+                    count += 1;
+                } catch {
+                  continue;
+                }
               }
             }
             unfinishedClaudeSubagentCount = count;
           } catch {
             unfinishedClaudeSubagentCount = null;
           }
+        } else if (codex) {
+          const sessionId = environment.CLAUDE_CODE_SESSION_ID;
+          if (sessionId !== undefined && sessionId !== '')
+            sessionIds = [sessionId];
         }
         facts.push({
           pid,
@@ -175,6 +201,7 @@ export class ProcRunningSubagentFactsRepository {
           kind,
           workerKey,
           unfinishedClaudeSubagentCount,
+          sessionIds,
         });
       } catch {
         continue;
