@@ -16,6 +16,7 @@ jest.mock('fs/promises', () => {
     jest.requireActual<typeof import('fs/promises')>('fs/promises');
   return {
     ...actual,
+    stat: jest.fn(actual.stat),
     unlink: jest.fn(actual.unlink),
   };
 });
@@ -395,9 +396,12 @@ describe('FileSystemWorkerToolCallRepository', () => {
         );
       }
 
+      jest.mocked(fsPromises.stat).mockClear();
+
       await expect(
         repository(directory).countByHostname(nowMs),
       ).resolves.toEqual(new Map([['host-recent', 3]]));
+      expect(fsPromises.stat).not.toHaveBeenCalled();
     });
   }, 60000);
 
