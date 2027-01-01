@@ -224,9 +224,8 @@ const createAttachmentRepositoryFake = (): IssueAttachmentRepositoryFake => ({
 const createOptionalOperationLedgerRepository = ():
   ConsoleOperationLedgerRepository | undefined => undefined;
 
-const runStoryWriteExclusively: ConsoleStoryWriteExclusively = async <T>(
-  task,
-) => task(async (write) => write());
+const runStoryWriteExclusively: ConsoleStoryWriteExclusively = async (task) =>
+  task(async (write) => write());
 
 const createContext = (repository: IssueRepository) => ({
   runStoryWriteExclusively,
