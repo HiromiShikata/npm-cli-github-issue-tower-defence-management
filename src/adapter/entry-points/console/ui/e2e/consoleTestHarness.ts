@@ -2046,6 +2046,8 @@ export type ConsoleE2eHarness = {
   certificatePem: string | null;
   imageReadsInFlight: () => number;
   actionArrivalAt: () => number | null;
+  proxyMediaActivity: () => { images: number; videos: number };
+  proxyMediaActivityAtAction: () => { images: number; videos: number };
   releaseImageReads: () => void;
   baseUrl: string;
   appUrl: string;
@@ -2865,6 +2867,10 @@ export const startConsoleE2eHarness = async (options?: {
     httpsPort === undefined ? baseUrl : `https://127.0.0.1:${httpsPort}`;
   let proxyInFlightRequests = 0;
   let proxyInFlightMediaRequests = 0;
+  let proxyInFlightImages = 0;
+  let proxyInFlightVideos = 0;
+  let proxyImagesAtAction = 0;
+  let proxyVideosAtAction = 0;
   let proxyConnectionsAtLastCommentPost = 0;
   let proxyMediaRequestsAtLastCommentPost = 0;
   const heldCommentPosts: {
@@ -2879,13 +2885,17 @@ export const startConsoleE2eHarness = async (options?: {
       body?: Buffer,
     ): void => {
       proxyInFlightRequests += 1;
-      const isMedia =
-        request.url?.startsWith('/api/img') === true ||
-        request.url?.startsWith('/api/media') === true;
+      const isImage = request.url?.startsWith('/api/img') === true;
+      const isVideo = request.url?.startsWith('/api/media') === true;
+      const isMedia = isImage || isVideo;
+      if (isImage) proxyInFlightImages += 1;
+      if (isVideo) proxyInFlightVideos += 1;
       if (isMedia) proxyInFlightMediaRequests += 1;
       response.once('close', () => {
         proxyInFlightRequests -= 1;
         if (isMedia) proxyInFlightMediaRequests -= 1;
+        if (isImage) proxyInFlightImages -= 1;
+        if (isVideo) proxyInFlightVideos -= 1;
       });
       const upstream = createHttpRequest(
         {
@@ -2927,6 +2937,8 @@ export const startConsoleE2eHarness = async (options?: {
         request.method === 'POST' &&
         /^\/api\/(comment|triage)\b/.test(request.url ?? '')
       ) {
+        proxyImagesAtAction = proxyInFlightImages;
+        proxyVideosAtAction = proxyInFlightVideos;
         proxyConnectionsAtLastCommentPost = proxyInFlightRequests;
         proxyMediaRequestsAtLastCommentPost = proxyInFlightMediaRequests;
         if (options.holdCommentPosts === true) {
@@ -2977,6 +2989,14 @@ export const startConsoleE2eHarness = async (options?: {
     certificatePem,
     imageReadsInFlight: () => imageReadsInFlight,
     actionArrivalAt: () => actionArrivalAt,
+    proxyMediaActivity: () => ({
+      images: proxyInFlightImages,
+      videos: proxyInFlightVideos,
+    }),
+    proxyMediaActivityAtAction: () => ({
+      images: proxyImagesAtAction,
+      videos: proxyVideosAtAction,
+    }),
     releaseImageReads,
     appUrl,
     appRootUrl,

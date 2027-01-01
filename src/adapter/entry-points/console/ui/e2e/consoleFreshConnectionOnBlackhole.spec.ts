@@ -201,12 +201,6 @@ test.describe('operation delivery through an unresponsive connection', () => {
         compactBody: true,
       },
     });
-    const activeRequests = new Set<string>();
-    page.on('request', (request) => activeRequests.add(request.url()));
-    page.on('requestfinished', (request) =>
-      activeRequests.delete(request.url()),
-    );
-    page.on('requestfailed', (request) => activeRequests.delete(request.url()));
     try {
       await page.route('**/api/attachment-kind**', async (route) => {
         const url = new URL(route.request().url());
@@ -243,13 +237,11 @@ test.describe('operation delivery through an unresponsive connection', () => {
         .scrollIntoViewIfNeeded();
       await page.getByTitle('Change agent or story').click();
       await expect
-        .poll(() =>
-          [...activeRequests].some((url) => url.includes('/api/img?')),
-        )
-        .toBe(true);
+        .poll(() => harness.proxyMediaActivity().images)
+        .toBeGreaterThan(0);
       await expect
-        .poll(() => [...activeRequests].some((url) => url.includes('video-')))
-        .toBe(true);
+        .poll(() => harness.proxyMediaActivity().videos)
+        .toBeGreaterThan(0);
       const pressedAt = Date.now();
       await page
         .getByRole('button', { name: 'Awaiting Workspace', exact: true })
@@ -257,6 +249,8 @@ test.describe('operation delivery through an unresponsive connection', () => {
       await expect
         .poll(() => harness.actionArrivalAt(), { timeout: 10000 })
         .not.toBeNull();
+      expect(harness.proxyMediaActivityAtAction().images).toBeGreaterThan(0);
+      expect(harness.proxyMediaActivityAtAction().videos).toBeGreaterThan(0);
       expect(
         (harness.actionArrivalAt() ?? Infinity) - pressedAt,
       ).toBeLessThanOrEqual(10000);
