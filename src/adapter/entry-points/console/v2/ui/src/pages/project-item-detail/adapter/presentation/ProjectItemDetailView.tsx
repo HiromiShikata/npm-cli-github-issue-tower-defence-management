@@ -389,13 +389,9 @@ const markdown = (
             : UNORDERED_ITEM_PATTERN.test(lines[index])
         ) {
           const checkbox = parseMarkdownCheckboxLine(lines[index]);
-          if (
-            checkbox !== null &&
-            (checkboxes !== undefined || !checkboxesEnabled)
-          ) {
-            const checkboxIndex = checkboxes?.nextIndex ?? 0;
-            const onToggle = checkboxes?.onToggle ?? (() => undefined);
-            if (checkboxes !== undefined) checkboxes.nextIndex += 1;
+          if (checkbox !== null && checkboxes !== undefined) {
+            const checkboxIndex = checkboxes.nextIndex;
+            checkboxes.nextIndex += 1;
             items.push({
               key: `${index}-${lines[index]}`,
               content: (
@@ -404,7 +400,7 @@ const markdown = (
                     checked={checkbox.checked}
                     disabled={!checkboxesEnabled}
                     data-checkbox-index={checkboxIndex}
-                    onChange={() => onToggle(checkboxIndex)}
+                    onChange={() => checkboxes.onToggle(checkboxIndex)}
                     type="checkbox"
                   />{' '}
                   {inlineMarkdown(checkbox.text.trimStart())}
@@ -460,11 +456,9 @@ const markdown = (
       index += 1;
     }
     const paragraphText = paragraph.join('\n');
-    const paragraphContent =
-      !checkboxesEnabled && paragraph.some((line) => /^\s+```/.test(line))
-        ? paragraphText
-        : inlineMarkdown(paragraphText);
-    blocks.push(<p key={`paragraph-${index}`}>{paragraphContent}</p>);
+    blocks.push(
+      <p key={`paragraph-${index}`}>{inlineMarkdown(paragraphText)}</p>,
+    );
   }
   return blocks;
 };
