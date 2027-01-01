@@ -395,10 +395,10 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
     });
 
-    it("reverts the Status to Awaiting Workspace when a comment matching isAgentComment's content pattern is posted by the issue's own hostile author and that author is not in allowedIssueAuthors, proving the fresh-agent-comment check cannot be defeated by the issue author impersonating an agent", async () => {
+    it("reverts the Status to Awaiting Workspace when a comment matching isAgentComment's content pattern is posted by a non-allowed user on an issue whose author is allowed, proving the fresh-agent-comment check cannot be defeated by an outside commenter impersonating an agent", async () => {
       const latestReopenedAt = new Date('2026-10-02T10:00:00Z');
       const issue = createMockIssue({
-        author: 'maliciousUser',
+        author: 'HiromiShikata',
         isClosed: false,
         state: 'OPEN',
         stateReason: 'REOPENED',
@@ -426,6 +426,36 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
         issue,
         'awaiting-workspace-id',
       );
+      expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
+    });
+
+    it("leaves a reopened issue whose author is not in allowedIssueAuthors untouched, even when the issue author posts a comment matching isAgentComment's content pattern", async () => {
+      const latestReopenedAt = new Date('2026-10-02T10:00:00Z');
+      const issue = createMockIssue({
+        author: 'maliciousUser',
+        isClosed: false,
+        state: 'OPEN',
+        stateReason: 'REOPENED',
+      });
+      const project = createMockProject();
+      mockIssueRepository.getLatestReopenedEventAt.mockResolvedValue(
+        latestReopenedAt,
+      );
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        createComment({
+          author: 'maliciousUser',
+          content: AGENT_REPORT_BODY,
+          createdAt: new Date('2026-10-03T00:00:00Z'),
+        }),
+      ]);
+
+      await useCase.run({
+        project,
+        issues: [issue],
+        allowedIssueAuthors: ['HiromiShikata'],
+      });
+
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       expect(mockIssueRepository.reopenIssueByUrl).not.toHaveBeenCalled();
     });
 
