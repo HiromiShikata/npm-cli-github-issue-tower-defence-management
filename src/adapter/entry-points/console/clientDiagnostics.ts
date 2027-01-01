@@ -69,6 +69,10 @@ const FIELD_SPECS: Record<
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.actionId,
   },
+  firstSendStartedAt: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.firstSendStartedAt,
+  },
   apiPath: {
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.apiPath,

@@ -95,6 +95,7 @@ import {
 } from './clientDiagnostics';
 import {
   actionIdOfRequestBody,
+  formatConsoleActionTransportLine,
   startConsoleActionReceipt,
   type ConsoleActionReceiptTracker,
 } from './consoleActionReceiptLog';
@@ -2879,6 +2880,12 @@ const handleTokenedRequest = async (
         return;
       }
       const actionId = actionIdOfRequestBody(parsedBody);
+      let receivedAt: string | undefined;
+      const now = (): Date => {
+        const value = new Date();
+        receivedAt ??= value.toISOString();
+        return value;
+      };
       const receipt =
         actionId === null
           ? null
@@ -2887,8 +2894,18 @@ const handleTokenedRequest = async (
               route: requestPath,
               response,
               write: (line) => console.log(line),
-              now: () => new Date(),
+              now,
             });
+      if (actionId !== null && receivedAt !== undefined) {
+        console.log(
+          formatConsoleActionTransportLine({
+            receivedAt,
+            actionId,
+            route: requestPath,
+            transport: 'http',
+          }),
+        );
+      }
       try {
         const operationResult = await handleOperationApi(
           options,
@@ -3855,9 +3872,24 @@ const createOperationUpgradeHandler = (
     }
     operationSockets.handleUpgrade(request, socket, head, (ws) => {
       ws.on('error', () => undefined);
-      ws.once('message', (data, isBinary) => {
+      ws.on('message', function (data: Buffer, ...messageArguments: unknown[]) {
+        const isBinary = messageArguments[0] === true;
+        const envelope = isBinary ? null : parseRequestBody(data.toString());
+        const requestId =
+          typeof envelope?.requestId === 'string'
+            ? envelope.requestId
+            : undefined;
+        const reply = (statusCode: number, payload: unknown): void => {
+          if (ws.readyState === ws.OPEN)
+            ws.send(
+              JSON.stringify({
+                statusCode,
+                payload,
+                ...(requestId === undefined ? {} : { requestId }),
+              }),
+            );
+        };
         void (async () => {
-          const envelope = isBinary ? null : parseRequestBody(data.toString());
           const apiPath = envelope?.apiPath;
           const body = envelope?.body;
           if (
@@ -3872,13 +3904,8 @@ const createOperationUpgradeHandler = (
               ].includes(apiPath)) ||
             !isRecord(body)
           ) {
-            ws.send(
-              JSON.stringify({
-                statusCode: 400,
-                payload: { error: 'invalid request' },
-              }),
-            );
-            ws.close();
+            reply(400, { error: 'invalid request' });
+            if (requestId === undefined) ws.close();
             return;
           }
           const parsedBody = body;
@@ -3888,6 +3915,12 @@ const createOperationUpgradeHandler = (
           )
             parsedBody.predecessorActionId = envelope.predecessorActionId;
           const startedAt = new Date();
+          let receivedAt: string | undefined;
+          const now = (): Date => {
+            const value = new Date();
+            receivedAt ??= value.toISOString();
+            return value;
+          };
           const response = Object.assign(new EventEmitter(), {
             writableFinished: false,
             writableEnded: false,
@@ -3906,8 +3939,17 @@ const createOperationUpgradeHandler = (
                   route: apiPath,
                   response,
                   write: (line) => console.log(line),
-                  now: () => new Date(),
+                  now,
                 });
+            if (actionId !== null && receivedAt !== undefined)
+              console.log(
+                formatConsoleActionTransportLine({
+                  receivedAt,
+                  actionId,
+                  route: apiPath,
+                  transport: 'websocket',
+                }),
+              );
           try {
             const result = await handleOperationApi(
               options,
@@ -3928,25 +3970,22 @@ const createOperationUpgradeHandler = (
                 outcome: 'completed',
               }),
             );
-            if (ws.readyState === ws.OPEN) {
-              ws.send(
-                JSON.stringify(
-                  result === null
-                    ? { statusCode: 404, payload: { error: 'Not Found' } }
-                    : { statusCode: result.statusCode, payload: result.body },
-                ),
-              );
+            if (result === null) {
+              reply(404, { error: 'Not Found' });
+            } else {
+              reply(result.statusCode, result.body);
               response.statusCode = result?.statusCode ?? 404;
               response.writableEnded = true;
               response.writableFinished = true;
-              ws.close();
             }
+            if (requestId === undefined) ws.close();
           } finally {
             socket.removeListener('close', onClose);
             receipt?.finish();
           }
         })().catch(() => {
-          ws.close(1011);
+          reply(500, { error: 'internal server error' });
+          if (requestId === undefined) ws.close(1011);
         });
       });
     });

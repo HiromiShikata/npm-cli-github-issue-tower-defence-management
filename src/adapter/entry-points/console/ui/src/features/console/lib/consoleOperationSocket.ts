@@ -9,6 +9,256 @@ export const CONSOLE_STATUS_FETCH_TIMEOUT_MS = 2_000;
 
 export type ConsoleSocketReply = { statusCode: number; payload: unknown };
 
+type SharedSocketRequest = {
+  requestId: string;
+  envelope: Record<string, unknown>;
+  resolve: (result: ConsoleSocketReply) => void;
+  reject: (cause: ConsoleNetworkError) => void;
+  signal?: AbortSignal;
+  sentOn: Set<WebSocket>;
+  answered: boolean;
+  timer?: ReturnType<typeof setTimeout>;
+  abort: () => void;
+};
+
+type SharedSocketState = { socket: WebSocket; open: boolean; closed: boolean };
+
+const sharedRequests: SharedSocketRequest[] = [];
+const sharedSockets = new Set<SharedSocketState>();
+let sharedConnecting: SharedSocketState | undefined;
+let sharedSendChannel: SharedSocketState | undefined;
+let sharedConnectionTimer: ReturnType<typeof setTimeout> | undefined;
+let sharedRequestSequence = 0;
+
+const sharedSocketIsVisible = (): boolean =>
+  typeof document === 'undefined' || document.visibilityState !== 'hidden';
+
+const sharedRequestIsPending = (request: SharedSocketRequest): boolean =>
+  !request.answered && sharedRequests.includes(request);
+
+const sharedHasPendingRequest = (): boolean =>
+  sharedRequests.some(
+    (request) =>
+      sharedRequestIsPending(request) &&
+      request.sentOn.size < CONSOLE_SOCKET_MAX_OPEN_ATTEMPTS,
+  );
+
+const sharedRequestForReply = (
+  socket: WebSocket,
+  requestId: string | undefined,
+): SharedSocketRequest | undefined => {
+  if (requestId !== undefined)
+    return sharedRequests.find(
+      (request) => request.requestId === requestId && sharedRequestIsPending(request),
+    );
+  return sharedRequests.find(
+    (request) => request.sentOn.has(socket) && sharedRequestIsPending(request),
+  );
+};
+
+const closeSharedSocketIfUnused = (state: SharedSocketState): void => {
+  if (
+    !state.closed &&
+    !sharedRequests.some(
+      (request) => request.sentOn.has(state.socket) && sharedRequestIsPending(request),
+    )
+  ) {
+    state.closed = true;
+    if (sharedSendChannel === state) sharedSendChannel = undefined;
+    state.socket.close();
+  }
+};
+
+const scheduleSharedConnection = (): void => {
+  if (
+    sharedConnectionTimer !== undefined ||
+    sharedConnecting !== undefined ||
+    !sharedSocketIsVisible() ||
+    !sharedHasPendingRequest()
+  )
+    return;
+  sharedConnectionTimer = setTimeout(() => {
+    sharedConnectionTimer = undefined;
+    startSharedConnection();
+  }, CONSOLE_SOCKET_STAGGER_MS);
+};
+
+const finishSharedRequest = (
+  request: SharedSocketRequest,
+  result?: ConsoleSocketReply,
+): void => {
+  if (!sharedRequestIsPending(request)) return;
+  request.answered = true;
+  if (request.timer !== undefined) clearTimeout(request.timer);
+  sharedRequests.splice(sharedRequests.indexOf(request), 1);
+  request.signal?.removeEventListener('abort', request.abort);
+  if (result === undefined)
+    request.reject(new ConsoleNetworkError('WebSocket request aborted'));
+  else request.resolve(result);
+  if (sharedRequests.length === 0 && sharedConnectionTimer !== undefined) {
+    clearTimeout(sharedConnectionTimer);
+    sharedConnectionTimer = undefined;
+  }
+  if (sharedRequests.length === 0 && sharedConnecting !== undefined) {
+    const connecting = sharedConnecting;
+    sharedConnecting = undefined;
+    connecting.closed = true;
+    connecting.socket.close();
+  }
+  for (const state of sharedSockets) closeSharedSocketIfUnused(state);
+};
+
+const sendSharedRequest = (
+  request: SharedSocketRequest,
+  state: SharedSocketState,
+): void => {
+  if (
+    !state.open ||
+    state.closed ||
+    !sharedRequestIsPending(request) ||
+    request.sentOn.has(state.socket) ||
+    request.sentOn.size >= CONSOLE_SOCKET_MAX_OPEN_ATTEMPTS
+  )
+    return;
+  try {
+    state.socket.send(JSON.stringify(request.envelope));
+    request.sentOn.add(state.socket);
+    if (request.timer !== undefined) clearTimeout(request.timer);
+    request.timer = setTimeout(() => {
+      if (sharedRequestIsPending(request)) startSharedConnection();
+    }, CONSOLE_SOCKET_STAGGER_MS);
+  } catch {
+    state.closed = true;
+    state.socket.close();
+  }
+};
+
+const sendPendingOnSharedChannel = (): void => {
+  if (sharedSendChannel === undefined) return;
+  for (const request of [...sharedRequests])
+    sendSharedRequest(request, sharedSendChannel);
+};
+
+const handleSharedSocketClose = (state: SharedSocketState): void => {
+  if (state.closed) return;
+  state.closed = true;
+  if (sharedConnecting === state) sharedConnecting = undefined;
+  if (sharedSendChannel === state) sharedSendChannel = undefined;
+  scheduleSharedConnection();
+};
+
+const startSharedConnection = (): void => {
+  if (
+    sharedConnecting !== undefined ||
+    !sharedSocketIsVisible() ||
+    !sharedHasPendingRequest() ||
+    typeof WebSocket === 'undefined'
+  )
+    return;
+  let socket: WebSocket;
+  try {
+    const url = new URL('/api/operations/ws', window.location.href);
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
+    socket = new WebSocket(url.toString());
+  } catch {
+    scheduleSharedConnection();
+    return;
+  }
+  const state: SharedSocketState = { socket, open: false, closed: false };
+  sharedSockets.add(state);
+  sharedConnecting = state;
+  const openTimer = setTimeout(() => {
+    if (!state.open && !state.closed) {
+      state.closed = true;
+      if (sharedConnecting === state) sharedConnecting = undefined;
+      socket.close();
+      scheduleSharedConnection();
+    }
+  }, CONSOLE_SOCKET_OPEN_TIMEOUT_MS);
+  socket.onopen = () => {
+    clearTimeout(openTimer);
+    if (state.closed) return;
+    state.open = true;
+    if (sharedConnecting === state) sharedConnecting = undefined;
+    sharedSendChannel = state;
+    sendPendingOnSharedChannel();
+  };
+  socket.onmessage = (event) => {
+    try {
+      const value: unknown = JSON.parse(String(event.data));
+      if (
+        typeof value !== 'object' ||
+        value === null ||
+        typeof (value as { statusCode?: unknown }).statusCode !== 'number' ||
+        !('payload' in value)
+      )
+        return;
+      const requestId =
+        typeof (value as { requestId?: unknown }).requestId === 'string'
+          ? String((value as { requestId?: unknown }).requestId)
+          : undefined;
+      const request = sharedRequestForReply(socket, requestId);
+      if (request !== undefined)
+        finishSharedRequest(request, {
+          statusCode: Number((value as Record<string, unknown>).statusCode),
+          payload: (value as Record<string, unknown>).payload,
+        });
+    } catch {
+      return;
+    }
+  };
+  socket.onerror = () => {
+    if (!state.closed) socket.close();
+  };
+  socket.onclose = () => handleSharedSocketClose(state);
+};
+
+const onSharedVisibilityChange = (): void => {
+  if (sharedSocketIsVisible()) {
+    sendPendingOnSharedChannel();
+    startSharedConnection();
+  }
+};
+
+if (typeof document !== 'undefined')
+  document.addEventListener('visibilitychange', onSharedVisibilityChange);
+
+export const sendConsoleOperationOverSharedSocket = (input: {
+  apiPath: string;
+  body: Record<string, unknown>;
+  predecessorActionId?: string;
+  signal?: AbortSignal;
+}): Promise<ConsoleSocketReply> =>
+  new Promise((resolve, reject) => {
+    if (typeof WebSocket === 'undefined' || input.signal?.aborted === true) {
+      reject(new ConsoleNetworkError('WebSocket unavailable or aborted'));
+      return;
+    }
+    const requestId = `console-operation-${Date.now()}-${sharedRequestSequence++}`;
+    const request: SharedSocketRequest = {
+      requestId,
+      envelope: {
+        requestId,
+        apiPath: input.apiPath,
+        body: input.body,
+        ...(input.predecessorActionId === undefined
+          ? {}
+          : { predecessorActionId: input.predecessorActionId }),
+      },
+      resolve,
+      reject,
+      signal: input.signal,
+      sentOn: new Set(),
+      answered: false,
+      abort: () => finishSharedRequest(request),
+    };
+    sharedRequests.push(request);
+    input.signal?.addEventListener('abort', request.abort, { once: true });
+    if (sharedSendChannel !== undefined && sharedSocketIsVisible())
+      sendSharedRequest(request, sharedSendChannel);
+    else startSharedConnection();
+  });
+
 export const sendConsoleOperationOverNewSocket = (input: {
   apiPath: string;
   body: Record<string, unknown>;
@@ -183,7 +433,7 @@ export const startConsoleActionRetry = (input: {
   };
   if (typeof document !== 'undefined')
     document.addEventListener('visibilitychange', onVisibilityChange);
-  void sendConsoleOperationOverStaggeredSockets({
+  void sendConsoleOperationOverSharedSocket({
     ...input,
     signal: controller.signal,
   })

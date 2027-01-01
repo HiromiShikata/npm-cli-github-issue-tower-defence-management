@@ -36,6 +36,7 @@ export type ClientDiagnosticFields = {
   phase?: ClientDiagnosticListHydrationPhase;
   storedRevisionPresent?: boolean;
   activeTab?: string;
+  firstSendStartedAt?: string;
 };
 
 type ClientDiagnosticFieldOutsideContract = Exclude<

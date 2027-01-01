@@ -1163,6 +1163,7 @@ export const deliverConsoleAction = async (
     let secondStarted = false;
     let failedRequestCount = 0;
     let firstRequestError: unknown;
+    let firstSendStarted = false;
     let resolveOutcome: (payload: unknown) => void = () => undefined;
     let rejectOutcome: (cause: unknown) => void = () => undefined;
     const outcome = new Promise<unknown>((resolve, reject) => {
@@ -1171,6 +1172,14 @@ export const deliverConsoleAction = async (
     });
     let finished = false;
     const startRequest = (useSocket = false): void => {
+      if (!firstSendStarted) {
+        firstSendStarted = true;
+        recordClientDiagnostic({
+          type: 'submit_first_send_started',
+          actionId: action.id,
+          firstSendStartedAt: new Date().toISOString(),
+        });
+      }
       void deliverConsoleActionRequest(
         deliveredAction,
         keepalive,
