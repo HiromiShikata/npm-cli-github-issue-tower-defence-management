@@ -2789,7 +2789,7 @@ export class ApiV3CheerioRestIssueRepository
     await this.projectIssuesCacheRepository.patchIssueFields(
       project.id,
       issue.itemId,
-      { story: storyName },
+      { story: storyName, storyOptionId },
     );
     return outcome === 'skipped' ? 'skipped' : undefined;
   };
