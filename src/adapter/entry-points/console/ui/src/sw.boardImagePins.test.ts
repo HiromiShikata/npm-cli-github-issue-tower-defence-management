@@ -20,17 +20,33 @@ type MessageEventShape = {
   ports?: MessagePort[];
   waitUntil: (promise: Promise<unknown>) => void;
 };
+type FetchEventShape = {
+  request: {
+    url: string;
+    method: string;
+    headers: { get: (name: string) => string | null };
+    destination?: string;
+    mode?: string;
+  };
+  respondWith: (promise: Promise<unknown>) => void;
+  waitUntil: (promise: Promise<unknown>) => void;
+};
+type ServiceWorkerEvent = MessageEventShape | FetchEventShape;
 type CacheEntry = {
   store: CacheStore;
   put: jest.Mock;
+  match: jest.Mock;
   keys: jest.Mock;
   delete: jest.Mock;
 };
 type Harness = {
-  listeners: Record<string, (event: MessageEventShape) => void>;
+  listeners: Record<string, (event: ServiceWorkerEvent) => void>;
   stores: Map<string, CacheStore>;
   pinCache: CacheEntry;
   waitUntilPromises: Promise<unknown>[];
+  clientsMatchAll: jest.Mock;
+  networkFetch: jest.Mock;
+  imageDeleteUrls: string[];
 };
 
 Object.assign(globalThis, { MessagePort, MessageChannel });
@@ -68,9 +84,10 @@ const createHarness = (
   pinPutFailures: Error[] = [],
   pinDeleteFailures: Error[] = [],
 ): Harness => {
-  const listeners: Record<string, (event: MessageEventShape) => void> = {};
+  const listeners: Record<string, (event: ServiceWorkerEvent) => void> = {};
   const waitUntilPromises: Promise<unknown>[] = [];
   const cacheEntries = new Map<string, CacheEntry>();
+  const imageDeleteUrls: string[] = [];
   let pinCache: CacheEntry | undefined;
   const open = jest.fn(async (name: string) => {
     let store = stores.get(name);
@@ -91,6 +108,9 @@ const createHarness = (
         if (failure !== undefined) throw failure;
         store?.set(requestUrl(request), response);
       }),
+      match: jest.fn(async (request: CacheRequest) =>
+        store?.get(requestUrl(request)),
+      ),
       keys: jest.fn(async () =>
         [...(store?.keys() ?? [])].map((url) => ({ url })),
       ),
@@ -98,6 +118,9 @@ const createHarness = (
         const failure =
           name === pinCacheName ? pinDeleteFailures.shift() : undefined;
         if (failure !== undefined) throw failure;
+        if (name === 'console-image-v1') {
+          imageDeleteUrls.push(requestUrl(request));
+        }
         return store?.delete(requestUrl(request)) ?? false;
       }),
     };
@@ -107,19 +130,21 @@ const createHarness = (
     }
     return cacheEntry;
   });
+  const clientsMatchAll = jest.fn(async () => []);
+  const networkFetch = jest.fn();
   const context = vm.createContext({
     self: {
       location: { origin },
       addEventListener: (
         type: string,
-        listener: (event: MessageEventShape) => void,
+        listener: (event: ServiceWorkerEvent) => void,
       ) => {
         listeners[type] = listener;
       },
-      clients: { matchAll: jest.fn(async () => []) },
+      clients: { matchAll: clientsMatchAll },
     },
     caches: { open },
-    fetch: jest.fn(),
+    fetch: networkFetch,
     URL,
     Response: UndiciResponse,
     console,
@@ -138,7 +163,61 @@ const createHarness = (
       return pinCache;
     },
     waitUntilPromises,
+    clientsMatchAll,
+    networkFetch,
+    imageDeleteUrls,
   };
+};
+
+const sendClientProtection = async (
+  harness: Harness,
+  clientId: string,
+  sources: string[],
+): Promise<void> => {
+  const waitUntil = jest.fn((promise: Promise<unknown>) => {
+    harness.waitUntilPromises.push(promise);
+  });
+  harness.listeners.message({
+    data: {
+      type: 'console-image-protect',
+      imageProxyUrls: sources.map(proxyUrl),
+    },
+    source: { id: clientId },
+    waitUntil,
+  });
+  await Promise.allSettled(harness.waitUntilPromises.splice(0));
+};
+
+const sendImageFetch = async (
+  harness: Harness,
+  source: string,
+): Promise<void> => {
+  harness.networkFetch.mockResolvedValueOnce(
+    new UndiciResponse('image', {
+      headers: { 'content-type': 'image/png' },
+    }),
+  );
+  const waitUntilPromises: Promise<unknown>[] = [];
+  const event: FetchEventShape = {
+    request: {
+      url: proxyUrl(source),
+      method: 'GET',
+      headers: { get: () => null },
+    },
+    respondWith: (promise) => {
+      void promise;
+    },
+    waitUntil: (promise) => {
+      waitUntilPromises.push(promise);
+    },
+  };
+  let responsePromise: Promise<unknown> | undefined;
+  event.respondWith = (promise) => {
+    responsePromise = promise;
+  };
+  harness.listeners.fetch(event);
+  await responsePromise;
+  await Promise.all(waitUntilPromises);
 };
 
 const sendBoardProtection = async (
@@ -390,6 +469,95 @@ describe('service worker board image pins', () => {
       boardSources
         .map((source, index) => pinKey(`board-${index}`, source))
         .sort(),
+    );
+  });
+
+  it('evicts unprotected images in insertion order while keeping board pins', async () => {
+    const harness = createHarness();
+    const sources = Array.from({ length: 304 }, (_, index) =>
+      imageUrl(`trim-board-${index}`),
+    );
+    const protectedSources = [sources[0], sources[2]];
+
+    await sendBoardProtection(harness, [
+      boardGroup('board-a', protectedSources),
+    ]);
+    harness.clientsMatchAll.mockClear();
+    for (const source of sources) {
+      await sendImageFetch(harness, source);
+    }
+
+    const imageCache = harness.stores.get('console-image-v1');
+    expect([...(imageCache?.keys() ?? [])]).toEqual(
+      sources
+        .filter((source) => ![sources[1], sources[3]].includes(source))
+        .map(imageKey),
+    );
+    expect(
+      harness.stores.get('console-image-v1')?.has(imageKey(sources[0])),
+    ).toBe(true);
+    expect(
+      harness.stores.get('console-image-v1')?.has(imageKey(sources[2])),
+    ).toBe(true);
+    expect(
+      harness.stores.get('console-image-v1')?.has(imageKey(sources[1])),
+    ).toBe(false);
+    expect(
+      harness.stores.get('console-image-v1')?.has(imageKey(sources[3])),
+    ).toBe(false);
+    expect(harness.imageDeleteUrls).toEqual([
+      imageKey(sources[1]),
+      imageKey(sources[3]),
+    ]);
+  });
+
+  it('evicts departed client images while keeping live client images', async () => {
+    const harness = createHarness();
+    const sources = Array.from({ length: 302 }, (_, index) =>
+      imageUrl(`trim-client-${index}`),
+    );
+    const departedClientId = 'departed-client';
+    const liveClientId = 'live-client';
+
+    await sendClientProtection(harness, departedClientId, [sources[0]]);
+    await sendClientProtection(harness, liveClientId, [sources[1]]);
+    harness.clientsMatchAll.mockResolvedValue([{ id: liveClientId }]);
+    for (const source of sources) {
+      await sendImageFetch(harness, source);
+    }
+
+    const imageCache = harness.stores.get('console-image-v1');
+    expect([...(imageCache?.keys() ?? [])]).toEqual(
+      sources.filter((source) => source !== sources[0]).map(imageKey),
+    );
+    expect(imageCache?.has(imageKey(sources[0]))).toBe(false);
+    expect(imageCache?.has(imageKey(sources[1]))).toBe(true);
+    expect(harness.clientsMatchAll).toHaveBeenCalled();
+    expect(harness.imageDeleteUrls).toEqual([imageKey(sources[0])]);
+    expect(harness.stores.get('console-image-v1')?.size).toBe(301);
+  });
+
+  it('consults clients only while hydrating when only board pin groups protect over-limit images', async () => {
+    const harness = createHarness();
+    const sources = Array.from({ length: 304 }, (_, index) =>
+      imageUrl(`trim-board-only-${index}`),
+    );
+    const protectedSources = [sources[0], sources[2]];
+
+    await sendBoardProtection(harness, [
+      boardGroup('board-only', protectedSources),
+    ]);
+    harness.clientsMatchAll.mockClear();
+    for (const source of sources) {
+      await sendImageFetch(harness, source);
+    }
+
+    expect(harness.clientsMatchAll).toHaveBeenCalledTimes(1);
+    const imageCache = harness.stores.get('console-image-v1');
+    expect([...(imageCache?.keys() ?? [])]).toEqual(
+      sources
+        .filter((source) => ![sources[1], sources[3]].includes(source))
+        .map(imageKey),
     );
   });
 });
