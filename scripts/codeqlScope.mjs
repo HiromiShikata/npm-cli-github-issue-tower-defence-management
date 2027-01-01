@@ -131,6 +131,7 @@ export const computeScopes = (repoRoot, prefix) => {
 
   return {
     universe: sourceFiles.length,
+    universeFiles: sourceFiles,
     startingFiles: {
       screen: screenRoots.length,
       other: otherRoots.length,
@@ -145,13 +146,55 @@ export const computeScopes = (repoRoot, prefix) => {
   };
 };
 
-const writeConfig = (outPath, files) => {
+const ancestorDirectories = (file) => {
+  const parts = file.split('/');
+  const directories = [];
+  for (let depth = 1; depth < parts.length; depth += 1) {
+    directories.push(parts.slice(0, depth).join('/'));
+  }
+  return directories;
+};
+
+const compressPaths = (selected, universe) => {
+  const universeCounts = new Map();
+  const selectedCounts = new Map();
+  for (const file of universe) {
+    for (const directory of ancestorDirectories(file)) {
+      universeCounts.set(directory, (universeCounts.get(directory) ?? 0) + 1);
+    }
+  }
+  for (const file of selected) {
+    for (const directory of ancestorDirectories(file)) {
+      selectedCounts.set(directory, (selectedCounts.get(directory) ?? 0) + 1);
+    }
+  }
+  const entries = new Set();
+  for (const file of selected) {
+    const fullDirectory = ancestorDirectories(file).find(
+      (directory) =>
+        universeCounts.get(directory) === selectedCounts.get(directory),
+    );
+    entries.add(fullDirectory === undefined ? file : `${fullDirectory}/**`);
+  }
+  return [...entries].sort();
+};
+
+const MAX_CONFIG_PATH_BYTES = 131072;
+
+const writeConfig = (outPath, entries) => {
   const lines = [
     'name: codeql-scope',
     'paths:',
-    ...files.map((file) => `  - ${JSON.stringify(file)}`),
+    ...entries.map((entry) => `  - ${JSON.stringify(entry)}`),
   ];
-  writeFileSync(outPath, `${lines.join('\n')}\n`);
+  const text = `${lines.join('\n')}\n`;
+  if (Buffer.byteLength(text) > MAX_CONFIG_PATH_BYTES) {
+    throw new Error(
+      `scope config is ${Buffer.byteLength(text)} bytes, above ${MAX_CONFIG_PATH_BYTES}`,
+    );
+  }
+  writeFileSync(outPath, text);
+  return Buffer.byteLength(text);
 };
 
 const main = () => {
@@ -195,9 +238,10 @@ const main = () => {
     process.exit(1);
   }
   const files = scopes.closure[options.range];
-  writeConfig(options.out, files);
+  const entries = compressPaths(files, scopes.universeFiles);
+  const bytes = writeConfig(options.out, entries);
   process.stdout.write(
-    `range=${options.range} analyzed_files=${files.length} universe=${scopes.universe}\n`,
+    `range=${options.range} analyzed_files=${files.length} config_entries=${entries.length} config_bytes=${bytes} universe=${scopes.universe}\n`,
   );
 };
 

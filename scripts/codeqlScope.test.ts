@@ -76,9 +76,9 @@ describe('codeqlScope.mjs', () => {
   it.each([
     {
       range: 'screen',
-      expectedFiles: [
-        'src/adapter/entry-points/console/ui/page.tsx',
-        'src/adapter/entry-points/console/v2/ui/view.ts',
+      analyzedFiles: 5,
+      expectedEntries: [
+        'src/adapter/**',
         'src/shared/deep.ts',
         'src/shared/helper.ts',
         'src/shared/styles.ts',
@@ -86,18 +86,12 @@ describe('codeqlScope.mjs', () => {
     },
     {
       range: 'other',
-      expectedFiles: [
-        'src/server/index.ts',
-        'src/shared/deep.ts',
-        'src/shared/helper.ts',
-        'src/shared/server-only.ts',
-        'src/shared/styles.ts',
-        'src/standalone.js',
-      ],
+      analyzedFiles: 6,
+      expectedEntries: ['src/server/**', 'src/shared/**', 'src/standalone.js'],
     },
   ])(
-    'writes the $range config with the files that scope analyzes',
-    ({ range, expectedFiles }) => {
+    'writes the $range config with the directories and files that scope analyzes',
+    ({ range, analyzedFiles, expectedEntries }) => {
       const configPath = path.join(outputRoot, `${range}.yml`);
       const result = runScript([
         '--repo',
@@ -112,14 +106,14 @@ describe('codeqlScope.mjs', () => {
 
       expect(result.status).toBe(0);
       expect(result.stdout).toContain(
-        `range=${range} analyzed_files=${expectedFiles.length} universe=8`,
+        `range=${range} analyzed_files=${analyzedFiles} config_entries=${expectedEntries.length}`,
       );
       const listed = fs
         .readFileSync(configPath, 'utf8')
         .split('\n')
         .filter((line) => line.startsWith('  - '))
         .map((line) => JSON.parse(line.slice('  - '.length)) as string);
-      expect(listed).toEqual(expectedFiles);
+      expect(listed).toEqual(expectedEntries);
     },
   );
 });
