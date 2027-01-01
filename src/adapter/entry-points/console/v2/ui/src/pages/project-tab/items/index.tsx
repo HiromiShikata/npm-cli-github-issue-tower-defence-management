@@ -64,12 +64,7 @@ export const ItemTabPage = ({
         .filter((group) => group.rows.length > 0),
     };
   }, [hiddenProjectItemIds, list]);
-  if (error)
-    return (
-      <p role="alert" className="console-list-message console-list-error">
-        Failed to load list: {error}
-      </p>
-    );
+  if (error) throw new Error(error);
   if (!screen || !displayedList)
     return <p className="console-list-message">Loading list...</p>;
   return (

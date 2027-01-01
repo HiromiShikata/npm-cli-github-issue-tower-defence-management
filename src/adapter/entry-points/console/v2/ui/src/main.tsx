@@ -5,6 +5,7 @@ import {
   RouterProvider,
 } from '@tanstack/react-router';
 import { createRoot } from 'react-dom/client';
+import { writeStoredConsoleVersionValue } from './adapter/repository/browserConsoleVersionStorage';
 import { DexieLocalStoreDatabase } from './adapter/repository/dexieLocalStoreDatabase';
 import { requestDurableStorage } from './adapter/repository/requestDurableStorage';
 import { registerV2ShellCache } from './adapter/shell-cache/registerV2ShellCache';
@@ -20,6 +21,9 @@ import { AppShell } from './pages/app-shell';
 import { ProjectItemDetailPage } from './pages/project-item-detail';
 import { ProjectSettingsPage } from './pages/project-settings';
 import { ProjectTabPage } from './pages/project-tab';
+import { ConsoleRecoveryScreen } from './shared/ui/ConsoleRecoveryScreen';
+import { ConsoleRenderErrorBoundary } from './shared/ui/ConsoleRenderErrorBoundary';
+import { openV1FromConsoleRecovery } from './usecase/consoleRecoveryOpenV1';
 import './index.css';
 
 const rootRoute = createRootRoute();
@@ -56,7 +60,27 @@ const routeTree = rootRoute.addChildren([
     projectSettingsRoute,
   ]),
 ]);
-const router = createRouter({ routeTree, basepath: '/v2' });
+const router = createRouter({
+  routeTree,
+  basepath: '/v2',
+  defaultErrorComponent: ({ error }) => {
+    console.error(error);
+    return (
+      <ConsoleRecoveryScreen
+        onOpenV1={() =>
+          openV1FromConsoleRecovery(
+            {
+              writeStoredValue: writeStoredConsoleVersionValue,
+              navigateTo: (path) => window.location.assign(path),
+            },
+            window.location.pathname,
+          )
+        }
+        onReload={() => window.location.reload()}
+      />
+    );
+  },
+});
 const rootElement = document.getElementById('root');
 
 if (!rootElement) throw new Error('The app root element is missing');
@@ -98,4 +122,19 @@ void registerV2ShellCache(
   }
 });
 
-createRoot(rootElement).render(<RouterProvider router={router} />);
+createRoot(rootElement).render(
+  <ConsoleRenderErrorBoundary
+    onOpenV1={() =>
+      openV1FromConsoleRecovery(
+        {
+          writeStoredValue: writeStoredConsoleVersionValue,
+          navigateTo: (path) => window.location.assign(path),
+        },
+        window.location.pathname,
+      )
+    }
+    onReload={() => window.location.reload()}
+  >
+    <RouterProvider router={router} />
+  </ConsoleRenderErrorBoundary>,
+);

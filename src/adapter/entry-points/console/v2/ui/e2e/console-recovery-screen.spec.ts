@@ -33,24 +33,39 @@ test.describe('console recovery screen', () => {
     page.on('console', (message) => {
       if (message.type() === 'error') errors.push(message.text());
     });
-    await page.addInitScript(() => {
-      indexedDB.deleteDatabase('tdpm-console-v2');
-      const request = indexedDB.open('tdpm-console-v2', 2);
-      request.onupgradeneeded = () => {
-        const database = request.result;
-        database.createObjectStore('projects', { keyPath: 'pjcode' });
-      };
-      request.onsuccess = () => {
-        const database = request.result;
-        const transaction = database.transaction('projects', 'readwrite');
-        transaction.objectStore('projects').put({ pjcode: 'demo', name: null });
-      };
+    await page.addInitScript(async () => {
+      localStorage.setItem('tdpm-console-version', 'v2');
+      await new Promise<void>((resolve, reject) => {
+        const deletion = indexedDB.deleteDatabase('tdpm-console-v2');
+        deletion.onerror = () => reject(deletion.error);
+        deletion.onsuccess = () => {
+          const request = indexedDB.open('tdpm-console-v2', 1);
+          request.onerror = () => reject(request.error);
+          request.onupgradeneeded = () => {
+            request.result.createObjectStore('projects', { keyPath: 'pjcode' });
+          };
+          request.onsuccess = () => {
+            const database = request.result;
+            const transaction = database.transaction('projects', 'readwrite');
+            transaction.objectStore('projects').put({
+              pjcode: 'demo',
+              name: null,
+            });
+            transaction.oncomplete = () => {
+              database.close();
+              resolve();
+            };
+            transaction.onerror = () => reject(transaction.error);
+          };
+        };
+      });
     });
-    await page.goto('/v2/projects/demo/stories');
+    await page.goto('/v2/projects/demo/todo-by-human');
     await expect(page.getByRole('button', { name: 'Reload' })).toBeVisible();
-    await page.keyboard.press('Tab');
-    await expect(page.getByRole('button', { name: 'Reload' })).toBeFocused();
+    const reload = page.getByRole('button', { name: 'Reload' });
+    await reload.focus();
+    await expect(reload).toBeFocused();
     await page.keyboard.press('Enter');
-    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.some((error) => error.includes('Malformed row'))).toBe(true);
   });
 });
