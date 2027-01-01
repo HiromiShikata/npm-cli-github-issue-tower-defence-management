@@ -14,6 +14,12 @@ jest.mock('ky', () => ({
   __esModule: true,
 }));
 
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { mock } from 'jest-mock-extended';
+import type { Issue } from '../../../domain/entities/Issue';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
@@ -23,6 +29,7 @@ import { withInMemoryPendingPatches } from '../../repositories/projectIssuesCach
 import type { FieldOption, Project } from '../../../domain/entities/Project';
 import { createConsoleCacheKeyResolverByProjectUrl } from './consoleProjectResolver';
 import { createConsoleProjectRepositoryByUrlResolver as createByUrl } from './consoleGithubTokenResolver';
+import { createConsoleStatusChangeWiring } from './consoleStatusChangeWiring';
 
 type BoardCache = Pick<LocalStorageCacheRepository, 'getLatest' | 'set'> &
   ProjectIssuesCacheDependencies;
@@ -40,7 +47,13 @@ const project: Project = {
   url: BOARD_URL,
   databaseId: 2,
   name: 'board',
-  status: { name: 'Status', fieldId: 'PVTSSF_status', statuses: [] },
+  status: {
+    name: 'Status',
+    fieldId: 'PVTSSF_status',
+    statuses: [
+      { id: 'status-todo', name: 'Todo', color: 'GRAY', description: '' },
+    ],
+  },
   nextActionDate: null,
   nextActionHour: {
     name: 'Next Action Hour',
@@ -104,6 +117,42 @@ const seedBoard = async (cache: BoardCache): Promise<void> => {
   );
 };
 
+const BOARD_ISSUE_URL = 'https://github.com/acme/repo/issues/1';
+
+const makeBoardIssue = (): Issue => ({
+  nameWithOwner: 'acme/repo',
+  number: 1,
+  title: 'Issue',
+  state: 'OPEN',
+  status: 'Todo',
+  story: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  estimationMinutes: null,
+  dependedIssueUrls: [],
+  completionDate50PercentConfidence: null,
+  url: BOARD_ISSUE_URL,
+  assignees: ['alice'],
+  labels: [],
+  org: 'acme',
+  repo: 'repo',
+  body: '',
+  itemId: 'item-1',
+  isPr: false,
+  isInProgress: false,
+  isClosed: false,
+  createdAt: new Date('2026-01-01T00:00:00.000Z'),
+  author: 'author',
+  closingIssueReferenceUrls: [],
+  plainCrossRepoIssueReferenceUrls: [],
+  agent: null,
+  stateReason: null,
+  commentCount: 0,
+  lastCommentId: null,
+  lastCommentUpdatedAt: null,
+  lastCommentBodies: [],
+});
+
 describe('a story move on a non-start-up board is read back from that board cache', () => {
   it('writes the new order to the board cache, and leaves the start-up board cache unchanged', async () => {
     const stores: Record<string, BoardCache> = {
@@ -161,5 +210,62 @@ describe('a story move on a non-start-up board is read back from that board cach
       'Alpha',
       'Beta',
     ]);
+    expect(
+      rebuiltFromBoardCache?.project.story?.stories.map(
+        (option) => option.name,
+      ),
+    ).toEqual(['Beta', 'Alpha']);
+
+    const dataDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-story-move-'),
+    );
+    const configDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-story-move-config-'),
+    );
+    try {
+      fs.writeFileSync(
+        path.join(configDir, 'other.config.yaml'),
+        'manager: alice\n',
+      );
+      const boardCaches = {
+        startup: new ProjectIssuesCacheRepository(stores.startup),
+        other: new ProjectIssuesCacheRepository(stores.other),
+      };
+      const issues = mock<IssueRepository>();
+      issues.readCachedIssues.mockImplementation(() =>
+        boardCaches.other.read(PROJECT_ID),
+      );
+      issues.getIssueByUrl.mockResolvedValue(makeBoardIssue());
+      await boardCaches.other.replaceIssue(PROJECT_ID, makeBoardIssue());
+      const wiring = createConsoleStatusChangeWiring({
+        dashboardProjectNames: ['startup', 'other'],
+        dashboardProjectUrls: { startup: STARTUP_URL, other: BOARD_URL },
+        dashboardProjectConfigDirectory: configDir,
+        consoleDataOutputDir: dataDir,
+        resolveProject: async (pjcode) => ({
+          project:
+            pjcode === 'startup' ? { ...project, url: STARTUP_URL } : project,
+        }),
+        resolveIssueRepository: () => issues,
+        projectIssuesCacheRepositoryResolver: (pjcode) =>
+          pjcode === 'startup' ? boardCaches.startup : boardCaches.other,
+      });
+
+      expect(await wiring.processor.submit([BOARD_ISSUE_URL], 'api')).toBe(
+        true,
+      );
+      const rebuiltStories: unknown = JSON.parse(
+        fs.readFileSync(
+          path.join(dataDir, 'other', 'stories', 'list.json'),
+          'utf8',
+        ),
+      );
+      expect(rebuiltStories).toMatchObject({
+        stories: [{ storyName: 'Beta' }, { storyName: 'Alpha' }],
+      });
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+      fs.rmSync(configDir, { recursive: true, force: true });
+    }
   });
 });
