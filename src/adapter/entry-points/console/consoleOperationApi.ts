@@ -6281,10 +6281,7 @@ export const handleIssueBodyUpdate = async (
     issueRepository,
     issueUrl,
   );
-  let currentIssue =
-    body.issueBodyUpdateFromOutbox === true
-      ? await issueRepository.getIssueByUrl(issueUrl, { bypassCache: true })
-      : issueForWrite;
+  let currentIssue = issueForWrite;
   if (issueForWrite === null || currentIssue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
@@ -6321,12 +6318,10 @@ export const handleIssueBodyUpdate = async (
         ? await outbox.resolveText(currentIssue.body)
         : await outbox.resolveText(newBody);
   const postedText = resolution.text;
-  const deferredResolution = resolution;
-  const resolvedPostedText = deferredResolution.text;
   const updateResult =
     body.issueBodyUpdateFromOutbox === true
       ? await runWithOwnerSeen({ body: currentIssue.body }, () =>
-          issueRepository.updateIssueBody(issueForWrite, resolvedPostedText),
+          issueRepository.updateIssueBody(issueForWrite, postedText),
         )
       : await postTextWithAttachmentUpdates(
           context,
