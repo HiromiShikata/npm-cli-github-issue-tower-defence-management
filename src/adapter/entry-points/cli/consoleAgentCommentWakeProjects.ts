@@ -121,8 +121,11 @@ const wakeProjectBuild = (params: {
       isMissingBoardCacheLogged = false;
       return { project: cached.project, issues: cached.issues };
     },
-    listRecentComments: new GitHubRecentCommentListingRepository(token)
-      .listRecentComments,
+    listRecentComments: new GitHubRecentCommentListingRepository(
+      token,
+      undefined,
+      params.readTokenSource ?? noReadTokens,
+    ).listRecentComments,
     allowedIssueAuthors: params.allowedIssueAuthors,
     issueRepository,
     issueCommentRepository: new GitHubIssueCommentRepository(
