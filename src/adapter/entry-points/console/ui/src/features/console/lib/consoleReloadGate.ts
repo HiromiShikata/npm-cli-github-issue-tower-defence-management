@@ -7,6 +7,17 @@ const SHELL_REFRESH_TIMEOUT_MS = 20000;
 
 type ConsoleShellRefreshResult = { updated: boolean; current: boolean };
 
+type ConsoleFeatureFlags = {
+  consoleCachedFirstNavigation?: boolean;
+};
+
+const isCachedFirstNavigationDisabled = (): boolean =>
+  (
+    globalThis as typeof globalThis & {
+      __CONSOLE_FEATURE_FLAGS__?: ConsoleFeatureFlags;
+    }
+  ).__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation === false;
+
 const refreshConsoleShell = (
   worker: ServiceWorker,
 ): Promise<ConsoleShellRefreshResult | null> =>
@@ -38,6 +49,9 @@ const reloadWhenConsoleShellIsCurrent = (
     );
   const controller = navigator.serviceWorker?.controller ?? null;
   if (controller === null) {
+    return reloadNow();
+  }
+  if (isCachedFirstNavigationDisabled()) {
     return reloadNow();
   }
   return refreshConsoleShell(controller).then(

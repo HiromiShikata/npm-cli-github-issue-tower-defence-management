@@ -1367,7 +1367,8 @@ self.addEventListener('fetch', (event) => {
   const isCachedFirstNavigation =
     event.request.mode === 'navigate' &&
     (url.pathname === '/' || isProjectRouteNavigation) &&
-    !url.searchParams.has(CONSOLE_TOKEN_QUERY_PARAMETER);
+    !url.searchParams.has(CONSOLE_TOKEN_QUERY_PARAMETER) &&
+    self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation === true;
   if (!isCachedFirstNavigation) {
     event.respondWith(answerFromNetwork());
     return;
