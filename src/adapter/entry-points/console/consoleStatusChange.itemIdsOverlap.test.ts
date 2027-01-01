@@ -193,12 +193,30 @@ const submitItemStatusChange = async (
   expect(accepted).toBe(true);
 };
 
-const listUrls = (dataDir: string, tab: string): string[] =>
-  (
-    JSON.parse(
-      fs.readFileSync(path.join(dataDir, 'acme', tab, 'list.json'), 'utf8'),
-    ) as { items: Array<{ url: string }> }
-  ).items.map((item) => item.url);
+const isUrlListFile = (
+  value: unknown,
+): value is { items: Array<{ url: string }> } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'items' in value &&
+  Array.isArray(value.items) &&
+  value.items.every(
+    (item: unknown) =>
+      typeof item === 'object' &&
+      item !== null &&
+      'url' in item &&
+      typeof item.url === 'string',
+  );
+
+const listUrls = (dataDir: string, tab: string): string[] => {
+  const raw: unknown = JSON.parse(
+    fs.readFileSync(path.join(dataDir, 'acme', tab, 'list.json'), 'utf8'),
+  );
+  if (!isUrlListFile(raw)) {
+    throw new Error('list.json does not have the expected items');
+  }
+  return raw.items.map((item) => item.url);
+};
 
 const expectListsShow = (
   dataDir: string,
@@ -287,9 +305,8 @@ describe('console itemIds status change survives overlapping sync and restart', 
         );
         const restartedCached = await restartedCache.read(state.project.id);
         expect(
-          restartedCached?.issues.find(
-            (item) => item.url === state.changedUrl,
-          )?.status,
+          restartedCached?.issues.find((item) => item.url === state.changedUrl)
+            ?.status,
         ).toBe(testCase.to);
         writeConsoleLists({
           consoleDataOutputDir: state.dataDir,

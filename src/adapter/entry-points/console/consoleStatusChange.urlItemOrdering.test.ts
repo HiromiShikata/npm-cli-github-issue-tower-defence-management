@@ -184,9 +184,7 @@ const submitItemForm = (state: State): Promise<boolean> =>
     'api',
   );
 
-const cachedStatus = async (
-  state: State,
-): Promise<string | null | undefined> =>
+const cachedStatus = async (state: State): Promise<string | null | undefined> =>
   (await state.cache.read(state.project.id))?.issues.find(
     (item) => item.url === state.changedUrl,
   )?.status;
@@ -197,23 +195,52 @@ type ListFileShape = {
   stories?: Array<{ items: ListItemShape[] }>;
 };
 
+const isListItemShape = (value: unknown): value is ListItemShape =>
+  typeof value === 'object' &&
+  value !== null &&
+  'url' in value &&
+  typeof value.url === 'string' &&
+  (!('status' in value) ||
+    value.status === undefined ||
+    value.status === null ||
+    typeof value.status === 'string');
+
+const isListStory = (value: unknown): value is { items: ListItemShape[] } =>
+  typeof value === 'object' &&
+  value !== null &&
+  'items' in value &&
+  Array.isArray(value.items) &&
+  value.items.every(isListItemShape);
+
+const isListFileShape = (value: unknown): value is ListFileShape =>
+  typeof value === 'object' &&
+  value !== null &&
+  (!('items' in value) ||
+    (Array.isArray(value.items) && value.items.every(isListItemShape))) &&
+  (!('stories' in value) ||
+    (Array.isArray(value.stories) && value.stories.every(isListStory)));
+
+const parseListFile = (text: string): ListFileShape => {
+  const raw: unknown = JSON.parse(text);
+  if (!isListFileShape(raw)) {
+    throw new Error('list file does not have the expected shape');
+  }
+  return raw;
+};
+
 const itemsOfListFile = (file: ListFileShape): ListItemShape[] => [
   ...(file.items ?? []),
   ...(file.stories ?? []).flatMap((story) => story.items),
 ];
 
 const listStatuses = (state: State): string[] =>
-  fs
-    .readdirSync(path.join(state.dataDir, 'acme'))
-    .flatMap((tab) => {
-      const listPath = path.join(state.dataDir, 'acme', tab, 'list.json');
-      if (!fs.existsSync(listPath)) return [];
-      return itemsOfListFile(
-        JSON.parse(fs.readFileSync(listPath, 'utf8')) as ListFileShape,
-      )
-        .filter((item) => item.url === state.changedUrl)
-        .map((item) => item.status ?? 'missing status');
-    });
+  fs.readdirSync(path.join(state.dataDir, 'acme')).flatMap((tab) => {
+    const listPath = path.join(state.dataDir, 'acme', tab, 'list.json');
+    if (!fs.existsSync(listPath)) return [];
+    return itemsOfListFile(parseListFile(fs.readFileSync(listPath, 'utf8')))
+      .filter((item) => item.url === state.changedUrl)
+      .map((item) => item.status ?? 'missing status');
+  });
 
 describe('console url and item status writes keep the newer read', () => {
   it('keeps the newer status when a URL read started first resolves last with the older status', async () => {

@@ -66,15 +66,13 @@ const createDeps = (
   resolvePjcodeOfProjectId: jest.fn(async (projectId: string) =>
     projectId === 'PVT_1' ? 'acme' : null,
   ),
-  readProjectItems: jest.fn(
-    async (): Promise<ProjectItemReadOutcome[]> => [
-      {
-        itemId: 'PVTI_1',
-        outcome: 'issue',
-        issue: issue('PVTI_1', 'Todo by human'),
-      },
-    ],
-  ),
+  readProjectItems: jest.fn(async (): Promise<ProjectItemReadOutcome[]> => [
+    {
+      itemId: 'PVTI_1',
+      outcome: 'issue',
+      issue: issue('PVTI_1', 'Todo by human'),
+    },
+  ]),
   writeProjectItem: jest.fn(async () => undefined),
   ...overrides,
 });

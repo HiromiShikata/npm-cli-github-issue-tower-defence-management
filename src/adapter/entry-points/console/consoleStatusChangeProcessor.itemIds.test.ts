@@ -152,11 +152,13 @@ describe('createConsoleStatusChangeProcessor submitItems', () => {
       );
       expect({
         name: testCase.name,
-        written: (deps.writeProjectItem as jest.Mock).mock.calls.length,
-        logged: (deps.log as jest.Mock).mock.calls.some(
-          (call: unknown[]) =>
-            typeof call[0] === 'string' && call[0].includes('PVTI_1'),
-        ),
+        written: jest.mocked(deps.writeProjectItem).mock.calls.length,
+        logged: jest
+          .mocked(deps.log)
+          .mock.calls.some(
+            (call: unknown[]) =>
+              typeof call[0] === 'string' && call[0].includes('PVTI_1'),
+          ),
       }).toEqual({ name: testCase.name, written: 0, logged: true });
     }
   });

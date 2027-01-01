@@ -100,9 +100,10 @@ describe('web server status change endpoint with projectId and itemIds', () => {
           testCase.body,
           'auth-value',
         );
-        expect({ name: testCase.name, statusCode: result.statusCode }).toEqual(
-          { name: testCase.name, statusCode: 400 },
-        );
+        expect({ name: testCase.name, statusCode: result.statusCode }).toEqual({
+          name: testCase.name,
+          statusCode: 400,
+        });
       }
       expect(
         (
