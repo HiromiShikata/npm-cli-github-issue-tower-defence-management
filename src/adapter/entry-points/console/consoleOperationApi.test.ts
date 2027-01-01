@@ -39,9 +39,15 @@ const waitForPersistedAttachmentMarkdown = async (
     for (const name of names.filter((entry) => entry.endsWith('.json'))) {
       const record = await fs.promises
         .readFile(path.join(attachmentDirectory, name), 'utf8')
-        .then((value) => JSON.parse(value) as { markdown?: unknown })
-        .catch((): { markdown?: unknown } => ({}));
-      if (record.markdown === markdown) return;
+        .then((value): unknown => JSON.parse(value))
+        .catch((): unknown => null);
+      if (
+        typeof record === 'object' &&
+        record !== null &&
+        'markdown' in record &&
+        record.markdown === markdown
+      )
+        return;
     }
     await new Promise<void>((resolve) => setImmediate(resolve));
   }
@@ -19841,7 +19847,9 @@ describe('consoleOperationApi', () => {
         );
         const callsWithoutCommentBody = Object.fromEntries(
           Object.entries(issueRepository)
-            .filter(([, value]) => jest.isMockFunction(value))
+            .filter((entry): entry is [string, jest.Mock] =>
+              jest.isMockFunction(entry[1]),
+            )
             .map(([name, value]) => [name, value.mock.calls]),
         );
         jest.clearAllMocks();
@@ -19857,7 +19865,9 @@ describe('consoleOperationApi', () => {
         );
         const callsWithCommentBody = Object.fromEntries(
           Object.entries(issueRepository)
-            .filter(([, value]) => jest.isMockFunction(value))
+            .filter((entry): entry is [string, jest.Mock] =>
+              jest.isMockFunction(entry[1]),
+            )
             .map(([name, value]) => [name, value.mock.calls]),
         );
         expect(withCommentBody).toEqual(withoutCommentBody);

@@ -8,6 +8,7 @@ import type {
   IssueAttachmentRepository,
   IssueAttachmentUploadResult,
 } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
+import type { Issue } from '../../../domain/entities/Issue';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import {
   handleAttachmentUpload,
@@ -569,10 +570,13 @@ describe('console attachment outbox', () => {
       });
 
       const files = await fs.readdir(join(directory, 'writes'));
-      const persisted = JSON.parse(
-        await fs.readFile(join(directory, 'writes', files[0]!), 'utf8'),
-      ) as { body: Record<string, unknown> };
-      expect(persisted.body).not.toHaveProperty('commentBody');
+      const [writeFile] = files;
+      if (writeFile === undefined) throw new Error('deferred write missing');
+      const persisted: unknown = JSON.parse(
+        await fs.readFile(join(directory, 'writes', writeFile), 'utf8'),
+      );
+      expect(persisted).toHaveProperty('body');
+      expect(persisted).not.toHaveProperty('body.commentBody');
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
@@ -787,14 +791,13 @@ describe('console attachment outbox', () => {
         }),
     );
     const issueRepository = mock<IssueRepository>();
-    const issue = {
-      id: 'issue-1',
+    const issue = mock<Issue>({
       url: issueUrl,
       org: 'o',
       repo: 'r',
       number: 1,
       body: 'current issue body',
-    } as never;
+    });
     issueRepository.getIssueByUrl.mockResolvedValue(issue);
     issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
       {
@@ -1389,7 +1392,7 @@ describe('console attachment outbox', () => {
     const { renameSpy, waitForAttachmentRecordRenames } =
       observeAttachmentRecordRenames();
     try {
-      let now = 1_700_000_000_000;
+      const now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
         directory,
         now: () => now,
