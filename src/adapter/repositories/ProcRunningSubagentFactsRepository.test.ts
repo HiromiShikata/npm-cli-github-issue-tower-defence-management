@@ -1,10 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
-import {
-  ACTIVE_SUBAGENT_WINDOW_MS,
-  ProcRunningSubagentFactsRepository,
-} from './ProcRunningSubagentFactsRepository';
+import { ProcRunningSubagentFactsRepository } from './ProcRunningSubagentFactsRepository';
 
 const WORKING_DIRECTORY = '/demo';
 const PROJECT_DIRECTORY_NAME = '-demo';
@@ -54,7 +51,11 @@ const writeSession = (
   fs.mkdirSync(subagentsDirectory, { recursive: true });
   const sessionTranscript = path.join(projectDirectory, `${session}.jsonl`);
   fs.writeFileSync(sessionTranscript, '{}\n');
-  fs.utimesSync(sessionTranscript, transcriptModifiedMs / 1000, transcriptModifiedMs / 1000);
+  fs.utimesSync(
+    sessionTranscript,
+    transcriptModifiedMs / 1000,
+    transcriptModifiedMs / 1000,
+  );
   metadata.forEach((entry, index) => {
     fs.writeFileSync(
       path.join(subagentsDirectory, `subagent-${index}.meta.json`),
@@ -188,7 +189,12 @@ describe('ProcRunningSubagentFactsRepository', () => {
           CLAUDE_CONFIG_DIR: configDirectory,
         },
       );
-      writeSession(configDirectory, 'session', [{ requestShape: 'foreground' }], 1_000_000);
+      writeSession(
+        configDirectory,
+        'session',
+        [{ requestShape: 'foreground' }],
+        1_000_000,
+      );
       const facts = new ProcRunningSubagentFactsRepository(
         procDirectory,
         undefined,
@@ -207,11 +213,22 @@ describe('ProcRunningSubagentFactsRepository', () => {
     const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
     try {
       const configDirectory = path.join(procDirectory, 'config');
-      writeProcess(procDirectory, 10, 1, ['claude', '-p', 'Take ownership of issue'], {
-        CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
-        CLAUDE_CONFIG_DIR: configDirectory,
-      });
-      writeSession(configDirectory, 'session', [{ requestShape: 'background' }], 1_500_000);
+      writeProcess(
+        procDirectory,
+        10,
+        1,
+        ['claude', '-p', 'Take ownership of issue'],
+        {
+          CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+          CLAUDE_CONFIG_DIR: configDirectory,
+        },
+      );
+      writeSession(
+        configDirectory,
+        'session',
+        [{ requestShape: 'background' }],
+        1_500_000,
+      );
       const facts = new ProcRunningSubagentFactsRepository(
         procDirectory,
         undefined,
@@ -230,11 +247,22 @@ describe('ProcRunningSubagentFactsRepository', () => {
     const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
     try {
       const configDirectory = path.join(procDirectory, 'config');
-      writeProcess(procDirectory, 10, 1, ['claude', '-p', 'Take ownership of issue'], {
-        CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
-        CLAUDE_CONFIG_DIR: configDirectory,
-      });
-      const subagentsDirectory = writeSession(configDirectory, 'session', [{ finished: false }], 1_500_000);
+      writeProcess(
+        procDirectory,
+        10,
+        1,
+        ['claude', '-p', 'Take ownership of issue'],
+        {
+          CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+          CLAUDE_CONFIG_DIR: configDirectory,
+        },
+      );
+      const subagentsDirectory = writeSession(
+        configDirectory,
+        'session',
+        [{ finished: false }],
+        1_500_000,
+      );
       fs.utimesSync(path.join(subagentsDirectory, 'agent-0.jsonl'), 900, 900);
       const facts = new ProcRunningSubagentFactsRepository(
         procDirectory,
@@ -254,12 +282,20 @@ describe('ProcRunningSubagentFactsRepository', () => {
     const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
     try {
       const configDirectory = path.join(procDirectory, 'config');
-      writeProcess(procDirectory, 10, 1, ['claude', '-p', 'Take ownership of issue'], {
-        CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
-        CLAUDE_CONFIG_DIR: configDirectory,
-      });
+      writeProcess(
+        procDirectory,
+        10,
+        1,
+        ['claude', '-p', 'Take ownership of issue'],
+        {
+          CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+          CLAUDE_CONFIG_DIR: configDirectory,
+        },
+      );
       writeSession(configDirectory, 'session', [{ finished: true }]);
-      const facts = new ProcRunningSubagentFactsRepository(procDirectory).listFacts();
+      const facts = new ProcRunningSubagentFactsRepository(
+        procDirectory,
+      ).listFacts();
       expect(facts[0].unfinishedClaudeSubagentCount).toBe(0);
     } finally {
       fs.rmSync(procDirectory, { recursive: true, force: true });
@@ -270,10 +306,16 @@ describe('ProcRunningSubagentFactsRepository', () => {
     const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
     try {
       const configDirectory = path.join(procDirectory, 'config');
-      writeProcess(procDirectory, 10, 1, ['claude', '-p', 'Take ownership of issue'], {
-        CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
-        CLAUDE_CONFIG_DIR: configDirectory,
-      });
+      writeProcess(
+        procDirectory,
+        10,
+        1,
+        ['claude', '-p', 'Take ownership of issue'],
+        {
+          CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+          CLAUDE_CONFIG_DIR: configDirectory,
+        },
+      );
       writeSession(configDirectory, 'at-start', [], 1_000_000);
       writeSession(configDirectory, 'new-session', [], 1_500_000);
       writeSession(configDirectory, 'old-session', [], 900_000);
@@ -298,8 +340,12 @@ describe('ProcRunningSubagentFactsRepository', () => {
         CLAUDE_CODE_SESSION_ID: 'codex-session',
       });
       writeProcess(procDirectory, 11, 1, ['node', '/opt/codex', 'exec'], {});
-      const facts = new ProcRunningSubagentFactsRepository(procDirectory).listFacts();
-      expect(facts.find((fact) => fact.pid === 10)?.sessionIds).toEqual(['codex-session']);
+      const facts = new ProcRunningSubagentFactsRepository(
+        procDirectory,
+      ).listFacts();
+      expect(facts.find((fact) => fact.pid === 10)?.sessionIds).toEqual([
+        'codex-session',
+      ]);
       expect(facts.find((fact) => fact.pid === 11)?.sessionIds).toEqual([]);
     } finally {
       fs.rmSync(procDirectory, { recursive: true, force: true });
