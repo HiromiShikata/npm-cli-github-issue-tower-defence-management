@@ -79,6 +79,57 @@ describe('operation delivery on fresh connections', () => {
     await jest.advanceTimersByTimeAsync(10000);
     expect(TestSocket.instances).toHaveLength(1);
   });
+  it('times out an unresponsive request after fifteen seconds without WebSocket', async () => {
+    globalThis.WebSocket = undefined as unknown as typeof WebSocket;
+    const outcome = postConsoleOperation('/api/triage', {
+      actionId: 'without-socket',
+      action: 'close',
+    }).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(14999);
+    let settled = false;
+    void outcome.then(() => { settled = true; });
+    await Promise.resolve();
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(await outcome).toBeInstanceOf(ConsoleOperationTimeoutError);
+  });
+
+  it('sends the second HTTP attempt after two seconds with the same action ID', async () => {
+    const outcome = postConsoleOperation('/api/triage', {
+      actionId: 'same-action',
+      action: 'close',
+    }).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(1999);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(1);
+    const calls = (globalThis.fetch as jest.Mock).mock.calls;
+    expect(calls).toHaveLength(2);
+    expect(calls.map((call) => JSON.parse(String(call[1].body)).actionId)).toEqual([
+      'same-action',
+      'same-action',
+    ]);
+    expect(TestSocket.instances).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(13000);
+    await outcome;
+  });
+
+  it('does not open a WebSocket when the second HTTP attempt succeeds', async () => {
+    globalThis.fetch = jest.fn()
+      .mockImplementationOnce(() => new Promise(() => undefined))
+      .mockResolvedValueOnce({
+        ok: true,
+        status: 200,
+        text: async () => JSON.stringify({ ok: true }),
+      }) as unknown as typeof fetch;
+    const outcome = postConsoleOperation('/api/triage', {
+      actionId: 'second-http-success',
+      action: 'close',
+    });
+    await jest.advanceTimersByTimeAsync(2000);
+    await expect(outcome).resolves.toEqual({ ok: true });
+    expect(TestSocket.instances).toHaveLength(0);
+  });
+
   it('times out both transports after fifteen seconds', async () => {
     Object.defineProperty(document, 'visibilityState', {
       configurable: true,
