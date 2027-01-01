@@ -210,10 +210,16 @@ describe('useProjectItemDetailScreen', () => {
     root.unmount();
   });
 
-  it('resolves a create task submit without waiting for the server send', async () => {
+  it('resolves a create task submit after one pending operation is stored, without awaiting the server send', async () => {
+    const store = createInMemoryLocalStore();
+    await store.projectRepository.save({
+      pjcode: 'project',
+      name: 'Project',
+      githubProjectUrl: 'https://example.test/project',
+    });
     openStore.mockResolvedValue({
       close: vi.fn(),
-      repositories: createInMemoryLocalStore(),
+      repositories: store,
     });
     reload.mockReturnValue(async () => ({
       kind: 'reloaded',
@@ -232,20 +238,22 @@ describe('useProjectItemDetailScreen', () => {
     });
     await vi.waitFor(() => expect(latest.state?.screen).not.toBeNull());
 
-    const submitted = latest.state?.submit({
+    expect(
+      await store.pendingOperationRepository.listByProject('project'),
+    ).toHaveLength(0);
+    // The send never settles. Awaiting submit directly therefore only
+    // completes when submit does not wait for the send, with no clock involved.
+    const result = await latest.state?.submit({
       type: 'CreateTaskStatus',
       nameWithOwner: 'owner/repository',
       title: 'Task from comment',
     } as ProjectItemDetailSubmitAction);
-    const result = await Promise.race([
-      submitted,
-      new Promise<'still waiting'>((resolve) =>
-        setTimeout(() => resolve('still waiting'), 1000),
-      ),
-    ]);
 
     expect(result).toBe(true);
     expect(sendQueue).toHaveBeenCalledTimes(1);
+    expect(
+      await store.pendingOperationRepository.listByProject('project'),
+    ).toHaveLength(1);
     root.unmount();
   });
 
