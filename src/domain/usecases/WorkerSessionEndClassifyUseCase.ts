@@ -378,13 +378,11 @@ export class WorkerSessionEndClassifyUseCase {
     ) {
       return failureStreakOutcomeWithoutMoveOf(countedStreakLines);
     }
-    const consumedStreakLines = await this.failureStreakReset(input.issueUrl);
     return {
       moveToFailedPreparation: true,
       sessionErrorLine: `Task failed ${countedStreak.consecutiveFailureCount} consecutive times with terminal_reason=${countedStreak.terminalReason}; moving to Failed Preparation status. URL=${input.issueUrl}`,
       diagnosticLines: [
         ...countedStreakLines,
-        ...consumedStreakLines,
         `consecutive-same-reason-failure-max-reached: moving to Failed Preparation, count=${countedStreak.consecutiveFailureCount}, reason=${countedStreak.terminalReason}, url=${input.issueUrl}`,
       ],
     };

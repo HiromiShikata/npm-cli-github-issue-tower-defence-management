@@ -5702,7 +5702,9 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
 
     it('resets the host-side failure streak once the status update has moved the item', async () => {
       const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
-      const resetFailureStreakAfterMove = jest.fn().mockResolvedValue(undefined);
+      const resetFailureStreakAfterMove = jest
+        .fn()
+        .mockResolvedValue(undefined);
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
       mockIssueRepository.get.mockResolvedValue(issue);
 
@@ -5724,7 +5726,9 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
 
     it('keeps the host-side failure streak when the status update fails', async () => {
       const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
-      const resetFailureStreakAfterMove = jest.fn().mockResolvedValue(undefined);
+      const resetFailureStreakAfterMove = jest
+        .fn()
+        .mockResolvedValue(undefined);
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
       mockIssueRepository.get.mockResolvedValue(issue);
       mockIssueRepository.updateStatus.mockRejectedValue(

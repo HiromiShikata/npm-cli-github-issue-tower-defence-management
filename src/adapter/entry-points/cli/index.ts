@@ -1349,6 +1349,17 @@ program
               }
               return fingerprint;
             },
+            resetFailureStreakAfterMove: async () => {
+              try {
+                await new FileSystemWorkerSessionFailureStreakRepository().deleteByIssueUrl(
+                  options.issueUrl,
+                );
+              } catch (e) {
+                console.warn(
+                  `notifyFinishedIssuePreparation: the task was moved but its host failure streak could not be cleared: ${e instanceof Error ? e.message : String(e)}`,
+                );
+              }
+            },
             tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
             projectName: config.projectName ?? null,
             dispatchStartedAt,

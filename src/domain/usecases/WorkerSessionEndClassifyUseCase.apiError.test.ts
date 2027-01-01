@@ -223,8 +223,6 @@ describe('the failure streak restarts after the move to Failed Preparation is ca
     expect(streaks.get(issueUrl)?.consecutiveFailureCount).toBe(
       WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD,
     );
-    // The classifier only decides the move. The reset runs in the step that
-    // performs the move, after its status update succeeds.
     await repository.deleteByIssueUrl(issueUrl);
     const afterResumption = await runOnce();
     expect(afterResumption.moveToFailedPreparation).toBe(false);

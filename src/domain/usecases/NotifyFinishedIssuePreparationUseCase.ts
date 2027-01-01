@@ -134,6 +134,7 @@ type NotifyFinishedIssuePreparationParams = {
   noWorkerAdmitted?: boolean | null;
   apiErrorEnded?: boolean | null;
   readDispatchTokenFingerprint?: (() => string | null) | null;
+  resetFailureStreakAfterMove?: (() => Promise<void>) | null;
 };
 
 const parseOrgRepo = (
@@ -293,6 +294,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         params.sessionErrorLine ?? null,
         apiErrorTokenLine,
         await this.failureCycleBoundaryOf(issue, isTrustedAuthor),
+        params.resetFailureStreakAfterMove ?? null,
       );
       return;
     }
@@ -990,6 +992,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     sessionErrorLine: string | null,
     apiErrorTokenLine: string,
     dedupSince: Date | null,
+    resetFailureStreakAfterMove: (() => Promise<void>) | null,
   ): Promise<void> => {
     const targetStatusOption = isTriggerPending
       ? awaitingWorkspaceStatusOption
@@ -1003,6 +1006,9 @@ export class NotifyFinishedIssuePreparationUseCase {
       issue,
       targetStatusOption.id,
     );
+    if (resetFailureStreakAfterMove) {
+      await resetFailureStreakAfterMove();
+    }
     await this.patchConsoleTab(issue);
     await this.createCommentWithDedup(
       issue,
