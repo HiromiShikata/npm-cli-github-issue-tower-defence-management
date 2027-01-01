@@ -374,7 +374,9 @@ describe('service worker board image pins', () => {
 
   it('warns when a board pin write fails and replies with written false', async () => {
     const error = new Error('pin write failed');
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     const harness = createHarness(new Map<string, CacheStore>(), [error]);
     const source = imageUrl('warn-on-failure');
 

@@ -289,7 +289,9 @@ describe('board item image protection', () => {
 
   it('warns and resends every board from a rejected protection report', async () => {
     const error = new Error('protection failed');
-    const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
     const asset = (name: string): string =>
       `https://github.com/user-attachments/assets/${name}`;
     const protectImages = jest
