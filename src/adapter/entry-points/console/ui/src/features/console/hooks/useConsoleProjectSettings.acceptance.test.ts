@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import * as consoleApi from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { createSubmitRemovalAuditRecord } from '../lib/submitRemovalAudit';
+import { loadConsoleProjectSettings } from '../logic/consoleProjectSettings';
 import { useConsoleActionQueue } from './useConsoleActionQueue';
 import { useConsoleProjectSettings } from './useConsoleProjectSettings';
 
@@ -196,7 +197,9 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
 
     act(() => result.current.open());
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    await waitFor(() =>
+      expect(loadConsoleProjectSettings(['acme'])).toEqual({ acme: '6' }),
+    );
     act(() => result.current.close());
 
     fetchMock.mockImplementation(() => new Promise(() => undefined));
