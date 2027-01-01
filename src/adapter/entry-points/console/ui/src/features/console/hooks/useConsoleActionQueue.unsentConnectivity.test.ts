@@ -18,6 +18,7 @@ import {
 
 const OPERATION_PATH = '/api/triage';
 const START_TIME = Date.UTC(2026, 11, 29, 12, 0, 0);
+const PRESSED_AT = '2026-12-29T12:00:00.000Z';
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const MAX_UNSENT_RECHECK_MS = 30 * SECOND_MS;
@@ -275,8 +276,8 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     ]);
     expect(submits).toHaveLength(2);
     expect(submits.map(({ body }) => body)).toEqual([
-      first.requestBody,
-      second.requestBody,
+      { ...first.requestBody, pressedAt: PRESSED_AT },
+      { ...second.requestBody, pressedAt: PRESSED_AT },
     ]);
     expect(mount.result.current.consoleQueuedSubmits).toEqual([]);
     expect(mount.result.current.consoleFailedSubmits).toEqual([]);
@@ -324,8 +325,8 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     ]);
     expect(submits).toHaveLength(2);
     expect(submits.map(({ body }) => body)).toEqual([
-      first.requestBody,
-      second.requestBody,
+      { ...first.requestBody, pressedAt: PRESSED_AT },
+      { ...second.requestBody, pressedAt: PRESSED_AT },
     ]);
     expect(onlineReload.result.current.consoleQueuedSubmits).toEqual([]);
     expect(onlineReload.result.current.consoleFailedSubmits).toEqual([]);

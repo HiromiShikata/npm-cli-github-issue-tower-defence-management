@@ -1277,9 +1277,9 @@ describe('consolePressedOperationQueue', () => {
       rateLimitResetAt: null,
       resendAttempts: 0,
     });
-    pressedQueue.append(legacyItem('legacy-first', '2026-12-28T23:59:30.000Z'));
+    pressedQueue.append(legacyItem('legacy-first', '2026-12-28T23:58:30.000Z'));
     pressedQueue.append(
-      legacyItem('legacy-second', '2026-12-28T23:59:40.000Z'),
+      legacyItem('legacy-second', '2026-12-28T23:58:40.000Z'),
     );
 
     const unwritten = listConsoleUnwrittenOperations({
@@ -1297,12 +1297,12 @@ describe('consolePressedOperationQueue', () => {
     ).toEqual([
       {
         id: 'legacy-legacy-first',
-        acceptedAt: '2026-12-28T23:59:30.000Z',
+        acceptedAt: '2026-12-28T23:58:30.000Z',
         failed: false,
       },
       {
         id: 'legacy-legacy-second',
-        acceptedAt: '2026-12-28T23:59:40.000Z',
+        acceptedAt: '2026-12-28T23:58:40.000Z',
         failed: false,
       },
     ]);
