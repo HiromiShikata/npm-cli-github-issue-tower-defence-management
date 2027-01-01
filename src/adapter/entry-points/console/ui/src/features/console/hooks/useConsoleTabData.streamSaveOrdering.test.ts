@@ -197,6 +197,28 @@ describe('useConsoleTabData stream save ordering', () => {
     );
   });
 
+  it('displays the next stream change without waiting for the previous change\'s save', async () => {
+    const hook = await openWithInitialLists();
+    act(() => {
+      streams.opened[0]?.push(streamFrame(listsResponse(2, 'Stream 2')));
+    });
+    await waitFor(() => expect(pendingWrites).toHaveLength(1));
+
+    act(() => {
+      streams.opened[0]?.push(streamFrame(listsResponse(3, 'Stream 3')));
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+
+    expect(itemTitle(hook.result.current)).toBe('Stream 3');
+
+    for (const { resolve } of pendingWrites) {
+      resolve();
+    }
+    await waitFor(() => expect(consoleDeviceStore.writeStoredConsoleLists).toHaveBeenCalledTimes(3));
+  });
+
   it('continues displaying stream changes after a save failure and records the failure', async () => {
     const hook = await openWithInitialLists();
     const consoleError = jest.spyOn(console, 'error').mockImplementation(() => undefined);
