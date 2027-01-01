@@ -4510,14 +4510,11 @@ const finishStoryWrite = async (
     const warmUpPromise = issueCacheWarmUpsInFlight.get(project.id);
     try {
       await (warmUpPromise ?? Promise.resolve());
-      await runStoryWriteExclusively(
-        () =>
-          context.rebuildConsoleLists?.(pjcode, project, {
-            ...options,
-            refreshCachedList: true,
-            storyOptions: stories,
-          }) ?? Promise.resolve(),
-      );
+      await context.rebuildConsoleLists?.(pjcode, project, {
+        ...options,
+        refreshCachedList: true,
+        storyOptions: stories,
+      });
     } catch (error) {
       rethrowPressedRateLimit(error);
       const message = error instanceof Error ? error.message : String(error);
