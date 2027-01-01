@@ -181,7 +181,7 @@ describe('a console return to Awaiting Workspace restarts the streak at 1', () =
   });
 });
 
-describe('a move to Failed Preparation consumes the stored streak', () => {
+describe('the failure streak restarts after the move to Failed Preparation is carried out', () => {
   it('counts the first failure after a comment-less resumption as 1', async () => {
     const streaks = new Map<string, WorkerSessionFailureStreak>();
     const repository: WorkerSessionFailureStreakRepository = {
@@ -220,6 +220,12 @@ describe('a move to Failed Preparation consumes the stored streak', () => {
       moves.push((await runOnce()).moveToFailedPreparation);
     }
     expect(moves[moves.length - 1]).toBe(true);
+    expect(streaks.get(issueUrl)?.consecutiveFailureCount).toBe(
+      WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD,
+    );
+    // The classifier only decides the move. The reset runs in the step that
+    // performs the move, after its status update succeeds.
+    await repository.deleteByIssueUrl(issueUrl);
     const afterResumption = await runOnce();
     expect(afterResumption.moveToFailedPreparation).toBe(false);
     expect(streaks.get(issueUrl)?.consecutiveFailureCount).toBe(1);

@@ -641,7 +641,10 @@ describe('WorkerSessionEndClassifyUseCase', () => {
         logLines: [launcherServerErrorEndingLine],
         expectedRateLimitRejected: false,
         expectedMoveToFailedPreparation: true,
-        expectedStreak: null,
+        expectedStreak: {
+          terminalReason: 'api_error',
+          consecutiveFailureCount: 3,
+        },
       },
       {
         label: 'completed result quoting the limit text',
@@ -1042,7 +1045,10 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.sessionErrorLine).toBe(
         failedPreparationSessionErrorLine('api_error', 3),
       );
-      expect(streakAfterClassification).toBeNull();
+      expect(withoutSaveTimestamp(streakAfterClassification)).toEqual({
+        terminalReason: 'api_error',
+        consecutiveFailureCount: 3,
+      });
       expect(classification.diagnosticLines).toContain(
         consecutiveSameReasonFailureLine('api_error', 3),
       );
@@ -1100,7 +1106,10 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.sessionErrorLine).toBe(
         failedPreparationSessionErrorLine('api_error', 4),
       );
-      expect(streakAfterClassification).toBeNull();
+      expect(withoutSaveTimestamp(streakAfterClassification)).toEqual({
+        terminalReason: 'api_error',
+        consecutiveFailureCount: 4,
+      });
       expect(classification.diagnosticLines).toContain(
         consecutiveSameReasonFailureLine('api_error', 4),
       );
@@ -1154,8 +1163,13 @@ describe('WorkerSessionEndClassifyUseCase', () => {
           ),
         ).toEqual([false, false, false]);
         expect(
-          workerSessionFailureStreakRepository.storedStreakOf(issueUrl),
-        ).toBeNull();
+          withoutSaveTimestamp(
+            workerSessionFailureStreakRepository.storedStreakOf(issueUrl),
+          ),
+        ).toEqual({
+          terminalReason: 'api_error',
+          consecutiveFailureCount: 3,
+        });
       },
     );
 
@@ -1833,7 +1847,10 @@ describe('WorkerSessionEndClassifyUseCase', () => {
       expect(classification.sessionErrorLine).toBe(
         failedPreparationSessionErrorLine('blocking_limit', 3),
       );
-      expect(streakAfterClassification).toBeNull();
+      expect(withoutSaveTimestamp(streakAfterClassification)).toEqual({
+        terminalReason: 'blocking_limit',
+        consecutiveFailureCount: 3,
+      });
     });
   });
 
@@ -2176,6 +2193,9 @@ describe('turnNotCompleted (issue 3325)', () => {
     expect(classification.sessionErrorLine).toBe(
       failedPreparationSessionErrorLine('blocking_limit', 3),
     );
-    expect(streakAfterClassification).toBeNull();
+    expect(withoutSaveTimestamp(streakAfterClassification)).toEqual({
+      terminalReason: 'blocking_limit',
+      consecutiveFailureCount: 3,
+    });
   });
 });

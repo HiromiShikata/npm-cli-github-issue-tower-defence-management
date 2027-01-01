@@ -5700,6 +5700,52 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
     });
 
+    it('resets the host-side failure streak once the status update has moved the item', async () => {
+      const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
+      const resetFailureStreakAfterMove = jest.fn().mockResolvedValue(undefined);
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        moveToFailedPreparation: true,
+        resetFailureStreakAfterMove,
+      });
+
+      expect(resetFailureStreakAfterMove).toHaveBeenCalledTimes(1);
+      expect(
+        mockIssueRepository.updateStatus.mock.invocationCallOrder[0],
+      ).toBeLessThan(resetFailureStreakAfterMove.mock.invocationCallOrder[0]);
+    });
+
+    it('keeps the host-side failure streak when the status update fails', async () => {
+      const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
+      const resetFailureStreakAfterMove = jest.fn().mockResolvedValue(undefined);
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueRepository.updateStatus.mockRejectedValue(
+        new Error('status update failed'),
+      );
+
+      await expect(
+        useCase.run({
+          projectUrl: 'https://github.com/users/user/projects/1',
+          issueUrl,
+          thresholdForAutoReject: 3,
+          workflowBlockerResolvedWebhookUrl: null,
+          allowedIssueAuthors: ['test-user'],
+          moveToFailedPreparation: true,
+          resetFailureStreakAfterMove,
+        }),
+      ).rejects.toThrow('status update failed');
+
+      expect(resetFailureStreakAfterMove).not.toHaveBeenCalled();
+    });
+
     it('states the session stop reason in the comment', async () => {
       const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
