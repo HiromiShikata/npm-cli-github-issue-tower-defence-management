@@ -29,7 +29,9 @@ describe('ConsoleProjectSettingsModalScreen acceptance', () => {
     expect(
       screen.getByRole('heading', { name: 'Settings' }),
     ).toBeInTheDocument();
-    expect(screen.getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
+    expect(
+      screen.getByRole('dialog', { name: 'Settings' }),
+    ).toBeInTheDocument();
   });
 
   it('names the per-project limit group and keeps the Comments controls layout', () => {
