@@ -1,5 +1,9 @@
 import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
-import { notifyConsoleDetailWrites } from './consoleItemDetailMemory';
+import { storeLocalCopiesFromStoredDetails } from './consoleApi';
+import {
+  notifyConsoleDetailWrites,
+  updateConsoleItemDetailMemoryFromStoredDetail,
+} from './consoleItemDetailMemory';
 import type { ConsoleStoredLists } from './consoleListSync';
 import { openConsoleSyncDatabase } from './consoleSyncDatabase';
 
@@ -178,6 +182,13 @@ export const writeConsoleDetails = async (
       store.put({ pjcode, ...entry });
     }
   });
+  await storeLocalCopiesFromStoredDetails(details);
+  for (const entry of details) {
+    const url = (entry.detail as { url?: unknown }).url;
+    if (typeof url === 'string') {
+      updateConsoleItemDetailMemoryFromStoredDetail(url, entry.detail);
+    }
+  }
   const projectItemIds = details.map((entry) => entry.projectItemId);
   notifyConsoleDetailWrites(pjcode, projectItemIds);
 };

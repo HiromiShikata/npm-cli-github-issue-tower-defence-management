@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
 import {
   isConsoleServerSideFailure,
@@ -78,63 +78,13 @@ export type ConsoleItemDetailData = {
   unconfirmedSections: string[];
 };
 
-/** The revision of the last device copy this module applied per item, so an older copy arriving late cannot replace a newer one. */
-const appliedStoredRevisions = new Map<string, number>();
-const APPLIED_STORED_REVISIONS_MAX_ENTRIES = 500;
-
-const storedRevisionKey = (pjcode: string, projectItemId: string): string =>
-  `${pjcode}\u0000${projectItemId}`;
-
-const rememberAppliedStoredRevision = (
-  pjcode: string,
-  projectItemId: string,
-  revision: number,
-): void => {
-  const mapKey = storedRevisionKey(pjcode, projectItemId);
-  appliedStoredRevisions.delete(mapKey);
-  appliedStoredRevisions.set(mapKey, revision);
-  while (appliedStoredRevisions.size > APPLIED_STORED_REVISIONS_MAX_ENTRIES) {
-    const oldest = appliedStoredRevisions.keys().next().value;
-    if (oldest === undefined) return;
-    appliedStoredRevisions.delete(oldest);
-  }
-};
-
-/** The `sourceUpdatedAt` a stored detail file was built from, as epoch ms; null when the file has none. */
-const storedSourceTime = (detail: object): number | null => {
-  const value = (detail as { sourceUpdatedAt?: unknown }).sourceUpdatedAt;
-  if (typeof value !== 'string') return null;
-  const time = Date.parse(value);
-  return Number.isNaN(time) ? null : time;
-};
-
-/** Items whose detail was fetched live over the network in this page session, with the board updatedAt (epoch ms, null when unknown) at that time. */
-const liveFetchedDetails = new Map<string, { updatedAt: number | null }>();
-const LIVE_FETCHED_DETAILS_MAX_ENTRIES = 500;
-
-const rememberLiveFetchedDetail = (
-  pjcode: string,
-  projectItemId: string,
-  updatedAt: number | null,
-): void => {
-  const mapKey = storedRevisionKey(pjcode, projectItemId);
-  liveFetchedDetails.delete(mapKey);
-  liveFetchedDetails.set(mapKey, { updatedAt });
-  while (liveFetchedDetails.size > LIVE_FETCHED_DETAILS_MAX_ENTRIES) {
-    const oldest = liveFetchedDetails.keys().next().value;
-    if (oldest === undefined) return;
-    liveFetchedDetails.delete(oldest);
-  }
-};
-
-/** Replaces the cached value even when an older copy is already there; ResourceCache.seed alone would keep the older one. */
 const replaceCachedValue = <T>(
   cache: ResourceCache<T>,
   key: string,
   value: T,
+  asOf?: number,
 ): void => {
-  cache.invalidate(key);
-  cache.seed(key, value, true);
+  cache.seed(key, value, true, asOf);
 };
 
 export const useConsoleItemDetailData = (
@@ -195,61 +145,49 @@ export const useConsoleItemDetailData = (
       if (!active || record === null || typeof record !== 'object') return;
       const detail = (record as { detail?: unknown }).detail;
       if (typeof detail !== 'object' || detail === null) return;
-      const revision = (record as { revision?: unknown }).revision;
-      const applied = appliedStoredRevisions.get(
-        storedRevisionKey(pjcode, projectItemId),
-      );
-      if (typeof revision === 'number') {
-        if (applied !== undefined && revision <= applied) return;
-      }
-      const liveFetch = liveFetchedDetails.get(
-        storedRevisionKey(pjcode, projectItemId),
-      );
-      if (liveFetch !== undefined) {
-        const storedAt = storedSourceTime(detail);
-        if (
-          storedAt === null ||
-          liveFetch.updatedAt === null ||
-          storedAt <= liveFetch.updatedAt
-        )
-          return;
-      }
-      if (typeof revision === 'number') {
-        rememberAppliedStoredRevision(pjcode, projectItemId, revision);
-      }
+      const sourceUpdatedAt = (detail as { sourceUpdatedAt?: unknown })
+        .sourceUpdatedAt;
+      const parsedSourceUpdatedAt =
+        typeof sourceUpdatedAt === 'string' ? Date.parse(sourceUpdatedAt) : NaN;
+      const asOf = Number.isNaN(parsedSourceUpdatedAt)
+        ? undefined
+        : parsedSourceUpdatedAt;
       const values = readStoredItemDetailValues(detail, item.url);
       if (values.body !== undefined)
-        replaceCachedValue(caches.body, storedKey, values.body);
+        replaceCachedValue(caches.body, storedKey, values.body, asOf);
       if (values.comments !== undefined)
-        replaceCachedValue(caches.comments, storedKey, values.comments);
+        replaceCachedValue(caches.comments, storedKey, values.comments, asOf);
       if (values.state !== undefined)
-        replaceCachedValue(caches.state, storedKey, values.state);
+        replaceCachedValue(caches.state, storedKey, values.state, asOf);
       if (values.crossReferences !== undefined)
         replaceCachedValue(
           caches.crossReferences,
           storedKey,
           values.crossReferences,
+          asOf,
         );
       if (values.files !== undefined)
-        replaceCachedValue(caches.files, storedKey, values.files);
+        replaceCachedValue(caches.files, storedKey, values.files, asOf);
       if (values.commits !== undefined)
-        replaceCachedValue(caches.commits, storedKey, values.commits);
+        replaceCachedValue(caches.commits, storedKey, values.commits, asOf);
       if (values.pullRequestStatus !== undefined)
         replaceCachedValue(
           caches.prStatus,
           storedKey,
           values.pullRequestStatus,
+          asOf,
         );
       if (values.relatedPullRequests !== undefined)
         replaceCachedValue(
           caches.relatedPrs,
           storedKey,
           values.relatedPullRequests,
+          asOf,
         );
       for (const [relatedUrl, files] of values.relatedFilesByUrl)
-        replaceCachedValue(caches.files, relatedUrl, files);
+        replaceCachedValue(caches.files, relatedUrl, files, asOf);
       for (const [relatedUrl, commits] of values.relatedCommitsByUrl)
-        replaceCachedValue(caches.commits, relatedUrl, commits);
+        replaceCachedValue(caches.commits, relatedUrl, commits, asOf);
     };
     const readStoredDetail = (): Promise<void> =>
       readStoredConsoleDetail(pjcode, projectItemId)
@@ -302,39 +240,6 @@ export const useConsoleItemDetailData = (
     };
   }, [caches, isPr, item, key, pjcode]);
 
-  const itemUpdatedAtRef = useRef<string | null | undefined>(item?.updatedAt);
-  itemUpdatedAtRef.current = item?.updatedAt;
-  const liveItemProjectItemId = item?.projectItemId;
-  const markLiveDetailFetch = useCallback(
-    (servedFromLocalCopy: boolean): void => {
-      if (
-        pjcode === null ||
-        pjcode === undefined ||
-        typeof liveItemProjectItemId !== 'string' ||
-        servedFromLocalCopy
-      )
-        return;
-      const updatedAt = itemUpdatedAtRef.current
-        ? Date.parse(itemUpdatedAtRef.current)
-        : Number.NaN;
-      rememberLiveFetchedDetail(
-        pjcode,
-        liveItemProjectItemId,
-        Number.isNaN(updatedAt) ? null : updatedAt,
-      );
-    },
-    [pjcode, liveItemProjectItemId],
-  );
-  const onBodyLiveFetch = useCallback(
-    () => markLiveDetailFetch(caches.body.wasServedFromLocalCopy(url ?? '')),
-    [caches, url, markLiveDetailFetch],
-  );
-  const onCommentsLiveFetch = useCallback(
-    () =>
-      markLiveDetailFetch(caches.comments.wasServedFromLocalCopy(url ?? '')),
-    [caches, url, markLiveDetailFetch],
-  );
-
   const body = useConsoleResource(
     caches.body,
     resourceKey,
@@ -342,7 +247,6 @@ export const useConsoleItemDetailData = (
     '',
     undefined,
     false,
-    onBodyLiveFetch,
   );
   const state = useConsoleResource(
     caches.state,
@@ -359,7 +263,6 @@ export const useConsoleItemDetailData = (
     EMPTY_COMMENTS,
     undefined,
     false,
-    onCommentsLiveFetch,
   );
 
   const previousItemVersion = useRef<{

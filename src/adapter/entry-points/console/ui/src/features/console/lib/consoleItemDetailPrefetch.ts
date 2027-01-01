@@ -192,6 +192,7 @@ const fetchItemEssentials = async (
   signal?: AbortSignal,
   onNetworkFetched?: () => void,
 ): Promise<void> => {
+  const asOf = Date.now();
   const [body, comments] = await Promise.all([
     signal === undefined
       ? client.fetchItemBody(target.url)
@@ -201,8 +202,8 @@ const fetchItemEssentials = async (
       : client.fetchComments(target.url, signal),
   ]);
   onNetworkFetched?.();
-  await storeLocalItemDetailCopies(target.url, body, comments);
-  seedConsoleItemDetailMemory(target.url, body, comments);
+  await storeLocalItemDetailCopies(target.url, body, comments, asOf);
+  seedConsoleItemDetailMemory(target.url, body, comments, asOf);
   if (onMarkdownFetched !== undefined) {
     try {
       onMarkdownFetched(target.url, [

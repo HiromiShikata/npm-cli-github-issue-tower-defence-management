@@ -88,13 +88,13 @@ export type ConsoleApiClient = {
   fetchItemBody: (
     url: string,
     signal?: AbortSignal,
-    onNetworkSource?: (value: string) => void,
+    onNetworkSource?: (value: string, asOf?: number) => void,
     onNetworkFailure?: (cause: unknown) => void,
   ) => Promise<string>;
   fetchComments: (
     url: string,
     signal?: AbortSignal,
-    onNetworkSource?: (value: ConsoleComment[]) => void,
+    onNetworkSource?: (value: ConsoleComment[], asOf?: number) => void,
     onNetworkFailure?: (cause: unknown) => void,
   ) => Promise<ConsoleComment[]>;
   fetchCrossReferences: (
@@ -456,29 +456,52 @@ export const isConsoleServerSideFailure = (cause: unknown): boolean =>
   cause instanceof ConsoleUpstreamUnavailableError ||
   cause instanceof ConsoleRateLimitedError;
 
-const matchLocalCopyJson = async (url: string): Promise<unknown> => {
+type LocalCopy = { payload: unknown; asOf: number | null };
+
+const matchLocalCopy = async (url: string): Promise<LocalCopy | undefined> => {
   if (!('caches' in globalThis)) return undefined;
   try {
     const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
     const cached = await cache.match(url);
-    return cached === undefined ? undefined : await cached.json();
+    if (cached === undefined) return undefined;
+    const asOf = Number(cached.headers?.get('X-Console-As-Of'));
+    return {
+      payload: await cached.json(),
+      asOf: Number.isFinite(asOf) ? asOf : null,
+    };
   } catch (e: unknown) {
     console.warn('Failed to read the local copy of a console response:', e);
     return undefined;
   }
 };
 
+const matchLocalCopyJson = async (url: string): Promise<unknown> =>
+  (await matchLocalCopy(url))?.payload;
+
 const storeLocalCopyJson = async (
   url: string,
   payload: unknown,
+  asOf?: number,
+  onlyIfExisting = false,
 ): Promise<void> => {
+  const existing = await matchLocalCopy(url);
+  if (onlyIfExisting && existing === undefined) return;
+  if (
+    existing !== undefined &&
+    (asOf === undefined || (existing.asOf !== null && asOf <= existing.asOf))
+  ) {
+    return;
+  }
   if (!('caches' in globalThis)) return;
   try {
     const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
     await cache.put(
       url,
       new Response(JSON.stringify(payload), {
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          ...(asOf === undefined ? {} : { 'X-Console-As-Of': String(asOf) }),
+        },
       }),
     );
   } catch (e: unknown) {
@@ -490,15 +513,45 @@ export const storeLocalItemDetailCopies = async (
   itemUrl: string,
   body: string,
   comments: ConsoleComment[],
+  asOf = Date.now(),
 ): Promise<void> => {
   await Promise.all([
-    storeLocalCopyJson(consoleItemDetailCacheKey('/api/itembody', itemUrl), {
-      body,
-    }),
-    storeLocalCopyJson(consoleItemDetailCacheKey('/api/comments', itemUrl), {
-      comments,
-    }),
+    storeLocalCopyJson(
+      consoleItemDetailCacheKey('/api/itembody', itemUrl),
+      {
+        body,
+      },
+      asOf,
+    ),
+    storeLocalCopyJson(
+      consoleItemDetailCacheKey('/api/comments', itemUrl),
+      { comments },
+      asOf,
+    ),
   ]);
+};
+
+export const storeLocalCopiesFromStoredDetails = async (
+  details: Array<{ detail: object }>,
+): Promise<void> => {
+  const writes: Promise<void>[] = [];
+  for (const { detail } of details) {
+    const record = detail as {
+      sourceUpdatedAt?: unknown;
+      payloads?: unknown;
+    };
+    if (
+      typeof record.sourceUpdatedAt !== 'string' ||
+      !Number.isFinite(Date.parse(record.sourceUpdatedAt)) ||
+      !isRecord(record.payloads)
+    )
+      continue;
+    const asOf = Date.parse(record.sourceUpdatedAt);
+    for (const [url, payload] of Object.entries(record.payloads)) {
+      writes.push(storeLocalCopyJson(url, payload, asOf, true));
+    }
+  }
+  await Promise.all(writes);
 };
 
 export const CONSOLE_SERVER_REACHABLE_EVENT = 'console-server-reachable';
@@ -553,8 +606,10 @@ export const readJsonWithLocalCopy = async (
   onSource?: (isLocalCopy: boolean) => void,
   onNetworkSource?: (value: unknown) => void,
   onNetworkFailure?: (cause: unknown) => void,
+  onNetworkAsOf?: (value: unknown, asOf: number) => void,
 ): Promise<unknown> => {
   const requestStartedAt = performance.now();
+  const networkAsOf = Date.now();
   const networkController = new AbortController();
   const networkResult = readFromNetwork(networkController.signal).then(
     (value) => ({ ok: true as const, value }),
@@ -585,7 +640,8 @@ export const readJsonWithLocalCopy = async (
       if (result.ok) {
         onSource?.(false);
         onNetworkSource?.(result.value);
-        void storeLocalCopyJson(url, result.value);
+        onNetworkAsOf?.(result.value, networkAsOf);
+        void storeLocalCopyJson(url, result.value, networkAsOf);
         announceServerReachable(requestStartedAt);
       } else {
         onNetworkFailure?.(result.cause);
@@ -616,7 +672,8 @@ export const readJsonWithLocalCopy = async (
   }
   onSource?.(false);
   onNetworkSource?.(result.value);
-  void storeLocalCopyJson(url, result.value);
+  onNetworkAsOf?.(result.value, networkAsOf);
+  void storeLocalCopyJson(url, result.value, networkAsOf);
   announceServerReachable(requestStartedAt);
   return result.value;
 };
@@ -626,7 +683,7 @@ const requestJson = async (
   resourceUrl: string,
   serveOnNetworkFailure = true,
   signal?: AbortSignal,
-  onNetworkSource?: (value: unknown) => void,
+  onNetworkSource?: (value: unknown, asOf?: number) => void,
   onNetworkFailure?: (cause: unknown) => void,
 ): Promise<unknown> => {
   const url = consoleItemDetailCacheKey(apiPath, resourceUrl);
@@ -679,12 +736,14 @@ const requestJson = async (
     serveOnNetworkFailure && !(signal?.aborted ?? false),
     (isLocalCopy) => recordResourceSource(url, isLocalCopy),
     apiPath === '/api/itembody' || apiPath === '/api/comments'
-      ? (value) => {
+      ? () => {
           recordResourceSource(url, false);
-          onNetworkSource?.(value);
         }
       : undefined,
     onNetworkFailure,
+    apiPath === '/api/itembody' || apiPath === '/api/comments'
+      ? (value, asOf) => onNetworkSource?.(value, asOf)
+      : undefined,
   );
 };
 
@@ -882,7 +941,7 @@ export const createConsoleApiClient = (
     apiPath: string,
     url: string,
     signal?: AbortSignal,
-    onNetworkSource?: (payload: unknown) => void,
+    onNetworkSource?: (payload: unknown, asOf?: number) => void,
     onNetworkFailure?: (cause: unknown) => void,
   ): Promise<unknown> =>
     requestJson(
@@ -899,8 +958,8 @@ export const createConsoleApiClient = (
         '/api/itembody',
         url,
         signal,
-        (value) =>
-          onNetworkSource?.(isRecord(value) ? getString(value.body) : ''),
+        (value, asOf) =>
+          onNetworkSource?.(isRecord(value) ? getString(value.body) : '', asOf),
         onNetworkFailure,
       );
       return isRecord(payload) ? getString(payload.body) : '';
@@ -910,7 +969,7 @@ export const createConsoleApiClient = (
         '/api/comments',
         url,
         signal,
-        (value) => onNetworkSource?.(parseComments(value)),
+        (value, asOf) => onNetworkSource?.(parseComments(value), asOf),
         onNetworkFailure,
       );
       return parseComments(payload);

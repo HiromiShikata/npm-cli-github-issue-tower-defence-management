@@ -1,7 +1,7 @@
 export type ResourceFetcher<T> = (
   url: string,
   signal?: AbortSignal,
-  onNetworkSource?: (value: T) => void,
+  onNetworkSource?: (value: T, asOf?: number) => void,
   onNetworkFailure?: (cause: unknown) => void,
 ) => Promise<T>;
 
@@ -33,6 +33,8 @@ export class ResourceCache<T> {
   private readonly refreshInFlight = new Map<string, Promise<T>>();
   private requestSequence = 0;
   private readonly appliedSequenceByKey = new Map<string, number>();
+  private readonly asOfByKey = new Map<string, number | null>();
+  private lastRequestAsOf = 0;
   private readonly listeners = new Set<(key: string) => void>();
   private readonly failureListeners = new Set<(key: string) => void>();
 
@@ -57,13 +59,28 @@ export class ResourceCache<T> {
     }
   };
 
-  private commit(key: string, value: T, sequence: number): void {
+  private commit(key: string, value: T, sequence: number, asOf?: number): void {
     if ((this.appliedSequenceByKey.get(key) ?? 0) > sequence) {
       return;
     }
+    if (this.cache.has(key)) {
+      const currentAsOf = this.asOfByKey.get(key) ?? null;
+      if (
+        (asOf === undefined && currentAsOf !== null) ||
+        (asOf !== undefined && currentAsOf !== null && asOf <= currentAsOf)
+      ) {
+        return;
+      }
+    }
     this.appliedSequenceByKey.set(key, sequence);
+    this.asOfByKey.set(key, asOf ?? null);
     storeWithinBound(this.cache, key, value);
   }
+
+  private requestAsOf = (): number => {
+    this.lastRequestAsOf = Math.max(Date.now(), this.lastRequestAsOf + 1);
+    return this.lastRequestAsOf;
+  };
 
   peek = (key: string): T | undefined => this.cache.get(key);
 
@@ -81,6 +98,7 @@ export class ResourceCache<T> {
       return pending;
     }
     const sequence = ++this.requestSequence;
+    const asOf = this.requestAsOf();
     const fetchPromise =
       signal === undefined ? this.fetcher(url) : this.fetcher(url, signal);
     let promise: Promise<T>;
@@ -119,7 +137,7 @@ export class ResourceCache<T> {
     }
     promise = promise
       .then((value) => {
-        this.commit(key, value, sequence);
+        this.commit(key, value, sequence, asOf);
         return value;
       })
       .finally(() => {
@@ -141,13 +159,16 @@ export class ResourceCache<T> {
       return pending;
     }
     const sequence = ++this.requestSequence;
+    const requestAsOf = this.requestAsOf();
     let networkSourceReported = false;
+    let networkAsOf = requestAsOf;
     const promise: Promise<T> = this.fetcher(
       url,
       undefined,
-      (value) => {
+      (value, asOf) => {
         networkSourceReported = true;
-        this.commit(key, value, sequence);
+        networkAsOf = asOf ?? requestAsOf;
+        this.commit(key, value, sequence, networkAsOf);
         for (const listener of this.listeners) listener(key);
       },
       () => {
@@ -155,7 +176,7 @@ export class ResourceCache<T> {
       },
     )
       .then((value) => {
-        this.commit(key, value, sequence);
+        this.commit(key, value, sequence, networkAsOf);
         if (!networkSourceReported) {
           for (const listener of this.listeners) {
             listener(key);
@@ -214,8 +235,9 @@ export class ResourceCache<T> {
       return;
     }
     const sequence = ++this.requestSequence;
+    const asOf = this.requestAsOf();
     const pending: Promise<T> = this.fetcher(url).then((value) => {
-      this.commit(key, value, sequence);
+      this.commit(key, value, sequence, asOf);
       return value;
     });
     this.prefetchInFlight.set(key, { promise: pending, sequence });
@@ -228,8 +250,16 @@ export class ResourceCache<T> {
       });
   };
 
-  seed(key: string, value: T, notify = false): void {
-    if (this.cache.has(key)) return;
+  seed(key: string, value: T, notify = false, asOf?: number): void {
+    if (this.cache.has(key)) {
+      const currentAsOf = this.asOfByKey.get(key) ?? null;
+      if (
+        (asOf === undefined && currentAsOf !== null) ||
+        (asOf !== undefined && currentAsOf !== null && asOf <= currentAsOf)
+      )
+        return;
+    }
+    this.asOfByKey.set(key, asOf ?? null);
     storeWithinBound(this.cache, key, value);
     if (notify) {
       for (const listener of this.listeners) listener(key);
@@ -239,6 +269,7 @@ export class ResourceCache<T> {
   invalidate = (key: string): void => {
     this.appliedSequenceByKey.set(key, ++this.requestSequence);
     this.cache.delete(key);
+    this.asOfByKey.delete(key);
   };
 }
 
