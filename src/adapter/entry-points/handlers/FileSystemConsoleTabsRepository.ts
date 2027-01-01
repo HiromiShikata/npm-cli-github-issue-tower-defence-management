@@ -158,6 +158,7 @@ const applyWhenConsoleWriteLockIsFree = (
   consoleDataOutputDir: string,
   pjcode: string,
   apply: () => void,
+  onComplete: () => void = () => {},
 ): void => {
   const lockPath = path.join(
     consoleDataOutputDir,
@@ -168,7 +169,12 @@ const applyWhenConsoleWriteLockIsFree = (
   if (!acquireConsoleWriteLockForPatch(lockPath)) {
     console.error(`Deferred a console list write for ${pjcode}: ${lockPath}`);
     setTimeout(() => {
-      applyWhenConsoleWriteLockIsFree(consoleDataOutputDir, pjcode, apply);
+      applyWhenConsoleWriteLockIsFree(
+        consoleDataOutputDir,
+        pjcode,
+        apply,
+        onComplete,
+      );
     }, consoleListWriteRetryDelayMs).unref();
     return;
   }
@@ -176,6 +182,7 @@ const applyWhenConsoleWriteLockIsFree = (
     apply();
   } finally {
     fs.unlinkSync(lockPath);
+    onComplete();
   }
 };
 
@@ -304,10 +311,40 @@ export const removeItemFromConsoleLists = (
 };
 
 export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
+  private readonly pendingConsoleWrites = new Map<string, Array<() => void>>();
+
   constructor(
     private readonly consoleDataOutputDir: string,
     private readonly pjcode: string,
   ) {}
+
+  private applyWhenConsoleWriteLockIsFree = (apply: () => void): void => {
+    const pending = this.pendingConsoleWrites.get(this.pjcode);
+    if (pending !== undefined) {
+      pending.push(apply);
+      return;
+    }
+
+    const queue = [apply];
+    this.pendingConsoleWrites.set(this.pjcode, queue);
+    const applyNext = (): void => {
+      const next = queue[0];
+      if (next === undefined) {
+        this.pendingConsoleWrites.delete(this.pjcode);
+        return;
+      }
+      applyWhenConsoleWriteLockIsFree(
+        this.consoleDataOutputDir,
+        this.pjcode,
+        next,
+        () => {
+          queue.shift();
+          applyNext();
+        },
+      );
+    };
+    applyNext();
+  };
 
   listRepositoryNamesWithOwner = (): string[] => {
     const repositories = new Set<string>();
@@ -416,79 +453,75 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
     projectItemId: string,
     canonicalStatusName: string,
   ): void {
-    applyWhenConsoleWriteLockIsFree(
-      this.consoleDataOutputDir,
-      this.pjcode,
-      () => {
-        let foundRawItem: Record<string, unknown> | null = null;
+    this.applyWhenConsoleWriteLockIsFree(() => {
+      let foundRawItem: Record<string, unknown> | null = null;
 
-        for (const tabName of CONSOLE_LIST_TAB_NAMES) {
-          if (tabName === 'queued') {
-            continue;
-          }
-          const filePath = path.join(
-            this.consoleDataOutputDir,
-            this.pjcode,
-            tabName,
-            'list.json',
-          );
-          const existing = readTabListJson(filePath);
-          if (existing === null) {
-            continue;
-          }
+      for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+        if (tabName === 'queued') {
+          continue;
+        }
+        const filePath = path.join(
+          this.consoleDataOutputDir,
+          this.pjcode,
+          tabName,
+          'list.json',
+        );
+        const existing = readTabListJson(filePath);
+        if (existing === null) {
+          continue;
+        }
 
-          const rawItems = existing.items;
-          const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
-          for (const item of items) {
-            if (isRecord(item) && item.projectItemId === projectItemId) {
-              foundRawItem = { ...item, status: canonicalStatusName };
-              break;
-            }
-          }
-          if (foundRawItem !== null) {
+        const rawItems = existing.items;
+        const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
+        for (const item of items) {
+          if (isRecord(item) && item.projectItemId === projectItemId) {
+            foundRawItem = { ...item, status: canonicalStatusName };
             break;
           }
         }
-
-        if (foundRawItem === null) {
-          return;
+        if (foundRawItem !== null) {
+          break;
         }
+      }
 
-        const queuedFilePath = path.join(
-          this.consoleDataOutputDir,
-          this.pjcode,
-          'queued',
-          'list.json',
-        );
-        const queuedExisting = readTabListJson(queuedFilePath);
-        if (queuedExisting === null) {
-          return;
-        }
+      if (foundRawItem === null) {
+        return;
+      }
 
-        const rawItems = queuedExisting.items;
-        const queuedItems: unknown[] = Array.isArray(rawItems) ? rawItems : [];
-        const withoutThisItem = queuedItems.filter(
-          (i) => !(isRecord(i) && i.projectItemId === projectItemId),
-        );
-        const rawStoryOrder = queuedExisting.storyOrder;
-        const storyOrder = Array.isArray(rawStoryOrder)
-          ? rawStoryOrder.filter((s): s is string => typeof s === 'string')
-          : [];
-        const newItems = sortByStoryOrder(
-          [...withoutThisItem, foundRawItem],
-          storyOrder,
-        );
-        writeJsonAtomic(queuedFilePath, { ...queuedExisting, items: newItems });
+      const queuedFilePath = path.join(
+        this.consoleDataOutputDir,
+        this.pjcode,
+        'queued',
+        'list.json',
+      );
+      const queuedExisting = readTabListJson(queuedFilePath);
+      if (queuedExisting === null) {
+        return;
+      }
 
-        const doneFilePath = path.join(
-          this.consoleDataOutputDir,
-          this.pjcode,
-          'queued',
-          '.done.json',
-        );
-        clearProjectItemIdFromDoneJson(doneFilePath, projectItemId);
-      },
-    );
+      const rawItems = queuedExisting.items;
+      const queuedItems: unknown[] = Array.isArray(rawItems) ? rawItems : [];
+      const withoutThisItem = queuedItems.filter(
+        (i) => !(isRecord(i) && i.projectItemId === projectItemId),
+      );
+      const rawStoryOrder = queuedExisting.storyOrder;
+      const storyOrder = Array.isArray(rawStoryOrder)
+        ? rawStoryOrder.filter((s): s is string => typeof s === 'string')
+        : [];
+      const newItems = sortByStoryOrder(
+        [...withoutThisItem, foundRawItem],
+        storyOrder,
+      );
+      writeJsonAtomic(queuedFilePath, { ...queuedExisting, items: newItems });
+
+      const doneFilePath = path.join(
+        this.consoleDataOutputDir,
+        this.pjcode,
+        'queued',
+        '.done.json',
+      );
+      clearProjectItemIdFromDoneJson(doneFilePath, projectItemId);
+    });
   }
 
   patchIssueTabTransition(params: {
@@ -497,50 +530,46 @@ export class FileSystemConsoleTabsRepository implements ConsoleTabsRepository {
     targetTabName: ConsoleTabName | null;
   }): void {
     const { projectItemId, item, targetTabName } = params;
-    applyWhenConsoleWriteLockIsFree(
-      this.consoleDataOutputDir,
-      this.pjcode,
-      () => {
-        for (const tabName of CONSOLE_LIST_TAB_NAMES) {
-          const filePath = path.join(
+    this.applyWhenConsoleWriteLockIsFree(() => {
+      for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+        const filePath = path.join(
+          this.consoleDataOutputDir,
+          this.pjcode,
+          tabName,
+          'list.json',
+        );
+        const existing = readTabListJson(filePath);
+        if (existing === null) {
+          continue;
+        }
+
+        const rawItems = existing.items;
+        const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
+        const withoutThisItem = items.filter(
+          (i) => !(isRecord(i) && i.projectItemId === projectItemId),
+        );
+
+        if (tabName === targetTabName) {
+          const rawStoryOrder = existing.storyOrder;
+          const storyOrder = Array.isArray(rawStoryOrder)
+            ? rawStoryOrder.filter((s): s is string => typeof s === 'string')
+            : [];
+          const newItems = sortByStoryOrder(
+            [...withoutThisItem, item],
+            storyOrder,
+          );
+          writeJsonAtomic(filePath, { ...existing, items: newItems });
+          const doneFilePath = path.join(
             this.consoleDataOutputDir,
             this.pjcode,
             tabName,
-            'list.json',
+            '.done.json',
           );
-          const existing = readTabListJson(filePath);
-          if (existing === null) {
-            continue;
-          }
-
-          const rawItems = existing.items;
-          const items: unknown[] = Array.isArray(rawItems) ? rawItems : [];
-          const withoutThisItem = items.filter(
-            (i) => !(isRecord(i) && i.projectItemId === projectItemId),
-          );
-
-          if (tabName === targetTabName) {
-            const rawStoryOrder = existing.storyOrder;
-            const storyOrder = Array.isArray(rawStoryOrder)
-              ? rawStoryOrder.filter((s): s is string => typeof s === 'string')
-              : [];
-            const newItems = sortByStoryOrder(
-              [...withoutThisItem, item],
-              storyOrder,
-            );
-            writeJsonAtomic(filePath, { ...existing, items: newItems });
-            const doneFilePath = path.join(
-              this.consoleDataOutputDir,
-              this.pjcode,
-              tabName,
-              '.done.json',
-            );
-            clearProjectItemIdFromDoneJson(doneFilePath, projectItemId);
-          } else if (withoutThisItem.length !== items.length) {
-            writeJsonAtomic(filePath, { ...existing, items: withoutThisItem });
-          }
+          clearProjectItemIdFromDoneJson(doneFilePath, projectItemId);
+        } else if (withoutThisItem.length !== items.length) {
+          writeJsonAtomic(filePath, { ...existing, items: withoutThisItem });
         }
-      },
-    );
+      }
+    });
   }
 }
