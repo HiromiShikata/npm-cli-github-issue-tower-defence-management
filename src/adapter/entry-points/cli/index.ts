@@ -184,6 +184,7 @@ import {
   createPjcodeConfigChecker,
   createProjectIssuesCacheRepositoryResolver,
 } from '../console/consoleProjectResolver';
+import { createProjectCacheRepositoryByCacheKeyResolver } from '../console/consoleProjectCacheByKey';
 import {
   IssueTitleStateCache,
   PullRequestStatusCache,
@@ -1756,12 +1757,24 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   const rateLimitWriteQueue = createFileRateLimitWriteQueue(
     path.join(consoleActionStoreDir, 'rate-limit-write-queue.json'),
   );
-  const issueRepositoryByToken = new Map<string, IssueRepository>();
-  issueRepositoryByToken.set(token, issueRepository);
-  const buildIssueRepositoryForToken = (
+  const resolveLocalStorageCacheRepositoryForCacheKey =
+    createProjectCacheRepositoryByCacheKeyResolver({
+      localStorageRepository,
+      cacheDirectoryOf: projectCacheDirectory,
+      startupCacheKey: projectName,
+      startupCache: localStorageCacheRepository,
+    });
+  const issueRepositoryByTokenAndCacheKey = new Map<string, IssueRepository>();
+  issueRepositoryByTokenAndCacheKey.set(
+    `${projectName}\n${token}`,
+    issueRepository,
+  );
+  const buildIssueRepositoryForTokenAndCacheKey = (
     repositoryToken: string,
+    cacheKey: string,
   ): IssueRepository => {
-    const alreadyBuilt = issueRepositoryByToken.get(repositoryToken);
+    const repositoryKey = `${cacheKey}\n${repositoryToken}`;
+    const alreadyBuilt = issueRepositoryByTokenAndCacheKey.get(repositoryKey);
     if (alreadyBuilt !== undefined) {
       return alreadyBuilt;
     }
@@ -1769,15 +1782,14 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       localStorageRepository,
       repositoryToken,
     );
+    const cacheRepository =
+      resolveLocalStorageCacheRepositoryForCacheKey(cacheKey);
     const built = new ApiV3CheerioRestIssueRepository(
       new ApiV3IssueRepository(...repositoryParams),
       new RestIssueRepository(...repositoryParams),
       new GraphqlProjectItemRepository(...repositoryParams),
-      localStorageCacheRepository,
-      new GraphqlProjectRepository(
-        ...repositoryParams,
-        localStorageCacheRepository,
-      ),
+      cacheRepository,
+      new GraphqlProjectRepository(...repositoryParams, cacheRepository),
       new SystemDateRepository(),
       ...repositoryParams,
       undefined,
@@ -1785,9 +1797,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       undefined,
       true,
     );
-    issueRepositoryByToken.set(repositoryToken, built);
+    issueRepositoryByTokenAndCacheKey.set(repositoryKey, built);
     return built;
   };
+  const buildIssueRepositoryForToken = (
+    repositoryToken: string,
+  ): IssueRepository =>
+    buildIssueRepositoryForTokenAndCacheKey(repositoryToken, projectName);
   const resolveTokenCandidates = createConsoleGithubTokenCandidatesResolver(
     token,
     config.consoleProjects ?? null,
@@ -1846,24 +1862,6 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubToken,
       resolveGithubTokenByRepository,
     );
-  const localStorageCacheRepositoryByCacheKey = new Map<
-    string,
-    LocalStorageCacheRepository
-  >([[projectName, localStorageCacheRepository]]);
-  const resolveLocalStorageCacheRepositoryForCacheKey = (
-    cacheKey: string,
-  ): LocalStorageCacheRepository => {
-    const alreadyBuilt = localStorageCacheRepositoryByCacheKey.get(cacheKey);
-    if (alreadyBuilt !== undefined) {
-      return alreadyBuilt;
-    }
-    const built = new LocalStorageCacheRepository(
-      localStorageRepository,
-      projectCacheDirectory(cacheKey),
-    );
-    localStorageCacheRepositoryByCacheKey.set(cacheKey, built);
-    return built;
-  };
   const projectRepositoryByTokenAndCacheKey = new Map<
     string,
     GraphqlProjectRepository
@@ -1909,6 +1907,15 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubTokenByProjectUrl,
       resolveTokenCandidates,
       buildProjectRepositoryForTokenAndCacheKey,
+    });
+  const resolveIssueRepositoryForProjectUrl =
+    createConsoleProjectRepositoryByUrlResolver<IssueRepository>({
+      resolveCacheKeyForProjectUrl,
+      resolveGithubToken,
+      resolveGithubTokenByProjectUrl,
+      resolveTokenCandidates,
+      buildProjectRepositoryForTokenAndCacheKey:
+        buildIssueRepositoryForTokenAndCacheKey,
     });
   const resolveProjectRepository = (
     projectUrl: string,
@@ -2025,6 +2032,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     liveSessionCloser: liveSessionSidebandInstance,
     liveSessionSideband: liveSessionSidebandInstance,
     resolveIssueRepository,
+    resolveIssueRepositoryForProjectUrl,
     resolveUnqueuedIssueRepository: resolveReadRotatingIssueRepository,
     resolveProject,
     isPjcodeConfigured,

@@ -57,7 +57,11 @@ describe('story colour write goes to the cache of the board that owns the story'
     boardIssueRepository.updateStoryOptionColor.mockResolvedValue(undefined);
 
     await handleStoryColor(
-      contextFor(projectRepository, startupIssueRepository, boardIssueRepository),
+      contextFor(
+        projectRepository,
+        startupIssueRepository,
+        boardIssueRepository,
+      ),
       {
         pjcode: 'acme',
         storyOptionId: 'opt-blue',
@@ -66,7 +70,11 @@ describe('story colour write goes to the cache of the board that owns the story'
       },
     );
 
-    expect(boardIssueRepository.updateStoryOptionColor).toHaveBeenCalledTimes(1);
-    expect(startupIssueRepository.updateStoryOptionColor).not.toHaveBeenCalled();
+    expect(boardIssueRepository.updateStoryOptionColor).toHaveBeenCalledTimes(
+      1,
+    );
+    expect(
+      startupIssueRepository.updateStoryOptionColor,
+    ).not.toHaveBeenCalled();
   });
 });

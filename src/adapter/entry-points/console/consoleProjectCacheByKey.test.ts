@@ -26,8 +26,8 @@ describe('createProjectCacheRepositoryByCacheKeyResolver', () => {
       ([path]) => path,
     );
     expect(writtenPaths.length).toBeGreaterThan(0);
-    expect(
-      writtenPaths.every((path) => path.startsWith('/cache/other/')),
-    ).toBe(true);
+    expect(writtenPaths.every((path) => path.startsWith('/cache/other/'))).toBe(
+      true,
+    );
   });
 });
