@@ -11,35 +11,23 @@ const COMMENT_TEXT = 'comment written while offline';
 const TRANSITION_TIMEOUT_MS = 3_000;
 const MISSING_FILES_NOTICE = /no longer stored in this browser/;
 const HELD_MARKER = /held-attachment:/;
-const UPLOADED_IMAGE_MARKDOWN = /!\[held-shot\.png\]\(https:\/\/github\.com\/user-attachments\/assets\/[^)]+\)/;
+const UPLOADED_IMAGE_MARKDOWN =
+  /!\[held-shot\.png\]\(https:\/\/github\.com\/user-attachments\/assets\/[^)]+\)/;
 
-const waitForServiceWorkerControl = (page: Page) =>
-  page.waitForFunction(async () => {
-    const registration = await navigator.serviceWorker.ready;
-    return (
-      registration.active !== null &&
-      navigator.serviceWorker.controller !== null
-    );
-  });
+const tabByLabel = (page: Page, label: string) =>
+  page.locator('.console-tab', { hasText: label });
 
-const goToItemAndOpenComposer = async (
-  page: Page,
-  harness: ConsoleE2eHarness,
-): Promise<void> => {
-  await page.goto(harness.appRootUrl, { timeout: 30_000 });
-  await waitForServiceWorkerControl(page);
-  await page
-    .locator('.console-tab', { hasText: 'Workflow Blocker' })
-    .click({ timeout: TRANSITION_TIMEOUT_MS });
-  await page
-    .locator('.console-item-row', { hasText: ITEM_TITLE })
-    .click({ timeout: TRANSITION_TIMEOUT_MS });
-  const composer = page.locator('.console-composer-input');
-  if ((await composer.count()) === 0) {
-    await page.locator('.console-composer-toggle').click();
-  }
-  await expect(composer).toBeVisible({ timeout: TRANSITION_TIMEOUT_MS });
-};
+const itemRowByText = (page: Page, text: string) =>
+  page.locator('.console-item-row', { hasText: text });
+
+const offlineBarRows = (page: Page) =>
+  page.locator('.console-offline-bar-row');
+
+const commentButton = (page: Page) =>
+  page.getByRole('button', { name: 'Comment', exact: true });
+
+const commentAndCloseButton = (page: Page) =>
+  page.getByRole('button', { name: 'Comment & Close', exact: true });
 
 const goOffline = async (
   context: BrowserContext,
@@ -59,11 +47,6 @@ const goOnline = async (
   await page.evaluate(() => window.dispatchEvent(new Event('online')));
 };
 
-const clickComment = (page: Page): Promise<void> =>
-  page
-    .getByRole('button', { name: 'Comment', exact: true })
-    .click({ timeout: TRANSITION_TIMEOUT_MS });
-
 test.describe('held attachment shared by queued comments is kept until a comment delivers', () => {
   let harness: ConsoleE2eHarness;
 
@@ -77,12 +60,20 @@ test.describe('held attachment shared by queued comments is kept until a comment
     await harness.stop();
   });
 
-  test('a failed send keeps the held image in the restored draft, a second send delivers it once, and no missing-files notice appears', async ({
+  test('a failed send keeps the held image in the restored draft, a second send delivers the comment, its image and the status change once, and no missing-files notice appears', async ({
     page,
     context,
   }) => {
-    await goToItemAndOpenComposer(page, harness);
+    // Navigation mirrors consoleAttachmentUpload.spec.ts openFixtureItem:
+    // goto the app root, then click the tab and the row directly.
+    await page.goto(harness.appRootUrl);
+    await tabByLabel(page, 'Workflow Blocker').click();
+    await itemRowByText(page, ITEM_TITLE).click();
     const composer = page.locator('.console-composer-input');
+    if ((await composer.count()) === 0) {
+      await page.locator('.console-composer-toggle').click();
+    }
+    await expect(composer).toBeVisible({ timeout: TRANSITION_TIMEOUT_MS });
 
     await composer.fill(COMMENT_TEXT);
     await goOffline(context, harness);
@@ -91,39 +82,49 @@ test.describe('held attachment shared by queued comments is kept until a comment
       mimeType: 'image/png',
       buffer: Buffer.from('held image bytes'),
     });
+    // The offline upload is held in the browser, so the draft carries a
+    // held-attachment marker (not an uploaded link). This is observed from the
+    // composer text itself.
     await expect
       .poll(() => composer.inputValue(), { timeout: TRANSITION_TIMEOUT_MS })
       .toMatch(HELD_MARKER);
 
-    await clickComment(page);
+    // First send fails offline; the draft must be restored with the marker.
+    await commentButton(page).click({ timeout: TRANSITION_TIMEOUT_MS });
     await expect
       .poll(() => composer.inputValue(), { timeout: TRANSITION_TIMEOUT_MS })
       .toMatch(HELD_MARKER);
-
-    await expect(page.locator('.console-offline-bar-row')).toHaveCount(1, {
-      timeout: TRANSITION_TIMEOUT_MS,
-    });
-    await expect(
-      page.getByRole('button', { name: 'Comment', exact: true }),
-    ).toBeEnabled({ timeout: TRANSITION_TIMEOUT_MS });
-    await clickComment(page);
-    await expect(page.locator('.console-offline-bar-row')).toHaveCount(2, {
+    await expect(offlineBarRows(page)).toHaveCount(1, {
       timeout: TRANSITION_TIMEOUT_MS,
     });
 
-    await page
-      .locator('.console-offline-bar-row')
+    // Second send of the restored draft, carrying the status change.
+    await expect(commentAndCloseButton(page)).toBeEnabled({
+      timeout: TRANSITION_TIMEOUT_MS,
+    });
+    await commentAndCloseButton(page).click({ timeout: TRANSITION_TIMEOUT_MS });
+    await expect(offlineBarRows(page)).toHaveCount(2, {
+      timeout: TRANSITION_TIMEOUT_MS,
+    });
+
+    // Discard the first queued entry through its UI control.
+    await offlineBarRows(page)
       .first()
       .getByRole('button', { name: /^Discard / })
       .click({ timeout: TRANSITION_TIMEOUT_MS });
-    await expect(
-      page.locator('.console-offline-bar-row'),
-    ).toHaveCount(1, { timeout: TRANSITION_TIMEOUT_MS });
+    await expect(offlineBarRows(page)).toHaveCount(1, {
+      timeout: TRANSITION_TIMEOUT_MS,
+    });
 
     await goOnline(page, context, harness);
 
     await expect
       .poll(() => harness.commentCalls.length, {
+        timeout: TRANSITION_TIMEOUT_MS,
+      })
+      .toBe(1);
+    await expect
+      .poll(() => harness.closeIssueCalls.length, {
         timeout: TRANSITION_TIMEOUT_MS,
       })
       .toBe(1);
