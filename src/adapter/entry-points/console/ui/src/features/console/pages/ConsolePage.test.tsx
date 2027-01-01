@@ -15715,10 +15715,7 @@ describe('ConsolePage operation bar status buttons', () => {
         const replay = fetchMock.mock.calls.find(
           ([url, init]) => url === apiPath && init?.method === 'POST',
         );
-        expect(JSON.parse(String(replay?.[1]?.body))).toEqual({
-          ...held.requestBody,
-          pressedAt: undefined,
-        });
+        expect(JSON.parse(String(replay?.[1]?.body))).toEqual(held.requestBody);
       } finally {
         view?.unmount();
         await settlePersistence();
