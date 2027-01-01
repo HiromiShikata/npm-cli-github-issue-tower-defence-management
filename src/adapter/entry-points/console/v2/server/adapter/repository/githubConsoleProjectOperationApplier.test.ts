@@ -44,6 +44,10 @@ const stories: NonNullable<Project['story']>['stories'] = [
   { id: 'story-c', name: 'Gamma', color: 'GREEN', description: '' },
 ];
 
+const flushMicrotasks = async (): Promise<void> => {
+  for (let index = 0; index < 10; index += 1) await Promise.resolve();
+};
+
 const storyIssue = (
   story: NonNullable<Project['story']>['stories'][number],
   url: string,
@@ -396,6 +400,166 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       callbackProject,
     );
     expect(callbackProject?.story?.stories).toEqual(expect.any(Array));
+  });
+
+  it.each([
+    {
+      name: 'StoryAdd',
+      requested: operation('StoryAdd', {
+        kind: 'StoryAdd',
+        storyName: 'V2 story',
+        color: 'BLUE',
+      }),
+      applyV1Change: (
+        liveStories: typeof stories,
+      ): NonNullable<Project['story']>['stories'] => [
+        ...liveStories,
+        { id: 'story-v1', name: 'V1 story', color: 'RED', description: '' },
+      ],
+    },
+  ])(
+    're-reads a story list write after V1 changes the list during the first read for $name',
+    async ({ requested, applyV1Change }) => {
+      const turn = createConsoleV2StoryWriteTurn({
+        v1AnswerLimitMilliseconds: 60_000,
+        v2WaitLimitMilliseconds: 15_000,
+        logError: jest.fn(),
+      });
+      const dependencies = makeDependencies();
+      dependencies.runStoryWriteExclusively = turn.runV2StoryWrite;
+      const projectRepository =
+        dependencies.resolveProjectRepository('project-url');
+      let liveStories = stories;
+      let releaseV1: () => void = () => undefined;
+      let readCount = 0;
+      projectRepository.getProject.mockImplementation(async () => {
+        readCount += 1;
+        if (readCount === 1) {
+          turn.runV1StoryRequest((release) => {
+            liveStories = applyV1Change(liveStories);
+            releaseV1 = release;
+          });
+        }
+        return projectWithStories(liveStories);
+      });
+      const applier = createGithubConsoleProjectOperationApplier(dependencies);
+      const result = applier.apply('acme', requested);
+
+      await flushMicrotasks();
+      expect(readCount).toBe(1);
+      expect(projectRepository.updateStoryList).not.toHaveBeenCalled();
+      releaseV1();
+
+      await expect(result).resolves.toEqual({ kind: 'applied' });
+      expect(readCount).toBeGreaterThanOrEqual(2);
+      expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
+      expect(projectRepository.updateStoryList.mock.calls[0]?.[1]).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ id: 'story-v1', name: 'V1 story' }),
+          expect.objectContaining({ name: 'V2 story', color: 'BLUE' }),
+        ]),
+      );
+    },
+  );
+
+  it('re-reads a StoryColor write after V1 changes the list during the first read', async () => {
+    const turn = createConsoleV2StoryWriteTurn({
+      v1AnswerLimitMilliseconds: 60_000,
+      v2WaitLimitMilliseconds: 15_000,
+      logError: jest.fn(),
+    });
+    const dependencies = makeDependencies();
+    dependencies.runStoryWriteExclusively = turn.runV2StoryWrite;
+    const projectRepository =
+      dependencies.resolveProjectRepository('project-url');
+    const issueRepository = dependencies.resolveContentRepository('issue-url');
+    let liveStories = stories;
+    let releaseV1: () => void = () => undefined;
+    let readCount = 0;
+    projectRepository.getProject.mockImplementation(async () => {
+      readCount += 1;
+      if (readCount === 1) {
+        turn.runV1StoryRequest((release) => {
+          liveStories = liveStories.map((story) =>
+            story.id === 'story-a' ? { ...story, color: 'RED' } : story,
+          );
+          releaseV1 = release;
+        });
+      }
+      return projectWithStories(liveStories);
+    });
+    const applier = createGithubConsoleProjectOperationApplier(dependencies);
+    const result = applier.apply(
+      'acme',
+      operation('StoryColor', {
+        kind: 'StoryColor',
+        storyOptionId: 'story-b',
+        newColor: 'BLUE',
+      }),
+    );
+
+    await flushMicrotasks();
+    expect(readCount).toBe(1);
+    expect(issueRepository.updateStoryOptionColor).not.toHaveBeenCalled();
+    releaseV1();
+
+    await expect(result).resolves.toEqual({ kind: 'applied' });
+    expect(readCount).toBeGreaterThanOrEqual(2);
+    expect(issueRepository.updateStoryOptionColor).toHaveBeenCalledTimes(1);
+    expect(issueRepository.updateStoryOptionColor.mock.calls[0]?.[0]).toEqual(
+      expect.objectContaining({
+        story: expect.objectContaining({
+          stories: expect.arrayContaining([
+            expect.objectContaining({ id: 'story-a', color: 'RED' }),
+          ]),
+        }),
+      }),
+    );
+  });
+
+  it('returns retryable after 15 seconds while holding the send and blocks queued writes', async () => {
+    jest.useFakeTimers();
+    try {
+      const turn = createConsoleV2StoryWriteTurn({
+        v1AnswerLimitMilliseconds: 60_000,
+        v1WaitForSendLimitMilliseconds: 10_000,
+        v2WaitLimitMilliseconds: 15_000,
+        logError: jest.fn(),
+      });
+      const dependencies = makeDependencies();
+      dependencies.runStoryWriteExclusively = turn.runV2StoryWrite;
+      const projectRepository =
+        dependencies.resolveProjectRepository('project-url');
+      let settleStoryWrite: (
+        stories: NonNullable<Project['story']>['stories'],
+      ) => void = () => undefined;
+      const storyWrite = new Promise<NonNullable<Project['story']>['stories']>(
+        (resolve) => {
+          settleStoryWrite = resolve;
+        },
+      );
+      projectRepository.updateStoryList.mockImplementation(() => storyWrite);
+      const applier = createGithubConsoleProjectOperationApplier(dependencies);
+      const operationRequest = operation('StoryAdd', {
+        kind: 'StoryAdd',
+        storyName: 'Delta',
+        color: 'BLUE',
+      });
+      const first = applier.apply('acme', operationRequest);
+      await flushMicrotasks();
+      const second = applier.apply('acme', operationRequest);
+      await jest.advanceTimersByTimeAsync(15_000);
+      await expect(first).resolves.toEqual({
+        kind: 'retryable',
+        reason: 'githubRequestFailed',
+      });
+      expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
+      settleStoryWrite(stories);
+      await expect(second).resolves.toEqual({ kind: 'applied' });
+      expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it.each([
@@ -1458,11 +1622,15 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
         }),
       );
 
-      await jest.advanceTimersByTimeAsync(5_000);
+      await jest.advanceTimersByTimeAsync(15_000);
       expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
-      releaseFirstWrite();
+      await expect(first).resolves.toEqual({
+        kind: 'retryable',
+        reason: 'githubRequestFailed',
+      });
+      expect(repository.updateStoryList).toHaveBeenCalledTimes(1);
 
-      await expect(first).resolves.toEqual({ kind: 'applied' });
+      releaseFirstWrite();
       await expect(second).resolves.toEqual({ kind: 'applied' });
       expect(repository.updateStoryList).toHaveBeenCalledTimes(2);
     } finally {

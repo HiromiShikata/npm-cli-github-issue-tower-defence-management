@@ -179,13 +179,15 @@ describe('consoleHttpHost story write turn', () => {
       ]);
     });
 
-    it('calls a V1 story handler synchronously while a V2 story write is in progress', async () => {
+    it('waits for a V2 send before calling a V1 story handler', async () => {
       const harness = createHarness({ storyWritesEnabled: true });
       const gate = deferred();
-      const v2Write = harness.turn.runV2StoryWrite(async () => {
+      const v2Write = harness.turn.runV2StoryWrite(async (send) => {
         harness.events.push('v2:read');
-        await gate.promise;
-        harness.events.push('v2:write');
+        await send(async () => {
+          await gate.promise;
+          harness.events.push('v2:write');
+        });
       });
 
       const v1Handler = jest.fn(
@@ -204,12 +206,13 @@ describe('consoleHttpHost story write turn', () => {
       });
 
       listener(harness.request('/api/addstory'), harness.response());
-      expect(v1Handler).toHaveBeenCalledTimes(1);
-      expect(harness.events).toEqual(['v1:called']);
+      expect(v1Handler).not.toHaveBeenCalled();
+      expect(harness.events).toEqual(['v2:read']);
 
       gate.resolve();
       await v2Write;
-      expect(harness.events).toEqual(['v1:called', 'v2:read', 'v2:write']);
+      expect(v1Handler).toHaveBeenCalledTimes(1);
+      expect(harness.events).toEqual(['v2:read', 'v2:write', 'v1:called']);
       harness.answerV1(0);
     });
 
@@ -422,6 +425,22 @@ describe('consoleHttpHost story write turn', () => {
   });
 
   describe('with V2 project writes disabled', () => {
+    it('calls a V1 story handler synchronously while a V2 send is in flight', async () => {
+      const harness = createHarness({ storyWritesEnabled: false });
+      const gate = deferred();
+      const v2Write = harness.turn.runV2StoryWrite(async (send) => {
+        await send(() => gate.promise);
+      });
+      await settle();
+
+      harness.listener(harness.request('/api/addstory'), harness.response());
+
+      expect(harness.events).toEqual(['v1:start:/api/addstory']);
+      gate.resolve();
+      await v2Write;
+      harness.answerV1(0);
+    });
+
     it.each(v1StoryPaths)(
       'calls %s synchronously and concurrently with no wait',
       (path) => {

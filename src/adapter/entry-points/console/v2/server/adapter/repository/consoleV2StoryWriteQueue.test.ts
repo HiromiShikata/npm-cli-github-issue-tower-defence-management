@@ -64,7 +64,7 @@ describe('runConsoleV2StoryWriteExclusively', () => {
     }
   });
 
-  it('does not reject a started V2 write when the wait limit elapses', async () => {
+  it('does not reject a started V2 write when the V1 wait limit elapses', async () => {
     jest.useFakeTimers();
     try {
       const write = deferred<void>();
@@ -89,6 +89,91 @@ describe('runConsoleV2StoryWriteExclusively', () => {
       await flushMicrotasks();
       await expect(v2Write).resolves.toBeUndefined();
       expect(events).toEqual(['v2:start', 'v2:end']);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it('restarts from the read when V1 starts between the read and send', async () => {
+    const turn = createConsoleV2StoryWriteTurn({
+      v1AnswerLimitMilliseconds: 60_000,
+      v2WaitLimitMilliseconds: 15_000,
+      logError: jest.fn(),
+    });
+    const writtenStories: string[][] = [];
+    let liveStories = ['initial'];
+    let releaseV1: () => void = () => undefined;
+    let readCount = 0;
+    const v2Write = turn.runV2StoryWrite(async (send) => {
+      readCount += 1;
+      const stories = [...liveStories, `read-${readCount}`];
+      if (readCount === 1) {
+        turn.runV1StoryRequest((release) => {
+          releaseV1 = release;
+          liveStories = ['v1-change'];
+        });
+      }
+      await send(async () => {
+        writtenStories.push(stories);
+      });
+    });
+
+    await flushMicrotasks();
+    expect(writtenStories).toEqual([]);
+    expect(readCount).toBe(1);
+    releaseV1();
+    await v2Write;
+
+    expect(readCount).toBe(2);
+    expect(writtenStories).toEqual([['v1-change', 'read-2']]);
+  });
+
+  it('calls V1 immediately when it arrives during the first V2 read', async () => {
+    const turn = createConsoleV2StoryWriteTurn({
+      v1AnswerLimitMilliseconds: 60_000,
+      v2WaitLimitMilliseconds: 15_000,
+      logError: jest.fn(),
+    });
+    const readGate = deferred<void>();
+    const v1Handler = jest.fn();
+    const v2Write = turn.runV2StoryWrite(async () => {
+      await readGate.promise;
+    });
+
+    turn.runV1StoryRequest((release) => {
+      v1Handler();
+      release();
+    });
+    expect(v1Handler).toHaveBeenCalledTimes(1);
+    readGate.resolve();
+    await v2Write;
+  });
+
+  it('waits at most 10 seconds for V1 while a V2 send is in flight', async () => {
+    jest.useFakeTimers();
+    try {
+      const write = deferred<void>();
+      const turn = createConsoleV2StoryWriteTurn({
+        v1AnswerLimitMilliseconds: 60_000,
+        v1WaitForSendLimitMilliseconds: 10_000,
+        v2WaitLimitMilliseconds: 15_000,
+        logError: jest.fn(),
+      });
+      const v2Write = turn.runV2StoryWrite(async (send) => {
+        await send(() => write.promise);
+      });
+      await flushMicrotasks();
+
+      const v1Handler = jest.fn((release: () => void) => release());
+      turn.runV1StoryRequest(v1Handler);
+      expect(v1Handler).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(9_999);
+      expect(v1Handler).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      expect(v1Handler).toHaveBeenCalledTimes(1);
+
+      write.resolve();
+      await v2Write;
     } finally {
       jest.useRealTimers();
     }
