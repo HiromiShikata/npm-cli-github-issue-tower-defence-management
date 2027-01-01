@@ -721,7 +721,9 @@ const parseCrossReferenceSource = (
   };
 };
 
-export const parseCrossReferences = (payload: unknown): ConsoleCrossReference[] => {
+export const parseCrossReferences = (
+  payload: unknown,
+): ConsoleCrossReference[] => {
   if (!isRecord(payload) || !Array.isArray(payload.crossReferences)) {
     return [];
   }
@@ -802,7 +804,9 @@ const parseCiStatusAvailability = (
   );
 };
 
-export const parseRelatedPrs = (payload: unknown): ConsoleRelatedPullRequest[] => {
+export const parseRelatedPrs = (
+  payload: unknown,
+): ConsoleRelatedPullRequest[] => {
   if (!isRecord(payload) || !Array.isArray(payload.relatedPullRequests)) {
     return [];
   }
@@ -823,7 +827,9 @@ export const parseRelatedPrs = (payload: unknown): ConsoleRelatedPullRequest[] =
   }));
 };
 
-export const parsePullRequestStatus = (payload: unknown): ConsolePullRequestStatus => {
+export const parsePullRequestStatus = (
+  payload: unknown,
+): ConsolePullRequestStatus => {
   if (!isRecord(payload) || !isRecord(payload.status)) {
     return {
       found: false,

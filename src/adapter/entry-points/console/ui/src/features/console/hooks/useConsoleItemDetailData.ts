@@ -144,20 +144,35 @@ export const useConsoleItemDetailData = (
         if (typeof detail !== 'object' || detail === null) return;
         const values = readStoredItemDetailValues(detail, item.url);
         const storedKey = key ?? '';
-        if (values.body !== undefined && caches.body.peek(storedKey) === undefined)
+        if (
+          values.body !== undefined &&
+          caches.body.peek(storedKey) === undefined
+        )
           caches.body.seed(storedKey, values.body, true);
-        if (values.comments !== undefined && caches.comments.peek(storedKey) === undefined)
+        if (
+          values.comments !== undefined &&
+          caches.comments.peek(storedKey) === undefined
+        )
           caches.comments.seed(storedKey, values.comments, true);
-        if (values.state !== undefined && caches.state.peek(storedKey) === undefined)
+        if (
+          values.state !== undefined &&
+          caches.state.peek(storedKey) === undefined
+        )
           caches.state.seed(storedKey, values.state, true);
         if (
           values.crossReferences !== undefined &&
           caches.crossReferences.peek(storedKey) === undefined
         )
           caches.crossReferences.seed(storedKey, values.crossReferences, true);
-        if (values.files !== undefined && caches.files.peek(storedKey) === undefined)
+        if (
+          values.files !== undefined &&
+          caches.files.peek(storedKey) === undefined
+        )
           caches.files.seed(storedKey, values.files, true);
-        if (values.commits !== undefined && caches.commits.peek(storedKey) === undefined)
+        if (
+          values.commits !== undefined &&
+          caches.commits.peek(storedKey) === undefined
+        )
           caches.commits.seed(storedKey, values.commits, true);
         if (
           values.pullRequestStatus !== undefined &&
