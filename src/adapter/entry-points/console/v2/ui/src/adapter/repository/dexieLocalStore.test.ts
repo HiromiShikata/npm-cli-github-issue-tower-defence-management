@@ -101,6 +101,8 @@ const storyIds = (values: Story[]) =>
 
 let store: LocalStore;
 
+type ServerCallResolver = (result: ServerOperationSubmitResult) => void;
+
 describe('dexieLocalStore', () => {
   beforeEach(async () => {
     store = await dexieOpenLocalStore({ indexedDB: new IDBFactory() });
@@ -756,8 +758,7 @@ describe('dexieLocalStore', () => {
     const serverCallStarted = new Promise<void>((resolve) => {
       resolveServerCallStarted = resolve;
     });
-    let resolveServerCall:
-      ((result: ServerOperationSubmitResult) => void) | undefined;
+    let resolveServerCall: ServerCallResolver | undefined;
     const serverCall = new Promise<ServerOperationSubmitResult>((resolve) => {
       resolveServerCall = resolve;
     });
