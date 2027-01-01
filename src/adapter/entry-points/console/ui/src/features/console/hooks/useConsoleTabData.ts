@@ -702,7 +702,12 @@ export const useConsoleTabData = (
         publish(snapshotsFromStored(stored, false), stored.revision);
         setStreamPatchSeq((seq) => seq + 1);
         if (changedTabs.length > 0) prefetchRevision(stored, changedTabs);
-        await enqueueConsoleListsSave(stored);
+        void enqueueConsoleListsSave(stored).catch((cause: unknown) => {
+          console.error('Failed to apply a console list stream patch:', cause);
+        });
+        await new Promise<void>((resolve) =>
+          setTimeout(() => setTimeout(resolve, 0), 0),
+        );
       };
       void runConsoleListStream({
         pjcode: activeProjectCode,
