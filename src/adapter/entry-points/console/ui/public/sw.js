@@ -490,6 +490,9 @@ const hydrateProtectedKeysFromPins = () => {
 };
 
 const forgetDepartedClients = async () => {
+  if (Array.from(protectedKeysByClient.keys()).every(isBoardPinGroupId)) {
+    return;
+  }
   const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
   for (const clientId of Array.from(protectedKeysByClient.keys())) {
     if (!liveClientIds.has(clientId) && !isBoardPinGroupId(clientId)) {
