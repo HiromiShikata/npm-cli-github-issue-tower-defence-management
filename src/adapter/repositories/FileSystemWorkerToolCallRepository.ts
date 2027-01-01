@@ -104,13 +104,8 @@ const statRecentLogFilesSync = (
   const recent: { name: string; filePath: string; fileStat: Stats }[] = [];
   for (const name of names) {
     const filePath = join(logDirectory, name);
-    let fileStat: Stats;
-    try {
-      fileStat = statSync(filePath);
-    } catch (error) {
-      if (errorCode(error) === 'ENOENT') continue;
-      throw error;
-    }
+    const fileStat = statSync(filePath, { throwIfNoEntry: false });
+    if (fileStat === undefined) continue;
     if (fileStat.mtimeMs > cutoff) recent.push({ name, filePath, fileStat });
   }
   return recent;
