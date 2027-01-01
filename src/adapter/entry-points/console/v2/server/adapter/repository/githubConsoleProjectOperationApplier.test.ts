@@ -525,15 +525,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     await expect(result).resolves.toEqual({ kind: 'applied' });
     expect(readCount).toBeGreaterThanOrEqual(2);
     expect(issueRepository.updateStoryOptionColor).toHaveBeenCalledTimes(1);
-    expect(issueRepository.updateStoryOptionColor.mock.calls[0]?.[0]).toEqual(
-      expect.objectContaining({
-        story: expect.objectContaining({
-          stories: expect.arrayContaining([
-            expect.objectContaining({ id: 'story-a', color: 'RED' }),
-          ]),
-        }),
-      }),
-    );
+    expect(
+      issueRepository.updateStoryOptionColor.mock.calls[0]?.[0].story.stories,
+    ).toContainEqual({ ...stories[0], color: 'RED' });
   });
 
   const changeColorByV1DuringReadBack = (
@@ -644,7 +638,9 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
           settleStoryWrite = resolve;
         },
       );
-      projectRepository.updateStoryList.mockImplementationOnce(() => storyWrite);
+      projectRepository.updateStoryList.mockImplementationOnce(
+        () => storyWrite,
+      );
       const applier = createGithubConsoleProjectOperationApplier(dependencies);
       const operationRequest = operation('StoryAdd', {
         kind: 'StoryAdd',

@@ -47,11 +47,12 @@ export const createConsoleV2StoryWriteTurn = (input: {
   let v1InFlight = 0;
   let v1StartedSequence = 0;
   let v2Running = false;
-  const pendingV2: {
+  type PendingV2Write = {
     start: () => void;
     waiting: boolean;
-    timer: ReturnType<typeof setTimeout>;
-  }[] = [];
+    timer?: ReturnType<typeof setTimeout>;
+  };
+  const pendingV2: PendingV2Write[] = [];
   const pendingV1: {
     handle: (release: () => void, disarmAnswerLimit: () => void) => void;
     timer: ReturnType<typeof setTimeout>;
@@ -107,11 +108,7 @@ export const createConsoleV2StoryWriteTurn = (input: {
   };
 
   const armV2WaitLimit = (
-    request: {
-      start: () => void;
-      waiting: boolean;
-      timer: ReturnType<typeof setTimeout>;
-    },
+    request: PendingV2Write,
     reject: (error: Error) => void,
   ): void => {
     request.timer = setTimeout(() => {
@@ -158,9 +155,8 @@ export const createConsoleV2StoryWriteTurn = (input: {
   return {
     runV2StoryWrite: <T>(task: ConsoleV2StoryWriteTask<T>): Promise<T> =>
       new Promise<T>((resolve, reject) => {
-        const request = {
+        const request: PendingV2Write = {
           waiting: true,
-          timer: undefined as unknown as ReturnType<typeof setTimeout>,
           start: (): void => {
             v2Running = true;
             void Promise.resolve()
@@ -180,7 +176,11 @@ export const createConsoleV2StoryWriteTurn = (input: {
                     schedule();
                     return;
                   }
-                  reject(error);
+                  reject(
+                    error instanceof Error
+                      ? error
+                      : new Error('V2 story write failed', { cause: error }),
+                  );
                   v2Running = false;
                   schedule();
                 },
