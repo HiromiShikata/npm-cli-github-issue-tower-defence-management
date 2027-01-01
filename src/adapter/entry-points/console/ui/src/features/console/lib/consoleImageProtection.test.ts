@@ -1,4 +1,4 @@
-import { MessagePort } from 'node:worker_threads';
+import { MessageChannel as NodeMessageChannel } from 'node:worker_threads';
 
 import {
   sendConsoleImageProtectionAdditionToServiceWorker,
@@ -10,44 +10,23 @@ describe('sendConsoleImageProtectionToServiceWorker', () => {
     Reflect.deleteProperty(navigator, 'serviceWorker');
   });
 
-  it('posts board protection with a reply port and returns the write result', async () => {
+  it('posts the protect message to the active service worker once it is ready', async () => {
     const postMessage = jest.fn();
-    postMessage.mockImplementation((_message, ports: MessagePort[]) => {
-      ports[0].postMessage({ written: true });
-    });
     Object.defineProperty(navigator, 'serviceWorker', {
       configurable: true,
       value: { ready: Promise.resolve({ active: { postMessage } }) },
     });
 
-    await expect(
-      sendConsoleImageProtectionToServiceWorker(
-        ['/api/img?url=a&itemUrl=b', '/api/img?url=c&itemUrl=d'],
-        [
-          {
-            boardKey: 'board-a',
-            imageProxyUrls: [],
-            releasedImageProxyUrls: [],
-          },
-        ],
-      ),
-    ).resolves.toBe(true);
+    await sendConsoleImageProtectionToServiceWorker([
+      '/api/img?url=a&itemUrl=b',
+      '/api/img?url=c&itemUrl=d',
+    ]);
 
     expect(postMessage).toHaveBeenCalledTimes(1);
-    expect(postMessage).toHaveBeenCalledWith(
-      {
-        type: 'console-image-protect',
-        imageProxyUrls: [],
-        boardGroups: [
-          {
-            boardKey: 'board-a',
-            imageProxyUrls: [],
-            releasedImageProxyUrls: [],
-          },
-        ],
-      },
-      expect.any(Array),
-    );
+    expect(postMessage).toHaveBeenCalledWith({
+      type: 'console-image-protect',
+      imageProxyUrls: ['/api/img?url=a&itemUrl=b', '/api/img?url=c&itemUrl=d'],
+    });
   });
 
   it('waits for the service worker to become ready before posting', async () => {
@@ -87,6 +66,80 @@ describe('sendConsoleImageProtectionToServiceWorker', () => {
 
     await expect(
       sendConsoleImageProtectionToServiceWorker(['/api/img?x']),
+    ).resolves.toBeUndefined();
+  });
+});
+
+describe('sendConsoleImageProtectionToServiceWorker with board groups', () => {
+  const boardGroups = [
+    {
+      boardKey: 'board-a',
+      imageProxyUrls: ['/api/img?url=a'],
+      releasedImageProxyUrls: [],
+    },
+  ];
+  const originalMessageChannel = globalThis.MessageChannel;
+
+  beforeAll(() => {
+    Object.defineProperty(globalThis, 'MessageChannel', {
+      configurable: true,
+      writable: true,
+      value: NodeMessageChannel,
+    });
+  });
+
+  afterAll(() => {
+    Object.defineProperty(globalThis, 'MessageChannel', {
+      configurable: true,
+      writable: true,
+      value: originalMessageChannel,
+    });
+  });
+
+  afterEach(() => {
+    Reflect.deleteProperty(navigator, 'serviceWorker');
+  });
+
+  it.each([{ written: true }, { written: false }])(
+    'posts board protection with a reply port and returns written $written',
+    async ({ written }) => {
+      const postMessage = jest.fn((_message: unknown, ports: MessagePort[]) => {
+        ports[0].postMessage({ written });
+      });
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: { ready: Promise.resolve({ active: { postMessage } }) },
+      });
+
+      await expect(
+        sendConsoleImageProtectionToServiceWorker(
+          ['/api/img?url=a'],
+          boardGroups,
+        ),
+      ).resolves.toBe(written);
+
+      expect(postMessage).toHaveBeenCalledWith(
+        {
+          type: 'console-image-protect',
+          imageProxyUrls: ['/api/img?url=a'],
+          boardGroups,
+        },
+        [expect.anything()],
+      );
+    },
+  );
+
+  it('reports the boards as unwritten when there is no active worker', async () => {
+    Object.defineProperty(navigator, 'serviceWorker', {
+      configurable: true,
+      value: { ready: Promise.resolve({ active: null }) },
+    });
+
+    await expect(
+      sendConsoleImageProtectionToServiceWorker(
+        ['/api/img?url=a'],
+        boardGroups,
+      ),
     ).resolves.toBe(false);
   });
 });
@@ -134,17 +187,12 @@ describe('sendConsoleImageProtectionAdditionToServiceWorker', () => {
         value: { ready: Promise.resolve({ active: { postMessage } }) },
       });
 
-      const result = await sendConsoleImageProtectionAdditionToServiceWorker(
+      await sendConsoleImageProtectionAdditionToServiceWorker(
         ['/api/img?url=a'],
         groups,
       );
 
-      expect(result).toBe(groups === undefined ? false : true);
-
-      expect(postMessage).toHaveBeenCalledWith(
-        expected,
-        ...(groups === undefined ? [] : [expect.any(Array)]),
-      );
+      expect(postMessage).toHaveBeenCalledWith(expected);
     },
   );
 });

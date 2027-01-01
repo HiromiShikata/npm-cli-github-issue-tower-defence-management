@@ -452,4 +452,39 @@ describe('board item image protection', () => {
       [expect.objectContaining({ boardKey: 'beta' })],
     );
   });
+
+  it.each([
+    {
+      name: 'its write failed and nothing else changed',
+      written: false,
+      added: false,
+    },
+    { name: 'images were added to it', written: true, added: true },
+  ])('reports a board again when $name', async ({ written, added }) => {
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
+    const protectImages = jest.fn().mockResolvedValue(written);
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src, itemUrl) => `${itemUrl}:${src}`,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+      protectAddedImages: jest.fn(),
+    });
+    const groups = [{ boardKey: 'alpha', itemUrls: ['alpha'] }];
+    prefetcher.enqueue('alpha', [`![alpha](${asset('alpha')})`]);
+    prefetcher.protectItems(['alpha'], groups);
+    await Promise.resolve();
+    if (added) {
+      prefetcher.enqueue('alpha', [
+        `![alpha](${asset('alpha')}) ![extra](${asset('extra')})`,
+      ]);
+    }
+    prefetcher.protectItems(['alpha'], groups);
+
+    expect(protectImages).toHaveBeenCalledTimes(2);
+    expect(protectImages).toHaveBeenLastCalledWith(expect.any(Array), [
+      expect.objectContaining({ boardKey: 'alpha' }),
+    ]);
+  });
 });
