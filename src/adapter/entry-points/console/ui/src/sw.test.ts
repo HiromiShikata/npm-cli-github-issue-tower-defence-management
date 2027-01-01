@@ -563,9 +563,8 @@ describe('sw.js cached-first navigation contract', () => {
       }
       handler(event);
 
-      const responsePromise = event.respondWith.mock.calls[0][0] as Promise<
-        unknown
-      >;
+      const responsePromise = event.respondWith.mock
+        .calls[0][0] as Promise<unknown>;
       const timeoutMarker = Symbol('network-timeout');
       const resolvedResponse = await Promise.race([
         responsePromise,
@@ -673,7 +672,9 @@ describe('sw.js cached-first navigation contract', () => {
         networkResponse,
       );
       await flushMicrotasks();
-      expect(harness.getCacheEntry(SHELL_CACHE_NAME).store.has('/')).toBe(false);
+      expect(harness.getCacheEntry(SHELL_CACHE_NAME).store.has('/')).toBe(
+        false,
+      );
     },
   );
 
@@ -2722,7 +2723,9 @@ describe('sw.js cached-first navigation refresh (design N1)', () => {
 
   const shellDocumentHtml = (bundlePaths: string[]): string =>
     `<!doctype html><html><head>${bundlePaths
-      .map((bundlePath) => `<script type="module" src="${bundlePath}"></script>`)
+      .map(
+        (bundlePath) => `<script type="module" src="${bundlePath}"></script>`,
+      )
       .join('')}</head><body></body></html>`;
 
   const htmlResponse = (body: string, status = 200): UndiciResponse =>
@@ -2735,8 +2738,8 @@ describe('sw.js cached-first navigation refresh (design N1)', () => {
     typeof input === 'string' ? input : (input as { url: string }).url;
 
   const requestedPaths = (harness: SwHarness): string[] =>
-    harness.mockFetch.mock.calls.map(([input]) =>
-      new URL(requestedUrl(input), ORIGIN).pathname,
+    harness.mockFetch.mock.calls.map(
+      ([input]) => new URL(requestedUrl(input), ORIGIN).pathname,
     );
 
   const navigationRequest = (path: string): FakeFetchRequest => ({
@@ -2831,7 +2834,9 @@ describe('sw.js cached-first navigation refresh (design N1)', () => {
       new UndiciResponse('saved stale'),
     );
     routeShellFetch(harness, () =>
-      Promise.resolve(htmlResponse(shellDocumentHtml([NEW_BUNDLE, SHARED_BUNDLE]))),
+      Promise.resolve(
+        htmlResponse(shellDocumentHtml([NEW_BUNDLE, SHARED_BUNDLE])),
+      ),
     );
 
     const event = dispatchFetchEvent(
@@ -2986,10 +2991,7 @@ describe('sw.js cached-first navigation refresh (design N1)', () => {
           channel.port2.once('message', resolve);
         }),
         new Promise<unknown>((resolve) => {
-          replyTimeoutId = setTimeout(
-            () => resolve(replyTimeoutMarker),
-            200,
-          );
+          replyTimeoutId = setTimeout(() => resolve(replyTimeoutMarker), 200);
         }),
       ]);
       const waitUntilPromises: Promise<unknown>[] = [];

@@ -188,16 +188,13 @@ describe('consoleReloadGate asks the controlling shell before a version reload',
         installServiceWorkerController(null);
       },
     },
-  ])(
-    'reloads as before when $name',
-    async ({ install }) => {
-      install();
-      const gate = await loadFreshConsoleReloadGate();
+  ])('reloads as before when $name', async ({ install }) => {
+    install();
+    const gate = await loadFreshConsoleReloadGate();
 
-      gate.requestReload('9.9.9');
-      await waitForReply();
+    gate.requestReload('9.9.9');
+    await waitForReply();
 
-      expect(reloadAttemptStored()).toBe(RELOAD_ATTEMPT_PAIR);
-    },
-  );
+    expect(reloadAttemptStored()).toBe(RELOAD_ATTEMPT_PAIR);
+  });
 });

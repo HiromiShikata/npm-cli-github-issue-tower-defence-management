@@ -671,8 +671,7 @@ const pruneStaleHashedBundles = async (cache, referencedPathnames) => {
       .filter((request) => {
         const pathname = new URL(request.url, self.location.origin).pathname;
         return (
-          pathname.startsWith('/assets/') &&
-          !referencedPathnames.has(pathname)
+          pathname.startsWith('/assets/') && !referencedPathnames.has(pathname)
         );
       })
       .map((request) => cache.delete(request)),
@@ -1290,40 +1289,41 @@ self.addEventListener('fetch', (event) => {
   }
   const isProjectRouteNavigation =
     event.request.mode === 'navigate' && url.pathname.startsWith('/projects/');
-  const fromNetwork = () => fetch(event.request).then((response) => {
-    if (response.ok) {
-      const responseToCache = response.clone();
-      const responseToPrune = response.clone();
-      const responseForShellDocument = response.clone();
-      caches
-        .open(SHELL_CACHE)
-        .then(async (cache) => {
-          await cache.put(event.request, responseToCache);
-          if (url.pathname === '/' || event.request.mode === 'navigate') {
-            const html = await responseToPrune.text();
-            const bundleUrls = new Set(
-              Array.from(
-                html.matchAll(SHELL_BUNDLE_REFERENCE),
-                (match) => match[1],
-              ),
-            );
-            if (
-              Array.from(bundleUrls).some((pathname) =>
-                isContentHashedAssetPathname(pathname),
-              )
-            ) {
-              await pruneStaleHashedBundles(cache, bundleUrls);
+  const fromNetwork = () =>
+    fetch(event.request).then((response) => {
+      if (response.ok) {
+        const responseToCache = response.clone();
+        const responseToPrune = response.clone();
+        const responseForShellDocument = response.clone();
+        caches
+          .open(SHELL_CACHE)
+          .then(async (cache) => {
+            await cache.put(event.request, responseToCache);
+            if (url.pathname === '/' || event.request.mode === 'navigate') {
+              const html = await responseToPrune.text();
+              const bundleUrls = new Set(
+                Array.from(
+                  html.matchAll(SHELL_BUNDLE_REFERENCE),
+                  (match) => match[1],
+                ),
+              );
+              if (
+                Array.from(bundleUrls).some((pathname) =>
+                  isContentHashedAssetPathname(pathname),
+                )
+              ) {
+                await pruneStaleHashedBundles(cache, bundleUrls);
+              }
+              await cacheMissingHashedBundles(cache, bundleUrls);
+              if (isProjectRouteNavigation) {
+                await cache.put(SHELL_DOCUMENT_URL, responseForShellDocument);
+              }
             }
-            await cacheMissingHashedBundles(cache, bundleUrls);
-            if (isProjectRouteNavigation) {
-              await cache.put(SHELL_DOCUMENT_URL, responseForShellDocument);
-            }
-          }
-        })
-        .catch((e) => console.warn('Shell cache put failed:', e));
-    }
-    return response;
-  });
+          })
+          .catch((e) => console.warn('Shell cache put failed:', e));
+      }
+      return response;
+    });
   const respondFromCache = async () => {
     if (isProjectRouteNavigation) {
       const shell = await caches.match(SHELL_DOCUMENT_URL);
@@ -1391,7 +1391,5 @@ self.addEventListener('fetch', (event) => {
         ]),
   );
   event.waitUntil(refreshInBackground);
-  event.respondWith(
-    cachedShell.then((shell) => shell ?? answerFromNetwork()),
-  );
+  event.respondWith(cachedShell.then((shell) => shell ?? answerFromNetwork()));
 });
