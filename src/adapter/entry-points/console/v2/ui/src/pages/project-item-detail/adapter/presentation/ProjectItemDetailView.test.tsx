@@ -619,7 +619,7 @@ describe('ProjectItemDetailView', () => {
     {
       name: 'data image source',
       source: 'data:image/png;base64,evil',
-      hasImage: false,
+      hasImage: true,
     },
     {
       name: 'http image source',

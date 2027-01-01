@@ -17,6 +17,7 @@ import {
 } from '../../../../usecase/pendingOperationCreate';
 import { projectItemDetailSync } from '../../../../usecase/projectItemDetailSync';
 import type { ScreenData } from '../../../../usecase/screenData';
+import { screenDataReadLatest } from '../../../../usecase/screenDataReadLatest';
 import { screenSnapshotReload } from '../../../../usecase/screenSnapshotReload';
 import type { ProjectItemDetailAction } from '../../domain/projectItemDetailActionView';
 import type { ProjectItemDetailSubmitAction } from '../../domain/projectItemDetailSubmitNotice';
@@ -254,6 +255,17 @@ export const useProjectItemDetailScreen = (
               projectItemId,
             ),
           );
+        if (result === 'found') {
+          const refreshed = await screenDataReadLatest({
+            localStore: store.repositories,
+            clock: { now: () => new Date() },
+          })({
+            pjcode,
+            screenUrl: browserScreenUrl(),
+            itemDetailProjectItemId: projectItemId,
+          });
+          if (active && refreshed.kind === 'read') setScreen(refreshed.screen);
+        }
         if (
           result === 'notFound' &&
           reloaded.screen.itemDetail?.detail === null

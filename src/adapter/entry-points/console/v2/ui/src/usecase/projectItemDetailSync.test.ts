@@ -47,6 +47,35 @@ describe('projectItemDetailSync', () => {
     ).resolves.toEqual(comments);
   });
 
+  it('stores same-origin image bytes as a data URL in the cached detail', async () => {
+    const localStore = createInMemoryLocalStore();
+    const result = {
+      kind: 'found',
+      detail: {
+        ...detail,
+        body: '![Stored image](/v2/stored-image.png)',
+      },
+      comments: [],
+    } satisfies ServerProjectItemDetailReadResult;
+    const gateway = { readProjectItemDetail: async () => result };
+    const imageResponse = new Response(Uint8Array.from([1, 2, 3]), {
+      status: 200,
+      headers: { 'content-type': 'image/png' },
+    });
+
+    await projectItemDetailSync(
+      gateway,
+      localStore,
+      async () => imageResponse,
+    )('project-a', 'item-a');
+
+    await expect(
+      localStore.projectItemDetailRepository.find('item-a'),
+    ).resolves.toMatchObject({
+      body: '![Stored image](data:image/png;base64,AQID)',
+    });
+  });
+
   it('removes the local detail and comments when the result is not found', async () => {
     const localStore = createInMemoryLocalStore();
     await localStore.projectItemDetailRepository.save(detail);

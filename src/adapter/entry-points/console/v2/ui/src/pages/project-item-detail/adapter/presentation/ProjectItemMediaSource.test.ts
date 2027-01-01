@@ -36,7 +36,7 @@ describe('isProxyableGitHubUrl', () => {
 });
 
 describe('imageSourceOf', () => {
-  it('routes GitHub images through the server and returns null for other sources', () => {
+  it('routes GitHub images through the server and keeps safe device images local', () => {
     const cases: Array<{ target: string; expected: string | null }> = [
       {
         target: 'https://github.com/user-attachments/assets/a1',
@@ -44,8 +44,9 @@ describe('imageSourceOf', () => {
       },
       {
         target: 'data:image/png;base64,AAAA',
-        expected: null,
+        expected: 'data:image/png;base64,AAAA',
       },
+      { target: '/v2/stored-image.png', expected: '/v2/stored-image.png' },
       {
         target: 'server-attachment:0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b',
         expected:

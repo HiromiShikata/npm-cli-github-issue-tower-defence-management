@@ -48,9 +48,12 @@ export const useItemTabScreen = ({
     setHiddenProjectItemIds(new Set());
     setSaveError(undefined);
     void dexieOpenLocalStore()
-      .then((opened) => {
+      .then(async (opened) => {
         if (!active) return;
         setStore(opened);
+        const storedScreen =
+          await opened.repositories.screenSnapshotRepository.load(screenUrl);
+        if (active && storedScreen) setScreen(storedScreen);
         return itemTabScreenLoad({
           localStore: opened.repositories,
           clock,

@@ -47,9 +47,12 @@ export const imageSourceOf = (
   target: string,
   itemUrl: string | null,
 ): string | null => {
+  if (/^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/]+=*$/i.test(target.trim()))
+    return target.trim();
   const local = localAttachmentUrlOf(target);
   if (local !== null) return local;
   const trimmed = target.trim();
+  if (trimmed.startsWith('/')) return trimmed;
   if (itemUrl === null || !isProxyableGitHubUrl(trimmed)) return null;
   return consoleImageProxyUrl(trimmed, itemUrl);
 };

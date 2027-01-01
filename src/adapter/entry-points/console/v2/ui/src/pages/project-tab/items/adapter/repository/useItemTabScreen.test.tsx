@@ -6,6 +6,7 @@ import type { Project } from '../../../../../domain/Project';
 import type { ProjectItem } from '../../../../../domain/ProjectItem';
 import type { Story } from '../../../../../domain/Story';
 import { createInMemoryLocalStore } from '../../../../../usecase/inMemoryLocalStore';
+import { screenDataReadLatest } from '../../../../../usecase/screenDataReadLatest';
 import { useItemTabScreen } from './useItemTabScreen';
 
 const { openStore } = vi.hoisted(() => ({
@@ -115,6 +116,22 @@ describe('useItemTabScreen', () => {
     const { root } = await renderHarness();
 
     expect(currentState?.error).toBe('local store unavailable');
+    root.unmount();
+  });
+
+  it('shows a stored screen before a slow local refresh completes', async () => {
+    const localStore = await prepareLocalStore();
+    const stored = await screenDataReadLatest({
+      localStore,
+      clock: { now: () => new Date('2026-12-24T00:00:00Z') },
+    })({ pjcode: 'project-a', screenUrl: '/projects/project-a/prs' });
+    if (stored.kind !== 'read') throw new Error('Expected stored screen');
+    localStore.projectRepository.load = () => new Promise(() => undefined);
+    openStore.mockResolvedValue({ repositories: localStore });
+
+    const { root } = await renderHarness();
+
+    expect(currentState?.screen?.items[0]?.title).toBe(item.title);
     root.unmount();
   });
 
