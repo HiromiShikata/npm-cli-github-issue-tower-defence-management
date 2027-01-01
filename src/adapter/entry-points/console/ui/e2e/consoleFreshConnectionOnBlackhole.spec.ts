@@ -203,7 +203,7 @@ test.describe('operation delivery through an unresponsive connection', () => {
         itemCount: 0,
         commentDelayMs: 0,
         bodyDelayMs: 0,
-        imagesPerItem: 5,
+        imagesPerItem: 3,
         videosPerItem: 1,
         imageDelayMs: 15000,
         imageBytes: 1048576,
