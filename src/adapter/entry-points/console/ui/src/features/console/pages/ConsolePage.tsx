@@ -3659,7 +3659,7 @@ export const ConsolePage = () => {
             <button
               type="button"
               className="console-tab-settings-button"
-              aria-label="Open max settings"
+              aria-label="Open settings"
               onClick={projectSettings.open}
             >
               ⚙

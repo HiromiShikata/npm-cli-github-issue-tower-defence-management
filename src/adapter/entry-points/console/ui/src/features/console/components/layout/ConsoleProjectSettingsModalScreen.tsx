@@ -190,7 +190,7 @@ export const ConsoleProjectSettingsModalScreen = ({
         {!isLoading && (
           <div className="console-settings-modal-actions">
             <label htmlFor="console-settings-save" hidden>
-              Save max settings
+              Save settings
             </label>
             <button
               type="button"
