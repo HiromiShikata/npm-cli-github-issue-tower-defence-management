@@ -38,6 +38,7 @@ import {
   type FailedSubmitAutoRetryState,
   type FailedSubmitAutoRetryTrigger,
   failedSubmitAutoRetryDelayMs,
+  isAttachmentFilesMissingFailure,
   isDefinitiveRefusalStatus,
   nextAutoRetryAt,
   recordAutoRetryAttempt,
@@ -561,6 +562,7 @@ export const useConsoleActionQueue = (
         autoRetriedActionIdsRef.current.has(action.id) &&
         !(
           cause instanceof ConsoleAttachmentPermanentFailureError ||
+          isAttachmentFilesMissingFailure(cause) ||
           (cause instanceof ConsoleAttachmentTransientFailureError &&
             cause.hasPermanentFailure) ||
           (cause instanceof ConsoleOperationRejectedError &&
@@ -1227,6 +1229,22 @@ export const useConsoleActionQueue = (
     if (!pageLoadAutoRetryRequestedRef.current) {
       pageLoadAutoRetryRequestedRef.current = true;
       void whenConsoleActionQueueHydrated().then(() => {
+        // A refusal stored before this page loaded is never resent, so its
+        // notice is shown here, once, as the failure itself would have shown it.
+        for (const submit of loadPersistedConsoleActions()) {
+          if (submit.definitiveRefusal !== true) continue;
+          if (submit.failedReason === undefined) continue;
+          appendError({
+            message: submit.message,
+            reason: submit.failedReason,
+            actionIds: [submit.id],
+            retry: () => {
+              retryFailedPersistedConsoleAction(submit.id);
+              syncPersistedSubmits();
+              replayRef.current();
+            },
+          });
+        }
         autoRetryRef.current('page_load');
       });
     }

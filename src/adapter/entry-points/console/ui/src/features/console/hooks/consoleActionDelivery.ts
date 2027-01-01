@@ -45,9 +45,11 @@ import {
   createSubmitRemovalAuditRecord,
   flushSubmitRemovalAudits,
 } from '../lib/submitRemovalAudit';
+import { loadCommentDrafts } from '../logic/commentDraftStorage';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import {
   failedSubmitAutoRetryDelayMs,
+  isAttachmentFilesMissingFailure,
   isDefinitiveRefusalStatus,
 } from '../logic/failedSubmitAutoRetry';
 import { isBlockedByHeldUploadWait } from '../logic/heldUploadWait';
@@ -58,7 +60,10 @@ import {
   type PersistentSubmitFlushOutcome,
 } from '../logic/persistentSubmitQueue';
 import {
-  discardHeldAttachments,
+  discardUnreferencedHeldAttachments,
+  type HeldAttachmentReferences,
+} from './heldAttachmentReferences';
+import {
   HeldUploadWaitingError,
   heldAttachmentIdsInRequestBody,
   requestBodyHasHeldAttachments,
@@ -298,6 +303,22 @@ export const loadUnsettledConsoleActions = (): ConsoleOfflineQueuedAction[] => [
       action.definitiveRefusal !== true && action.failedReason === undefined,
   ),
 ];
+
+const loadHeldAttachmentReferences = (): HeldAttachmentReferences => ({
+  queuedRequestBodies: [...persistedActions, ...acceptedActions.values()].map(
+    (action) => action.requestBody,
+  ),
+  draftBodies: [...loadCommentDrafts().values()],
+});
+
+export const discardHeldAttachmentsUnlessReferenced = (
+  heldIds: ReadonlyArray<string>,
+): Promise<void> =>
+  discardUnreferencedHeldAttachments({
+    heldIds,
+    store: attachmentBlobStore,
+    loadReferences: loadHeldAttachmentReferences,
+  });
 
 export const savePersistedConsoleActions = (
   actions: ConsoleOfflineQueuedAction[],
@@ -719,9 +740,8 @@ export const removePersistedConsoleAction = (
     removedOrAccepted !== undefined &&
     (reason === 'discarded' || reason === 'delivered')
   ) {
-    void discardHeldAttachments(
+    void discardHeldAttachmentsUnlessReferenced(
       heldAttachmentIdsInRequestBody(removedOrAccepted.requestBody),
-      attachmentBlobStore,
     );
   }
   if (reason === 'delivered') {
@@ -1217,7 +1237,7 @@ export const deliverConsoleAction = async (
         deliveryControllers.delete(action.id);
     }
     if (held !== null && !isAcceptedActionResponse(payload)) {
-      await discardHeldAttachments(held.heldIds, attachmentBlobStore);
+      await discardHeldAttachmentsUnlessReferenced(held.heldIds);
     }
     recordConsoleActionResult(action, payload);
     return payload;
@@ -1546,6 +1566,7 @@ const persistedSubmitQueue =
       cause instanceof TypeError || cause instanceof ConsoleNetworkError,
     isDefinitiveRefusal: (cause: unknown): boolean =>
       cause instanceof ConsoleAttachmentPermanentFailureError ||
+      isAttachmentFilesMissingFailure(cause) ||
       (cause instanceof ConsoleOperationRejectedError &&
         isDefinitiveRefusalStatus(cause.httpStatus)),
     describeFailure: (cause: unknown): string =>
