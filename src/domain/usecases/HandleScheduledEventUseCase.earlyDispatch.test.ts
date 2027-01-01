@@ -6,6 +6,8 @@ import type { StoryObject } from '../entities/StoryObjectMap';
 import { UpdateIssueStatusByLabelUseCase } from './UpdateIssueStatusByLabelUseCase';
 import { WorkerHostCredentialRejectedError } from './workerHostCredentialRejection';
 import { AgentDesignationLabelAdoptUseCase } from './AgentDesignationLabelAdoptUseCase';
+import { DateRepository } from './adapter-interfaces/DateRepository';
+import type { Sleep } from '../services/commentCreateWithDedupRetry';
 
 type Dependencies = ConstructorParameters<typeof HandleScheduledEventUseCase>;
 type StartPreparationRun = Dependencies[16]['run'];
@@ -65,6 +67,9 @@ const makeIssue = (url: string, overrides: Partial<Issue> = {}): Issue => ({
 
 const makeHarness = () => {
   const callOrder: string[] = [];
+  const dateRepository = mock<DateRepository>();
+  dateRepository.now.mockResolvedValue(new Date('2024-01-01T00:00:00Z'));
+  const sleepUntilCycleStop: Sleep = () => new Promise<void>(() => undefined);
   const dependencies: Dependencies = [
     makeDependency(0),
     makeDependency(1),
@@ -95,12 +100,12 @@ const makeHarness = () => {
     makeDependency(26),
     makeDependency(27),
     makeDependency(28),
-    makeDependency(29),
+    dateRepository,
     makeDependency(30),
     makeDependency(31),
     makeDependency(32),
     makeDependency(33),
-    makeDependency(34),
+    sleepUntilCycleStop,
   ];
   const runnableDependencies: Array<{ run: (...args: never[]) => unknown }> = [
     dependencies[0],
@@ -314,8 +319,11 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
         );
         return;
       }
-      expect(harness.startPreparation).toHaveBeenCalledTimes(1);
-      expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
+      expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+      expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
+        new Set(),
+      );
+      expect(harness.startPreparation.mock.calls[1][0]).not.toHaveProperty(
         'onlyIssueUrls',
       );
     },
@@ -332,8 +340,11 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
         defaultAgentName,
       });
 
-      expect(harness.startPreparation).toHaveBeenCalledTimes(1);
-      expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
+      expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+      expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
+        new Set(),
+      );
+      expect(harness.startPreparation.mock.calls[1][0]).not.toHaveProperty(
         'onlyIssueUrls',
       );
     },
@@ -359,8 +370,11 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
       const harness = makeHarness();
       await runEach(harness, [makeIssue('candidate', { labels: [label] })]);
 
-      expect(harness.startPreparation).toHaveBeenCalledTimes(1);
-      expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
+      expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+      expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
+        new Set(),
+      );
+      expect(harness.startPreparation.mock.calls[1][0]).not.toHaveProperty(
         'onlyIssueUrls',
       );
     },
@@ -441,8 +455,8 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     await runEach(harness, [issue]);
 
     expect(statusLabelRun).toHaveBeenCalledTimes(1);
-    expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
-      'onlyIssueUrls',
+    expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
+      new Set(),
     );
   });
 
@@ -595,13 +609,15 @@ describe('HandleScheduledEventUseCase early preparation dispatch', () => {
     },
   );
 
-  it('skips the early dispatch on a slow-sweep pass and runs only the late dispatch', async () => {
+  it('launches at the cycle start on a slow-sweep pass, then runs the late dispatch', async () => {
     const harness = makeHarness();
     await runEach(harness, [makeIssue('eligible')], true);
 
-    expect(harness.callOrder).not.toContain('early');
-    expect(harness.startPreparation).toHaveBeenCalledTimes(1);
-    expect(harness.startPreparation.mock.calls[0][0]).not.toHaveProperty(
+    expect(harness.startPreparation).toHaveBeenCalledTimes(2);
+    expect(harness.startPreparation.mock.calls[0][0].onlyIssueUrls).toEqual(
+      new Set(['eligible']),
+    );
+    expect(harness.startPreparation.mock.calls[1][0]).not.toHaveProperty(
       'onlyIssueUrls',
     );
     expect(harness.callOrder.at(-1)).toBe('late');

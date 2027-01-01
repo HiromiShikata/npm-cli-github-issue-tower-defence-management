@@ -306,6 +306,35 @@ export const loadStartPreparationFleetSettings = (
   };
 };
 
+export const WORKER_LAUNCH_SECTION_KEY = 'workerLaunch';
+export const DISPATCH_REPEAT_INTERVAL_SECONDS_KEY =
+  'dispatchRepeatIntervalSeconds';
+export const DEFAULT_DISPATCH_REPEAT_INTERVAL_SECONDS = 60;
+
+export const loadWorkerLaunchDispatchRepeatIntervalSeconds = (
+  fleetConfigFilePath: string,
+): number => {
+  if (!fs.existsSync(fleetConfigFilePath)) {
+    return DEFAULT_DISPATCH_REPEAT_INTERVAL_SECONDS;
+  }
+  const section = readFleetConfigSection(
+    fleetConfigFilePath,
+    WORKER_LAUNCH_SECTION_KEY,
+  );
+  if (section === null) {
+    return DEFAULT_DISPATCH_REPEAT_INTERVAL_SECONDS;
+  }
+  return readBoundedNumber(
+    section,
+    WORKER_LAUNCH_SECTION_KEY,
+    DISPATCH_REPEAT_INTERVAL_SECONDS_KEY,
+    fleetConfigFilePath,
+    DEFAULT_DISPATCH_REPEAT_INTERVAL_SECONDS,
+    (value) => Number.isInteger(value) && value >= 1,
+    'integer of at least 1',
+  );
+};
+
 export const loadWorkflowIssueReporterSettings = (
   fleetConfigFilePath: string | null,
 ): WorkflowIssueReporterSettings | null => {

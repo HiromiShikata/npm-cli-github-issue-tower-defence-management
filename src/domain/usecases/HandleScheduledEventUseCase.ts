@@ -153,6 +153,27 @@ export type ChangedIssueStatusTransitionRecorder = {
 };
 
 const DEFAULT_STATUS_TRANSITION_GRAPHQL_RATE_LIMIT_FLOOR = 500;
+const DEFAULT_DISPATCH_REPEAT_INTERVAL_SECONDS = 60;
+
+type PreparationLaunchResult = Awaited<
+  ReturnType<StartPreparationUseCase['run']>
+>;
+
+type PreparationDispatchCycle = {
+  startWithFirstLaunch: (
+    onlyIssueUrls: ReadonlySet<string>,
+    blockedUrls: ReadonlySet<string>,
+    pendingRestoreUrls: ReadonlySet<string> | null,
+  ) => Promise<void>;
+  markDependedIssueRestoreFinished: () => void;
+  spawnedIssueUrls: () => Set<string>;
+  prependFailure: (failure: Error) => void;
+  stop: () => Promise<void>;
+  finish: () => Promise<{
+    rotationOrder: RotationOrderEntry[] | null;
+    launchedWorkerCount?: number;
+  }>;
+};
 
 export class HandleScheduledEventUseCase {
   constructor(
@@ -268,6 +289,7 @@ export class HandleScheduledEventUseCase {
       autoAdvanceQualityCheckEnabled?: boolean;
       autoRevertReopenedDoneEnabled?: boolean;
       labelsAsLlmAgentName?: string[] | null;
+      dispatchRepeatIntervalSeconds?: number;
     } | null;
     thresholdForAutoReject?: number;
     thresholdForDispatchLoop?: number;
@@ -751,354 +773,59 @@ ${JSON.stringify(error)}
       failures,
     );
   };
-  runEachUseCases = async (
+  private createPreparationDispatchCycle = (
     input: Parameters<HandleScheduledEventUseCase['run']>[0],
     project: Project,
-    issues: Issue[],
-    cacheUsed: boolean,
-    targetDateTimes: Date[],
-    storyObjectMap: StoryObjectMap,
-    runSlowSweep: boolean,
-    now: Date,
-  ): Promise<{
-    rotationOrder: RotationOrderEntry[] | null;
-    launchedWorkerCount?: number;
-  }> => {
-    const failures: string[] = [];
-    let earlyPreparationResult: Awaited<
-      ReturnType<StartPreparationUseCase['run']>
-    > | null = null;
-    let earlyPreparationFailure: Error | null = null;
-    const earlySpawnRecord = { issueUrls: [], countByToken: {} };
-    const statusLabelUpdatedIssueUrls = new Set<string>();
-    const issueStatusBeforeLabelUpdate = new Map(
-      issues.map((issue) => [issue.url, issue.status]),
-    );
-    const labelsAsLlmAgentName = resolveLabelsAsLlmAgentName({
-      topLevel: input.labelsAsLlmAgentName,
-      startPreparation: input.startPreparation?.labelsAsLlmAgentName,
-    });
+    startPreparation: NonNullable<
+      Parameters<HandleScheduledEventUseCase['run']>[0]['startPreparation']
+    >,
+  ): PreparationDispatchCycle => {
+    const intervalMs =
+      (startPreparation.dispatchRepeatIntervalSeconds ??
+        DEFAULT_DISPATCH_REPEAT_INTERVAL_SECONDS) * 1000;
     const allowedIssueAuthors = resolveAllowedIssueAuthors({
       topLevel: input.allowedIssueAuthors,
-      startPreparation: input.startPreparation?.allowedIssueAuthors,
+      startPreparation: startPreparation.allowedIssueAuthors,
     });
-    await this.runOperationIsolated(
-      `update issue status by label for project ${project.url}`,
-      () =>
-        this.updateIssueStatusByLabelUseCase.run({
-          project,
-          issues,
-          earlyLaunchedIssueUrls: new Set(earlySpawnRecord.issueUrls),
-        }),
-      failures,
-    );
-    for (const issue of issues) {
-      if (issueStatusBeforeLabelUpdate.get(issue.url) !== issue.status) {
-        statusLabelUpdatedIssueUrls.add(issue.url);
-      }
-    }
-    if (input.startPreparation && !runSlowSweep) {
-      const startPreparation = input.startPreparation;
-      const earlyDispatchIssueUrls = new Set(
-        issues
-          .filter(
-            (issue) =>
-              issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
-              (issue.agent !== null ||
-                issue.labels.some((label) =>
-                  (input.agents ?? []).includes(label),
-                ) ||
-                (typeof startPreparation.defaultAgentName === 'string' &&
-                  startPreparation.defaultAgentName.length > 0)) &&
-              !hasStatusLabelMismatch(issue),
-          )
-          .map((issue) => issue.url),
-      );
-      if (earlyDispatchIssueUrls.size > 0) {
-        try {
-          earlyPreparationResult = await this.startPreparationUseCase.run({
-            projectUrl: input.projectUrl,
-            defaultAgentName: startPreparation.defaultAgentName,
-            defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
-            defaultLlmAgentName: startPreparation.defaultLlmAgentName ?? null,
-            configFilePath: startPreparation.configFilePath,
-            maximumPreparingIssuesCount:
-              startPreparation.maximumPreparingIssuesCount,
-            maxConcurrentWorkers: startPreparation.maxConcurrentWorkers ?? null,
-            allowedIssueAuthors,
-            manager: input.manager,
-            codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
-            labelsAsLlmAgentName,
-            agents: input.agents ?? null,
-            llmModelNameByAgentName: input.llmModelNameByAgentName,
-            onlyIssueUrls: earlyDispatchIssueUrls,
-            spawnRecord: earlySpawnRecord,
-          });
-        } catch (error) {
-          const failure =
-            error instanceof Error
-              ? error
-              : new Error(String(error), { cause: error });
-          console.error(
-            `[HandleScheduledEvent] Early preparation dispatch failed for project ${project.url}; housekeeping and late dispatch still run, and the failure is rethrown after them: ${failure.message}`,
-            failure,
-          );
-          earlyPreparationFailure = failure;
-        }
-      }
-    }
-    await this.runOperationIsolated(
-      `set depended issue URL for open task PRs for project ${project.url}`,
-      () =>
-        this.setDependedIssueUrlForOpenTaskPRsUseCase.run({
-          project,
-          issues,
-        }),
-      failures,
-    );
-    let slowSweepFailure: Error | null = null;
-    const blockedIssueUrls = new Set<string>();
-    if (runSlowSweep) {
+    const labelsAsLlmAgentName = resolveLabelsAsLlmAgentName({
+      topLevel: input.labelsAsLlmAgentName,
+      startPreparation: startPreparation.labelsAsLlmAgentName,
+    });
+    const spawned: {
+      issueUrls: Set<string>;
+      countByToken: Record<string, number>;
+    } = {
+      issueUrls: new Set<string>(),
+      countByToken: {},
+    };
+    const failures: Error[] = [];
+    let blockedIssueUrls: ReadonlySet<string> = new Set<string>();
+    let pendingRestoreUrls: ReadonlySet<string> | null = null;
+    let launchedWorkerCount: number | undefined;
+    let stopRepeats: () => void = () => undefined;
+    const stopSignal = new Promise<void>((resolve) => {
+      stopRepeats = resolve;
+    });
+    let repeatLoop: Promise<PreparationLaunchResult | null> =
+      Promise.resolve(null);
+
+    const launch = async (
+      launchKind: 'first' | 'repeat' | 'final',
+      onlyIssueUrls: ReadonlySet<string> | undefined,
+    ): Promise<PreparationLaunchResult | null> => {
+      const spawnRecord: {
+        issueUrls: string[];
+        countByToken: Record<string, number>;
+      } = {
+        issueUrls: [],
+        countByToken: {},
+      };
+      const launchBlockedIssueUrls =
+        pendingRestoreUrls === null
+          ? blockedIssueUrls
+          : new Set([...blockedIssueUrls, ...pendingRestoreUrls]);
       try {
-        await this.runSlowSweepUseCases(
-          input,
-          project,
-          issues,
-          cacheUsed,
-          targetDateTimes,
-          storyObjectMap,
-          now,
-          blockedIssueUrls,
-          statusLabelUpdatedIssueUrls,
-        );
-      } catch (error) {
-        if (!(error instanceof Error)) {
-          throw error;
-        }
-        console.error(
-          `[HandleScheduledEvent] Slow sweep failed for project ${project.url}; dispatch still runs in this cycle and the failure is rethrown after it: ${error.message}`,
-          error,
-        );
-        slowSweepFailure = error;
-      }
-    } else {
-      await this.runOperationIsolated(
-        `remove resolved depended issue URLs for project ${project.url}`,
-        () =>
-          this.clearDependedIssueURLUseCase.removeResolvedDependedIssueUrlsFromIssuesWithClosedDependedIssue(
-            { project, issues },
-          ),
-        failures,
-      );
-      await this.runOperationIsolated(
-        `change status by story color for project ${project.url}`,
-        () =>
-          this.changeStatusByStoryColorUseCase.run({
-            project,
-            org: input.org,
-            repo: input.workingReport.repo,
-            storyObjectMap,
-            manager: input.manager,
-            statusLabelUpdatedIssueUrls,
-          }),
-        failures,
-      );
-    }
-    await this.createNewStoryByLabelUseCase.run({
-      project,
-      cacheUsed,
-      org: input.org,
-      repo: input.workingReport.repo,
-      storyObjectMap,
-      issues,
-    });
-    await this.agentDesignationLabelAdoptUseCase.run({
-      project,
-      issues,
-      agents: input.agents ?? null,
-      agentDesignationLabelsToKeep: input.agentDesignationLabelsToKeep ?? null,
-      defaultAgentName: input.startPreparation?.defaultAgentName ?? null,
-      earlyLaunchedIssueUrls: new Set(earlySpawnRecord.issueUrls),
-    });
-    await this.runOperationIsolated(
-      `set workflow-management issues to Story for project ${project.url}`,
-      () =>
-        this.setWorkflowManagementIssueToStoryUseCase.run({
-          targetDates: targetDateTimes,
-          project,
-          issues,
-          cacheUsed,
-        }),
-      failures,
-    );
-    await this.runOperationIsolated(
-      `set NO STORY issues to Story for project ${project.url}`,
-      () =>
-        this.setNoStoryIssueToStoryUseCase.run({
-          targetDates: targetDateTimes,
-          project,
-          issues,
-          cacheUsed,
-        }),
-      failures,
-    );
-    await this.runOperationIsolated(
-      `revert owner-replied Awaiting Owner issues for project ${project.url}`,
-      () =>
-        this.ownerRepliedIssueRevertUseCase.run({
-          project,
-          issues,
-          allowedIssueAuthors,
-        }),
-      failures,
-    );
-    await this.runOperationIsolated(
-      `wake owner-facing issues on an agent comment after the owner action for project ${project.url}`,
-      () =>
-        this.issueAgentCommentWakeUseCase.run({
-          project,
-          issues,
-          allowedIssueAuthors,
-        }),
-      failures,
-    );
-    await this.runOperationIsolated(
-      `revert closed/reopened Awaiting Owner issues for project ${project.url}`,
-      async () => {
-        await this.closedAwaitingOwnerIssueRevertUseCase.run({
-          project,
-          issues,
-          allowedIssueAuthors,
-        });
-      },
-      failures,
-    );
-    await this.runOperationIsolated(
-      `revert conflicted issues for project ${project.url}`,
-      () =>
-        this.conflictedIssueRevertUseCase.run({
-          projectUrl: input.projectUrl,
-          allowedIssueAuthors,
-        }),
-      failures,
-    );
-    await this.runOperationIsolated(
-      `revert not-ready review-queue issues for project ${project.url}`,
-      () =>
-        this.revertNotReadyReviewQueueIssueUseCase.run({
-          projectUrl: input.projectUrl,
-          manager: input.manager,
-          labelsAsLlmAgentName,
-          labelsNotRequiringPullRequest: input.labelsNotRequiringPullRequest,
-          changeTargetPathAliases: input.changeTargetPathAliases,
-          allowedIssueAuthors,
-          developerAgentNames: input.developerAgentNames,
-          evaluatedAt: now,
-        }),
-      failures,
-    );
-    const dailySecurityScanUseCase = this.dailySecurityScanUseCase;
-    const dailySecurityScan = input.dailySecurityScan;
-    if (dailySecurityScanUseCase !== null && dailySecurityScan) {
-      await this.runOperationIsolated(
-        `run daily security scan for project ${project.url}`,
-        () =>
-          dailySecurityScanUseCase.run({
-            targetDates: targetDateTimes,
-            org: input.org,
-            manager: input.manager,
-            dailySecurityScan,
-            repositories: input.projectScope?.repositories ?? null,
-          }),
-        failures,
-      );
-    }
-    if (input.startPreparation) {
-      const startPreparation = input.startPreparation;
-      if (this.updateRateLimitCacheUseCase !== null) {
-        await this.updateRateLimitCacheUseCase.run({
-          nowEpochSeconds: Date.now() / 1000,
-        });
-      }
-      if (startPreparation.preparationProcessCheckCommand) {
-        const preparationProcessCheckCommand =
-          startPreparation.preparationProcessCheckCommand;
-        await this.runOperationIsolated(
-          `revert orphaned preparation issues for project ${project.url}`,
-          () =>
-            this.revertOrphanedPreparationUseCase.run({
-              projectUrl: input.projectUrl,
-              preparationProcessCheckCommand,
-              thresholdForAutoReject: input.thresholdForAutoReject ?? 3,
-              thresholdForDispatchLoop: input.thresholdForDispatchLoop,
-              awLogDirectoryPath: startPreparation.awLogDirectoryPath,
-              awLogStaleThresholdMinutes:
-                startPreparation.awLogStaleThresholdMinutes,
-              awaitingOwnerStatus:
-                startPreparation.awaitingOwnerStatus ?? undefined,
-              labelsAsLlmAgentName,
-              labelsNotRequiringPullRequest:
-                input.labelsNotRequiringPullRequest,
-              allowedIssueAuthors,
-              agents: input.agents ?? null,
-              developerAgentNames: input.developerAgentNames ?? null,
-            }),
-          failures,
-        );
-      }
-      await this.runOperationIsolated(
-        `stop non-${PREPARATION_STATUS_NAME} worker scopes for project ${project.url}`,
-        async () => {
-          const { stoppedScopeUnitNames } =
-            await this.nonPreparationWorkerScopeStopUseCase.run({
-              issues,
-              currentProjectOrg: input.org,
-              project,
-              ...(input.projectScope
-                ? { projectScope: input.projectScope }
-                : {}),
-            });
-          if (stoppedScopeUnitNames.length > 0) {
-            console.log(
-              `[HandleScheduledEvent] Stopped ${stoppedScopeUnitNames.length} worker scope(s) whose issue Status is not ${PREPARATION_STATUS_NAME} for project ${project.url}: ${stoppedScopeUnitNames.join(', ')}`,
-            );
-          }
-        },
-        failures,
-      );
-      if (startPreparation.autoRevertReopenedDoneEnabled) {
-        await this.runOperationIsolated(
-          `revert reopened Done issues for project ${project.url}`,
-          async () => {
-            await this.reopenedDoneIssueRevertUseCase.run({
-              project,
-              issues,
-            });
-          },
-          failures,
-        );
-      }
-      if (startPreparation.autoAdvanceQualityCheckEnabled) {
-        await this.runOperationIsolated(
-          `advance quality check items for project ${project.url}`,
-          async () => {
-            await this.qualityCheckAdvanceUseCase.run({
-              project,
-              issues,
-              awaitingOwnerStatusName:
-                startPreparation.awaitingOwnerStatus ?? undefined,
-              evaluatedAt: now,
-            });
-          },
-          failures,
-        );
-      }
-      await this.issueNoStatusUpdateUseCase.run({ project, issues });
-      let preparationResult: Awaited<
-        ReturnType<StartPreparationUseCase['run']>
-      >;
-      try {
-        preparationResult = await this.startPreparationUseCase.run({
+        const result = await this.startPreparationUseCase.run({
           projectUrl: input.projectUrl,
           defaultAgentName: startPreparation.defaultAgentName,
           defaultLlmModelName: startPreparation.defaultLlmModelName ?? null,
@@ -1113,80 +840,510 @@ ${JSON.stringify(error)}
           labelsAsLlmAgentName,
           agents: input.agents ?? null,
           llmModelNameByAgentName: input.llmModelNameByAgentName,
-          ...(earlySpawnRecord.issueUrls.length > 0
+          ...(onlyIssueUrls === undefined ? {} : { onlyIssueUrls }),
+          ...(spawned.issueUrls.size > 0
             ? {
                 preSpawned: {
-                  issueUrls: new Set(earlySpawnRecord.issueUrls),
-                  countByToken: earlySpawnRecord.countByToken,
+                  issueUrls: new Set(spawned.issueUrls),
+                  countByToken: { ...spawned.countByToken },
                 },
               }
             : {}),
-          ...(blockedIssueUrls.size > 0 ? { blockedIssueUrls } : {}),
+          spawnRecord,
+          ...(launchBlockedIssueUrls.size > 0
+            ? { blockedIssueUrls: launchBlockedIssueUrls }
+            : {}),
         });
-      } catch (preparationError) {
-        const precedingFailures = [
-          slowSweepFailure,
-          earlyPreparationFailure,
-        ].filter((failure): failure is Error => failure !== null);
-        if (precedingFailures.length === 0) {
-          throw preparationError;
+        if (result.launchedWorkerCount !== undefined) {
+          launchedWorkerCount =
+            (launchedWorkerCount ?? 0) + result.launchedWorkerCount;
         }
-        const credentialFailure = [...precedingFailures, preparationError].find(
-          (failure): failure is WorkerHostCredentialRejectedError =>
-            failure instanceof WorkerHostCredentialRejectedError,
-        );
-        if (credentialFailure !== undefined) {
-          for (const failure of [...precedingFailures, preparationError]) {
-            if (failure === credentialFailure || !(failure instanceof Error)) {
-              continue;
-            }
-            if (!isTransientApiError(failure)) {
-              await this.reportWorkflowIncident(input, failure);
-            }
-          }
-          if (preparationError !== credentialFailure) {
+        return result;
+      } catch (error) {
+        const failure =
+          error instanceof Error
+            ? error
+            : new Error(String(error), { cause: error });
+        if (launchKind === 'first') {
+          console.error(
+            `Early preparation dispatch failed for project ${project.url}; housekeeping and late dispatch still run, and the failure is rethrown after them: ${failure.message}`,
+            failure,
+          );
+        } else if (launchKind === 'final') {
+          const credentialRejectedBefore = failures.some(
+            (earlier) => earlier instanceof WorkerHostCredentialRejectedError,
+          );
+          if (credentialRejectedBefore) {
             console.error(
-              `[HandleScheduledEvent] The late dispatch also failed after the early credential rejection for project ${project.url}; the credential rejection is rethrown so its alert is written: ${String(preparationError)}`,
-              preparationError,
+              `The late dispatch also failed after the early credential rejection for project ${project.url}; the credential rejection is rethrown so its alert is written: ${String(error)}`,
+              error,
+            );
+          } else {
+            console.error(
+              `The late dispatch failed for project ${project.url}; the failure is rethrown after housekeeping: ${failure.message}`,
+              failure,
             );
           }
-          throw credentialFailure;
+        } else {
+          console.error(
+            `[HandleScheduledEvent] Preparation dispatch launch failed for project ${project.url}; the next launch of this cycle still runs, and the failure is rethrown at the end of the cycle: ${failure.message}`,
+            failure,
+          );
         }
+        failures.push(failure);
+        return null;
+      } finally {
+        for (const issueUrl of spawnRecord.issueUrls) {
+          spawned.issueUrls.add(issueUrl);
+        }
+        for (const [token, count] of Object.entries(spawnRecord.countByToken)) {
+          spawned.countByToken[token] =
+            (spawned.countByToken[token] ?? 0) + count;
+        }
+      }
+    };
+
+    const runRepeats = async (
+      firstLaunchStartedAtMs: number,
+    ): Promise<PreparationLaunchResult | null> => {
+      let lastLaunchStartedAtMs = firstLaunchStartedAtMs;
+      for (;;) {
+        const waitMs = Math.max(
+          0,
+          lastLaunchStartedAtMs +
+            intervalMs -
+            (await this.dateRepository.now()).getTime(),
+        );
+        const stopped = await Promise.race([
+          Promise.resolve(this.sleep(waitMs)).then(() => false),
+          stopSignal.then(() => true),
+        ]);
+        if (stopped) {
+          return launch('final', undefined);
+        }
+        lastLaunchStartedAtMs = (await this.dateRepository.now()).getTime();
+        await launch('repeat', undefined);
+      }
+    };
+
+    const startWithFirstLaunch = async (
+      onlyIssueUrls: ReadonlySet<string>,
+      blockedUrls: ReadonlySet<string>,
+      pendingUrls: ReadonlySet<string> | null,
+    ): Promise<void> => {
+      blockedIssueUrls = blockedUrls;
+      pendingRestoreUrls = pendingUrls;
+      const firstLaunchStartedAtMs = (
+        await this.dateRepository.now()
+      ).getTime();
+      const firstLaunch = launch('first', onlyIssueUrls);
+      repeatLoop = firstLaunch
+        .then(() => runRepeats(firstLaunchStartedAtMs))
+        .catch((error: unknown) => {
+          const failure =
+            error instanceof Error
+              ? error
+              : new Error(String(error), { cause: error });
+          console.error(
+            `[HandleScheduledEvent] Preparation dispatch repeat loop failed for project ${project.url}; the failure is rethrown at the end of the cycle: ${failure.message}`,
+            failure,
+          );
+          failures.push(failure);
+          return null;
+        });
+    };
+
+    const stop = async (): Promise<void> => {
+      stopRepeats();
+      await repeatLoop;
+    };
+
+    const finish = async (): Promise<{
+      rotationOrder: RotationOrderEntry[] | null;
+      launchedWorkerCount?: number;
+    }> => {
+      await stop();
+      const finalLaunch = await repeatLoop;
+      const credentialFailure = failures.find(
+        (failure): failure is WorkerHostCredentialRejectedError =>
+          failure instanceof WorkerHostCredentialRejectedError,
+      );
+      if (credentialFailure !== undefined) {
+        for (const failure of failures) {
+          if (failure === credentialFailure || isTransientApiError(failure)) {
+            continue;
+          }
+          await this.reportWorkflowIncident(input, failure);
+        }
+        throw credentialFailure;
+      }
+      if (failures.length === 1) {
+        throw failures[0];
+      }
+      if (failures.length > 1) {
         throw createErrorAggregate(
-          [...precedingFailures, preparationError],
-          `Preparation dispatch failures occurred for project ${project.url}: ${precedingFailures.map((failure) => failure.message).join('; ')}`,
+          failures,
+          `Preparation dispatch failures occurred for project ${project.url}: ${failures.map((failure) => failure.message).join('; ')}`,
         );
       }
-      const completedFailures = [
-        slowSweepFailure,
-        earlyPreparationFailure,
-      ].filter((failure): failure is Error => failure !== null);
-      if (completedFailures.length > 0) {
-        if (completedFailures.length === 1) {
-          throw completedFailures[0];
-        }
-        throw createErrorAggregate(
-          completedFailures,
-          `Preparation dispatch failures occurred for project ${project.url}: ${completedFailures.map((failure) => failure.message).join('; ')}`,
-        );
-      }
-      const earlyLaunchedWorkerCount =
-        earlyPreparationResult?.launchedWorkerCount ?? 0;
-      const launchedWorkerCount =
-        preparationResult.launchedWorkerCount !== undefined
-          ? earlyLaunchedWorkerCount + preparationResult.launchedWorkerCount
-          : earlyLaunchedWorkerCount > 0
-            ? earlyLaunchedWorkerCount
-            : undefined;
       return {
-        rotationOrder: preparationResult.rotationOrder,
+        rotationOrder: finalLaunch?.rotationOrder ?? null,
         ...(launchedWorkerCount === undefined ? {} : { launchedWorkerCount }),
       };
+    };
+
+    return {
+      startWithFirstLaunch,
+      markDependedIssueRestoreFinished: () => {
+        pendingRestoreUrls = null;
+      },
+      spawnedIssueUrls: () => new Set(spawned.issueUrls),
+      prependFailure: (failure: Error) => {
+        failures.unshift(failure);
+      },
+      stop,
+      finish,
+    };
+  };
+
+  runEachUseCases = async (
+    input: Parameters<HandleScheduledEventUseCase['run']>[0],
+    project: Project,
+    issues: Issue[],
+    cacheUsed: boolean,
+    targetDateTimes: Date[],
+    storyObjectMap: StoryObjectMap,
+    runSlowSweep: boolean,
+    now: Date,
+  ): Promise<{
+    rotationOrder: RotationOrderEntry[] | null;
+    launchedWorkerCount?: number;
+  }> => {
+    const failures: string[] = [];
+    const startPreparation = input.startPreparation;
+    const dispatchCycle = startPreparation
+      ? this.createPreparationDispatchCycle(input, project, startPreparation)
+      : null;
+    const blockedIssueUrls = new Set<string>();
+    let slowSweepFailure: Error | null = null;
+    const statusLabelUpdatedIssueUrls = new Set<string>();
+    const issueStatusBeforeLabelUpdate = new Map(
+      issues.map((issue) => [issue.url, issue.status]),
+    );
+    const labelsAsLlmAgentName = resolveLabelsAsLlmAgentName({
+      topLevel: input.labelsAsLlmAgentName,
+      startPreparation: input.startPreparation?.labelsAsLlmAgentName,
+    });
+    const allowedIssueAuthors = resolveAllowedIssueAuthors({
+      topLevel: input.allowedIssueAuthors,
+      startPreparation: input.startPreparation?.allowedIssueAuthors,
+    });
+    try {
+      await this.runOperationIsolated(
+        `update issue status by label for project ${project.url}`,
+        () =>
+          this.updateIssueStatusByLabelUseCase.run({
+            project,
+            issues,
+            earlyLaunchedIssueUrls: new Set<string>(),
+          }),
+        failures,
+      );
+      for (const issue of issues) {
+        if (issueStatusBeforeLabelUpdate.get(issue.url) !== issue.status) {
+          statusLabelUpdatedIssueUrls.add(issue.url);
+        }
+      }
+      if (startPreparation && dispatchCycle !== null) {
+        const earlyDispatchIssueUrls = new Set(
+          issues
+            .filter(
+              (issue) =>
+                issue.status === AWAITING_WORKSPACE_STATUS_NAME &&
+                (issue.agent !== null ||
+                  issue.labels.some((label) =>
+                    (input.agents ?? []).includes(label),
+                  ) ||
+                  (typeof startPreparation.defaultAgentName === 'string' &&
+                    startPreparation.defaultAgentName.length > 0)) &&
+                !hasStatusLabelMismatch(issue),
+            )
+            .map((issue) => issue.url),
+        );
+        await dispatchCycle.startWithFirstLaunch(
+          earlyDispatchIssueUrls,
+          blockedIssueUrls,
+          runSlowSweep
+            ? new Set(
+                issues
+                  .filter((issue) => issue.dependedIssueUrls.length > 0)
+                  .map((issue) => issue.url),
+              )
+            : null,
+        );
+      }
+      await this.runOperationIsolated(
+        `set depended issue URL for open task PRs for project ${project.url}`,
+        () =>
+          this.setDependedIssueUrlForOpenTaskPRsUseCase.run({
+            project,
+            issues,
+          }),
+        failures,
+      );
+      if (runSlowSweep) {
+        try {
+          await this.runSlowSweepUseCases(
+            input,
+            project,
+            issues,
+            cacheUsed,
+            targetDateTimes,
+            storyObjectMap,
+            now,
+            blockedIssueUrls,
+            statusLabelUpdatedIssueUrls,
+            () => dispatchCycle?.markDependedIssueRestoreFinished(),
+          );
+        } catch (error) {
+          if (!(error instanceof Error)) {
+            throw error;
+          }
+          console.error(
+            `[HandleScheduledEvent] Slow sweep failed for project ${project.url}; dispatch still runs in this cycle and the failure is rethrown after it: ${error.message}`,
+            error,
+          );
+          slowSweepFailure = error;
+        }
+      } else {
+        await this.runOperationIsolated(
+          `remove resolved depended issue URLs for project ${project.url}`,
+          () =>
+            this.clearDependedIssueURLUseCase.removeResolvedDependedIssueUrlsFromIssuesWithClosedDependedIssue(
+              { project, issues },
+            ),
+          failures,
+        );
+        await this.runOperationIsolated(
+          `change status by story color for project ${project.url}`,
+          () =>
+            this.changeStatusByStoryColorUseCase.run({
+              project,
+              org: input.org,
+              repo: input.workingReport.repo,
+              storyObjectMap,
+              manager: input.manager,
+              statusLabelUpdatedIssueUrls,
+            }),
+          failures,
+        );
+      }
+      await this.createNewStoryByLabelUseCase.run({
+        project,
+        cacheUsed,
+        org: input.org,
+        repo: input.workingReport.repo,
+        storyObjectMap,
+        issues,
+      });
+      await this.agentDesignationLabelAdoptUseCase.run({
+        project,
+        issues,
+        agents: input.agents ?? null,
+        agentDesignationLabelsToKeep:
+          input.agentDesignationLabelsToKeep ?? null,
+        defaultAgentName: input.startPreparation?.defaultAgentName ?? null,
+        earlyLaunchedIssueUrls:
+          dispatchCycle?.spawnedIssueUrls() ?? new Set<string>(),
+      });
+      await this.runOperationIsolated(
+        `set workflow-management issues to Story for project ${project.url}`,
+        () =>
+          this.setWorkflowManagementIssueToStoryUseCase.run({
+            targetDates: targetDateTimes,
+            project,
+            issues,
+            cacheUsed,
+          }),
+        failures,
+      );
+      await this.runOperationIsolated(
+        `set NO STORY issues to Story for project ${project.url}`,
+        () =>
+          this.setNoStoryIssueToStoryUseCase.run({
+            targetDates: targetDateTimes,
+            project,
+            issues,
+            cacheUsed,
+          }),
+        failures,
+      );
+      await this.runOperationIsolated(
+        `revert owner-replied Awaiting Owner issues for project ${project.url}`,
+        () =>
+          this.ownerRepliedIssueRevertUseCase.run({
+            project,
+            issues,
+            allowedIssueAuthors,
+          }),
+        failures,
+      );
+      await this.runOperationIsolated(
+        `wake owner-facing issues on an agent comment after the owner action for project ${project.url}`,
+        () =>
+          this.issueAgentCommentWakeUseCase.run({
+            project,
+            issues,
+            allowedIssueAuthors,
+          }),
+        failures,
+      );
+      await this.runOperationIsolated(
+        `revert closed/reopened Awaiting Owner issues for project ${project.url}`,
+        async () => {
+          await this.closedAwaitingOwnerIssueRevertUseCase.run({
+            project,
+            issues,
+            allowedIssueAuthors,
+          });
+        },
+        failures,
+      );
+      await this.runOperationIsolated(
+        `revert conflicted issues for project ${project.url}`,
+        () =>
+          this.conflictedIssueRevertUseCase.run({
+            projectUrl: input.projectUrl,
+            allowedIssueAuthors,
+          }),
+        failures,
+      );
+      await this.runOperationIsolated(
+        `revert not-ready review-queue issues for project ${project.url}`,
+        () =>
+          this.revertNotReadyReviewQueueIssueUseCase.run({
+            projectUrl: input.projectUrl,
+            manager: input.manager,
+            labelsAsLlmAgentName,
+            labelsNotRequiringPullRequest: input.labelsNotRequiringPullRequest,
+            changeTargetPathAliases: input.changeTargetPathAliases,
+            allowedIssueAuthors,
+            developerAgentNames: input.developerAgentNames,
+            evaluatedAt: now,
+          }),
+        failures,
+      );
+      const dailySecurityScanUseCase = this.dailySecurityScanUseCase;
+      const dailySecurityScan = input.dailySecurityScan;
+      if (dailySecurityScanUseCase !== null && dailySecurityScan) {
+        await this.runOperationIsolated(
+          `run daily security scan for project ${project.url}`,
+          () =>
+            dailySecurityScanUseCase.run({
+              targetDates: targetDateTimes,
+              org: input.org,
+              manager: input.manager,
+              dailySecurityScan,
+              repositories: input.projectScope?.repositories ?? null,
+            }),
+          failures,
+        );
+      }
+      if (startPreparation) {
+        if (this.updateRateLimitCacheUseCase !== null) {
+          await this.updateRateLimitCacheUseCase.run({
+            nowEpochSeconds: Date.now() / 1000,
+          });
+        }
+        if (startPreparation.preparationProcessCheckCommand) {
+          const preparationProcessCheckCommand =
+            startPreparation.preparationProcessCheckCommand;
+          await this.runOperationIsolated(
+            `revert orphaned preparation issues for project ${project.url}`,
+            () =>
+              this.revertOrphanedPreparationUseCase.run({
+                projectUrl: input.projectUrl,
+                preparationProcessCheckCommand,
+                thresholdForAutoReject: input.thresholdForAutoReject ?? 3,
+                thresholdForDispatchLoop: input.thresholdForDispatchLoop,
+                awLogDirectoryPath: startPreparation.awLogDirectoryPath,
+                awLogStaleThresholdMinutes:
+                  startPreparation.awLogStaleThresholdMinutes,
+                awaitingOwnerStatus:
+                  startPreparation.awaitingOwnerStatus ?? undefined,
+                labelsAsLlmAgentName,
+                labelsNotRequiringPullRequest:
+                  input.labelsNotRequiringPullRequest,
+                allowedIssueAuthors,
+                agents: input.agents ?? null,
+                developerAgentNames: input.developerAgentNames ?? null,
+              }),
+            failures,
+          );
+        }
+        await this.runOperationIsolated(
+          `stop non-${PREPARATION_STATUS_NAME} worker scopes for project ${project.url}`,
+          async () => {
+            const { stoppedScopeUnitNames } =
+              await this.nonPreparationWorkerScopeStopUseCase.run({
+                issues,
+                currentProjectOrg: input.org,
+                project,
+                ...(input.projectScope
+                  ? { projectScope: input.projectScope }
+                  : {}),
+              });
+            if (stoppedScopeUnitNames.length > 0) {
+              console.log(
+                `[HandleScheduledEvent] Stopped ${stoppedScopeUnitNames.length} worker scope(s) whose issue Status is not ${PREPARATION_STATUS_NAME} for project ${project.url}: ${stoppedScopeUnitNames.join(', ')}`,
+              );
+            }
+          },
+          failures,
+        );
+        if (startPreparation.autoRevertReopenedDoneEnabled) {
+          await this.runOperationIsolated(
+            `revert reopened Done issues for project ${project.url}`,
+            async () => {
+              await this.reopenedDoneIssueRevertUseCase.run({
+                project,
+                issues,
+              });
+            },
+            failures,
+          );
+        }
+        if (startPreparation.autoAdvanceQualityCheckEnabled) {
+          await this.runOperationIsolated(
+            `advance quality check items for project ${project.url}`,
+            async () => {
+              await this.qualityCheckAdvanceUseCase.run({
+                project,
+                issues,
+                awaitingOwnerStatusName:
+                  startPreparation.awaitingOwnerStatus ?? undefined,
+                evaluatedAt: now,
+              });
+            },
+            failures,
+          );
+        }
+        await this.issueNoStatusUpdateUseCase.run({ project, issues });
+      }
+    } catch (error) {
+      await dispatchCycle?.stop();
+      throw error;
+    }
+    if (dispatchCycle === null) {
+      if (slowSweepFailure !== null) {
+        throw slowSweepFailure;
+      }
+      return { rotationOrder: null };
     }
     if (slowSweepFailure !== null) {
-      throw slowSweepFailure;
+      dispatchCycle.prependFailure(slowSweepFailure);
     }
-    return { rotationOrder: null };
+    return dispatchCycle.finish();
   };
   private runOperationIsolated = async (
     operationName: string,
@@ -1239,6 +1396,7 @@ ${JSON.stringify(error)}
     now: Date,
     blockedIssueUrls: Set<string> = new Set<string>(),
     statusLabelUpdatedIssueUrls: Set<string> = new Set<string>(),
+    onDependedIssueRestoreFinished: () => void = () => undefined,
   ): Promise<void> => {
     const failures: OperationFailure[] = [];
     const allowedIssueAuthors = resolveAllowedIssueAuthors({
@@ -1332,6 +1490,7 @@ ${JSON.stringify(error)}
         }),
       failures,
     );
+    onDependedIssueRestoreFinished();
     await this.runOperationIsolatedWithErrors(
       `assign no-assignee issue to manager for project ${project.url}`,
       () =>

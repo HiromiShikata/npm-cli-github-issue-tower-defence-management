@@ -4,6 +4,8 @@ import type { Issue } from '../entities/Issue';
 import type { Project } from '../entities/Project';
 import type { StoryObjectMap } from '../entities/StoryObjectMap';
 import type { StartPreparationUseCase } from './StartPreparationUseCase';
+import type { DateRepository } from './adapter-interfaces/DateRepository';
+import type { Sleep } from '../services/commentCreateWithDedupRetry';
 
 type Dependencies = ConstructorParameters<typeof HandleScheduledEventUseCase>;
 
@@ -46,6 +48,9 @@ const makeIssue = (url: string): Issue => ({
 
 const makeHarness = () => {
   const callOrder: string[] = [];
+  const dateRepository = mock<DateRepository>();
+  dateRepository.now.mockResolvedValue(new Date('2024-01-01T00:00:00Z'));
+  const sleepUntilCycleStop: Sleep = () => new Promise<void>(() => undefined);
   const dependencies: Dependencies = [
     makeDependency(0),
     makeDependency(1),
@@ -76,12 +81,12 @@ const makeHarness = () => {
     makeDependency(26),
     makeDependency(27),
     makeDependency(28),
-    makeDependency(29),
+    dateRepository,
     makeDependency(30),
     makeDependency(31),
     makeDependency(32),
     makeDependency(33),
-    makeDependency(34),
+    sleepUntilCycleStop,
   ];
   const runnableDependencies: Array<{ run: (...args: never[]) => unknown }> = [
     dependencies[0],
@@ -292,8 +297,8 @@ describe('HandleScheduledEventUseCase current dispatch order', () => {
       new Date('2024-01-01T00:00:00Z'),
     );
 
-    expect(harness.startPreparation.mock.calls[0]?.[0]).not.toHaveProperty(
-      'onlyIssueUrls',
+    expect(harness.startPreparation.mock.calls[0]?.[0].onlyIssueUrls).toEqual(
+      new Set(),
     );
   });
 });

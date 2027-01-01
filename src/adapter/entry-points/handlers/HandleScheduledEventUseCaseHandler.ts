@@ -45,6 +45,7 @@ import {
   loadPreparationWorkerSettings,
   loadSilentNotificationEnabled,
   loadStartPreparationFleetSettings,
+  loadWorkerLaunchDispatchRepeatIntervalSeconds,
   loadWorkflowImprovementIssueUrl,
   resolveFleetConfigFilePath,
 } from '../cli/fleetConfig';
@@ -143,6 +144,15 @@ export class ScheduledEventHandlerInputValidationError extends Error {
 }
 
 const DEFAULT_DASHBOARD_DATA_DIR: string | null = null;
+const cycleWaitTimers = new Set<ReturnType<typeof setTimeout>>();
+const cycleWaitSleep = (milliseconds: number): Promise<void> =>
+  new Promise((resolve) => {
+    const timer = setTimeout(() => {
+      cycleWaitTimers.delete(timer);
+      resolve();
+    }, milliseconds);
+    cycleWaitTimers.add(timer);
+  });
 
 const readSilentSeconds = (
   configValue: number | undefined,
@@ -497,6 +507,12 @@ export class HandleScheduledEventUseCaseHandler {
             preparationProcessCheckCommand:
               input.startPreparation.preparationProcessCheckCommand,
             codexHomeCandidates: input.startPreparation.codexHomeCandidates,
+            dispatchRepeatIntervalSeconds:
+              fleetConfigFilePath === null
+                ? undefined
+                : loadWorkerLaunchDispatchRepeatIntervalSeconds(
+                    fleetConfigFilePath,
+                  ),
           }
         : input.startPreparation,
     };
@@ -793,7 +809,7 @@ export class HandleScheduledEventUseCaseHandler {
       projectRepository,
       issueRepository,
       issueAgentCommentWakeUseCase,
-      undefined,
+      cycleWaitSleep,
       statusTransitionRecorder,
       statusTransitionSyncStateRepository,
     );
@@ -907,6 +923,11 @@ export class HandleScheduledEventUseCaseHandler {
         }
       }
       throw error;
+    } finally {
+      for (const timer of cycleWaitTimers) {
+        clearTimeout(timer);
+      }
+      cycleWaitTimers.clear();
     }
     const consoleDataOutputDir = mergedInput.consoleDataOutputDir ?? null;
     if (
