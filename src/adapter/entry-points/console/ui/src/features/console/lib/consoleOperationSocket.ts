@@ -155,10 +155,18 @@ export const createStatusSocketFallback = (input: {
   const ask = async (
     fetchReply: () => Promise<ConsoleSocketReply | null>,
   ): Promise<ConsoleSocketReply | null> => {
-    const reply =
-      socketAttempt === undefined
-        ? await fetchReply()
-        : await Promise.race([fetchReply(), socketAttempt]);
+    let reply: ConsoleSocketReply | null;
+    try {
+      reply =
+        socketAttempt === undefined
+          ? await fetchReply()
+          : await Promise.race([fetchReply(), socketAttempt]);
+    } catch (cause: unknown) {
+      attempts.abort();
+      socketAttempt = undefined;
+      attempts = new AbortController();
+      throw cause;
+    }
     if (reply !== null) {
       attempts.abort();
       attempts = new AbortController();

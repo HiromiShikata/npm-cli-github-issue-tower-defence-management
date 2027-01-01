@@ -1,7 +1,11 @@
 import { ConsoleNetworkError } from './consoleApi';
 
-const socketModule = require('./consoleOperationSocket') as { sendConsoleOperationOverNewSocket: (input: { apiPath: string; body: Record<string, unknown>; predecessorActionId?: string }) => Promise<unknown>; CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS: number; CONSOLE_SOCKET_STAGGER_MS: number };
-const { sendConsoleOperationOverNewSocket, CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS, CONSOLE_SOCKET_STAGGER_MS } = socketModule;
+import {
+  CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS,
+  CONSOLE_SOCKET_STAGGER_MS,
+  createStatusSocketFallback,
+  sendConsoleOperationOverNewSocket,
+} from './consoleOperationSocket';
 
 class TestSocket {
   static instances: TestSocket[] = [];
@@ -71,6 +75,12 @@ describe('fresh operation socket', () => {
   it('rejects when WebSocket is unavailable', async () => {
     Reflect.deleteProperty(globalThis, 'WebSocket');
     await expect(sendConsoleOperationOverNewSocket({ apiPath: '/api/triage', body: {} })).rejects.toBeInstanceOf(ConsoleNetworkError);
+  });
+  it('returns a status network failure without opening a socket', async () => {
+    const status = createStatusSocketFallback({ apiPath: '/api/actionstatus', body: {} });
+    const error = new Error('network down');
+    await expect(status.ask(async () => { throw error; })).rejects.toBe(error);
+    expect(TestSocket.instances).toHaveLength(0);
   });
   it('exports the specified timing bounds', () => {
     expect(CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS).toBe(15000);

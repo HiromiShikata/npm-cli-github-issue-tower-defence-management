@@ -1077,22 +1077,18 @@ const waitForConsoleActionStatus = async (
       const controller = new AbortController();
       return resolveBeforeDeadline(
         (async () => {
-          try {
-            const response = await fetch('/api/actionstatus', {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ actionId }),
-              signal: controller.signal,
-            });
-            return {
-              statusCode: response.status,
-              payload: JSON.parse(
-                await readOperationRawBody(response),
-              ) as unknown,
-            };
-          } catch {
-            return null;
-          }
+          const response = await fetch('/api/actionstatus', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ actionId }),
+            signal: controller.signal,
+          });
+          return {
+            statusCode: response.status,
+            payload: JSON.parse(
+              await readOperationRawBody(response),
+            ) as unknown,
+          };
         })(),
         CONSOLE_STATUS_FETCH_TIMEOUT_MS,
         controller,
@@ -1257,13 +1253,13 @@ const postConsoleOperationPayload = async (
         controller.abort();
       },
       (cause: unknown) => {
-        if (finished) return;
+        if (finished || (socketAvailable && useSocket)) return;
         if (cause instanceof ConsoleOperationRejectedError) {
           rejectOutcome(cause);
           return;
         }
         if (socketAvailable) {
-          if (!useSocket && !secondStarted) hedge();
+          if (!useSocket) rejectOutcome(cause);
           return;
         }
         failedRequestCount += 1;
@@ -1297,6 +1293,7 @@ const postConsoleOperationPayload = async (
     return await outcome;
   } finally {
     finished = true;
+    if (socketAvailable) controller.abort();
     clearTimeout(hedgeTimer);
     if (timeout !== undefined) clearTimeout(timeout);
     unregisterConsoleOperationHedge(actionId, hedge);

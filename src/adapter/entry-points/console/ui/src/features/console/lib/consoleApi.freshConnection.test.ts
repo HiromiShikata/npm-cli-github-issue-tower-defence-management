@@ -39,6 +39,20 @@ describe('operation delivery on fresh connections', () => {
     globalThis.WebSocket = originalSocket;
     jest.useRealTimers();
   });
+  it('returns a fetch failure and stops a pending socket hedge', async () => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
+    let failFetch: (error: Error) => void = () => undefined;
+    globalThis.fetch = jest.fn(() => new Promise((_resolve, reject) => { failFetch = reject; })) as unknown as typeof fetch;
+    const outcome = postConsoleOperation('/api/triage', { actionId: 'offline', action: 'close' }).catch((error: unknown) => error);
+    await jest.advanceTimersByTimeAsync(SUBMIT_HEDGE_DELAY_MS);
+    expect(TestSocket.instances).toHaveLength(1);
+    const error = new TypeError('network down');
+    failFetch(error);
+    expect(await outcome).toBe(error);
+    expect(TestSocket.instances[0].close).toHaveBeenCalled();
+    await jest.advanceTimersByTimeAsync(10000);
+    expect(TestSocket.instances).toHaveLength(1);
+  });
   it('keeps retrying on new sockets after twenty seconds until the visible page receives a reply', async () => {
     Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'visible' });
     const outcome = postConsoleOperation('/api/triage', { actionId: 'fresh', action: 'close' }).then((value) => value, (error: unknown) => error);

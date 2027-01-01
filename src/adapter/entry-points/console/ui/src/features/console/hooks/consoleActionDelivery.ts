@@ -875,8 +875,10 @@ const fetchActionStateReply = async (
             statusCode: response.status,
             payload: await readResponsePayload(response),
           };
-        } catch {
-          return null;
+        } catch (cause: unknown) {
+          throw new ConsoleNetworkError(
+            cause instanceof Error ? cause.message : String(cause),
+          );
         }
       })(),
       CONSOLE_STATUS_FETCH_TIMEOUT_MS,
@@ -1136,13 +1138,13 @@ export const deliverConsoleAction = async (
           controller.abort();
         },
         (cause: unknown) => {
-          if (finished) return;
+          if (finished || (socketAvailable && useSocket)) return;
           if (cause instanceof ConsoleOperationRejectedError) {
             rejectOutcome(cause);
             return;
           }
           if (socketAvailable) {
-            if (!useSocket && !secondStarted) hedge();
+            if (!useSocket) rejectOutcome(cause);
             return;
           }
           failedRequestCount += 1;
@@ -1185,7 +1187,8 @@ export const deliverConsoleAction = async (
       throw cause;
     } finally {
       finished = true;
-        clearTimeout(timeoutTimer);
+      if (socketAvailable) controller.abort();
+      clearTimeout(timeoutTimer);
       clearTimeout(hedgeTimer);
       unregisterConsoleOperationHedge(action.id, hedge);
       if (deliveryControllers.get(action.id) === controller)
