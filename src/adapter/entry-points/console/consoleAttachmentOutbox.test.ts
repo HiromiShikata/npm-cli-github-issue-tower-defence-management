@@ -708,7 +708,7 @@ describe('console attachment outbox', () => {
           action: 'close',
           issueUrl,
           projectItemId: 'PVTI_close_contract',
-          commentBody: `[a.txt](${placeholder.match(/server-attachment:[^)]+/)?.[0]})`,
+          commentBody: `[a.txt](${placeholder.match(/server-attachment:[0-9a-f-]+/)?.[0]})`,
         },
         [attachmentId],
       );
