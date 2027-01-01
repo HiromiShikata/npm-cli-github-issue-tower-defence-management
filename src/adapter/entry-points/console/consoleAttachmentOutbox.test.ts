@@ -12,6 +12,7 @@ import type { IssueRepository } from '../../../domain/usecases/adapter-interface
 import {
   handleAttachmentUpload,
   handleComment,
+  handleIssueCommentBodyUpdate,
   handleTriage,
   type ConsoleOperationContext,
   type ConsoleOperationResponse,
@@ -770,6 +771,93 @@ describe('console attachment outbox', () => {
     } finally {
       resolveUpload?.([]);
       renameSpy.mockRestore();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  test('completes a deferred replacement without writing when the pending line was removed', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-removed-line-'),
+    );
+    let resolveUpload!: (result: IssueAttachmentUploadResult[]) => void;
+    const uploadAttachment = uploadMock().mockImplementation(
+      () =>
+        new Promise<IssueAttachmentUploadResult[]>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    );
+    const issueRepository = mock<IssueRepository>();
+    const issue = {
+      id: 'issue-1',
+      url: issueUrl,
+      org: 'o',
+      repo: 'r',
+      number: 1,
+      body: 'current issue body',
+    } as never;
+    issueRepository.getIssueByUrl.mockResolvedValue(issue);
+    issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
+      {
+        id: 41,
+        author: 'test-user',
+        body: 'before\nsomeone removed the image\nafter',
+        createdAt: new Date(0),
+      },
+    ]);
+    const outbox = new ConsoleAttachmentOutbox({
+      directory,
+      inlineUploadWaitMs: 0,
+    });
+    try {
+      const stored = await outbox.storeUpload(
+        {
+          issueOrPullRequestUrl: issueUrl,
+          fileName: 'image.png',
+          content: new Uint8Array([1]),
+        },
+        uploadAttachment,
+      );
+      const [attachmentId] = await outbox.referencedIds(stored.markdown);
+      if (attachmentId === undefined) throw new Error('attachment id missing');
+      const writeId = await outbox.deferWrite(
+        '/api/comment',
+        {
+          issueUrl,
+          commentId: 41,
+          commentKind: 'issue',
+          commentBodyUpdateFromOutbox: true,
+          body: stored.markdown,
+        },
+        [attachmentId],
+      );
+      resolveUpload([
+        {
+          fileName: 'image.png',
+          status: 'uploaded',
+          markdown: '![image](https://github.com/user-attachments/image)',
+        },
+      ]);
+      const executeWrite = jest.fn(
+        async (requestPath: string, body: Record<string, unknown>) =>
+          handleIssueCommentBodyUpdate(
+            makeContext(outbox, uploadAttachment, issueRepository),
+            body,
+          ),
+      );
+      await outbox.processDue({ uploadAttachment, executeWrite });
+      expect(executeWrite).toHaveBeenCalledWith(
+        '/api/comment',
+        expect.objectContaining({ commentId: 41 }),
+      );
+      expect(issueRepository.updateIssueCommentBody).not.toHaveBeenCalled();
+      await expect(
+        fs.access(join(directory, 'writes', `${writeId}.json`)),
+      ).rejects.toThrow();
+      await expect(
+        fs.access(join(directory, 'completed-writes', `${writeId}.json`)),
+      ).resolves.toBeUndefined();
+    } finally {
+      resolveUpload?.([]);
       await rm(directory, { recursive: true, force: true });
     }
   });
