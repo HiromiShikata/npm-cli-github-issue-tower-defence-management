@@ -429,6 +429,31 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     expect(fs.readFileSync(lockPath, 'utf8')).toBe('live holder');
   });
 
+  it('does not move an item while a live write lock is held', () => {
+    const listPath = path.join(directory, 'board', 'prs', 'list.json');
+    const lockPath = path.join(directory, 'board', '.console-list-write.lock');
+    fs.mkdirSync(path.dirname(listPath), { recursive: true });
+    const list = {
+      items: [
+        {
+          projectItemId: 'held',
+          url: 'https://github.com/acme/one/issues/1',
+          updatedAt: '2026-12-28T00:00:00.000Z',
+          commentCount: 1,
+        },
+      ],
+    };
+    fs.writeFileSync(listPath, JSON.stringify(list));
+    fs.writeFileSync(lockPath, 'live holder');
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+
+    expect(() => repository.moveItemToQueuedTab('held', 'Todo')).toThrow(
+      /console list write lock/,
+    );
+    expect(readJsonRecord(listPath)).toEqual(list);
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe('live holder');
+  });
+
   it('logs an unreadable watermark file and treats it as missing', () => {
     const file = path.join(directory, 'board', '.issue-update-watermarks.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });
