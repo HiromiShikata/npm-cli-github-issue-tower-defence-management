@@ -68,6 +68,8 @@ type SwHarness = {
   ) => void;
 };
 
+const CONSOLE_FEATURE_FLAGS_GLOBAL = '__CONSOLE_FEATURE_FLAGS__';
+
 function cacheKeyFor(key: CacheKeyable): string {
   return typeof key === 'string' ? key : key.url;
 }
@@ -164,7 +166,10 @@ function createMockCacheStorage(): {
   };
 }
 
-function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
+function createSwHarness(options?: {
+  sharedWith?: SwHarness;
+  consoleCachedFirstNavigation?: boolean;
+}): SwHarness {
   const listeners: ServiceWorkerListeners = {};
   const liveClientIds =
     options?.sharedWith === undefined
@@ -186,6 +191,10 @@ function createSwHarness(options?: { sharedWith?: SwHarness }): SwHarness {
     location: { origin: 'http://localhost' },
     clients: mockClients,
     skipWaiting: jest.fn(),
+    [CONSOLE_FEATURE_FLAGS_GLOBAL]: {
+      consoleCachedFirstNavigation:
+        options?.consoleCachedFirstNavigation ?? true,
+    },
   };
   const sharedWith = options?.sharedWith;
   const { cacheStorage, getCacheEntry, seedCacheEntry } =
@@ -690,6 +699,63 @@ describe('sw.js cached-first navigation contract', () => {
   });
 });
 
+describe('sw.js consoleCachedFirstNavigation feature flag', () => {
+  const navigationCases: { name: string; path: string }[] = [
+    { name: 'the root route', path: '/' },
+    { name: 'a project route', path: '/projects/some-project' },
+  ];
+
+  it.each(navigationCases)(
+    '$name remains network-first when consoleCachedFirstNavigation is off',
+    async ({ path: navigationPath }) => {
+      const harness = createSwHarness({
+        consoleCachedFirstNavigation: false,
+      });
+      const cachedShellResponse = new UndiciResponse('cached-shell');
+      const networkResponse = new UndiciResponse('network-shell');
+      harness.seedCacheEntry(SHELL_CACHE_NAME, '/', cachedShellResponse);
+      harness.mockFetch.mockResolvedValue(networkResponse);
+
+      const event = dispatchFetchEvent(harness, {
+        method: 'GET',
+        url: `${ORIGIN}${navigationPath}`,
+        mode: 'navigate',
+      });
+
+      await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
+        networkResponse,
+      );
+      expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it.each(navigationCases)(
+    '$name serves the cached shell first when consoleCachedFirstNavigation is on',
+    async ({ path: navigationPath }) => {
+      const harness = createSwHarness({
+        consoleCachedFirstNavigation: true,
+      });
+      const cachedShellResponse = new UndiciResponse('cached-shell');
+      harness.seedCacheEntry(SHELL_CACHE_NAME, '/', cachedShellResponse);
+      harness.mockFetch.mockReturnValue(new Promise(() => undefined));
+
+      const event = dispatchFetchEvent(harness, {
+        method: 'GET',
+        url: `${ORIGIN}${navigationPath}`,
+        mode: 'navigate',
+      });
+
+      await expect(
+        Promise.race([
+          event.respondWith.mock.calls[0][0],
+          new Promise((resolve) => setTimeout(() => resolve('timeout'), 100)),
+        ]),
+      ).resolves.toBe(cachedShellResponse);
+      expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+    },
+  );
+});
+
 describe('sw.js window count message', () => {
   it('replies with the count of controlled and uncontrolled windows', async () => {
     const harness = createSwHarness();
@@ -807,6 +873,28 @@ it('serves the saved / screen immediately and does not wait for the network', as
   expect(resolvedResponse).toBe(savedScreen);
   await flushMicrotasks();
   expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+});
+
+it('resolves to the exact cached match for GET / when offline, ignoring the root fallback', async () => {
+  const harness = createSwHarness({ consoleCachedFirstNavigation: false });
+  const request: FakeFetchRequest = {
+    method: 'GET',
+    url: `${ORIGIN}/`,
+    mode: 'navigate',
+  };
+  harness.mockFetch.mockImplementation(() =>
+    Promise.reject(new Error('offline')),
+  );
+  const exactMatchResponse = new UndiciResponse('exact-match-body');
+  const rootFallbackResponse = new UndiciResponse('root-fallback-body');
+  harness.seedCacheEntry(SHELL_CACHE_NAME, request, exactMatchResponse);
+  harness.seedCacheEntry(SHELL_CACHE_NAME, '/', rootFallbackResponse);
+
+  const event = dispatchFetchEvent(harness, request);
+
+  expect(event.respondWith).toHaveBeenCalledTimes(1);
+  const resolvedResponse = await event.respondWith.mock.calls[0][0];
+  expect(resolvedResponse).toBe(exactMatchResponse);
 });
 
 it('falls back to the cached root response for GET / when offline with no exact match cached', async () => {
@@ -2418,9 +2506,12 @@ describe('sw.js keeps a reload possible after the bundle hash changes', () => {
       url: `${ORIGIN}/projects/umino/queued`,
       mode: 'navigate',
     });
+    const startedAt = Date.now();
     const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
+    const answeredAfterMs = Date.now() - startedAt;
 
     expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
+    expect(answeredAfterMs).toBeLessThan(2000);
   });
 
   it('serves the saved screen while a never-answering connection refresh remains pending', async () => {
