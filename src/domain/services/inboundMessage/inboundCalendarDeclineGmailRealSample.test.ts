@@ -7,7 +7,7 @@ type ResolveGmailCalendarDeclineModule = {
   resolveGmailCalendarDecline: (input: {
     gmailMessage: GmailMessageResource;
     observedAtIso: string;
-    config: { ownerAddress: string; internalDomains: string[] } | undefined;
+    config: { ownerAddress: string; internalDomains: string[] } | null;
     fetchAttachment: (
       messageId: string,
       attachmentId: string,

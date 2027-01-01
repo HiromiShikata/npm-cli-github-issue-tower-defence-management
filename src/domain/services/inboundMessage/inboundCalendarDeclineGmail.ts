@@ -11,30 +11,28 @@ type CalendarDeclineConfig = {
   ownerAddress: string;
   internalDomains: string[];
 };
+type GmailPayload = GmailMessageResource['payload'];
 
-const headerValue = (
-  headers: readonly Header[],
-  name: string,
-): string | undefined =>
+const headerValue = (headers: readonly Header[], name: string): string | null =>
   headers.find((header) => header.name.toLowerCase() === name.toLowerCase())
-    ?.value;
+    ?.value ?? null;
 
-const calendarPart = (
-  part: GmailMessageResource['payload'],
-): GmailMessageResource['payload'] | undefined => {
+const calendarPart = (part: GmailPayload): GmailPayload | null => {
   if (part.mimeType?.toLowerCase() === 'text/calendar') return part;
-  return (part.parts ?? [])
-    .map(calendarPart)
-    .find((child) => child !== undefined);
+  for (const child of part.parts ?? []) {
+    const found = calendarPart(child);
+    if (found !== null) return found;
+  }
+  return null;
 };
 
 export const resolveGmailCalendarDecline = async (input: {
   gmailMessage: GmailMessageResource;
   observedAtIso: string;
-  config: CalendarDeclineConfig | undefined;
+  config: CalendarDeclineConfig | null;
   fetchAttachment: (messageId: string, attachmentId: string) => Promise<Buffer>;
 }): Promise<InboundMessage | null> => {
-  if (input.config === undefined) return null;
+  if (input.config === null) return null;
   const headers = input.gmailMessage.payload.headers ?? [];
   if (
     !/rsvpDeclined/i.test(
@@ -43,13 +41,14 @@ export const resolveGmailCalendarDecline = async (input: {
   )
     return null;
   const part = calendarPart(input.gmailMessage.payload);
-  if (part === undefined) return null;
+  if (part === null) return null;
+  const data = part.body?.data ?? null;
+  const attachmentId = part.body?.attachmentId ?? null;
   let icsText: string;
-  if (part.body?.data !== undefined)
-    icsText = Buffer.from(part.body.data, 'base64url').toString('utf8');
-  else if (part.body?.attachmentId !== undefined)
+  if (data !== null) icsText = Buffer.from(data, 'base64url').toString('utf8');
+  else if (attachmentId !== null)
     icsText = (
-      await input.fetchAttachment(input.gmailMessage.id, part.body.attachmentId)
+      await input.fetchAttachment(input.gmailMessage.id, attachmentId)
     ).toString('utf8');
   else return null;
   const decline = calendarDeclineFromGoogleReply({ headers, icsText });

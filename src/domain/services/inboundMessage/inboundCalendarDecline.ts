@@ -63,9 +63,9 @@ type CalendarHeader = { name: string; value: string };
 const calendarHeaderValue = (
   headers: readonly CalendarHeader[],
   name: string,
-): string | undefined =>
+): string | null =>
   headers.find((header) => header.name.toLowerCase() === name.toLowerCase())
-    ?.value;
+    ?.value ?? null;
 const calendarLines = (text: string): string[] =>
   text
     .replace(/\r?\n[ \t]/g, '')
@@ -117,19 +117,19 @@ const calendarProperty = (
 const calendarFind = (
   lines: string[],
   name: string,
-): ReturnType<typeof calendarProperty> | undefined =>
+): ReturnType<typeof calendarProperty> | null =>
   lines
     .map(calendarProperty)
     .reverse()
-    .find((line) => line.name === name);
+    .find((line) => line.name === name) ?? null;
 const calendarDateParts = (value: string): number[] | null => {
   const match = /^(\d{4})(\d{2})(\d{2})T?(\d{2})(\d{2})(\d{2})Z?$/.exec(value);
   return match === null ? null : match.slice(1).map(Number);
 };
 const calendarDate = (
-  line: ReturnType<typeof calendarProperty> | undefined,
+  line: ReturnType<typeof calendarProperty> | null,
 ): Date | null => {
-  if (line === undefined) return null;
+  if (line === null) return null;
   if (line.params.get('VALUE') === 'DATE') {
     const match = /^(\d{4})(\d{2})(\d{2})$/.exec(line.value);
     return match === null
@@ -196,16 +196,17 @@ export const calendarDeclineFromGoogleReply = (input: {
   const lines = calendarLines(input.icsText);
   if (calendarFind(lines, 'METHOD')?.value.toUpperCase() !== 'REPLY')
     return null;
-  const uid = calendarFind(lines, 'UID')?.value,
-    attendee = lines
-      .map(calendarProperty)
-      .reverse()
-      .find((line) => line.name === 'ATTENDEE');
+  const uid = calendarFind(lines, 'UID')?.value ?? null,
+    attendee =
+      lines
+        .map(calendarProperty)
+        .reverse()
+        .find((line) => line.name === 'ATTENDEE') ?? null;
   const start = calendarDate(calendarFind(lines, 'DTSTART'));
   if (
-    uid === undefined ||
+    uid === null ||
     !uid.endsWith('@google.com') ||
-    attendee === undefined ||
+    attendee === null ||
     attendee.params.get('PARTSTAT')?.toUpperCase() !== 'DECLINED' ||
     start === null
   )
@@ -213,7 +214,7 @@ export const calendarDeclineFromGoogleReply = (input: {
   const recurrence = calendarFind(lines, 'RECURRENCE-ID'),
     recurrenceDate = calendarDate(recurrence),
     recurrenceId =
-      recurrence === undefined || recurrenceDate === null
+      recurrence === null || recurrenceDate === null
         ? ''
         : recurrence.params.get('VALUE') === 'DATE'
           ? recurrence.value
@@ -231,7 +232,7 @@ export const calendarDeclineFromGoogleReply = (input: {
   return {
     eventId: `${uid.slice(0, -'@google.com'.length)}${recurrenceId === '' ? '' : `_${recurrenceId}`}`,
     eventSummary:
-      summary === undefined ? '(no title)' : calendarUnescape(summary.value),
+      summary === null ? '(no title)' : calendarUnescape(summary.value),
     startDateTimeIso: start.toISOString(),
     attendeeEmail: email,
     attendeeDisplayName: attendee.params.has('CN')
@@ -240,7 +241,6 @@ export const calendarDeclineFromGoogleReply = (input: {
     attendeeComment: attendee.params.has('X-RESPONSE-COMMENT')
       ? calendarUnescape(attendee.params.get('X-RESPONSE-COMMENT') ?? '')
       : null,
-    calendarId:
-      calendarId === undefined ? null : calendarUnescape(calendarId.value),
+    calendarId: calendarId === null ? null : calendarUnescape(calendarId.value),
   };
 };

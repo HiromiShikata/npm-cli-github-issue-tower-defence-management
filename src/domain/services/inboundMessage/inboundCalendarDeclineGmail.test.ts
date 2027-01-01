@@ -4,7 +4,7 @@ import type { InboundMessage } from '../../entities/inboundMessage/InboundMessag
 type ResolveGmailCalendarDeclineInput = {
   gmailMessage: GmailMessageResource;
   observedAtIso: string;
-  config: { ownerAddress: string; internalDomains: string[] } | undefined;
+  config: { ownerAddress: string; internalDomains: string[] } | null;
   fetchAttachment: (messageId: string, attachmentId: string) => Promise<Buffer>;
 };
 type ResolveGmailCalendarDeclineModule = {
@@ -102,7 +102,7 @@ const input = (
 ): ResolveGmailCalendarDeclineInput => ({
   gmailMessage: gmailMessageResource,
   observedAtIso,
-  config: options.config === null ? undefined : (options.config ?? config),
+  config: options.config === undefined ? config : options.config,
   fetchAttachment,
 });
 

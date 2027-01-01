@@ -161,7 +161,7 @@ export class ServeInboundMessagesUseCase {
       decline = await resolveGmailCalendarDecline({
         gmailMessage: raw,
         observedAtIso: this.d.clock.nowIso(),
-        config: this.d.config.calendarDecline,
+        config: this.d.config.calendarDecline ?? null,
         fetchAttachment: async (attachmentMessageId, attachmentId) => {
           try {
             if (this.d.gmailApi.getAttachment === undefined)
