@@ -330,7 +330,7 @@ test('manages rejected operations through the dialog online and offline', async 
   ).toHaveCount(0);
 });
 
-test('resends from the dialog on an item detail page', async ({ page }) => {
+test('resends from the dialog on an item detail page', async ({ page, context }) => {
   await seedLocalDatabase(page);
   await routeItemDetail(page);
   await page.goto(`/v2/projects/${projectCode}/items/fictional-issue`);
@@ -344,6 +344,7 @@ test('resends from the dialog on an item detail page', async ({ page }) => {
     'In Progress',
   );
   await installDetailBlankingRecorder(page);
+  await context.setOffline(true);
   await dialog
     .getByRole('button', { name: 'Resend', exact: true })
     .first()
