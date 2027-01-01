@@ -3958,15 +3958,23 @@ const handleCreateIssueImpl = async (
   }
   let issueUrl = issueUrlResult;
   if (issueBodyResolution.pending && context.attachmentOutbox !== undefined) {
-    await context.attachmentOutbox.deferWrite(
-      '/api/issuebody',
-      {
-        issueUrl,
-        issueBodyUpdateFromOutbox: true,
-        body: createdBody,
-      },
-      issueBodyResolution.ids,
-    );
+    try {
+      await context.attachmentOutbox.deferWrite(
+        '/api/issuebody',
+        {
+          issueUrl,
+          issueBodyUpdateFromOutbox: true,
+          body: createdBody,
+        },
+        issueBodyResolution.ids,
+      );
+    } catch (error) {
+      console.error(
+        '[console-operation-api] failed to register a deferred attachment update:',
+        { issueUrl, target: { kind: 'issue' } },
+        error,
+      );
+    }
   }
 
   const completedSteps = new Set(
@@ -6110,15 +6118,23 @@ export const handleIssueBodyUpdate = async (
     resolution.pending &&
     outbox !== undefined
   ) {
-    await outbox.deferWrite(
-      '/api/issuebody',
-      {
-        issueUrl,
-        issueBodyUpdateFromOutbox: true,
-        body: newBody,
-      },
-      resolution.ids,
-    );
+    try {
+      await outbox.deferWrite(
+        '/api/issuebody',
+        {
+          issueUrl,
+          issueBodyUpdateFromOutbox: true,
+          body: newBody,
+        },
+        resolution.ids,
+      );
+    } catch (error) {
+      console.error(
+        '[console-operation-api] failed to register a deferred attachment update:',
+        { issueUrl, target: { kind: 'issue' } },
+        error,
+      );
+    }
   }
   return isQueuedRateLimitWriteResult(updateResult)
     ? { statusCode: 200, body: { ok: true, queued: true } }

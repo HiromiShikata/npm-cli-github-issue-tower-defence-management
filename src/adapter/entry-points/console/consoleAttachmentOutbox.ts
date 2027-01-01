@@ -188,7 +188,6 @@ export class ConsoleAttachmentOutbox {
   }
   private async removeAttachment(attachment: AttachmentRecord): Promise<void> {
     await fs.rm(attachment.filePath, { force: true });
-    await fs.rm(this.attachmentPath(attachment.id), { force: true });
   }
   private async removeExpiredAttachments(
     attachments: AttachmentRecord[],
@@ -208,8 +207,10 @@ export class ConsoleAttachmentOutbox {
       if (
         attachment.finishedAt <= expiration &&
         !referencedIds.has(attachment.id)
-      )
+      ) {
         await this.removeAttachment(attachment);
+        await fs.rm(this.attachmentPath(attachment.id), { force: true });
+      }
     }
   }
   public async readAttachment(
@@ -421,6 +422,14 @@ export class ConsoleAttachmentOutbox {
       );
       if (completed !== null) {
         await fs.rm(this.writePath(write.id), { force: true });
+        const remaining = (await this.writes()).flatMap(
+          (candidate) => candidate.attachmentIds,
+        );
+        for (const id of write.attachmentIds) {
+          const attachment = byId.get(id);
+          if (attachment && !attachment.permanent && !remaining.includes(id))
+            await this.removeAttachment(attachment);
+        }
         return;
       }
       const replacedValue = this.replacePlaceholders(write.body, byId);
@@ -438,6 +447,14 @@ export class ConsoleAttachmentOutbox {
           id: write.id,
         });
         await fs.rm(this.writePath(write.id), { force: true });
+        const remaining = (await this.writes()).flatMap(
+          (candidate) => candidate.attachmentIds,
+        );
+        for (const id of write.attachmentIds) {
+          const attachment = byId.get(id);
+          if (attachment && !attachment.permanent && !remaining.includes(id))
+            await this.removeAttachment(attachment);
+        }
       } else if (
         write.path === '/api/comment' &&
         isCommentNotFound(response) &&
@@ -587,6 +604,7 @@ export class ConsoleAttachmentOutbox {
         isAttachmentRecord,
       ));
     if (outcome?.permanent === true) {
+      await this.removeAttachment(outcome);
       return {
         markdown: '',
         uploaded: false,
@@ -595,6 +613,7 @@ export class ConsoleAttachmentOutbox {
       };
     }
     if (outcome?.markdown !== null && outcome !== null) {
+      await this.removeAttachment(outcome);
       return {
         markdown: outcome.markdown,
         uploaded: true,
