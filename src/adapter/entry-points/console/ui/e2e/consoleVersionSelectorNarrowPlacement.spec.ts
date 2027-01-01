@@ -149,9 +149,11 @@ const expectSelector = async (
             right: Math.min(box.right, tabListBox.right),
             top: Math.max(box.top, tabListBox.top),
             bottom: Math.min(box.bottom, tabListBox.bottom),
-            width: Math.min(box.right, tabListBox.right) -
+            width:
+              Math.min(box.right, tabListBox.right) -
               Math.max(box.left, tabListBox.left),
-            height: Math.min(box.bottom, tabListBox.bottom) -
+            height:
+              Math.min(box.bottom, tabListBox.bottom) -
               Math.max(box.top, tabListBox.top),
           };
         })
