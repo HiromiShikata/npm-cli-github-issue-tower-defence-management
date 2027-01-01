@@ -393,21 +393,48 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
   };
 
   it('keeps other HTTP requests responsive while the worker reads delayed files', async () => {
-    const expected = computeDashboardContent(request);
-    const runner = createCoalescedRunner(
-      (input: DashboardComposeWorkerRequest) =>
-        runDashboardComposeInWorker(input, {
-          forceWorkerThread: true,
-          workerFilePath: delayedBootstrap,
-        }),
-    );
-    await measureRequests(runner);
-    const result = await measureRequests(runner);
-    expect(result.dashboardDuration).toBeGreaterThanOrEqual(1000);
-    expect(result.writeHead).toHaveBeenCalledWith(200, expect.anything());
-    expect(result.end).toHaveBeenCalledWith(expected);
-    expect(Buffer.isBuffer(expected)).toBe(true);
-    expect(result.otherLatency).toBeLessThan(200);
+    const fixedNow = Date.parse('2026-06-26T12:30:00.000Z');
+    jest.useFakeTimers({
+      now: fixedNow,
+      doNotFake: [
+        'setTimeout',
+        'clearTimeout',
+        'setInterval',
+        'clearInterval',
+        'setImmediate',
+        'clearImmediate',
+        'nextTick',
+        'performance',
+        'hrtime',
+      ],
+    });
+    try {
+      const fixedDelayedBootstrap = path.join(
+        dataDir,
+        'fixed-delayed-bootstrap.js',
+      );
+      fs.writeFileSync(
+        fixedDelayedBootstrap,
+        `Date.now = () => ${fixedNow};\n${fs.readFileSync(delayedBootstrap, 'utf8')}`,
+      );
+      const expected = computeDashboardContent(request);
+      const runner = createCoalescedRunner(
+        (input: DashboardComposeWorkerRequest) =>
+          runDashboardComposeInWorker(input, {
+            forceWorkerThread: true,
+            workerFilePath: fixedDelayedBootstrap,
+          }),
+      );
+      await measureRequests(runner);
+      const result = await measureRequests(runner);
+      expect(result.dashboardDuration).toBeGreaterThanOrEqual(1000);
+      expect(result.writeHead).toHaveBeenCalledWith(200, expect.anything());
+      expect(result.end).toHaveBeenCalledWith(expected);
+      expect(Buffer.isBuffer(expected)).toBe(true);
+      expect(result.otherLatency).toBeLessThan(200);
+    } finally {
+      jest.useRealTimers();
+    }
   }, 120000);
 
   it('detects blocking of other HTTP requests when the main thread reads delayed files', async () => {
