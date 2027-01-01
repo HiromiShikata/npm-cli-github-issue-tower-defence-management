@@ -36,10 +36,6 @@ type FixturePart = {
 };
 type FixtureFile = { internalDate: string; payload: FixturePart };
 
-// The fixture is a real Google decline reply (identifiers replaced) as read
-// through the Gmail API with format=full, with each text body decoded into
-// `body.text`. The Gmail API returns the body as base64url `body.data`, so the
-// test re-encodes every `body.text` into that form before parsing.
 const toGmailApiPart = (part: FixturePart): FixturePart => {
   const text = part.body?.text;
   return {
@@ -89,10 +85,9 @@ const config = {
   ownerAddress: 'owner@example.org',
   internalDomains: ['internal.example.org'],
 };
-// Before the event start (2027-01-20T18:00:00Z) so the decline is a task target.
 const observedAtIso = '2026-12-31T16:01:30.000Z';
 
-describe('resolveGmailCalendarDecline with a real Google decline reply', () => {
+describe('resolveGmailCalendarDecline with a real Google decline reply (fixture: body.text re-encoded as base64url body.data)', () => {
   it('resolves the complete InboundMessage from the real sample', async () => {
     const fetchAttachment = jest.fn(async (): Promise<Buffer> => {
       throw new Error('the inline text/calendar body must not be re-fetched');
