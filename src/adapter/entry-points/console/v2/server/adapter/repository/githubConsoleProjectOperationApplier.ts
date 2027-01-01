@@ -13,7 +13,10 @@ import type { IssueRepository } from '../../../../../../../domain/usecases/adapt
 import type { ProjectRepository } from '../../../../../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import { fetchGithubGraphql } from '../../../../../../repositories/githubGraphqlClient';
 import type { ConsoleStoryWriteExclusively } from './githubConsoleOperationApplierContext';
-import type { ConsoleV2StoryWriteSend } from './consoleV2StoryWriteQueue';
+import {
+  ConsoleV2StoryWriteOvertakenByV1Error,
+  type ConsoleV2StoryWriteSend,
+} from './consoleV2StoryWriteQueue';
 import type {
   ConsoleOperationApplicationState,
   ConsoleOperationKindApplier,
@@ -214,21 +217,11 @@ const updateStoryList = async (
 ): Promise<ProjectWithStory> => {
   try {
     const repository = dependencies.resolveProjectRepository(project.url);
-    await Promise.race([
+    await withStoryGithubRequestLimit(
       sendStoryWrite(() => repository.updateStoryList(project, stories)),
-      new Promise<never>((_, reject) =>
-        setTimeout(
-          () => reject(new StoryGithubRequestTimedOutError()),
-          storyGithubRequestLimitMilliseconds,
-        ),
-      ),
-    ]);
+    );
   } catch (error) {
-    if (
-      error instanceof Error &&
-      error.name === 'V1StoryRequestInProgressError'
-    )
-      throw error;
+    if (error instanceof ConsoleV2StoryWriteOvertakenByV1Error) throw error;
     const readBack = await readLiveProject(dependencies, project);
     if (readBack !== null && sameStoryContent(readBack.story.stories, stories))
       return readBack;
@@ -518,7 +511,7 @@ const applyStoryOperation = async (
         const issueRepository = dependencies.resolveContentRepository(
           issueProxyUrl(live, dependencies.repositoryNameWithOwner),
         );
-        await Promise.race([
+        await withStoryGithubRequestLimit(
           sendStoryWrite(() =>
             issueRepository.updateStoryOptionColor(
               live,
@@ -526,13 +519,7 @@ const applyStoryOperation = async (
               newColor,
             ),
           ),
-          new Promise<never>((_, reject) =>
-            setTimeout(
-              () => reject(new StoryGithubRequestTimedOutError()),
-              storyGithubRequestLimitMilliseconds,
-            ),
-          ),
-        ]);
+        );
         updated = changedProject(
           live,
           live.story.stories.map((story) =>
@@ -582,6 +569,7 @@ const applyStoryOperation = async (
     await notifyStoriesChanged(dependencies, projectCode, updated);
     return { kind: 'applied' };
   } catch (error) {
+    if (error instanceof ConsoleV2StoryWriteOvertakenByV1Error) throw error;
     if (error instanceof StoryGithubRequestTimedOutError)
       return retryableOutcome();
     if (error instanceof StoryListNotConfirmedError) throw error;
@@ -725,11 +713,8 @@ export const createGithubConsoleProjectOperationApplier = (
             ),
           );
         } catch (error) {
-          if (
-            error instanceof Error &&
-            error.name === 'V1StoryRequestInProgressError'
-          )
-            return retryableOutcome();
+          if (error instanceof ConsoleV2StoryWriteOvertakenByV1Error)
+            throw error;
           console.error('GitHub story operation queue failed:', error);
           return retryableOutcome();
         }

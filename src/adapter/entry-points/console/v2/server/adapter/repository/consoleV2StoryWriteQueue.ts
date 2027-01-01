@@ -11,17 +11,26 @@ export type ConsoleV2StoryWriteTurn = {
   ) => void;
 };
 
-const v1StoryRequestInProgressError = (): Error => {
-  const error = new Error('V1 story request is still in progress');
-  error.name = 'V1StoryRequestInProgressError';
-  return error;
-};
+export class V1StoryRequestInProgressError extends Error {
+  constructor() {
+    super('V1 story request is still in progress');
+    this.name = 'V1StoryRequestInProgressError';
+  }
+}
 
-const v2StoryWriteWaitLimitError = (): Error => {
-  const error = new Error('V2 story write wait limit elapsed');
-  error.name = 'V2StoryWriteWaitLimitError';
-  return error;
-};
+export class V2StoryWriteWaitLimitError extends Error {
+  constructor() {
+    super('V2 story write wait limit elapsed');
+    this.name = 'V2StoryWriteWaitLimitError';
+  }
+}
+
+export class ConsoleV2StoryWriteOvertakenByV1Error extends Error {
+  constructor() {
+    super('V2 story write was overtaken by a V1 story request');
+    this.name = 'ConsoleV2StoryWriteOvertakenByV1Error';
+  }
+}
 
 export const createConsoleV2StoryWriteTurn = (input: {
   v1AnswerLimitMilliseconds: number;
@@ -38,6 +47,7 @@ export const createConsoleV2StoryWriteTurn = (input: {
   const pendingV2: {
     start: () => void;
     waiting: boolean;
+    timer: ReturnType<typeof setTimeout>;
   }[] = [];
   const pendingV1: {
     handle: (release: () => void, disarmAnswerLimit: () => void) => void;
@@ -50,6 +60,7 @@ export const createConsoleV2StoryWriteTurn = (input: {
     const request = pendingV2.shift();
     if (request === undefined) return;
     request.waiting = false;
+    clearTimeout(request.timer);
     request.start();
   };
 
@@ -92,62 +103,49 @@ export const createConsoleV2StoryWriteTurn = (input: {
     }
   };
 
-  const waitForV1 = (): Promise<void> =>
-    new Promise<void>((resolve, reject) => {
-      if (v1InFlight === 0) {
-        resolve();
-        return;
-      }
-      let interval: ReturnType<typeof setInterval>;
-      const timer = setTimeout(() => {
-        clearInterval(interval);
-        reject(v1StoryRequestInProgressError());
-      }, v2WaitLimitMilliseconds);
-      interval = setInterval(() => {
-        if (v1InFlight !== 0) return;
-        clearTimeout(timer);
-        clearInterval(interval);
-        resolve();
-      }, 1);
-    });
+  const armV2WaitLimit = (
+    request: {
+      start: () => void;
+      waiting: boolean;
+      timer: ReturnType<typeof setTimeout>;
+    },
+    reject: (error: Error) => void,
+  ): void => {
+    request.timer = setTimeout(() => {
+      if (!request.waiting) return;
+      request.waiting = false;
+      const index = pendingV2.indexOf(request);
+      if (index >= 0) pendingV2.splice(index, 1);
+      reject(
+        v1InFlight > 0
+          ? new V1StoryRequestInProgressError()
+          : new V2StoryWriteWaitLimitError(),
+      );
+    }, v2WaitLimitMilliseconds);
+  };
 
   const runTask = async <T>(
     task: (sendV2StoryWrite: ConsoleV2StoryWriteSend) => Promise<T>,
   ): Promise<T> => {
-    while (true) {
-      const v1SequenceAtStart = v1StartedSequence;
-      const writes = new Set<Promise<unknown>>();
-      const sendV2StoryWrite: ConsoleV2StoryWriteSend = async <R>(
-        write: () => Promise<R>,
-      ) => {
-        if (v1StartedSequence !== v1SequenceAtStart)
-          throw v1StoryRequestInProgressError();
-        const rawWrite = Promise.resolve().then(write);
-        activeWrites.add(rawWrite);
-        writes.add(rawWrite);
-        void rawWrite
-          .finally(() => {
-            activeWrites.delete(rawWrite);
-            admitPendingV1();
-            schedule();
-          })
-          .catch(() => undefined);
-        return rawWrite as Promise<R>;
-      };
-      try {
-        const value = await task(sendV2StoryWrite);
-        await Promise.allSettled([...writes]);
-        return value;
-      } catch (error) {
-        await Promise.allSettled([...writes]);
-        if (
-          !(error instanceof Error) ||
-          error.name !== 'V1StoryRequestInProgressError'
-        )
-          throw error;
-        await waitForV1();
-      }
-    }
+    const v1SequenceAtStart = v1StartedSequence;
+    const sendV2StoryWrite: ConsoleV2StoryWriteSend = async <R>(
+      write: () => Promise<R>,
+    ) => {
+      if (v1StartedSequence !== v1SequenceAtStart)
+        throw new ConsoleV2StoryWriteOvertakenByV1Error();
+      const rawWrite = Promise.resolve().then(write);
+      activeWrites.add(rawWrite);
+      void rawWrite.catch(() => undefined);
+      void rawWrite
+        .finally(() => {
+          activeWrites.delete(rawWrite);
+          admitPendingV1();
+          schedule();
+        })
+        .catch(() => undefined);
+      return rawWrite;
+    };
+    return task(sendV2StoryWrite);
   };
 
   return {
@@ -157,29 +155,34 @@ export const createConsoleV2StoryWriteTurn = (input: {
       new Promise<T>((resolve, reject) => {
         const request = {
           waiting: true,
-          start: () => {
+          timer: undefined as unknown as ReturnType<typeof setTimeout>,
+          start: (): void => {
             v2Running = true;
-            void runTask(task)
-              .then(resolve, reject)
-              .finally(() => {
+            void runTask(task).then(
+              (value) => {
+                resolve(value);
                 v2Running = false;
                 schedule();
-              });
+              },
+              (error: unknown) => {
+                if (error instanceof ConsoleV2StoryWriteOvertakenByV1Error) {
+                  request.waiting = true;
+                  pendingV2.unshift(request);
+                  armV2WaitLimit(request, reject);
+                  v2Running = false;
+                  schedule();
+                  return;
+                }
+                reject(error);
+                v2Running = false;
+                schedule();
+              },
+            );
           },
         };
-        const timer = setTimeout(() => {
-          if (!request.waiting) return;
-          const index = pendingV2.indexOf(request);
-          if (index >= 0) pendingV2.splice(index, 1);
-          reject(
-            v1InFlight > 0
-              ? v1StoryRequestInProgressError()
-              : v2StoryWriteWaitLimitError(),
-          );
-        }, v2WaitLimitMilliseconds);
+        armV2WaitLimit(request, reject);
         pendingV2.push(request);
         schedule();
-        void timer;
       }),
     runV1StoryRequest: (handle) => {
       if (activeWrites.size === 0) {
