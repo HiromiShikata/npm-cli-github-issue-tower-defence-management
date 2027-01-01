@@ -3246,6 +3246,7 @@ export class ProcessInboundMessagesUseCase {
       }
       if (
         threadTaskUrl !== undefined &&
+        item.message.forwardedSmsOrigin === undefined &&
         threadMatchIsActualByMessageKey.get(messageKey) === true &&
         trustedSentThreadMatchByMessageKey.get(messageKey) === true
       ) {
@@ -4016,7 +4017,7 @@ export class ProcessInboundMessagesUseCase {
         };
       }
       const ownerHeldIssueUrl =
-        threadTaskUrl ??
+        (message.forwardedSmsOrigin === undefined ? threadTaskUrl : null) ??
         (judgement.destination.kind === 'existingTask' &&
         message.forwardedSmsOrigin === undefined
           ? judgement.destination.issueUrl
@@ -4035,6 +4036,7 @@ export class ProcessInboundMessagesUseCase {
       }
       if (
         threadTaskUrl !== null &&
+        message.forwardedSmsOrigin === undefined &&
         threadMatchIsActual &&
         judgement.category === 'action'
       ) {

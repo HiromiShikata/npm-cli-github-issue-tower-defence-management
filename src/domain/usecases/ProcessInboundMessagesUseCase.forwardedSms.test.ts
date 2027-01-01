@@ -158,6 +158,7 @@ const executeWith = async (options: {
   commentDelayMilliseconds?: number;
   taskLookupError?: Error;
   mentionCandidates?: CandidateTask[];
+  conversationTasks?: CandidateTask[];
 }) => {
   const recordedTasksFor = options.recordedTasksFor ?? recordedTasksOfDefault;
   const writtenComments =
@@ -234,7 +235,9 @@ const executeWith = async (options: {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: searchMentioning,
     searchOpenTasksMentioningAny: jest.fn(async () => []),
-    searchOpenTasksRecordingConversation: jest.fn(async () => []),
+    searchOpenTasksRecordingConversation: jest.fn(
+      async () => options.conversationTasks ?? [],
+    ),
     searchOpenTasksMentioningSentMessages: jest.fn(async () => []),
     searchOpenTasksMentioningConversationAfterSentMessages: jest.fn(
       async () => [],
@@ -479,5 +482,25 @@ describe('forwarded SMS origin number in task text', () => {
       unrelatedTaskUrl,
       expect.any(String),
     );
+  });
+});
+
+describe('forwarded SMS sharing a thread with an earlier forwarded SMS', () => {
+  it('creates a task for a work-needed forwarded SMS instead of commenting on the thread task', async () => {
+    const threadTaskUrl = 'https://github.com/example/tasks/issues/104';
+    const actual = await executeWith({
+      message: smsMessage,
+      triageCategory: 'action',
+      triageIssueUrl: null,
+      conversationTasks: [
+        { issueUrl: threadTaskUrl, title: 'Earlier SMS task' },
+      ],
+    });
+
+    expect(actual.commentOnTask).not.toHaveBeenCalledWith(
+      threadTaskUrl,
+      expect.any(String),
+    );
+    expect(actual.createTask).toHaveBeenCalledTimes(1);
   });
 });
