@@ -118,21 +118,12 @@ const takeCreatedTaskUrls = async (
 
 const sendCreatedTasks = async (
   repositories: LocalStoreRepositories,
-  pjcode: string,
-  projectItemId: string,
   sendQueue: (
     repositories: LocalStoreRepositories,
   ) => Promise<PendingOperationSendQueueResult>,
-  onUrls: (urls: string[]) => void,
 ): Promise<void> => {
   try {
     await sendQueue(repositories);
-  } catch (caught) {
-    console.error(caught);
-  }
-  try {
-    const urls = await takeCreatedTaskUrls(repositories, pjcode, projectItemId);
-    if (urls.length > 0) onUrls(urls);
   } catch (caught) {
     console.error(caught);
   }
@@ -483,15 +474,14 @@ export const useProjectItemDetailScreen = (
               }),
               clock: { now: () => new Date() },
             })(pjcode));
-        void sendCreatedTasks(
+        void sendCreatedTasks(repositories, sendQueue);
+        const createdUrls = await takeCreatedTaskUrls(
           repositories,
           pjcode,
           projectItemId,
-          sendQueue,
-          (urls) => {
-            if (mountedRef.current) setCreatedTaskUrls(urls);
-          },
         );
+        if (mountedRef.current && createdUrls.length > 0)
+          setCreatedTaskUrls(createdUrls);
       }
       return true;
     } catch (caught) {

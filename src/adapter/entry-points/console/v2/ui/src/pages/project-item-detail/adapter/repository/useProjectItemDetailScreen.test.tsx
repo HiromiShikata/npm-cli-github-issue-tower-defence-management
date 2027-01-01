@@ -2,9 +2,9 @@
 import { act, type ReactNode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { ScreenData } from '../../../../usecase/screenData';
 import type { LocalStoreRepositories } from '../../../../usecase/adapter-interface/localStoreRepositories';
 import type { PendingOperationSendQueueResult } from '../../../../usecase/pendingOperationSendQueue';
+import type { ScreenData } from '../../../../usecase/screenData';
 
 const { openStore, reload, sync } = vi.hoisted(() => ({
   openStore: vi.fn(),
@@ -297,6 +297,7 @@ describe('useProjectItemDetailScreen', () => {
     repositories.createdTaskNoticeRepository = {
       listByProjectItem,
       deleteByProjectItem,
+      save: vi.fn(async () => undefined),
     };
     openStore.mockResolvedValue({
       close: vi.fn(),
