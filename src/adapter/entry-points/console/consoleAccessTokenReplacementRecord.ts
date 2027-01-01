@@ -168,6 +168,81 @@ export const loadConsoleAccessTokenReplacementRecord = (input: {
   }
 };
 
+const isSiblingRecordFileName = (name: string, ownName: string): boolean =>
+  name !== ownName &&
+  /^console-access-token-replacement-record-.+\.json$/.test(name);
+
+const inheritRecordFromSiblingFiles = (input: {
+  filePath: string;
+  currentToken: string;
+  now: Date;
+  reportInfo: (message: string) => void;
+}): ConsoleAccessTokenReplacementRecord | null => {
+  const directory = path.dirname(input.filePath);
+  const ownName = path.basename(input.filePath);
+  const currentTokenSha256 = sha256Hex(input.currentToken);
+  let newest: {
+    name: string;
+    modifiedAt: number;
+    record: ConsoleAccessTokenReplacementRecord;
+  } | null = null;
+  for (const name of fs.readdirSync(directory)) {
+    if (!isSiblingRecordFileName(name, ownName)) {
+      continue;
+    }
+    const siblingPath = path.join(directory, name);
+    try {
+      const record = readRecord(siblingPath, input.now);
+      if (record.currentTokenSha256 !== currentTokenSha256) {
+        continue;
+      }
+      const modifiedAt = fs.statSync(siblingPath).mtimeMs;
+      if (newest === null || modifiedAt > newest.modifiedAt) {
+        newest = { name, modifiedAt, record };
+      }
+    } catch {
+      continue;
+    }
+  }
+  if (newest === null) {
+    return null;
+  }
+  input.reportInfo(
+    `consoleAccessTokenReplacementRecord: inherited replaced access tokens from ${newest.name} into ${ownName}`,
+  );
+  return {
+    currentTokenSha256,
+    replacedTokens: newest.record.replacedTokens,
+  };
+};
+
+export const loadConsoleAccessTokenReplacementRecordAtStartup = (input: {
+  filePath: string;
+  currentToken: string;
+  now: Date;
+  reportError: (message: string) => void;
+  reportInfo: (message: string) => void;
+}): ConsoleAccessTokenReplacementRecord => {
+  if (
+    !fs.existsSync(input.filePath) &&
+    !fs.existsSync(`${input.filePath}.bak`)
+  ) {
+    const inherited = inheritRecordFromSiblingFiles(input);
+    if (inherited !== null) {
+      return inherited;
+    }
+    input.reportInfo(
+      `consoleAccessTokenReplacementRecord: started with an empty record because no record file or backup exists for ${path.basename(input.filePath)}`,
+    );
+    return emptyRecord();
+  }
+  return loadConsoleAccessTokenReplacementRecord({
+    filePath: input.filePath,
+    now: input.now,
+    reportError: input.reportError,
+  });
+};
+
 export const saveConsoleAccessTokenReplacementRecord = (input: {
   filePath: string;
   record: ConsoleAccessTokenReplacementRecord;
@@ -313,13 +388,16 @@ export const applyConsoleAccessTokenReplacementRecordAtStartup = (input: {
   currentToken: string;
   now: Date;
   reportError: (message: string) => void;
+  reportInfo?: (message: string) => void;
   revokedTokenSha256s?: readonly string[];
   inMemoryRecord?: ConsoleAccessTokenReplacementRecord;
 }): ConsoleAccessTokenReplacementRecord => {
-  const loaded = loadConsoleAccessTokenReplacementRecord({
+  const loaded = loadConsoleAccessTokenReplacementRecordAtStartup({
     filePath: input.filePath,
+    currentToken: input.currentToken,
     now: input.now,
     reportError: input.reportError,
+    reportInfo: input.reportInfo ?? (() => undefined),
   });
   const record = updateConsoleAccessTokenReplacementRecord({
     record:
@@ -344,6 +422,7 @@ export const createConsoleAccessTokenReplacementStoreAtStartup = (input: {
   now: Date;
   clock: () => Date;
   reportError: (message: string) => void;
+  reportInfo?: (message: string) => void;
   revokedTokenSha256s?: readonly string[];
 }): ConsoleAccessTokenReplacementStore => {
   const record = applyConsoleAccessTokenReplacementRecordAtStartup({
@@ -351,6 +430,7 @@ export const createConsoleAccessTokenReplacementStoreAtStartup = (input: {
     currentToken: input.currentToken,
     now: input.now,
     reportError: input.reportError,
+    reportInfo: input.reportInfo,
     revokedTokenSha256s: input.revokedTokenSha256s,
   });
   return createConsoleAccessTokenReplacementStore({

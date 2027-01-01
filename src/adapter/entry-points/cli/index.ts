@@ -1658,6 +1658,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     now: startupTime,
     clock: () => new Date(),
     reportError: reportReplacementRecordError,
+    reportInfo: (message) => console.log(message),
     revokedTokenSha256s: config.revokedConsoleAccessTokenSha256,
   });
 

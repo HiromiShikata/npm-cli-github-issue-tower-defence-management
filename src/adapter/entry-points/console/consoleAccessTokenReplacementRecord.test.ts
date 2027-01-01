@@ -12,6 +12,7 @@ import {
   applyConsoleAccessTokenReplacementRecordAtStartup,
   createConsoleAccessTokenReplacementStore,
   createConsoleAccessTokenReplacementStoreAtStartup,
+  loadConsoleAccessTokenReplacementRecordAtStartup,
 } from './consoleAccessTokenReplacementRecord';
 
 describe('sha256Hex', () => {
@@ -995,5 +996,143 @@ describe('saveConsoleAccessTokenReplacementRecord keeps a valid previous generat
     expect(readSavedRecord(`${filePath}.bak`).currentTokenSha256).toBe(
       sha256Hex('backup-first'),
     );
+  });
+});
+
+describe('record recovery inherits the replaced tokens from a sibling record file', () => {
+  const currentToken = 'recovery-current-token';
+  const previousToken = 'recovery-previous-token';
+  const startupTime = new Date('2026-12-31T06:00:00.000Z');
+  let directory: string;
+  let infoLines: string[];
+  let errorLines: string[];
+
+  const siblingName = (port: number): string =>
+    `console-access-token-replacement-record-${sha256Hex(String(port)).slice(0, 16)}.json`;
+
+  const writeSibling = (name: string, currentTokenValue: string): void => {
+    saveConsoleAccessTokenReplacementRecord({
+      filePath: path.join(directory, name),
+      record: {
+        currentTokenSha256: sha256Hex(currentTokenValue),
+        replacedTokens: [
+          {
+            tokenSha256: sha256Hex(previousToken),
+            replacedAt: new Date('2026-12-30T00:00:00.000Z'),
+            lastAcceptedAt: new Date('2026-12-31T05:00:00.000Z'),
+          },
+        ],
+      },
+      reportError: (message) => errorLines.push(message),
+    });
+  };
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-inherit-'),
+    );
+    infoLines = [];
+    errorLines = [];
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('inherits the previous tokens when the own record and its backup are absent and a sibling has the same current token', () => {
+    writeSibling(siblingName(3000), currentToken);
+    const ownPath = path.join(directory, siblingName(3001));
+
+    const record = loadConsoleAccessTokenReplacementRecordAtStartup({
+      filePath: ownPath,
+      currentToken,
+      now: startupTime,
+      reportError: (message) => errorLines.push(message),
+      reportInfo: (message) => infoLines.push(message),
+    });
+
+    expect(record.currentTokenSha256).toBe(sha256Hex(currentToken));
+    expect(record.replacedTokens.map((entry) => entry.tokenSha256)).toEqual([
+      sha256Hex(previousToken),
+    ]);
+    expect(errorLines).toEqual([]);
+    expect(infoLines).toHaveLength(1);
+    expect(infoLines[0]).toContain(siblingName(3000));
+    expect(infoLines[0]).not.toContain(currentToken);
+    expect(infoLines[0]).not.toContain(sha256Hex(currentToken));
+  });
+
+  it('does not inherit from a sibling whose current token differs and starts with an empty record', () => {
+    writeSibling(siblingName(3000), 'another-current-token');
+
+    const record = loadConsoleAccessTokenReplacementRecordAtStartup({
+      filePath: path.join(directory, siblingName(3001)),
+      currentToken,
+      now: startupTime,
+      reportError: (message) => errorLines.push(message),
+      reportInfo: (message) => infoLines.push(message),
+    });
+
+    expect(record).toEqual({ currentTokenSha256: null, replacedTokens: [] });
+    expect(infoLines).toHaveLength(1);
+    expect(infoLines[0]).toContain('started with an empty record');
+    expect(infoLines[0]).toContain(siblingName(3001));
+    expect(errorLines).toEqual([]);
+  });
+
+  it('reads only the own record when it exists and does not inherit from siblings', () => {
+    writeSibling(siblingName(3000), currentToken);
+    const ownPath = path.join(directory, siblingName(3001));
+    saveConsoleAccessTokenReplacementRecord({
+      filePath: ownPath,
+      record: { currentTokenSha256: null, replacedTokens: [] },
+      reportError: (message) => errorLines.push(message),
+    });
+
+    const record = loadConsoleAccessTokenReplacementRecordAtStartup({
+      filePath: ownPath,
+      currentToken,
+      now: startupTime,
+      reportError: (message) => errorLines.push(message),
+      reportInfo: (message) => infoLines.push(message),
+    });
+
+    expect(record.replacedTokens).toEqual([]);
+    expect(infoLines).toEqual([]);
+  });
+
+  it('keeps a previous token across a port change at startup', () => {
+    writeSibling(siblingName(3000), currentToken);
+    const ownPath = path.join(directory, siblingName(3001));
+
+    const record = applyConsoleAccessTokenReplacementRecordAtStartup({
+      filePath: ownPath,
+      currentToken,
+      now: startupTime,
+      reportError: (message) => errorLines.push(message),
+    });
+
+    expect(record.replacedTokens.map((entry) => entry.tokenSha256)).toContain(
+      sha256Hex(previousToken),
+    );
+    expect(fs.existsSync(ownPath)).toBe(true);
+  });
+
+  it('starts with an empty record and reports errors when the own record and its backup are both corrupt', () => {
+    const ownPath = path.join(directory, siblingName(3001));
+    fs.writeFileSync(ownPath, '{not json', 'utf8');
+    fs.writeFileSync(`${ownPath}.bak`, '{also not json', 'utf8');
+
+    const record = loadConsoleAccessTokenReplacementRecordAtStartup({
+      filePath: ownPath,
+      currentToken,
+      now: startupTime,
+      reportError: (message) => errorLines.push(message),
+      reportInfo: (message) => infoLines.push(message),
+    });
+
+    expect(record).toEqual({ currentTokenSha256: null, replacedTokens: [] });
+    expect(errorLines.length).toBeGreaterThanOrEqual(2);
+    expect(infoLines).toEqual([]);
   });
 });
