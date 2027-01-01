@@ -36,43 +36,43 @@ export const useConsoleCaches = (): ConsoleCaches => {
       client,
       body: new ResourceCache<string>(
         client.fetchItemBody,
-        local.readItemBody,
+        local.readItemBodyWithAsOf,
         (url) => isConsoleResourceServedFromLocalCopy('/api/itembody', url),
       ),
       comments: new ResourceCache<ConsoleComment[]>(
         client.fetchComments,
-        local.readComments,
+        local.readCommentsWithAsOf,
         (url) => isConsoleResourceServedFromLocalCopy('/api/comments', url),
       ),
       crossReferences: new ResourceCache<ConsoleCrossReference[]>(
         client.fetchCrossReferences,
-        local.readCrossReferences,
+        local.readCrossReferencesWithAsOf,
         (url) =>
           isConsoleResourceServedFromLocalCopy('/api/crossreferences', url),
       ),
       files: new ResourceCache<ConsoleChangedFile[]>(
         client.fetchPrFiles,
-        local.readPrFiles,
+        local.readPrFilesWithAsOf,
         (url) => isConsoleResourceServedFromLocalCopy('/api/prfiles', url),
       ),
       commits: new ResourceCache<ConsoleCommit[]>(
         client.fetchPrCommits,
-        local.readPrCommits,
+        local.readPrCommitsWithAsOf,
         (url) => isConsoleResourceServedFromLocalCopy('/api/prcommits', url),
       ),
       relatedPrs: new ResourceCache<ConsoleRelatedPullRequest[]>(
         client.fetchRelatedPrs,
-        local.readRelatedPrs,
+        local.readRelatedPrsWithAsOf,
         (url) => isConsoleResourceServedFromLocalCopy('/api/relatedprs', url),
       ),
       state: new ResourceCache<ConsoleIssueState>(
         client.fetchIssueState,
-        local.readIssueState,
+        local.readIssueStateWithAsOf,
         (url) => isConsoleResourceServedFromLocalCopy('/api/issuetitle', url),
       ),
       prStatus: new ResourceCache<ConsolePullRequestStatus>(
         client.fetchPullRequestStatus,
-        local.readPullRequestStatus,
+        local.readPullRequestStatusWithAsOf,
         (url) =>
           isConsoleResourceServedFromLocalCopy('/api/pullrequeststatus', url),
       ),

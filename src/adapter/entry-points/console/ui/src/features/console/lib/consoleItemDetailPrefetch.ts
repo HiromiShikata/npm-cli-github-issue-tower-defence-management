@@ -13,7 +13,7 @@ import {
   createConsoleApiClient,
   hasLocalItemDetailCopy,
   hasLocalItemEssentialsCopy,
-  readLocalItemDetailCopies,
+  readLocalItemDetailCopiesWithAsOf,
   readLocalItemMarkdownSources,
   storeLocalItemDetailCopies,
 } from './consoleApi';
@@ -839,12 +839,13 @@ export const createItemDetailPrefetcher = (options: {
         }
         deliverMarkdown(target)(target.url, markdownSources);
       }
-      const storedDetail = await readLocalItemDetailCopies(target.url);
+      const storedDetail = await readLocalItemDetailCopiesWithAsOf(target.url);
       if (storedDetail !== null) {
         seedConsoleItemDetailMemory(
           target.url,
           storedDetail.body,
           storedDetail.comments,
+          storedDetail.asOf,
         );
       }
       return true;
@@ -1149,12 +1150,13 @@ const readStoredItemMarkdownSources = async (
     }
   }
   if (markdownSources === null) {
-    const storedCopies = await readLocalItemDetailCopies(itemUrl);
+    const storedCopies = await readLocalItemDetailCopiesWithAsOf(itemUrl);
     if (storedCopies !== null) {
       seedConsoleItemDetailMemory(
         itemUrl,
         storedCopies.body,
         storedCopies.comments,
+        storedCopies.asOf,
       );
       markdownSources = [
         storedCopies.body,

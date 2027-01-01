@@ -1,9 +1,11 @@
 export type ResourceFetcher<T> = (
   url: string,
   signal?: AbortSignal,
-  onNetworkSource?: (value: T, asOf?: number) => void,
+  onSource?: (value: T, asOf?: number, fromLocalCopy?: boolean) => void,
   onNetworkFailure?: (cause: unknown) => void,
 ) => Promise<T>;
+
+export type ResourceLocalCopy<T> = { value: T; asOf?: number };
 
 export const RESOURCE_CACHE_MAX_ENTRIES = 200;
 
@@ -40,7 +42,9 @@ export class ResourceCache<T> {
 
   constructor(
     private readonly fetcher: ResourceFetcher<T>,
-    private readonly localReader?: (url: string) => Promise<T | undefined>,
+    private readonly localReader?: (
+      url: string,
+    ) => Promise<T | ResourceLocalCopy<T> | undefined>,
     private readonly servedFromLocalCopy?: (url: string) => boolean,
   ) {}
 
@@ -48,11 +52,22 @@ export class ResourceCache<T> {
     this.servedFromLocalCopy?.(url) ?? false;
 
   readLocal = async (url: string): Promise<T | undefined> => {
+    const copy = await this.readLocalWithAsOf(url);
+    return copy?.value;
+  };
+
+  readLocalWithAsOf = async (
+    url: string,
+  ): Promise<ResourceLocalCopy<T> | undefined> => {
     if (this.localReader === undefined) {
       return undefined;
     }
     try {
-      return await this.localReader(url);
+      const copy = await this.localReader(url);
+      if (copy === undefined) return undefined;
+      return 'value' in Object(copy)
+        ? (copy as ResourceLocalCopy<T>)
+        : { value: copy as T };
     } catch (cause: unknown) {
       console.warn('Failed to read the local copy of a resource:', cause);
       return undefined;
@@ -160,15 +175,15 @@ export class ResourceCache<T> {
     }
     const sequence = ++this.requestSequence;
     const requestAsOf = this.requestAsOf();
-    let networkSourceReported = false;
-    let networkAsOf = requestAsOf;
+    let sourceReported = false;
+    let sourceAsOf: number | undefined = requestAsOf;
     const promise: Promise<T> = this.fetcher(
       url,
       undefined,
-      (value, asOf) => {
-        networkSourceReported = true;
-        networkAsOf = asOf ?? requestAsOf;
-        this.commit(key, value, sequence, networkAsOf);
+      (value, asOf, fromLocalCopy) => {
+        sourceReported = true;
+        sourceAsOf = fromLocalCopy ? asOf : (asOf ?? requestAsOf);
+        this.commit(key, value, sequence, sourceAsOf);
         for (const listener of this.listeners) listener(key);
       },
       () => {
@@ -176,8 +191,8 @@ export class ResourceCache<T> {
       },
     )
       .then((value) => {
-        this.commit(key, value, sequence, networkAsOf);
-        if (!networkSourceReported) {
+        this.commit(key, value, sequence, sourceAsOf);
+        if (!sourceReported) {
           for (const listener of this.listeners) {
             listener(key);
           }
