@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import { request as httpsRequest } from 'node:https';
 import { WebSocket } from 'ws';
 import {
@@ -17,6 +18,16 @@ const isSocketReply = (
   'payload' in value;
 
 describe('operation WebSocket endpoint', () => {
+  const readFileSync = fs.readFileSync.bind(fs);
+  beforeEach(() => {
+    jest.spyOn(fs, 'readFileSync').mockImplementation(((file: fs.PathOrFileDescriptor, ...args: unknown[]) => {
+      if (typeof file === 'string' && /ui-dist\/(mermaid-frame\.html|assets\/mermaid-frame\.js)$/.test(file) && !fs.existsSync(file)) {
+        return Buffer.from('');
+      }
+      return Reflect.apply(readFileSync, fs, [file, ...args]);
+    }) as typeof fs.readFileSync);
+  });
+  afterEach(() => jest.restoreAllMocks());
   it.each([false, true])(
     'upgrades the operation WebSocket at the console origin (https: %s)',
     async (https) => {
@@ -45,6 +56,32 @@ describe('operation WebSocket endpoint', () => {
       }
     },
   );
+
+  it('logs a received receipt for a WebSocket operation', async () => {
+    const harness = await startConsoleE2eHarness();
+    const base = new URL(harness.appRootUrl);
+    const log = jest.spyOn(console, 'log');
+    const socket = new WebSocket(`ws://${base.host}/api/operations/ws`, {
+      headers: { Cookie: authCookie, Origin: base.origin },
+    });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        socket.on('open', () => socket.send(JSON.stringify({
+          apiPath: '/api/triage',
+          body: { actionId: 'receipt-socket-action' },
+        })));
+        socket.on('message', () => resolve());
+        socket.on('error', reject);
+      });
+      const receipt = log.mock.calls.map((call) => String(call[0])).find((line) =>
+        line.startsWith('[console-action-receipt] ') && line.includes('receipt-socket-action'),
+      );
+      expect(receipt).toEqual(expect.stringMatching(/^\[console-action-receipt\] \{"receivedAt":"[^"]+","actionId":"receipt-socket-action","route":"\/api\/triage","outcome":"received","statusCode":null,"durationMs":null\}$/));
+    } finally {
+      socket.close();
+      await harness.stop();
+    }
+  });
 
   it('enforces upgrade authentication and same-origin and matches POST validation', async () => {
     const harness = await startConsoleE2eHarness({ https: true });
