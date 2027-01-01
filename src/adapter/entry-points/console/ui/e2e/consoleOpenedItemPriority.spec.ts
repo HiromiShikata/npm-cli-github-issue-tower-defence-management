@@ -1,5 +1,10 @@
-import { createServer } from 'node:http';
-import { devices, expect, type Response, test } from '@playwright/test';
+import {
+  devices,
+  expect,
+  type Page,
+  type Request,
+  test,
+} from '@playwright/test';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const DETAIL_VISIBLE_BUDGET_MS = 2000;
@@ -9,12 +14,57 @@ const MOBILE_THROUGHPUT_BYTES_PER_SECOND = 187500;
 const OPENED_ITEM_TITLE = 'Priority issue 40';
 const OPENED_ITEM_COMMENT = 'Console E2E fixture comment 4039.';
 
-const logResponseBodySize = async (
-  response: Response,
-  label: string,
+const BOTH_COMMENTS_FINISHED = 'both comments responses finished';
+
+const watchCommentsRequests = (page: Page) => {
+  const finished = new Map<string, Request>();
+  const pendingUrls = new Set<string>();
+  const failures: string[] = [];
+  const isComments = (request: Request): boolean =>
+    new URL(request.url()).pathname === '/api/comments';
+  page.on('request', (request) => {
+    isComments(request) && pendingUrls.add(request.url());
+  });
+  page.on('requestfinished', (request) => {
+    if (!isComments(request)) return;
+    pendingUrls.delete(request.url());
+    const label = new URL(request.url()).searchParams
+      .get('url')
+      ?.endsWith('/issues/4039')
+      ? 'opened item comments'
+      : 'other item comments';
+    finished.has(label) || finished.set(label, request);
+  });
+  page.on('requestfailed', (request) => {
+    if (!isComments(request)) return;
+    pendingUrls.delete(request.url());
+    failures.push(
+      `${request.url()} (${request.failure()?.errorText ?? 'unknown error'})`,
+    );
+  });
+  const describeState = (): string => {
+    const missing = ['opened item comments', 'other item comments'].filter(
+      (label) => !finished.has(label),
+    );
+    return missing.length === 0
+      ? BOTH_COMMENTS_FINISHED
+      : `no finished response for ${missing.join(' and ')}; pending: ${[...pendingUrls].join(', ') || 'none'}; failed: ${failures.join(', ') || 'none'}`;
+  };
+  return { finished, describeState };
+};
+
+const logCommentsBodySizes = async (
+  comments: ReturnType<typeof watchCommentsRequests>,
 ): Promise<void> => {
-  const { responseBodySize } = await response.request().sizes();
-  console.log(`${label} response body size ${responseBodySize} bytes`);
+  await expect
+    .poll(comments.describeState, { timeout: 20_000 })
+    .toBe(BOTH_COMMENTS_FINISHED);
+  await Promise.all(
+    [...comments.finished].map(async ([label, request]) => {
+      const { responseBodySize } = await request.sizes();
+      console.log(`${label} response body size ${responseBodySize} bytes`);
+    }),
+  );
 };
 
 test.use({ ...devices['Pixel 7'] });
@@ -36,25 +86,7 @@ test('shows the opened item description and comments before 76 background summar
       imageDelayMs: 100,
     },
   });
-  const lateCommentsServer = createServer((request, response) => {
-    if (request.url !== '/api/comments') {
-      response.end();
-      return;
-    }
-    response.writeHead(200, { 'content-length': '2000' });
-    response.write('x'.repeat(1000));
-    setTimeout(() => response.end('x'.repeat(1000)), 5000);
-  });
-  await new Promise<void>((resolve) => {
-    lateCommentsServer.listen(0, '127.0.0.1', () => resolve());
-  });
-  lateCommentsServer.unref();
-  const lateCommentsAddress = lateCommentsServer.address();
-  const lateCommentsPort =
-    typeof lateCommentsAddress === 'object' && lateCommentsAddress !== null
-      ? String(lateCommentsAddress.port)
-      : '';
-  const responseBodySizeLogs: Promise<void>[] = [];
+  const comments = watchCommentsRequests(page);
   try {
     const inFlightComments = new Set<string>();
     page.on('request', (request) => {
@@ -66,31 +98,6 @@ test('shows the opened item description and comments before 76 background summar
     };
     page.on('requestfinished', forgetComment);
     page.on('requestfailed', forgetComment);
-    let openedCommentsResponseLogged = false;
-    let otherCommentsResponseLogged = false;
-    page.on('response', (response) => {
-      const responseUrl = new URL(response.url());
-      if (
-        !openedCommentsResponseLogged &&
-        responseUrl.pathname === '/api/comments' &&
-        responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
-      ) {
-        openedCommentsResponseLogged = true;
-        responseBodySizeLogs.push(
-          logResponseBodySize(response, 'opened item comments'),
-        );
-      }
-      if (
-        !otherCommentsResponseLogged &&
-        responseUrl.pathname === '/api/comments' &&
-        responseUrl.port === lateCommentsPort
-      ) {
-        otherCommentsResponseLogged = true;
-        responseBodySizeLogs.push(
-          logResponseBodySize(response, 'other item comments'),
-        );
-      }
-    });
     const cdpSession = await page.context().newCDPSession(page);
     await cdpSession.send('Network.emulateNetworkConditions', {
       offline: false,
@@ -170,17 +177,8 @@ test('shows the opened item description and comments before 76 background summar
         },
       )
       .toBe(76);
+    await logCommentsBodySizes(comments);
   } finally {
-    await Promise.all(responseBodySizeLogs);
-    await page.goto(`http://127.0.0.1:${lateCommentsPort}/`);
-    await Promise.all([
-      page.waitForResponse((response) =>
-        response.url().endsWith(`${lateCommentsPort}/api/comments`),
-      ),
-      page.evaluate(() => {
-        void fetch('/api/comments');
-      }),
-    ]);
     await harness.stop();
   }
 });
@@ -202,7 +200,7 @@ test('shows the opened item description and comments within the detail budget wi
       imageDelayMs: 100,
     },
   });
-  const responseBodySizeLogs: Promise<void>[] = [];
+  const comments = watchCommentsRequests(page);
   try {
     const inFlightComments = new Set<string>();
     page.on('request', (request) => {
@@ -214,31 +212,6 @@ test('shows the opened item description and comments within the detail budget wi
     };
     page.on('requestfinished', forgetComment);
     page.on('requestfailed', forgetComment);
-    let openedCommentsResponseLogged = false;
-    let otherCommentsResponseLogged = false;
-    page.on('response', (response) => {
-      const responseUrl = new URL(response.url());
-      if (
-        !openedCommentsResponseLogged &&
-        responseUrl.pathname === '/api/comments' &&
-        responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
-      ) {
-        openedCommentsResponseLogged = true;
-        responseBodySizeLogs.push(
-          logResponseBodySize(response, 'opened item comments'),
-        );
-      }
-      if (
-        !otherCommentsResponseLogged &&
-        responseUrl.pathname === '/api/comments' &&
-        !responseUrl.searchParams.get('url')?.endsWith('/issues/4039')
-      ) {
-        otherCommentsResponseLogged = true;
-        responseBodySizeLogs.push(
-          logResponseBodySize(response, 'other item comments'),
-        );
-      }
-    });
     await page.goto(harness.appUrl);
     const rows = page.locator('.console-item-row');
     await expect(rows).toHaveCount(76);
@@ -289,8 +262,8 @@ test('shows the opened item description and comments within the detail budget wi
     );
     expect(descriptionVisible).toBe(true);
     expect(descriptionVisibleMs).toBeLessThan(DETAIL_VISIBLE_BUDGET_MS);
+    await logCommentsBodySizes(comments);
   } finally {
-    await Promise.all(responseBodySizeLogs);
     await harness.stop();
   }
 });
