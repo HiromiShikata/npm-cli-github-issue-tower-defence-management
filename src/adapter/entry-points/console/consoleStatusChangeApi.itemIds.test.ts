@@ -67,9 +67,9 @@ describe('parseStatusChangeRequest', () => {
         expected: null,
       },
       {
-        name: 'body with both urls and itemIds is ambiguous and rejected',
+        name: 'body with urls and item fields keeps the urls form as before',
         body: { urls: [url], ...itemsBody(['PVTI_1']) },
-        expected: null,
+        expected: { kind: 'urls', urls: [url] },
       },
       { name: 'null body', body: null, expected: null },
       { name: 'empty object', body: {}, expected: null },

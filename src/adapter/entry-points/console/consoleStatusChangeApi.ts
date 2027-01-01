@@ -17,8 +17,6 @@ export const parseStatusChangeRequest = (
 ): StatusChangeRequest | null => {
   if (typeof body !== 'object' || body === null) return null;
   const hasUrls = 'urls' in body;
-  const hasItems = 'projectId' in body || 'itemIds' in body;
-  if (hasUrls && hasItems) return null;
   if (hasUrls) {
     const urls = parseStatusChangeUrls(body);
     return urls === null ? null : { kind: 'urls', urls };
