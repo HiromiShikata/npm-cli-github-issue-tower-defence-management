@@ -137,7 +137,8 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
             kind,
             startTime: entry.startTime,
             duration: entry.duration,
-            forcedStyleAndLayoutDuration: entry.forcedStyleAndLayoutDuration ?? 0,
+            forcedStyleAndLayoutDuration:
+              entry.forcedStyleAndLayoutDuration ?? 0,
             scripts: (entry.scripts ?? []).map((script) => ({
               sourceURL: script.sourceURL,
               sourceFunctionName: script.sourceFunctionName,
@@ -363,8 +364,9 @@ const expectMeasurementsUnder100Ms = (
         assertDom,
         assertPaint,
         domOver100: values.filter(({ domMs }) => domMs >= 100).length,
-        processingOver100: values.filter(({ processingMs }) => processingMs >= 100)
-          .length,
+        processingOver100: values.filter(
+          ({ processingMs }) => processingMs >= 100,
+        ).length,
         paintOver100: values.filter(({ paintMs }) => paintMs >= 100).length,
       }),
   );
