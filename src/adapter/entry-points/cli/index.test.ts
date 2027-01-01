@@ -4067,6 +4067,64 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         }
       });
 
+      it('ends without a fatal error or a completion notice when the session-end comment read stays rate-limited past the 65-minute budget', async () => {
+        jest.useFakeTimers();
+        const { GitHubRateLimitError } =
+          await import('../../repositories/issue/githubRateLimitRetry');
+        const { GitHubIssueCommentRepository } =
+          await import('../../repositories/GitHubIssueCommentRepository');
+        const originalCommentRepositoryImplementation = jest
+          .mocked(GitHubIssueCommentRepository)
+          .getMockImplementation();
+        const sessionEndReadAtMilliseconds: number[] = [];
+        jest.mocked(GitHubIssueCommentRepository).mockImplementation(() =>
+          mock<InstanceType<typeof GitHubIssueCommentRepository>>({
+            getCommentsFromIssue: jest.fn().mockImplementation(async () => {
+              sessionEndReadAtMilliseconds.push(Date.now());
+              throw new GitHubRateLimitError(
+                'All GitHub App read tokens are exhausted for the core bucket',
+                null,
+              );
+            }),
+          }),
+        );
+        const sessionLogFilePath = writeWorkerSessionLog([
+          overloadedEndingLine,
+        ]);
+        const mockRun = jest.fn().mockResolvedValue(undefined);
+        useNotifyRun(mockRun);
+        const consoleWarnSpy = jest
+          .spyOn(console, 'warn')
+          .mockImplementation(() => undefined);
+        const handleFatalError = jest.fn();
+
+        try {
+          await runCliProgramUnderFakeTimers(
+            notifyFinishedArgv(['--sessionLogFilePath', sessionLogFilePath]),
+            handleFatalError,
+          );
+
+          expect(handleFatalError).not.toHaveBeenCalled();
+          expect(consoleWarnSpy).toHaveBeenCalledWith(
+            expect.stringContaining('will retry next cycle'),
+          );
+          expect(mockRun).not.toHaveBeenCalled();
+          expect(sessionEndReadAtMilliseconds).toHaveLength(66);
+          const totalWaitedMilliseconds =
+            (sessionEndReadAtMilliseconds.at(-1) ?? 0) -
+            (sessionEndReadAtMilliseconds.at(0) ?? 0);
+          expect(totalWaitedMilliseconds).toBeLessThanOrEqual(65 * 60 * 1000);
+          expect(totalWaitedMilliseconds).toBeGreaterThanOrEqual(
+            64 * 60 * 1000,
+          );
+        } finally {
+          consoleWarnSpy.mockRestore();
+          jest
+            .mocked(GitHubIssueCommentRepository)
+            .mockImplementation(originalCommentRepositoryImplementation);
+        }
+      });
+
       it('ends in the fatal error handler with the error when run rejects with an error other than GitHubRateLimitError', async () => {
         jest.useFakeTimers();
         const runError = new Error('GitHub API returned 502 Bad Gateway');
