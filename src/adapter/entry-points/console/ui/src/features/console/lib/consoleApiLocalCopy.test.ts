@@ -1,3 +1,4 @@
+import 'fake-indexeddb/auto';
 import {
   ConsoleNetworkError,
   ConsoleRateLimitedError,
@@ -13,6 +14,8 @@ import {
   readJsonWithLocalCopy,
   readLocalItemMarkdownSources,
 } from './consoleApi';
+import { writeConsoleDetails } from './consoleDeviceStore';
+import { consoleStoredPayloadKey } from './consoleStoredItemDetail';
 
 class FakeResponse {
   readonly body: string;
@@ -170,6 +173,69 @@ describe('readJsonWithLocalCopy', () => {
         createdAt: '2026-11-28T00:00:00Z',
       },
     ]);
+  });
+
+  it('serves a newer synchronized body and comments after the device goes offline', async () => {
+    const { entries } = installFakeCaches();
+    const itemUrl = 'https://github.com/o/r/issues/99';
+    const encoded = encodeURIComponent(itemUrl);
+    const oldComment = {
+      id: 1,
+      author: 'octocat',
+      body: 'old comment',
+      createdAt: '2026-11-28T00:00:00Z',
+    };
+    const newComment = { ...oldComment, body: 'new comment' };
+    global.fetch = jest.fn(async (input) => {
+      const requestUrl = String(input);
+      if (requestUrl.includes('/api/itembody')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ body: 'old body' }),
+        };
+      }
+      if (requestUrl.includes('/api/comments')) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ comments: [oldComment] }),
+        };
+      }
+      throw new Error(`Unexpected request: ${requestUrl}`);
+    }) as unknown as typeof fetch;
+    const client = createConsoleApiClient();
+
+    await client.fetchItemBody(itemUrl);
+    await client.fetchComments(itemUrl);
+    await writeConsoleDetails('newer-device-copy', [
+      {
+        projectItemId: 'PVTI_newer_device_copy',
+        revision: 2,
+        detail: {
+          sourceUpdatedAt: '2026-11-29T00:00:00Z',
+          payloads: {
+            [consoleStoredPayloadKey('/api/itembody', itemUrl)]: {
+              body: 'new body',
+            },
+            [consoleStoredPayloadKey('/api/comments', itemUrl)]: {
+              comments: [newComment],
+            },
+          },
+        },
+      },
+    ]);
+    expect(entries.get(`/api/itembody?url=${encoded}`)).toContain('old body');
+    expect(entries.get(`/api/comments?url=${encoded}`)).toContain(
+      'old comment',
+    );
+
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('Failed to fetch');
+    }) as unknown as typeof fetch;
+
+    await expect(client.fetchItemBody(itemUrl)).resolves.toBe('new body');
+    await expect(client.fetchComments(itemUrl)).resolves.toEqual([newComment]);
   });
 
   it('serves the stored project list when the console server reports the upstream unavailable with HTTP 503', async () => {

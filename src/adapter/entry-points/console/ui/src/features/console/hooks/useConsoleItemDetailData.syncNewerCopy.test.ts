@@ -116,6 +116,39 @@ describe('useConsoleItemDetailData with a copy the sync stored later', () => {
     await waitFor(() => expect(result.current.comments).toEqual([newComment]));
   });
 
+  it('shows the newer synchronized comment over an older offline response copy', async () => {
+    const pjcode = 'acme-newer-copy-response-cache';
+    const caches = {
+      ...buildCachesWithFailingNetwork(),
+      comments: new ResourceCache(async () => [oldComment]),
+    } as ConsoleCaches;
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(
+        caches,
+        pullRequestItem,
+        'todo-by-human',
+        pjcode,
+      ),
+    );
+
+    await waitFor(() => expect(result.current.comments).toEqual([oldComment]));
+
+    await act(async () => {
+      await writeConsoleDetails(pjcode, [
+        {
+          projectItemId: pullRequestItem.projectItemId,
+          revision: 2,
+          detail: {
+            sourceUpdatedAt: '2026-01-02T00:00:00.000Z',
+            payloads: commentsPayload([newComment]),
+          },
+        },
+      ]);
+    });
+
+    await waitFor(() => expect(result.current.comments).toEqual([newComment]));
+  });
+
   it('switches an open item to the newer synchronized comments without reopening it', async () => {
     const pjcode = 'acme-newer-copy-open';
     await writeConsoleDetails(pjcode, [
