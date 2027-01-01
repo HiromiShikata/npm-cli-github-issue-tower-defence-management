@@ -105,11 +105,15 @@ describe('ProcessInboundMessagesUseCase success callback', () => {
   it('invokes the callback for each successful triaged message before execution ends', async () => {
     let secondTriageStarted: (() => void) | undefined;
     let releaseSecondTriage: (() => void) | undefined;
+    let resolveFirstBatchSucceeded: (() => void) | undefined;
     const secondTriageStartedPromise = new Promise<void>((resolve) => {
       secondTriageStarted = resolve;
     });
     const secondTriageReleasePromise = new Promise<void>((resolve) => {
       releaseSecondTriage = resolve;
+    });
+    const firstBatchSucceededPromise = new Promise<void>((resolve) => {
+      resolveFirstBatchSucceeded = resolve;
     });
     const fakes = fakesWith({
       triage: jest
@@ -147,11 +151,17 @@ describe('ProcessInboundMessagesUseCase success callback', () => {
     const execution = execute(
       useCaseWith(fakes),
       [message('m1'), message('m2'), message('m3'), message('m4')],
-      (messageKey) => succeeded.push(messageKey),
+      (messageKey) => {
+        succeeded.push(messageKey);
+        if (succeeded.length === 3) {
+          resolveFirstBatchSucceeded?.();
+        }
+      },
       () => true,
     );
 
     await secondTriageStartedPromise;
+    await firstBatchSucceededPromise;
     expect(succeeded).toEqual(['gmail:m1', 'gmail:m2', 'gmail:m3']);
 
     releaseSecondTriage?.();
