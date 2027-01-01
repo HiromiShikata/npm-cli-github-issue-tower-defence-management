@@ -80,6 +80,45 @@ describe('codeqlScope.mjs', () => {
     });
   });
 
+  it('fails the report when an extracted file is reached by no scope closure', () => {
+    const extractedList = path.join(outputRoot, 'extracted-with-gap.txt');
+    fs.writeFileSync(
+      extractedList,
+      'src/shared/helper.ts\nsrc/generated/extra.ts\n',
+    );
+    const result = runScript([
+      '--repo',
+      fixtureRoot,
+      '--prefix',
+      repoRoot,
+      '--report',
+      '--extracted',
+      extractedList,
+    ]);
+
+    expect(result.status).toBe(1);
+    expect(JSON.parse(result.stdout).extractedOutside).toEqual([
+      'src/generated/extra.ts',
+    ]);
+  });
+
+  it('passes the report when every extracted file is reached by a scope closure', () => {
+    const extractedList = path.join(outputRoot, 'extracted-complete.txt');
+    fs.writeFileSync(extractedList, 'src/shared/helper.ts\nsrc/standalone.js\n');
+    const result = runScript([
+      '--repo',
+      fixtureRoot,
+      '--prefix',
+      repoRoot,
+      '--report',
+      '--extracted',
+      extractedList,
+    ]);
+
+    expect(result.status).toBe(0);
+    expect(JSON.parse(result.stdout).extractedOutside).toEqual([]);
+  });
+
   it('exits with an error for a range it does not know', () => {
     const result = runScript([
       '--repo',
