@@ -21,8 +21,13 @@ type ListItem = {
   updatedAt: string | null;
 };
 
-type PassOptions = Parameters<typeof writeConsoleItemDetailFiles>[0] & {
-  budget?: (url: string) => Promise<number | null>;
+type ApiQuota = { core: number; graphql: number };
+
+type PassOptions = Omit<
+  Parameters<typeof writeConsoleItemDetailFiles>[0],
+  'budget'
+> & {
+  budget?: (url: string) => Promise<ApiQuota | null>;
   onItemFailed?: (target: ConsoleItemDetailTarget, error: unknown) => void;
 };
 
@@ -438,15 +443,12 @@ describe('writeConsoleItemDetailFiles', () => {
   ])(
     'finishes the pass when %i item(s) have no updatedAt, fetching each once (%s)',
     async (itemCount) => {
-      const items: ListItem[] = Array.from(
-        { length: itemCount },
-        (_, index) => ({
-          projectItemId: `n${index}`,
-          url: `https://github.com/o/r/issues/${index + 1}`,
-          isPr: false,
-          updatedAt: null,
-        }),
-      );
+      const items: ListItem[] = Array.from({ length: itemCount }, (_, index) => ({
+        projectItemId: `n${index}`,
+        url: `https://github.com/o/r/issues/${index + 1}`,
+        isPr: false,
+        updatedAt: null,
+      }));
       writeList(dataDirectory, pjcode, 'todo-by-human', items);
       const bodyCalls = new Map<string, number>();
       const base = okReader([]);
@@ -562,12 +564,16 @@ describe('writeConsoleItemDetailFiles', () => {
     expect(result).toMatchObject({ written: 0, current: 1, failed: 0 });
   });
 
-  it.each([
-    [999, true, 0],
+  const budgetRows: Array<[ApiQuota | null, boolean, number]> = [
+    [{ core: 999, graphql: 5000 }, true, 0],
+    [{ core: 5000, graphql: 499 }, true, 0],
+    [{ core: 999, graphql: 499 }, true, 0],
     [null, true, 0],
-    [1000, false, 1],
-  ])(
-    'stops before a fetch when the core budget is %p (stoppedByRateLimit %p, written %p)',
+    [{ core: 1000, graphql: 500 }, false, 1],
+  ];
+
+  it.each(budgetRows)(
+    'stops before a fetch when the REST core and GraphQL budget is %p (stoppedByRateLimit %p, written %p)',
     async (remaining, stopped, written) => {
       writeList(dataDirectory, pjcode, 'todo-by-human', [
         {
@@ -613,13 +619,13 @@ describe('writeConsoleItemDetailFiles', () => {
       dataDirectory,
       pjcode,
       read: okReader([]),
-      budget: async () => 0,
+      budget: async () => ({ core: 0, graphql: 5000 }),
     });
     const recovered = await pass({
       dataDirectory,
       pjcode,
       read: okReader([]),
-      budget: async () => 5000,
+      budget: async () => ({ core: 5000, graphql: 5000 }),
     });
 
     expect(limited).toMatchObject({ written: 0, stoppedByRateLimit: true });
@@ -664,6 +670,150 @@ describe('writeConsoleItemDetailFiles', () => {
     expect(failures).toHaveLength(1);
     expect(failures[0]?.url).toBe('https://github.com/o/r/issues/1');
     expect(failures[0]?.message).toContain('returned 500');
+  });
+});
+
+describe('writeConsoleItemDetailFiles backoff across passes', () => {
+  let dataDirectory: string;
+  const pjcode = 'acme';
+  const url = 'https://github.com/o/r/issues/1';
+  // Expected waits after each consecutive failure: doubling from one minute,
+  // capped at one hour.
+  const backoffDelays = [
+    60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000, 3_600_000,
+  ];
+
+  beforeEach(() => {
+    dataDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'detail-backoff-'));
+  });
+
+  afterEach(() => {
+    fs.rmSync(dataDirectory, { recursive: true, force: true });
+  });
+
+  const itemOf = (updatedAt: string | null): ListItem => ({
+    projectItemId: 'a',
+    url,
+    isPr: false,
+    updatedAt,
+  });
+
+  const failingReader = (counter: { itemBody: number }): ConsoleItemDetailReader =>
+    async (endpointPath) => {
+      if (endpointPath === CONSOLE_ITEM_DETAIL_ENDPOINTS.itemBody) {
+        counter.itemBody += 1;
+      }
+      return { statusCode: 500, body: {} };
+    };
+
+  it('waits the doubling backoff, capped at one hour, between fetches of a failing item', async () => {
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      itemOf('2026-01-01T00:00:00Z'),
+    ]);
+    const counter = { itemBody: 0 };
+    let clock = 0;
+    const options = () => ({
+      dataDirectory,
+      pjcode,
+      read: failingReader(counter),
+      now: () => clock,
+      onItemFailed: () => undefined,
+    });
+
+    let expectedFetches = 0;
+    for (const delay of backoffDelays) {
+      expectedFetches += 1;
+      await pass(options());
+      expect(counter.itemBody).toBe(expectedFetches);
+      clock += delay - 1;
+      await pass(options());
+      expect(counter.itemBody).toBe(expectedFetches);
+      clock += 1;
+    }
+  });
+
+  it('refetches a failing item at once when its updatedAt changes', async () => {
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      itemOf('2026-01-01T00:00:00Z'),
+    ]);
+    const counter = { itemBody: 0 };
+    let clock = 0;
+    const options = () => ({
+      dataDirectory,
+      pjcode,
+      read: failingReader(counter),
+      now: () => clock,
+      onItemFailed: () => undefined,
+    });
+    await pass(options());
+    expect(counter.itemBody).toBe(1);
+
+    clock += 1;
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      itemOf('2026-01-02T00:00:00Z'),
+    ]);
+    await pass(options());
+
+    expect(counter.itemBody).toBe(2);
+  });
+
+  it('fetches an item with no updatedAt once per backoff interval across passes', async () => {
+    writeList(dataDirectory, pjcode, 'todo-by-human', [itemOf(null)]);
+    const calls: Array<{ endpointPath: string; url: string }> = [];
+    let clock = 0;
+    const options = () => ({
+      dataDirectory,
+      pjcode,
+      read: okReader(calls),
+      now: () => clock,
+    });
+    const fetches = () =>
+      calls.filter(
+        (call) => call.endpointPath === CONSOLE_ITEM_DETAIL_ENDPOINTS.itemBody,
+      ).length;
+
+    await pass(options());
+    expect(fetches()).toBe(1);
+    clock += 1;
+    await pass(options());
+    expect(fetches()).toBe(1);
+    clock += backoffDelays[0] ?? 0;
+    await pass(options());
+    expect(fetches()).toBe(2);
+  });
+
+  it('logs a failure once per failure streak, not on every pass', async () => {
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      itemOf('2026-01-01T00:00:00Z'),
+    ]);
+    const counter = { itemBody: 0 };
+    const failures: string[] = [];
+    let clock = 0;
+    const options = () => ({
+      dataDirectory,
+      pjcode,
+      read: failingReader(counter),
+      now: () => clock,
+      onItemFailed: (target: ConsoleItemDetailTarget) => {
+        failures.push(target.url);
+      },
+    });
+
+    await pass(options());
+    expect(failures).toHaveLength(1);
+    clock += (backoffDelays[0] ?? 0) - 1;
+    await pass(options());
+    clock += 1;
+    await pass(options());
+    expect(counter.itemBody).toBe(2);
+    expect(failures).toHaveLength(1);
+
+    clock += 1;
+    writeList(dataDirectory, pjcode, 'todo-by-human', [
+      itemOf('2026-01-02T00:00:00Z'),
+    ]);
+    await pass(options());
+    expect(failures).toHaveLength(2);
   });
 });
 
@@ -722,10 +872,7 @@ describe('writeConsoleItemDetailFiles at board scale', () => {
       const filler = 'x'.repeat(bodyLength);
       let peakHeapUsed = process.memoryUsage().heapUsed;
       const base = okReader([]);
-      const fetchReader: ConsoleItemDetailReader = async (
-        endpointPath,
-        url,
-      ) => {
+      const fetchReader: ConsoleItemDetailReader = async (endpointPath, url) => {
         peakHeapUsed = Math.max(peakHeapUsed, process.memoryUsage().heapUsed);
         if (endpointPath === CONSOLE_ITEM_DETAIL_ENDPOINTS.itemBody) {
           return { statusCode: 200, body: { body: `${url}\n${filler}` } };

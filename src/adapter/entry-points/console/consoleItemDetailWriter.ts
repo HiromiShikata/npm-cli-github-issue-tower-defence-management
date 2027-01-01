@@ -13,6 +13,21 @@ export const CONSOLE_ITEM_DETAIL_FORMAT_VERSION = 1;
  */
 export const CONSOLE_ITEM_DETAIL_CORE_RATE_LIMIT_RESERVE = 1000;
 
+/**
+ * GraphQL points kept for the rest of the fleet. Cross-reference and related
+ * pull request reads spend GraphQL points, which GitHub grants at 5,000 per
+ * hour; 500 (10%) is the floor below which the pass stops.
+ */
+export const CONSOLE_ITEM_DETAIL_GRAPHQL_RATE_LIMIT_RESERVE = 500;
+
+/**
+ * Wait before a target with a failed or null-updatedAt fetch is tried again
+ * in a later pass. The wait doubles per consecutive failure of the same
+ * updatedAt and stops at the cap. A changed updatedAt is tried at once.
+ */
+export const CONSOLE_ITEM_DETAIL_BACKOFF_BASE_MS = 60_000;
+export const CONSOLE_ITEM_DETAIL_BACKOFF_CAP_MS = 3_600_000;
+
 export const CONSOLE_ITEM_DETAIL_ENDPOINTS = {
   itemBody: '/api/itembody',
   comments: '/api/comments',
@@ -34,13 +49,15 @@ export type ConsoleItemDetailReader = (
   url: string,
 ) => Promise<ConsoleItemDetailEndpointResult>;
 
+export type ConsoleItemDetailBudget = { core: number; graphql: number };
+
 /**
- * Returns the core REST quota left for the token that serves `url`, or null
- * when it is unknown. A null budget stops the pass.
+ * Returns the REST core and GraphQL quota left for the token that serves
+ * `url`, or null when it is unknown. A null budget stops the pass.
  */
 export type ConsoleItemDetailBudgetReader = (
   url: string,
-) => Promise<number | null>;
+) => Promise<ConsoleItemDetailBudget | null>;
 
 /**
  * Key under which one endpoint payload is stored inside a detail file.
@@ -264,8 +281,7 @@ type DetailCopyIndex = Map<string, DetailCopy[]>;
 
 const storedCopyOf = (tab: string, stored: unknown): DetailCopy => {
   const usable =
-    isRecord(stored) &&
-    stored.formatVersion === CONSOLE_ITEM_DETAIL_FORMAT_VERSION;
+    isRecord(stored) && stored.formatVersion === CONSOLE_ITEM_DETAIL_FORMAT_VERSION;
   return {
     tab,
     sourceUpdatedAt:
@@ -333,22 +349,55 @@ const removeDetailFile = async (
   );
 };
 
-const hasCoreBudget = async (
+const hasApiBudget = async (
   budget: ConsoleItemDetailBudgetReader | undefined,
   url: string,
 ): Promise<boolean> => {
   if (budget === undefined) return true;
-  let remaining: number | null;
+  let quota: ConsoleItemDetailBudget | null;
   try {
-    remaining = await budget(url);
+    quota = await budget(url);
   } catch {
-    remaining = null;
+    quota = null;
   }
   return (
-    remaining !== null &&
-    remaining >= CONSOLE_ITEM_DETAIL_CORE_RATE_LIMIT_RESERVE
+    quota !== null &&
+    quota.core >= CONSOLE_ITEM_DETAIL_CORE_RATE_LIMIT_RESERVE &&
+    quota.graphql >= CONSOLE_ITEM_DETAIL_GRAPHQL_RATE_LIMIT_RESERVE
   );
 };
+
+/**
+ * The last fetch of one item that failed or had no updatedAt. Kept across
+ * passes so that a target is not fetched again before its wait is over.
+ */
+type ItemBackoff = {
+  updatedAt: string | null;
+  failures: number;
+  nextAttemptAt: number;
+};
+
+const backoffCache = new Map<string, Map<string, ItemBackoff>>();
+
+const backoffOf = (
+  dataDirectory: string,
+  pjcode: string,
+): Map<string, ItemBackoff> => {
+  const key = `${dataDirectory}\u0000${pjcode}`;
+  const existing = backoffCache.get(key);
+  if (existing !== undefined) return existing;
+  const created = new Map<string, ItemBackoff>();
+  backoffCache.set(key, created);
+  return created;
+};
+
+const backoffDelayOf = (failures: number): number =>
+  failures === 0
+    ? CONSOLE_ITEM_DETAIL_BACKOFF_BASE_MS
+    : Math.min(
+        CONSOLE_ITEM_DETAIL_BACKOFF_BASE_MS * 2 ** (failures - 1),
+        CONSOLE_ITEM_DETAIL_BACKOFF_CAP_MS,
+      );
 
 const findCurrentCopy = (
   copies: DetailCopy[],
@@ -402,12 +451,7 @@ const adoptCurrentCopy = async (
   }
   for (const copy of entries) {
     if (copy.tab === target.tab) continue;
-    await removeDetailFile(
-      dataDirectory,
-      pjcode,
-      target.projectItemId,
-      copy.tab,
-    );
+    await removeDetailFile(dataDirectory, pjcode, target.projectItemId, copy.tab);
   }
   copies.set(target.projectItemId, [
     { tab: target.tab, sourceUpdatedAt: target.updatedAt },
@@ -424,10 +468,14 @@ const pruneDetailsOffBoard = async (
   dataDirectory: string,
   pjcode: string,
   copies: DetailCopyIndex,
+  backoff: Map<string, ItemBackoff>,
   board: ConsoleItemDetailBoard,
 ): Promise<void> => {
   if (board.readableTabs === 0) return;
   const onBoard = new Set(board.targets.map((target) => target.projectItemId));
+  for (const projectItemId of [...backoff.keys()]) {
+    if (!onBoard.has(projectItemId)) backoff.delete(projectItemId);
+  }
   for (const [projectItemId, entries] of copies) {
     if (onBoard.has(projectItemId)) continue;
     for (const copy of entries) {
@@ -437,10 +485,7 @@ const pruneDetailsOffBoard = async (
   }
 };
 
-const logItemFailure = (
-  target: ConsoleItemDetailTarget,
-  error: unknown,
-): void => {
+const logItemFailure = (target: ConsoleItemDetailTarget, error: unknown): void => {
   const message = error instanceof Error ? error.message : String(error);
   console.error(
     `Console item detail write failed for ${target.url}: ${message}`,
@@ -468,6 +513,7 @@ export const writeConsoleItemDetailFiles = async (params: {
   const now = params.now ?? (() => Date.now());
   const onItemFailed = params.onItemFailed ?? logItemFailure;
   const copies = await detailCopyIndexOf(params.dataDirectory, params.pjcode);
+  const backoff = backoffOf(params.dataDirectory, params.pjcode);
   const failedIds = new Set<string>();
   const attempted = new Map<string, string | null>();
   const result: ConsoleItemDetailPassResult = {
@@ -485,18 +531,14 @@ export const writeConsoleItemDetailFiles = async (params: {
       params.dataDirectory,
       params.pjcode,
       copies,
+      backoff,
       board,
     );
     const pending: ConsoleItemDetailTarget[] = [];
     let currentInRound = 0;
     for (const target of board.targets) {
       if (
-        await adoptCurrentCopy(
-          params.dataDirectory,
-          params.pjcode,
-          copies,
-          target,
-        )
+        await adoptCurrentCopy(params.dataDirectory, params.pjcode, copies, target)
       ) {
         currentInRound += 1;
         continue;
@@ -508,6 +550,14 @@ export const writeConsoleItemDetailFiles = async (params: {
       ) {
         continue;
       }
+      const wait = backoff.get(target.projectItemId);
+      if (
+        wait !== undefined &&
+        wait.updatedAt === target.updatedAt &&
+        now() < wait.nextAttemptAt
+      ) {
+        continue;
+      }
       pending.push(target);
     }
     result.current = currentInRound;
@@ -516,7 +566,7 @@ export const writeConsoleItemDetailFiles = async (params: {
       (right.updatedAt ?? '').localeCompare(left.updatedAt ?? ''),
     );
     for (const target of pending) {
-      if (!(await hasCoreBudget(params.budget, target.url))) {
+      if (!(await hasApiBudget(params.budget, target.url))) {
         result.stoppedByRateLimit = true;
         return result;
       }
@@ -558,6 +608,15 @@ export const writeConsoleItemDetailFiles = async (params: {
         copies.set(target.projectItemId, [
           { tab: target.tab, sourceUpdatedAt: target.updatedAt },
         ]);
+        if (target.updatedAt === null) {
+          backoff.set(target.projectItemId, {
+            updatedAt: null,
+            failures: 0,
+            nextAttemptAt: now() + backoffDelayOf(0),
+          });
+        } else {
+          backoff.delete(target.projectItemId);
+        }
         result.written += 1;
       } catch (error: unknown) {
         if (error instanceof ConsoleItemDetailRateLimitedError) {
@@ -566,7 +625,18 @@ export const writeConsoleItemDetailFiles = async (params: {
         }
         result.failed += 1;
         failedIds.add(target.projectItemId);
-        onItemFailed(target, error);
+        const previous = backoff.get(target.projectItemId);
+        const sameStreak =
+          previous !== undefined &&
+          previous.updatedAt === target.updatedAt &&
+          previous.failures > 0;
+        const failures = sameStreak ? previous.failures + 1 : 1;
+        backoff.set(target.projectItemId, {
+          updatedAt: target.updatedAt,
+          failures,
+          nextAttemptAt: now() + backoffDelayOf(failures),
+        });
+        if (!sameStreak) onItemFailed(target, error);
       }
     }
   }

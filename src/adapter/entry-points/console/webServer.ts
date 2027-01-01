@@ -4262,7 +4262,7 @@ const startConsoleItemDetailWriterForWebServer = (
               token,
               fetchGithubRateLimitJson,
             );
-            return quota?.core ?? null;
+            return quota;
           },
           onItemFailed: (target, error) => {
             console.error(
