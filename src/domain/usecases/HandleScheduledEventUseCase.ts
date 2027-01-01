@@ -789,7 +789,6 @@ ${JSON.stringify(error)}
           project,
           issues,
           earlyLaunchedIssueUrls: new Set(earlySpawnRecord.issueUrls),
-          allowedIssueAuthors,
         }),
       failures,
     );

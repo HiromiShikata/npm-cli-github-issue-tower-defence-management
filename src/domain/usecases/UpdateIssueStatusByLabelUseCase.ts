@@ -1,10 +1,5 @@
 import { Issue } from '../entities/Issue';
 import { Project } from '../entities/Project';
-import {
-  AWAITING_OWNER_STATUS_NAME,
-  AWAITING_WORKSPACE_STATUS_NAME,
-} from '../entities/WorkflowStatus';
-import { isAuthorBlockedFromAutomaticReturn } from './isAuthorAuthorizedForAutoStatusCheck';
 import { IssueRepository } from './adapter-interfaces/IssueRepository';
 import { createErrorAggregate } from './isTransientApiError';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
@@ -26,7 +21,6 @@ export class UpdateIssueStatusByLabelUseCase {
     project: Project;
     issues: Issue[];
     earlyLaunchedIssueUrls?: ReadonlySet<string>;
-    allowedIssueAuthors?: string[] | null;
   }): Promise<void> => {
     const failedIssueDescriptions: string[] = [];
     const failures: unknown[] = [];
@@ -65,17 +59,9 @@ export class UpdateIssueStatusByLabelUseCase {
         : null;
       const targetStatusNormalized =
         UpdateIssueStatusByLabelUseCase.normalizeStatus(targetStatus.name);
-      const returnsAwaitingOwnerIssueForNotAllowedAuthor =
-        issue.status === AWAITING_OWNER_STATUS_NAME &&
-        targetStatus.name === AWAITING_WORKSPACE_STATUS_NAME &&
-        isAuthorBlockedFromAutomaticReturn(
-          issue.author,
-          input.allowedIssueAuthors,
-        );
       if (
         currentStatusNormalized !== targetStatusNormalized &&
-        !input.earlyLaunchedIssueUrls?.has(issue.url) &&
-        !returnsAwaitingOwnerIssueForNotAllowedAuthor
+        !input.earlyLaunchedIssueUrls?.has(issue.url)
       ) {
         try {
           await this.issueRepository.updateStatus(
