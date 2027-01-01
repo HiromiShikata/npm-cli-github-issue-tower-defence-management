@@ -619,9 +619,7 @@ describe('createConsoleProjectItemRepositoryResolverByConsoleConfig', () => {
       const builtTokens: string[] = [];
       const resolve = createConsoleProjectItemRepositoryResolverByConsoleConfig(
         'default-token',
-        consoleProjects,
-        consoleGithubTokens,
-        null,
+        { consoleProjects, consoleGithubTokens },
         (githubToken: string) => {
           builtTokens.push(githubToken);
           return { readToken: githubToken };

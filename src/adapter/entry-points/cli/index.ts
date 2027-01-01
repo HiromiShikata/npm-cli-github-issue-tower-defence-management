@@ -1849,12 +1849,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   const resolveProjectItemRepository =
     createConsoleProjectItemRepositoryResolverByConsoleConfig(
       token,
-      config.consoleProjects ?? null,
-      config.consoleGithubTokens ?? null,
-      projectRepositoryListsByPjcodeLoad(
-        config.consoleProjectConfigDirectory ?? null,
-        config.consoleProjects ?? null,
-      ),
+      config,
       buildIssueRepositoryForToken,
     );
   const projectRepositoryByToken = new Map<string, GraphqlProjectRepository>();

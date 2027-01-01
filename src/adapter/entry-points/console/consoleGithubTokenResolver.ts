@@ -7,6 +7,7 @@ import {
   projectConfigForRepositoryResolve,
   projectUrlKeyOf,
 } from '../../../domain/services/projectRepositoryScope';
+import { projectRepositoryListsByPjcodeLoad } from '../../repositories/projectRepositoryListsLoad';
 
 export type ConsoleGithubTokenResolver = (repositoryOwner: string) => string;
 
@@ -374,31 +375,42 @@ export const createConsoleProjectItemRepositoryResolver = <
     );
 };
 
+export type ConsoleProjectItemTokenConfig = {
+  consoleProjects?: Record<string, string> | null;
+  consoleGithubTokens?: Record<string, string> | null;
+  consoleProjectConfigDirectory?: string | null;
+};
+
 export const createConsoleProjectItemRepositoryResolverByConsoleConfig = <
   IssueRepositoryType extends object,
 >(
   defaultToken: string,
-  consoleProjectUrls: Record<string, string> | null,
-  consoleGithubTokens: Record<string, string> | null,
-  consoleProjectRepositories: ConsoleProjectRepositories | null,
+  config: ConsoleProjectItemTokenConfig,
   buildIssueRepositoryForToken: (githubToken: string) => IssueRepositoryType,
-): ((projectUrl: string) => IssueRepositoryType) =>
-  createConsoleProjectItemRepositoryResolver(
+): ((projectUrl: string) => IssueRepositoryType) => {
+  const consoleProjects = config.consoleProjects ?? null;
+  const consoleGithubTokens = config.consoleGithubTokens ?? null;
+  const consoleProjectRepositories = projectRepositoryListsByPjcodeLoad(
+    config.consoleProjectConfigDirectory ?? null,
+    consoleProjects,
+  );
+  return createConsoleProjectItemRepositoryResolver(
     createConsoleGithubTokenResolver(
       defaultToken,
-      consoleProjectUrls,
+      consoleProjects,
       consoleGithubTokens,
       consoleProjectRepositories,
     ),
     buildIssueRepositoryForToken,
     createConsoleGithubTokenResolverByProjectUrl(
       defaultToken,
-      consoleProjectUrls,
+      consoleProjects,
       consoleGithubTokens,
     ),
     createConsoleGithubTokenCandidatesResolver(
       defaultToken,
-      consoleProjectUrls,
+      consoleProjects,
       consoleGithubTokens,
     ),
   );
+};
