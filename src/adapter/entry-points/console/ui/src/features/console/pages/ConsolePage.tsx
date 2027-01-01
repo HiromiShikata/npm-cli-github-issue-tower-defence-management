@@ -1586,7 +1586,34 @@ export const ConsolePage = () => {
     pjcode: string | null;
     generatedAt: string | undefined;
     stories: ConsoleStoryEntry[];
-  } | null>(null);
+  } | null>(() => {
+    if (pjcode === null) return null;
+    const stored = sessionStorage.getItem(`console-story-override:${pjcode}`);
+    if (stored === null) return null;
+    try {
+      const parsed: unknown = JSON.parse(stored);
+      if (typeof parsed !== 'object' || parsed === null) return null;
+      if (!('pjcode' in parsed) || !('stories' in parsed)) return null;
+      if (parsed.pjcode !== pjcode || !Array.isArray(parsed.stories))
+        return null;
+      return parsed as {
+        pjcode: string | null;
+        generatedAt: string | undefined;
+        stories: ConsoleStoryEntry[];
+      };
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    if (pjcode === null) return;
+    const key = `console-story-override:${pjcode}`;
+    if (localStoryEntriesOverride === null) {
+      sessionStorage.removeItem(key);
+    } else {
+      sessionStorage.setItem(key, JSON.stringify(localStoryEntriesOverride));
+    }
+  }, [localStoryEntriesOverride, pjcode]);
   const [pendingStoryWrites, setPendingStoryWrites] = useState<
     {
       id: string;
@@ -2208,8 +2235,7 @@ export const ConsolePage = () => {
   );
   const storyEntriesBeforeWrites =
     localStoryEntriesOverride !== null &&
-    localStoryEntriesOverride.pjcode === pjcode &&
-    localStoryEntriesOverride.generatedAt === storiesSnapshot?.generatedAt
+    localStoryEntriesOverride.pjcode === pjcode
       ? localStoryEntriesOverride.stories
       : pendingAppliedStoryEntries;
   const storyEntries = useMemo(
@@ -2230,9 +2256,11 @@ export const ConsolePage = () => {
     [pendingStoryWrites, storyEntriesBeforeWrites],
   );
   const latestConfirmedStoryEntriesRef = useRef(storyEntriesBeforeWrites);
+  const latestServerStoryEntriesRef = useRef(pendingAppliedStoryEntries);
   const latestStoriesGeneratedAtRef = useRef(storiesSnapshot?.generatedAt);
   const storyDeliveryRefreshChainRef = useRef(Promise.resolve());
   latestConfirmedStoryEntriesRef.current = storyEntriesBeforeWrites;
+  latestServerStoryEntriesRef.current = pendingAppliedStoryEntries;
   latestStoriesGeneratedAtRef.current = storiesSnapshot?.generatedAt;
   const storyEntriesWithClosedOverlay = useMemo(
     () =>
@@ -2762,8 +2790,14 @@ export const ConsolePage = () => {
 
   const applyStoryListFromServer = useCallback(async (): Promise<void> => {
     await refreshSingleTab('stories');
-    setLocalStoryEntriesOverride(null);
-  }, [refreshSingleTab]);
+    setLocalStoryEntriesOverride((previous) => {
+      if (previous === null || previous.pjcode !== pjcode) return previous;
+      return JSON.stringify(previous.stories) ===
+        JSON.stringify(latestServerStoryEntriesRef.current)
+        ? null
+        : previous;
+    });
+  }, [pjcode, refreshSingleTab]);
 
   const showStoryEntriesAtOnce = useCallback(
     (stories: ConsoleStoryEntry[]): void => {
@@ -2800,7 +2834,6 @@ export const ConsolePage = () => {
                       pendingWrite.id !== deliveredPendingWrite.id,
                   );
                 flushSync(() => {
-                  setLocalStoryEntriesOverride(null);
                   pendingStoryWritesRef.current = remainingPendingWrites;
                   setPendingStoryWrites(remainingPendingWrites);
                 });
@@ -2967,6 +3000,7 @@ export const ConsolePage = () => {
                 removePendingWrite(shouldRemoveEarlierReorders);
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
+                  setLocalStoryEntriesOverride(null);
                   try {
                     await applyStoryListFromServer();
                   } catch (refreshError: unknown) {
@@ -3003,6 +3037,7 @@ export const ConsolePage = () => {
         ],
         revertOptimistic: () => {
           removePendingWrite();
+          setLocalStoryEntriesOverride(null);
           void applyStoryListFromServer().catch((error: unknown) => {
             console.error(
               'Failed to refresh stories after reverted write:',
@@ -3013,6 +3048,7 @@ export const ConsolePage = () => {
         onUncommitted: (outcome) => {
           if (outcome.status === 'undone' || outcome.status === 'failed') {
             removePendingWrite();
+            setLocalStoryEntriesOverride(null);
             onUncommitted?.(outcome.status);
           }
         },
@@ -3216,9 +3252,7 @@ export const ConsolePage = () => {
       setLocalStoryEntriesOverride((previous) => {
         const latest = latestStorySnapshotRef.current;
         const baseEntries =
-          previous !== null &&
-          previous.pjcode === pjcode &&
-          previous.generatedAt === latest.generatedAt
+          previous !== null && previous.pjcode === pjcode
             ? previous.stories
             : latest.pendingAppliedStoryEntries;
         return {
@@ -3292,9 +3326,7 @@ export const ConsolePage = () => {
       setLocalStoryEntriesOverride((previous) => {
         const latest = latestStorySnapshotRef.current;
         const baseEntries =
-          previous !== null &&
-          previous.pjcode === pjcode &&
-          previous.generatedAt === latest.generatedAt
+          previous !== null && previous.pjcode === pjcode
             ? previous.stories
             : latest.pendingAppliedStoryEntries;
         return {
