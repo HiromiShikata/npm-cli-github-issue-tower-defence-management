@@ -1,9 +1,12 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import * as consoleApi from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
+import { createSubmitRemovalAuditRecord } from '../lib/submitRemovalAudit';
+import { useConsoleActionQueue } from './useConsoleActionQueue';
 import { useConsoleProjectSettings } from './useConsoleProjectSettings';
 
 jest.mock('../lib/consoleApi', () => ({
+  ...jest.requireActual('../lib/consoleApi'),
   fetchProjectReadmeConfig: jest.fn(),
   postProjectMaxPreparingUpdate: jest.fn(),
 }));
@@ -16,9 +19,22 @@ const postMock =
     typeof consoleApi.postProjectMaxPreparingUpdate
   >;
 
-beforeEach(() => {
+const clearDurableSubmitQueue = async (): Promise<void> => {
+  const actions = await durableSubmitQueueStore.listActions();
+  await Promise.all(
+    actions.map((action) =>
+      durableSubmitQueueStore.removeAction(
+        action.id,
+        createSubmitRemovalAuditRecord(action.id, 'test_cleanup'),
+      ),
+    ),
+  );
+};
+
+beforeEach(async () => {
   window.history.replaceState({}, '', '/projects/acme/prs');
   localStorage.clear();
+  await clearDurableSubmitQueue();
   fetchMock.mockReset();
   postMock.mockReset();
   postMock.mockResolvedValue(undefined);
@@ -140,19 +156,39 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     expect(result.current.inputValues).toEqual({ acme: '' });
   });
 
-  it('leaves a later server rejection to the existing failure display after saving', async () => {
+  it('shows a server rejection in the existing failure display after saving', async () => {
     fetchMock.mockResolvedValue({ maximumPreparingIssuesCount: 3 });
-    postMock.mockRejectedValue(new Error('save rejected'));
-    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    const fetchDeliveryMock = jest.spyOn(global, 'fetch').mockResolvedValue({
+      ok: false,
+      status: 409,
+      json: async () => ({ error: 'save rejected' }),
+    } as Response);
+    const { result } = renderHook(() => ({
+      settings: useConsoleProjectSettings(['acme']),
+      actionQueue: useConsoleActionQueue(),
+    }));
 
-    act(() => result.current.open());
-    await waitFor(() => expect(result.current.isLoading).toBe(false));
-    act(() => result.current.changeInput('acme', '4'));
-    await act(async () => result.current.save());
+    await waitFor(() =>
+      expect(result.current.actionQueue.consoleActionQueueHydrated).toBe(true),
+    );
+    act(() => result.current.settings.open());
+    await waitFor(() => expect(result.current.settings.isLoading).toBe(false));
+    act(() => result.current.settings.changeInput('acme', '4'));
+    await act(async () => result.current.settings.save());
+    act(() => window.dispatchEvent(new Event('online')));
 
-    expect(postMock).not.toHaveBeenCalled();
-    expect(result.current.error).toBeNull();
-    expect(result.current.isOpen).toBe(false);
+    await waitFor(() =>
+      expect(result.current.actionQueue.error).toEqual(
+        expect.arrayContaining([
+          expect.objectContaining({ message: 'Save project settings' }),
+        ]),
+      ),
+    );
+    expect(fetchDeliveryMock).toHaveBeenCalledWith(
+      '/api/projectsettings',
+      expect.objectContaining({ method: 'POST' }),
+    );
+    expect(result.current.settings.isOpen).toBe(false);
   });
 
   it('stores server values for the next open and uses them before a later server answer', async () => {
