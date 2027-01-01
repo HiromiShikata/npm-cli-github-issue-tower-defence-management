@@ -454,4 +454,114 @@ describe('ClosedAwaitingOwnerIssueRevertUseCase', () => {
       }
     });
   });
+  describe('author gate for automatic revert', () => {
+    const REOPENED_EVENT_AT = new Date('2026-12-31T00:00:00Z');
+    const rows: {
+      label: string;
+      issueState: 'closed' | 'reopened';
+      author: string;
+      allowedIssueAuthors: string[] | null | undefined;
+      expected: { reverted: number; reopened: boolean };
+    }[] = [
+      {
+        label:
+          'closed issue by an author not in the allowed list is left alone',
+        issueState: 'closed',
+        author: 'stranger',
+        allowedIssueAuthors: ['owner'],
+        expected: { reverted: 0, reopened: false },
+      },
+      {
+        label: 'closed issue by an allowed author is reopened and reverted',
+        issueState: 'closed',
+        author: 'owner',
+        allowedIssueAuthors: ['owner'],
+        expected: { reverted: 1, reopened: true },
+      },
+      {
+        label:
+          'reopened issue by an author not in the allowed list is not reverted',
+        issueState: 'reopened',
+        author: 'stranger',
+        allowedIssueAuthors: ['owner'],
+        expected: { reverted: 0, reopened: false },
+      },
+      {
+        label:
+          'reopened issue by an allowed author is reverted without reopening again',
+        issueState: 'reopened',
+        author: 'owner',
+        allowedIssueAuthors: ['owner'],
+        expected: { reverted: 1, reopened: false },
+      },
+      {
+        label:
+          'closed issue by any author is reopened and reverted when the allowed list is null (unchanged main behaviour)',
+        issueState: 'closed',
+        author: 'stranger',
+        allowedIssueAuthors: null,
+        expected: { reverted: 1, reopened: true },
+      },
+      {
+        label:
+          'closed issue by any author is reopened and reverted when the allowed list is undefined (unchanged main behaviour)',
+        issueState: 'closed',
+        author: 'stranger',
+        allowedIssueAuthors: undefined,
+        expected: { reverted: 1, reopened: true },
+      },
+      {
+        label:
+          'closed issue by any author is reopened and reverted when the allowed list is empty (unchanged main behaviour)',
+        issueState: 'closed',
+        author: 'stranger',
+        allowedIssueAuthors: [],
+        expected: { reverted: 1, reopened: true },
+      },
+      {
+        label:
+          'reopened issue by any author is reverted when the allowed list is null (unchanged main behaviour)',
+        issueState: 'reopened',
+        author: 'stranger',
+        allowedIssueAuthors: null,
+        expected: { reverted: 1, reopened: false },
+      },
+    ];
+
+    it('applies each row of the author-gate table to the closed and reopened Awaiting Owner issues', async () => {
+      const project = createMockProject();
+      for (const row of rows) {
+        jest.clearAllMocks();
+        createdIssuesByUrl = new Map<string, Issue>();
+        mockIssueRepository.getLatestReopenedEventAt.mockResolvedValue(
+          REOPENED_EVENT_AT,
+        );
+        const issue = createMockIssue({
+          author: row.author,
+          ...(row.issueState === 'closed'
+            ? { isClosed: true, state: 'CLOSED', stateReason: null }
+            : { isClosed: false, state: 'OPEN', stateReason: 'REOPENED' }),
+        });
+
+        const reverted = await useCase.run({
+          project,
+          issues: [issue],
+          allowedIssueAuthors: row.allowedIssueAuthors,
+        });
+
+        expect({
+          label: row.label,
+          reverted,
+          reopened: mockIssueRepository.reopenIssueByUrl.mock.calls.length > 0,
+        }).toEqual({
+          label: row.label,
+          reverted: row.expected.reverted,
+          reopened: row.expected.reopened,
+        });
+        expect(mockIssueRepository.updateStatus.mock.calls.length).toBe(
+          row.expected.reverted,
+        );
+      }
+    });
+  });
 });
