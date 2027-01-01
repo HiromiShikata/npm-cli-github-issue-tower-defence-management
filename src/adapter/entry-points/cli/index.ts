@@ -142,7 +142,7 @@ import {
   createConsoleGithubTokenResolverByItemUrl,
   createConsoleRepositoryProjectNameResolver,
   createConsoleProjectRepositoryResolver,
-  createConsoleProjectItemRepositoryResolver,
+  createConsoleProjectItemRepositoryResolverByConsoleConfig,
 } from '../console/consoleGithubTokenResolver';
 import {
   createLiveIssueReplayGuard,
@@ -1847,11 +1847,15 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubTokenByRepository,
     );
   const resolveProjectItemRepository =
-    createConsoleProjectItemRepositoryResolver(
-      resolveGithubToken,
+    createConsoleProjectItemRepositoryResolverByConsoleConfig(
+      token,
+      config.consoleProjects ?? null,
+      config.consoleGithubTokens ?? null,
+      projectRepositoryListsByPjcodeLoad(
+        config.consoleProjectConfigDirectory ?? null,
+        config.consoleProjects ?? null,
+      ),
       buildIssueRepositoryForToken,
-      resolveGithubTokenByProjectUrl,
-      resolveTokenCandidates,
     );
   const projectRepositoryByToken = new Map<string, GraphqlProjectRepository>();
   projectRepositoryByToken.set(token, projectRepository);

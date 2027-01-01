@@ -373,3 +373,32 @@ export const createConsoleProjectItemRepositoryResolver = <
       buildIssueRepositoryForToken,
     );
 };
+
+export const createConsoleProjectItemRepositoryResolverByConsoleConfig = <
+  IssueRepositoryType extends object,
+>(
+  defaultToken: string,
+  consoleProjectUrls: Record<string, string> | null,
+  consoleGithubTokens: Record<string, string> | null,
+  consoleProjectRepositories: ConsoleProjectRepositories | null,
+  buildIssueRepositoryForToken: (githubToken: string) => IssueRepositoryType,
+): ((projectUrl: string) => IssueRepositoryType) =>
+  createConsoleProjectItemRepositoryResolver(
+    createConsoleGithubTokenResolver(
+      defaultToken,
+      consoleProjectUrls,
+      consoleGithubTokens,
+      consoleProjectRepositories,
+    ),
+    buildIssueRepositoryForToken,
+    createConsoleGithubTokenResolverByProjectUrl(
+      defaultToken,
+      consoleProjectUrls,
+      consoleGithubTokens,
+    ),
+    createConsoleGithubTokenCandidatesResolver(
+      defaultToken,
+      consoleProjectUrls,
+      consoleGithubTokens,
+    ),
+  );

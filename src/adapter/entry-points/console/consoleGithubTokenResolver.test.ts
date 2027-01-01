@@ -12,6 +12,7 @@ import {
   createConsoleProjectNameResolver,
   createConsoleProjectRepositoryResolver,
   createConsoleProjectItemRepositoryResolver,
+  createConsoleProjectItemRepositoryResolverByConsoleConfig,
   extractProjectOwner,
   extractRepositoryOwner,
   withConsoleGithubTokenFallback,
@@ -580,4 +581,66 @@ describe('createConsoleProjectItemRepositoryResolver', () => {
       expect(repository.readToken).toBe(expectedToken);
     },
   );
+});
+
+describe('createConsoleProjectItemRepositoryResolverByConsoleConfig', () => {
+  it('builds the item repository with the token of the configured project that the url names', () => {
+    const consoleProjects = {
+      acme: 'https://github.com/orgs/acme/projects/1',
+      other: 'https://github.com/orgs/other/projects/2',
+    };
+    const consoleGithubTokens = {
+      acme: 'acme-token',
+      other: 'other-token',
+    };
+    const itemRepositoryTokenCases: {
+      name: string;
+      projectUrl: string;
+      expectedToken: string;
+    }[] = [
+      {
+        name: 'the first configured project url reads with its own token',
+        projectUrl: 'https://github.com/orgs/acme/projects/1',
+        expectedToken: 'acme-token',
+      },
+      {
+        name: 'the second configured project url reads with its own token',
+        projectUrl: 'https://github.com/orgs/other/projects/2',
+        expectedToken: 'other-token',
+      },
+      {
+        name: 'a project url that no console project configures reads with the default token',
+        projectUrl: 'https://github.com/orgs/unknown/projects/9',
+        expectedToken: 'default-token',
+      },
+    ];
+
+    const observed = itemRepositoryTokenCases.map((itemRepositoryTokenCase) => {
+      const builtTokens: string[] = [];
+      const resolve = createConsoleProjectItemRepositoryResolverByConsoleConfig(
+        'default-token',
+        consoleProjects,
+        consoleGithubTokens,
+        null,
+        (githubToken: string) => {
+          builtTokens.push(githubToken);
+          return { readToken: githubToken };
+        },
+      );
+      const repository = resolve(itemRepositoryTokenCase.projectUrl);
+      return {
+        name: itemRepositoryTokenCase.name,
+        builtTokens,
+        readToken: repository.readToken,
+      };
+    });
+
+    expect(observed).toEqual(
+      itemRepositoryTokenCases.map((itemRepositoryTokenCase) => ({
+        name: itemRepositoryTokenCase.name,
+        builtTokens: [itemRepositoryTokenCase.expectedToken],
+        readToken: itemRepositoryTokenCase.expectedToken,
+      })),
+    );
+  });
 });
