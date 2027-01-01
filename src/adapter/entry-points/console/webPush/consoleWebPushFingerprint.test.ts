@@ -18,23 +18,46 @@ const tabWithRows = (
   upserts: Object.entries(rows).map(([id, row]) => ({ id, row })),
 });
 
-const itemRow = (number: number, updatedAt: string) => ({
+const itemRow = (
+  number: number,
+  updatedAt: string,
+  createdAt = '2026-12-01T00:00:00Z',
+) => ({
   url: `https://github.com/example/repo/issues/${number}`,
   title: `Item ${number}`,
+  createdAt,
   updatedAt,
 });
 
-const baseLists = (): Record<string, ListsBody> => ({
-  acme: {
-    revision: 10,
-    tabs: {
-      'todo-by-human': tabWithRows({ '1': itemRow(1, '2026-12-31T10:00:00Z') }),
-      prs: tabWithRows({ '2': itemRow(2, '2026-12-31T10:05:00Z') }),
-      queued: tabWithRows({ '3': itemRow(3, '2026-12-31T10:06:00Z') }),
-      'workflow-blocker': tabWithRows({}),
+const baseListsWith = (options: {
+  generatedAt?: string;
+  createdAt?: string;
+}): Record<string, ListsBody> => {
+  const createdAt = options.createdAt ?? '2026-12-01T00:00:00Z';
+  const generatedAt = options.generatedAt ?? '2026-12-31T10:00:00Z';
+  return {
+    acme: {
+      revision: 10,
+      tabs: {
+        'todo-by-human': tabWithRows(
+          { '1': itemRow(1, '2026-12-31T10:00:00Z', createdAt) },
+          generatedAt,
+        ),
+        prs: tabWithRows(
+          { '2': itemRow(2, '2026-12-31T10:05:00Z', createdAt) },
+          generatedAt,
+        ),
+        queued: tabWithRows(
+          { '3': itemRow(3, '2026-12-31T10:06:00Z', createdAt) },
+          generatedAt,
+        ),
+        'workflow-blocker': tabWithRows({}, generatedAt),
+      },
     },
-  },
-});
+  };
+};
+
+const baseLists = (): Record<string, ListsBody> => baseListsWith({});
 
 const fingerprintsOf = (listsByProject: Record<string, ListsBody>) =>
   readConsoleWebPushFingerprints({
@@ -124,28 +147,15 @@ describe('readConsoleWebPushFingerprints', () => {
   });
 
   it('ignores a generatedAt-only change in every tab', () => {
-    const regenerated = baseLists();
-    for (const tab of Object.values(regenerated.acme.tabs)) {
-      (tab as { document: { generatedAt: string } }).document.generatedAt =
-        '2026-12-31T22:48:19Z';
-    }
+    const regenerated = baseListsWith({ generatedAt: '2026-12-31T22:48:19Z' });
 
     expect(fingerprintsOf(regenerated)).toEqual(fingerprintsOf(baseLists()));
   });
 
-  it.each([
-    { name: 'an owner-acted row', tab: 'prs' },
-    { name: 'a row of a tab the owner does not act on', tab: 'queued' },
-  ])('ignores a createdAt-only change of $name', ({ tab }) => {
-    const recreatedDate = baseLists();
-    const rows = recreatedDate.acme.tabs[tab] as {
-      upserts: Array<{ row: Record<string, unknown> }>;
-    };
-    for (const upsert of rows.upserts) {
-      upsert.row.createdAt = '2026-12-31T22:48:53.165Z';
-    }
+  it('ignores a createdAt-only change of every row', () => {
+    const recreated = baseListsWith({ createdAt: '2026-12-31T22:48:53.165Z' });
 
-    expect(fingerprintsOf(recreatedDate)).toEqual(fingerprintsOf(baseLists()));
+    expect(fingerprintsOf(recreated)).toEqual(fingerprintsOf(baseLists()));
   });
 
   it('ignores the list revision number', () => {
