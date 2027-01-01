@@ -1,6 +1,9 @@
 import 'fake-indexeddb/auto';
 
-import { persistConsoleActionAndWait, removePersistedConsoleAction } from '../hooks/consoleActionDelivery';
+import {
+  persistConsoleActionAndWait,
+  removePersistedConsoleAction,
+} from '../hooks/consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
 import { ConsoleNetworkError } from './consoleApi';
 
@@ -135,30 +138,56 @@ describe('fresh operation socket', () => {
   });
   it('rejects and closes an unopened socket at the open deadline', async () => {
     let settled = false;
-    const outcome = sendConsoleOperationOverNewSocket({ apiPath: '/api/triage', body: {} }).catch((error: unknown) => error).then((value) => { settled = true; return value; });
+    const outcome = sendConsoleOperationOverNewSocket({
+      apiPath: '/api/triage',
+      body: {},
+    })
+      .catch((error: unknown) => error)
+      .then((value) => {
+        settled = true;
+        return value;
+      });
     await jest.advanceTimersByTimeAsync(CONSOLE_SOCKET_OPEN_TIMEOUT_MS - 1);
     expect(settled).toBe(false);
     await jest.advanceTimersByTimeAsync(1);
     expect(await outcome).toBeInstanceOf(ConsoleNetworkError);
     expect(TestSocket.instances[0].close).toHaveBeenCalled();
   });
-  it.each([0, 3999])('waits fifteen seconds after a socket opens at %i ms', async (openAt) => {
-    let settled = false;
-    const outcome = sendConsoleOperationOverNewSocket({ apiPath: '/api/triage', body: {} }).catch((error: unknown) => error).then((value) => { settled = true; return value; });
-    await jest.advanceTimersByTimeAsync(openAt);
-    TestSocket.instances[0].emit('open', new Event('open'));
-    await jest.advanceTimersByTimeAsync(CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS - 1);
-    expect(settled).toBe(false);
-    await jest.advanceTimersByTimeAsync(1);
-    expect(await outcome).toBeInstanceOf(ConsoleNetworkError);
-  });
+  it.each([0, 3999])(
+    'waits fifteen seconds after a socket opens at %i ms',
+    async (openAt) => {
+      let settled = false;
+      const outcome = sendConsoleOperationOverNewSocket({
+        apiPath: '/api/triage',
+        body: {},
+      })
+        .catch((error: unknown) => error)
+        .then((value) => {
+          settled = true;
+          return value;
+        });
+      await jest.advanceTimersByTimeAsync(openAt);
+      TestSocket.instances[0].emit('open', new Event('open'));
+      await jest.advanceTimersByTimeAsync(
+        CONSOLE_SOCKET_ATTEMPT_TIMEOUT_MS - 1,
+      );
+      expect(settled).toBe(false);
+      await jest.advanceTimersByTimeAsync(1);
+      expect(await outcome).toBeInstanceOf(ConsoleNetworkError);
+    },
+  );
   it('opens six staggered sockets while opened sockets do not respond', async () => {
     const abort = new AbortController();
-    const outcome = sendConsoleOperationOverStaggeredSockets({ apiPath: '/api/triage', body: {}, signal: abort.signal }).catch((error: unknown) => error);
+    const outcome = sendConsoleOperationOverStaggeredSockets({
+      apiPath: '/api/triage',
+      body: {},
+      signal: abort.signal,
+    }).catch((error: unknown) => error);
     for (let count = 1; count <= 6; count += 1) {
       expect(TestSocket.instances).toHaveLength(count);
       TestSocket.instances[count - 1].emit('open', new Event('open'));
-      if (count < 6) await jest.advanceTimersByTimeAsync(CONSOLE_SOCKET_STAGGER_MS);
+      if (count < 6)
+        await jest.advanceTimersByTimeAsync(CONSOLE_SOCKET_STAGGER_MS);
     }
     await jest.advanceTimersByTimeAsync(CONSOLE_SOCKET_STAGGER_MS - 1);
     expect(TestSocket.instances).toHaveLength(6);
@@ -166,39 +195,96 @@ describe('fresh operation socket', () => {
     await outcome;
   });
   it('closes the first staggered socket and stops opening sockets after the second responds', async () => {
-    const outcome = sendConsoleOperationOverStaggeredSockets({ apiPath: '/api/triage', body: {} });
+    const outcome = sendConsoleOperationOverStaggeredSockets({
+      apiPath: '/api/triage',
+      body: {},
+    });
     TestSocket.instances[0].emit('open', new Event('open'));
     await jest.advanceTimersByTimeAsync(CONSOLE_SOCKET_STAGGER_MS);
     TestSocket.instances[1].emit('open', new Event('open'));
-    TestSocket.instances[1].emit('message', new MessageEvent('message', { data: JSON.stringify({ statusCode: 200, payload: { ok: true } }) }));
-    await expect(outcome).resolves.toEqual({ statusCode: 200, payload: { ok: true } });
+    TestSocket.instances[1].emit(
+      'message',
+      new MessageEvent('message', {
+        data: JSON.stringify({ statusCode: 200, payload: { ok: true } }),
+      }),
+    );
+    await expect(outcome).resolves.toEqual({
+      statusCode: 200,
+      payload: { ok: true },
+    });
     expect(TestSocket.instances[0].close).toHaveBeenCalled();
     await jest.advanceTimersByTimeAsync(20000);
     expect(TestSocket.instances).toHaveLength(2);
   });
   it('notifies once and stops replay after a response', async () => {
-    const action: ConsoleOfflineQueuedAction = { id: 'retry-response', actionId: 'retry-response', message: 'comment', color: 'green', enqueuedAt: 1, itemUrl: 'https://github.com/example/repository/issues/1', projectItemId: 'item', itemNumber: 1, itemTitle: null, repo: 'example/repository', nameWithOwner: 'example/repository', isPr: false, apiPath: '/api/comment', requestBody: { body: 'comment' } };
+    const action: ConsoleOfflineQueuedAction = {
+      id: 'retry-response',
+      actionId: 'retry-response',
+      message: 'comment',
+      color: 'green',
+      enqueuedAt: 1,
+      itemUrl: 'https://github.com/example/repository/issues/1',
+      projectItemId: 'item',
+      itemNumber: 1,
+      itemTitle: null,
+      repo: 'example/repository',
+      nameWithOwner: 'example/repository',
+      isPr: false,
+      apiPath: '/api/comment',
+      requestBody: { body: 'comment' },
+    };
     await persistConsoleActionAndWait(action);
     const listener = jest.fn();
     const unsubscribe = subscribeConsoleActionRetryResponse(listener);
     try {
-      startConsoleActionRetry({ actionId: 'retry-response', apiPath: '/api/triage', body: {} });
+      startConsoleActionRetry({
+        actionId: 'retry-response',
+        apiPath: '/api/triage',
+        body: {},
+      });
       TestSocket.instances[0].emit('open', new Event('open'));
-      TestSocket.instances[0].emit('message', new MessageEvent('message', { data: JSON.stringify({ statusCode: 200, payload: { ok: true } }) }));
+      TestSocket.instances[0].emit(
+        'message',
+        new MessageEvent('message', {
+          data: JSON.stringify({ statusCode: 200, payload: { ok: true } }),
+        }),
+      );
       await jest.advanceTimersByTimeAsync(30000);
       expect(listener).toHaveBeenCalledTimes(1);
       expect(TestSocket.instances).toHaveLength(1);
-    } finally { unsubscribe(); stopConsoleActionRetry('retry-response'); removePersistedConsoleAction(action.id, 'discarded'); }
+    } finally {
+      unsubscribe();
+      stopConsoleActionRetry('retry-response');
+      removePersistedConsoleAction(action.id, 'discarded');
+    }
   });
   it('stops replay when the persisted action is removed', async () => {
-    const action: ConsoleOfflineQueuedAction = { id: 'retry-removed', actionId: 'retry-removed', message: 'comment', color: 'green', enqueuedAt: 1, itemUrl: 'https://github.com/example/repository/issues/1', projectItemId: 'item', itemNumber: 1, itemTitle: null, repo: 'example/repository', nameWithOwner: 'example/repository', isPr: false, apiPath: '/api/comment', requestBody: { body: 'comment' } };
+    const action: ConsoleOfflineQueuedAction = {
+      id: 'retry-removed',
+      actionId: 'retry-removed',
+      message: 'comment',
+      color: 'green',
+      enqueuedAt: 1,
+      itemUrl: 'https://github.com/example/repository/issues/1',
+      projectItemId: 'item',
+      itemNumber: 1,
+      itemTitle: null,
+      repo: 'example/repository',
+      nameWithOwner: 'example/repository',
+      isPr: false,
+      apiPath: '/api/comment',
+      requestBody: { body: 'comment' },
+    };
     await persistConsoleActionAndWait(action);
-    startConsoleActionRetry({ actionId: action.id, apiPath: action.apiPath, body: action.requestBody });
+    startConsoleActionRetry({
+      actionId: action.id,
+      apiPath: action.apiPath,
+      body: action.requestBody,
+    });
     TestSocket.instances[0].emit('open', new Event('open'));
     removePersistedConsoleAction(action.id, 'discarded');
     await jest.advanceTimersByTimeAsync(10000);
     expect(TestSocket.instances).toHaveLength(1);
     stopConsoleActionRetry(action.id);
   });
-
 });

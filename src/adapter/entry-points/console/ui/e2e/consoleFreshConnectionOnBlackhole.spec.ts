@@ -70,7 +70,9 @@ test.describe('operation delivery through an unresponsive connection', () => {
         await page.waitForTimeout(3000);
         for (const pair of pairs) pair.blocked = true;
         blockNew = outage !== 'existing';
-        await page.waitForTimeout(outage === 'all' ? 20000 : outage === 'all-six-seconds' ? 6000 : 1);
+        await page.waitForTimeout(
+          outage === 'all' ? 20000 : outage === 'all-six-seconds' ? 6000 : 1,
+        );
         const restoredAt = Date.now();
         blockNew = false;
         await expect
@@ -80,9 +82,14 @@ test.describe('operation delivery through an unresponsive connection', () => {
           .not.toBeNull();
         const arrived = harness.actionArrivalAt();
         expect(arrived).not.toBeNull();
-        if (outage !== 'existing') expect((arrived ?? Infinity) - restoredAt).toBeLessThanOrEqual(5000);
+        if (outage !== 'existing')
+          expect((arrived ?? Infinity) - restoredAt).toBeLessThanOrEqual(5000);
         expect((arrived ?? Infinity) - pressedAt).toBeLessThanOrEqual(
-          outage === 'all' ? 28000 : outage === 'all-six-seconds' ? 14000 : 10000,
+          outage === 'all'
+            ? 28000
+            : outage === 'all-six-seconds'
+              ? 14000
+              : 10000,
         );
         await expect(page.locator('body')).not.toContainText(/\d+ queued/, {
           timeout: 5000,
