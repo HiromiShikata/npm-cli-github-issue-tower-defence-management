@@ -5,7 +5,7 @@ import path from 'path';
 import crypto from 'crypto';
 import {
   buildSshInvocation,
-  REMOTE_METRICS_COMMAND,
+  defaultRemoteCommandRunner,
   REMOTE_SUBAGENT_FACTS_COMMAND,
   writeRemoteMachineStatus,
 } from './remoteMachineStatusWriter';
@@ -94,6 +94,28 @@ afterEach(() => {
 });
 
 describe('SSH connection reuse', () => {
+  it.each([
+    ['reports trimmed stderr', '  warning text  ', 'warning text'],
+    ['does not report empty stderr', '', undefined],
+  ])(
+    'defaultRemoteCommandRunner %s on a successful command',
+    async (_label, stderr, expectedWarning) => {
+      const reportWarning = jest.fn<void, [string]>();
+      const invocation = {
+        file: '/bin/sh',
+        args: ['-c', `printf output; printf '%s' '${stderr}' >&2`],
+      };
+
+      await expect(
+        defaultRemoteCommandRunner(invocation, 2000, reportWarning),
+      ).resolves.toBe('output');
+
+      if (expectedWarning === undefined)
+        expect(reportWarning).not.toHaveBeenCalled();
+      else expect(reportWarning).toHaveBeenCalledWith(expectedWarning);
+    },
+  );
+
   it('builds the documented multiplexed invocation', () => {
     const controlSocketPath = path.join('/tmp', 's-1234567890abcdef');
     expect(buildSshInvocation(host, 'printf test', controlSocketPath)).toEqual({
@@ -179,7 +201,8 @@ describe('SSH connection reuse', () => {
     } else if (reason === 'owned-by-another-user') {
       fs.mkdirSync(controlSocketDirectory);
       const getuid = process.getuid;
-      if (getuid === undefined) throw new Error('process.getuid is unavailable');
+      if (getuid === undefined)
+        throw new Error('process.getuid is unavailable');
       jest.spyOn(process, 'getuid').mockReturnValue(getuid() + 1);
     } else {
       fs.mkdirSync(controlSocketDirectory);
@@ -313,6 +336,93 @@ describe('SSH connection reuse', () => {
       );
     },
   );
+
+  it.each([
+    'muxclient: master hello exchange failed',
+    'mux_client: master hello exchange failed',
+  ])(
+    'removes the reusable socket and reports a hung master warning: %s',
+    async (warning) => {
+      const controlSocketDirectory = makeTempDirectory();
+      const socketPath = path.join(
+        controlSocketDirectory,
+        crypto
+          .createHash('sha256')
+          .update('worker-user@192.0.2.10:2222')
+          .digest('hex')
+          .slice(0, 16),
+      );
+      const server = net.createServer();
+      await new Promise<void>((resolve, reject) => {
+        server.once('error', reject);
+        server.listen(socketPath, resolve);
+      });
+      const reportError = jest.fn<void, [string]>();
+      const runner = jest.fn(
+        async (
+          invocation: { file: string; args: string[] },
+          _timeoutMs: number,
+          reportWarning?: (stderr: string) => void,
+        ) => {
+          if (!isFactsCommand(invocation)) reportWarning?.(warning);
+          return isFactsCommand(invocation) ? factsOutput : metricsOutput;
+        },
+      );
+
+      await runMeasurement(controlSocketDirectory, runner, reportError);
+      const socketExists = fs.existsSync(socketPath);
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+
+      expect(socketExists).toBe(false);
+      expect(reportError).toHaveBeenCalledTimes(1);
+      expect(reportError).toHaveBeenCalledWith(
+        `ssh connection reuse is unavailable: ${warning}`,
+      );
+      expect(runner).toHaveBeenCalledTimes(2);
+    },
+  );
+
+  it('keeps the socket and reports nothing for an unrelated warning', async () => {
+    const controlSocketDirectory = makeTempDirectory();
+    const socketPath = path.join(
+      controlSocketDirectory,
+      crypto
+        .createHash('sha256')
+        .update('worker-user@192.0.2.10:2222')
+        .digest('hex')
+        .slice(0, 16),
+    );
+    const server = net.createServer();
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(socketPath, resolve);
+    });
+    const reportError = jest.fn<void, [string]>();
+    const runner = jest.fn(
+      async (
+        invocation: { file: string; args: string[] },
+        _timeoutMs: number,
+        reportWarning?: (stderr: string) => void,
+      ) => {
+        if (!isFactsCommand(invocation))
+          reportWarning?.(
+            'ControlSocket x already exists, disabling multiplexing',
+          );
+        return isFactsCommand(invocation) ? factsOutput : metricsOutput;
+      },
+    );
+
+    await runMeasurement(controlSocketDirectory, runner, reportError);
+    const socketExists = fs.existsSync(socketPath);
+    await new Promise<void>((resolve, reject) =>
+      server.close((error) => (error ? reject(error) : resolve())),
+    );
+
+    expect(socketExists).toBe(true);
+    expect(reportError).not.toHaveBeenCalled();
+  });
 
   it('lets two concurrent writer calls both complete with the same reusable connection', async () => {
     const controlSocketDirectory = makeTempDirectory();

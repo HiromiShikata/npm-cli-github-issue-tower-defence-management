@@ -1,6 +1,7 @@
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
+import crypto from 'crypto';
 import {
   buildSshInvocation,
   parseRemoteMetricsOutput,
@@ -281,6 +282,7 @@ describe('writeRemoteMachineStatus', () => {
 
   it('writes successful measurements in YAML order with the supplied capture time', async () => {
     dashboardDataDir = makeTempDirectory();
+    const sshControlSocketDirectory = makeTempDirectory();
     workerHostsPath = makeTempFile(
       'hosts:\n  - name: worker-a\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n',
     );
@@ -297,14 +299,27 @@ describe('writeRemoteMachineStatus', () => {
       workerHostsPath,
       workerLogDirectory: makeTempDirectory(),
       runRemoteCommand: runner,
+      sshControlSocketDirectory,
       now: new Date('2026-11-25T00:00:00.000Z'),
     });
+    const controlSocketPath = path.join(
+      sshControlSocketDirectory,
+      crypto
+        .createHash('sha256')
+        .update('worker-user@192.0.2.10:2222')
+        .digest('hex')
+        .slice(0, 16),
+    );
     expect(runner).toHaveBeenCalledWith(
-      buildSshInvocation(host, REMOTE_METRICS_COMMAND),
+      buildSshInvocation(host, REMOTE_METRICS_COMMAND, controlSocketPath),
       REMOTE_COMMAND_TIMEOUT_MS,
     );
     expect(runner).toHaveBeenCalledWith(
-      buildSshInvocation(host, REMOTE_SUBAGENT_FACTS_COMMAND),
+      buildSshInvocation(
+        host,
+        REMOTE_SUBAGENT_FACTS_COMMAND,
+        controlSocketPath,
+      ),
       REMOTE_SUBAGENT_FACTS_TIMEOUT_MS,
     );
     expect(
@@ -353,6 +368,36 @@ describe('writeRemoteMachineStatus', () => {
         },
       ],
     });
+  });
+
+  it('does not report a worker tool call error when the dashboard data directory is new', async () => {
+    const parentDirectory = makeTempDirectory();
+    dashboardDataDir = path.join(parentDirectory, 'dashboard');
+    workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n',
+    );
+    const reportError = jest.fn<void, [string]>();
+    const runner = jest.fn((invocation: { args: string[] }) =>
+      Promise.resolve(
+        invocation.args[invocation.args.length - 1] ===
+          REMOTE_SUBAGENT_FACTS_COMMAND
+          ? factsOutput
+          : metricsOutput,
+      ),
+    );
+
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
+      runRemoteCommand: runner,
+      reportError,
+      now: new Date('2026-11-25T00:00:00.000Z'),
+    });
+
+    expect(reportError).not.toHaveBeenCalledWith(
+      expect.stringContaining('Could not count worker tool calls'),
+    );
   });
 
   it('writes null tool call count when the worker log directory is missing', async () => {
