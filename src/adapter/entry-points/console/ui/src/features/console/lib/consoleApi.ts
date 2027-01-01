@@ -481,35 +481,16 @@ export const storeLocalItemDetailCopies = async (
   itemUrl: string,
   body: string,
   comments: ConsoleComment[],
-): Promise<void> => {
-  await Promise.all([
-    storeLocalCopyJson(consoleItemDetailCacheKey('/api/itembody', itemUrl), {
-      body,
-    }),
-    storeLocalCopyJson(consoleItemDetailCacheKey('/api/comments', itemUrl), {
-      comments,
-    }),
-  ]);
-};
-
-export const storeFetchedItemDetailCopies = async (
-  itemUrl: string,
-  body: string,
-  comments: ConsoleComment[],
+  options: { reuseNetworkWrite?: boolean } = {},
 ): Promise<void> => {
   const bodyKey = consoleItemDetailCacheKey('/api/itembody', itemUrl);
   const commentsKey = consoleItemDetailCacheKey('/api/comments', itemUrl);
-  if (
-    !pendingNetworkCopyWrites.has(bodyKey) &&
-    !pendingNetworkCopyWrites.has(commentsKey)
-  ) {
-    await storeLocalItemDetailCopies(itemUrl, body, comments);
-    return;
-  }
   await Promise.all([
-    claimNetworkCopyWrite(bodyKey) ?? storeLocalCopyJson(bodyKey, { body }),
-    claimNetworkCopyWrite(commentsKey) ??
-      storeLocalCopyJson(commentsKey, { comments }),
+    (options.reuseNetworkWrite ? claimNetworkCopyWrite(bodyKey) : undefined) ??
+      storeLocalCopyJson(bodyKey, { body }),
+    (options.reuseNetworkWrite
+      ? claimNetworkCopyWrite(commentsKey)
+      : undefined) ?? storeLocalCopyJson(commentsKey, { comments }),
   ]);
 };
 
