@@ -64,6 +64,12 @@ const commentsPayload = (comments: ConsoleComment[]) => ({
   },
 });
 
+const buildCachesWithLiveComments = (comments: ConsoleComment[]): ConsoleCaches =>
+  ({
+    ...buildCachesWithFailingNetwork(),
+    comments: new ResourceCache(async () => comments),
+  }) as unknown as ConsoleCaches;
+
 describe('useConsoleItemDetailData with a copy the sync stored later', () => {
   it('shows the newer synchronized comments over an older in-memory copy while offline', async () => {
     const pjcode = 'acme-newer-copy-offline';
@@ -147,8 +153,7 @@ describe('useConsoleItemDetailData with a copy the sync stored later', () => {
       ...pullRequestItem,
       updatedAt: '2026-01-02T00:00:00.000Z',
     } as ConsoleListItem;
-    seedConsoleItemDetailMemory(liveItem.url, 'new body', [newComment]);
-    const caches = buildCachesWithFailingNetwork();
+    const caches = buildCachesWithLiveComments([newComment]);
     const { result } = renderHook(() =>
       useConsoleItemDetailData(caches, liveItem, 'todo-by-human', pjcode),
     );
@@ -158,6 +163,124 @@ describe('useConsoleItemDetailData with a copy the sync stored later', () => {
       await writeConsoleDetails(pjcode, [
         {
           projectItemId: liveItem.projectItemId,
+          revision: 1,
+          detail: {
+            sourceUpdatedAt: '2026-01-01T00:00:00.000Z',
+            payloads: commentsPayload([oldComment]),
+          },
+        },
+      ]);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(result.current.comments).toEqual([newComment]);
+  });
+
+  it('keeps a live comment when the board item has no updatedAt and an older stored copy arrives later', async () => {
+    const pjcode = 'acme-older-copy-no-live-time';
+    const noTimeItem = { ...pullRequestItem } as ConsoleListItem;
+    const caches = buildCachesWithLiveComments([newComment]);
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, noTimeItem, 'todo-by-human', pjcode),
+    );
+    await waitFor(() => expect(result.current.comments).toEqual([newComment]));
+
+    await act(async () => {
+      await writeConsoleDetails(pjcode, [
+        {
+          projectItemId: noTimeItem.projectItemId,
+          revision: 1,
+          detail: {
+            sourceUpdatedAt: '2026-01-01T00:00:00.000Z',
+            payloads: commentsPayload([oldComment]),
+          },
+        },
+      ]);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(result.current.comments).toEqual([newComment]);
+  });
+
+  it('keeps a live comment when the stored copy has the same updatedAt as the live item', async () => {
+    const pjcode = 'acme-equal-copy-time';
+    const sameTimeItem = {
+      ...pullRequestItem,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    } as ConsoleListItem;
+    const storedComment: ConsoleComment = { ...oldComment, body: 'stored' };
+    const caches = buildCachesWithLiveComments([newComment]);
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, sameTimeItem, 'todo-by-human', pjcode),
+    );
+    await waitFor(() => expect(result.current.comments).toEqual([newComment]));
+
+    await act(async () => {
+      await writeConsoleDetails(pjcode, [
+        {
+          projectItemId: sameTimeItem.projectItemId,
+          revision: 1,
+          detail: {
+            sourceUpdatedAt: '2026-01-01T00:00:00.000Z',
+            payloads: commentsPayload([storedComment]),
+          },
+        },
+      ]);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(result.current.comments).toEqual([newComment]);
+  });
+
+  it('keeps a comment fetched live over the network when an older stored copy arrives and the board item has no updatedAt', async () => {
+    const pjcode = 'acme-live-fetch-no-time';
+    const caches = buildCachesWithLiveComments([newComment]);
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, pullRequestItem, 'todo-by-human', pjcode),
+    );
+    await waitFor(() => expect(result.current.comments).toEqual([newComment]));
+
+    await act(async () => {
+      await writeConsoleDetails(pjcode, [
+        {
+          projectItemId: pullRequestItem.projectItemId,
+          revision: 1,
+          detail: {
+            sourceUpdatedAt: '2026-01-01T00:00:00.000Z',
+            payloads: commentsPayload([oldComment]),
+          },
+        },
+      ]);
+    });
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    });
+
+    expect(result.current.comments).toEqual([newComment]);
+  });
+
+  it('keeps a comment fetched live over the network when an equal-time stored copy arrives', async () => {
+    const pjcode = 'acme-live-fetch-equal-time';
+    const sameTimeItem = {
+      ...pullRequestItem,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    } as ConsoleListItem;
+    const caches = buildCachesWithLiveComments([newComment]);
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(caches, sameTimeItem, 'todo-by-human', pjcode),
+    );
+    await waitFor(() => expect(result.current.comments).toEqual([newComment]));
+
+    await act(async () => {
+      await writeConsoleDetails(pjcode, [
+        {
+          projectItemId: sameTimeItem.projectItemId,
           revision: 1,
           detail: {
             sourceUpdatedAt: '2026-01-01T00:00:00.000Z',

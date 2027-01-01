@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ConsoleRelatedPullRequestView } from '../components/detail/ConsoleItemDetail';
 import {
   isConsoleServerSideFailure,
@@ -108,6 +108,25 @@ const storedSourceTime = (detail: object): number | null => {
   return Number.isNaN(time) ? null : time;
 };
 
+/** Items whose detail was fetched live over the network in this page session, with the board updatedAt (epoch ms, null when unknown) at that time. */
+const liveFetchedDetails = new Map<string, { updatedAt: number | null }>();
+const LIVE_FETCHED_DETAILS_MAX_ENTRIES = 500;
+
+const rememberLiveFetchedDetail = (
+  pjcode: string,
+  projectItemId: string,
+  updatedAt: number | null,
+): void => {
+  const mapKey = storedRevisionKey(pjcode, projectItemId);
+  liveFetchedDetails.delete(mapKey);
+  liveFetchedDetails.set(mapKey, { updatedAt });
+  while (liveFetchedDetails.size > LIVE_FETCHED_DETAILS_MAX_ENTRIES) {
+    const oldest = liveFetchedDetails.keys().next().value;
+    if (oldest === undefined) return;
+    liveFetchedDetails.delete(oldest);
+  }
+};
+
 /** Replaces the cached value even when an older copy is already there; ResourceCache.seed alone would keep the older one. */
 const replaceCachedValue = <T>(
   cache: ResourceCache<T>,
@@ -183,14 +202,16 @@ export const useConsoleItemDetailData = (
       if (typeof revision === 'number') {
         if (applied !== undefined && revision <= applied) return;
       }
-      const cachedFromLive =
-        applied === undefined &&
-        (caches.body.peek(storedKey) !== undefined ||
-          caches.comments.peek(storedKey) !== undefined);
-      if (cachedFromLive) {
+      const liveFetch = liveFetchedDetails.get(
+        storedRevisionKey(pjcode, projectItemId),
+      );
+      if (liveFetch !== undefined) {
         const storedAt = storedSourceTime(detail);
-        const liveAt = item.updatedAt ? Date.parse(item.updatedAt) : Number.NaN;
-        if (storedAt !== null && !Number.isNaN(liveAt) && storedAt < liveAt)
+        if (
+          storedAt === null ||
+          liveFetch.updatedAt === null ||
+          storedAt <= liveFetch.updatedAt
+        )
           return;
       }
       if (typeof revision === 'number') {
@@ -281,6 +302,39 @@ export const useConsoleItemDetailData = (
     };
   }, [caches, isPr, item, key, pjcode]);
 
+  const itemUpdatedAtRef = useRef<string | null | undefined>(item?.updatedAt);
+  itemUpdatedAtRef.current = item?.updatedAt;
+  const liveItemProjectItemId = item?.projectItemId;
+  const markLiveDetailFetch = useCallback(
+    (servedFromLocalCopy: boolean): void => {
+      if (
+        pjcode === null ||
+        pjcode === undefined ||
+        typeof liveItemProjectItemId !== 'string' ||
+        servedFromLocalCopy
+      )
+        return;
+      const updatedAt = itemUpdatedAtRef.current
+        ? Date.parse(itemUpdatedAtRef.current)
+        : Number.NaN;
+      rememberLiveFetchedDetail(
+        pjcode,
+        liveItemProjectItemId,
+        Number.isNaN(updatedAt) ? null : updatedAt,
+      );
+    },
+    [pjcode, liveItemProjectItemId],
+  );
+  const onBodyLiveFetch = useCallback(
+    () => markLiveDetailFetch(caches.body.wasServedFromLocalCopy(url ?? '')),
+    [caches, url, markLiveDetailFetch],
+  );
+  const onCommentsLiveFetch = useCallback(
+    () =>
+      markLiveDetailFetch(caches.comments.wasServedFromLocalCopy(url ?? '')),
+    [caches, url, markLiveDetailFetch],
+  );
+
   const body = useConsoleResource(
     caches.body,
     resourceKey,
@@ -288,6 +342,7 @@ export const useConsoleItemDetailData = (
     '',
     undefined,
     false,
+    onBodyLiveFetch,
   );
   const state = useConsoleResource(
     caches.state,
@@ -304,6 +359,7 @@ export const useConsoleItemDetailData = (
     EMPTY_COMMENTS,
     undefined,
     false,
+    onCommentsLiveFetch,
   );
 
   const previousItemVersion = useRef<{
