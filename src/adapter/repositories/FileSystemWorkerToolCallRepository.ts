@@ -96,6 +96,43 @@ const parseToolResultTime = (line: string): ToolResultParseResult => {
   return { time: Number.isNaN(time) ? null : time, malformed: false };
 };
 
+const LAUNCH_TIME_IN_LOG_NAME =
+  /_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})\.log$/;
+// A worker log is written only while its worker runs. The longest launch-to-last-
+// write gap measured on a real log directory is 6.07 hours, so a log whose name
+// time is more than 24 hours before the window start cannot be in the window.
+// The margin also covers a name time read as UTC when it was local time.
+const LOG_WRITE_AFTER_LAUNCH_MARGIN_MS = 24 * 60 * 60 * 1000;
+
+const launchTimeFromLogName = (name: string): number | null => {
+  const match = LAUNCH_TIME_IN_LOG_NAME.exec(name);
+  if (match === null) return null;
+  const [year, month, day, hour, minute, second] = match
+    .slice(1)
+    .map((part) => Number(part));
+  if (
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    day > 31 ||
+    hour > 23 ||
+    minute > 59 ||
+    second > 59
+  )
+    return null;
+  return Date.UTC(year, month - 1, day, hour, minute, second);
+};
+
+// A name without a launch time is always checked with stat. A name with one is
+// checked only when its worker could still have written within the window.
+const mayBeWrittenInWindow = (name: string, cutoff: number): boolean => {
+  const launchedAt = launchTimeFromLogName(name);
+  return (
+    launchedAt === null ||
+    launchedAt + LOG_WRITE_AFTER_LAUNCH_MARGIN_MS > cutoff
+  );
+};
+
 const statRecentLogFilesSync = (
   logDirectory: string,
   names: readonly string[],
@@ -103,6 +140,7 @@ const statRecentLogFilesSync = (
 ): { name: string; filePath: string; fileStat: Stats }[] => {
   const recent: { name: string; filePath: string; fileStat: Stats }[] = [];
   for (const name of names) {
+    if (!mayBeWrittenInWindow(name, cutoff)) continue;
     const filePath = join(logDirectory, name);
     const fileStat = statSync(filePath, { throwIfNoEntry: false });
     if (fileStat === undefined) continue;

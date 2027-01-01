@@ -3,20 +3,28 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'fs';
 import * as fsPromises from 'fs/promises';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, join } from 'path';
+
+jest.mock('fs', () => {
+  const actual = jest.requireActual<typeof import('fs')>('fs');
+  return {
+    ...actual,
+    statSync: jest.fn(actual.statSync),
+  };
+});
 
 jest.mock('fs/promises', () => {
   const actual =
     jest.requireActual<typeof import('fs/promises')>('fs/promises');
   return {
     ...actual,
-    stat: jest.fn(actual.stat),
     unlink: jest.fn(actual.unlink),
   };
 });
@@ -374,34 +382,40 @@ describe('FileSystemWorkerToolCallRepository', () => {
     });
   });
 
-  it('counts recent logs among thousands of stale logs', async () => {
+  it('stats only logs whose worker could still write in the window', async () => {
     await runWithTemporaryDirectory(async (directory) => {
       const staleTime = new Date(nowMs - WORKER_TOOL_CALL_WINDOW_MS - 1000);
       for (let index = 0; index < 2000; index++) {
-        const stalePath = join(directory, `stale-${index}.log`);
+        const stalePath = join(directory, `stale-${index}_20261201_000000.log`);
         writeFileSync(
           stalePath,
           'aw phase log-opened run host-stale\n' +
-            logLine('2026-12-30T11:45:00.000Z') +
+            logLine('2026-12-01T00:00:00.000Z') +
             '\n',
         );
         utimesSync(stalePath, staleTime, staleTime);
       }
       for (let index = 0; index < 3; index++) {
         writeFileSync(
-          join(directory, `recent-${index}.log`),
+          join(directory, `recent-${index}_20261230_113000.log`),
           'aw phase log-opened run host-recent\n' +
-            logLine('2026-12-30T11:45:00.000Z') +
+            logLine('2026-12-30T11:30:00.000Z') +
             '\n',
         );
       }
 
-      jest.mocked(fsPromises.stat).mockClear();
+      jest.mocked(statSync).mockClear();
 
       await expect(
         repository(directory).countByHostname(nowMs),
       ).resolves.toEqual(new Map([['host-recent', 3]]));
-      expect(fsPromises.stat).not.toHaveBeenCalled();
+      const statted = jest
+        .mocked(statSync)
+        .mock.calls.map(([path]) => basename(String(path)));
+      expect(statted.filter((name) => name.startsWith('stale-'))).toEqual([]);
+      expect(statted.filter((name) => name.startsWith('recent-'))).toHaveLength(
+        3,
+      );
     });
   }, 60000);
 
