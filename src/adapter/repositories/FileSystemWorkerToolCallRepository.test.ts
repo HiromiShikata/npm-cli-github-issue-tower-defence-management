@@ -3,28 +3,20 @@ import {
   readFileSync,
   renameSync,
   rmSync,
-  statSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
 } from 'fs';
 import * as fsPromises from 'fs/promises';
 import { tmpdir } from 'os';
-import { basename, join } from 'path';
-
-jest.mock('fs', () => {
-  const actual = jest.requireActual<typeof import('fs')>('fs');
-  return {
-    ...actual,
-    statSync: jest.fn(actual.statSync),
-  };
-});
+import { join } from 'path';
 
 jest.mock('fs/promises', () => {
   const actual =
     jest.requireActual<typeof import('fs/promises')>('fs/promises');
   return {
     ...actual,
+    stat: jest.fn(actual.stat),
     unlink: jest.fn(actual.unlink),
   };
 });
@@ -382,7 +374,22 @@ describe('FileSystemWorkerToolCallRepository', () => {
     });
   });
 
-  it('stats only logs whose worker could still write in the window', async () => {
+  it('counts a log written in the window whatever launch time its name gives', async () => {
+    await runWithTemporaryDirectory(async (directory) => {
+      writeFileSync(
+        join(directory, 'renamed-worker_20261001_000000.log'),
+        'aw phase log-opened run host-renamed\n' +
+          logLine('2026-12-30T11:30:00.000Z') +
+          '\n',
+      );
+
+      await expect(
+        repository(directory).countByHostname(nowMs),
+      ).resolves.toEqual(new Map([['host-renamed', 1]]));
+    });
+  });
+
+  it('checks every log without awaiting a stat per file', async () => {
     await runWithTemporaryDirectory(async (directory) => {
       const staleTime = new Date(nowMs - WORKER_TOOL_CALL_WINDOW_MS - 1000);
       for (let index = 0; index < 2000; index++) {
@@ -404,18 +411,12 @@ describe('FileSystemWorkerToolCallRepository', () => {
         );
       }
 
-      jest.mocked(statSync).mockClear();
+      jest.mocked(fsPromises.stat).mockClear();
 
       await expect(
         repository(directory).countByHostname(nowMs),
       ).resolves.toEqual(new Map([['host-recent', 3]]));
-      const statted = jest
-        .mocked(statSync)
-        .mock.calls.map(([path]) => basename(String(path)));
-      expect(statted.filter((name) => name.startsWith('stale-'))).toEqual([]);
-      expect(statted.filter((name) => name.startsWith('recent-'))).toHaveLength(
-        3,
-      );
+      expect(fsPromises.stat).not.toHaveBeenCalled();
     });
   }, 60000);
 
