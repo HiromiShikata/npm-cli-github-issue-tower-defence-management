@@ -1846,12 +1846,13 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubToken,
       resolveGithubTokenByRepository,
     );
-  const resolveProjectItemRepository = createConsoleProjectItemRepositoryResolver(
-    resolveGithubToken,
-    buildIssueRepositoryForToken,
-    resolveGithubTokenByProjectUrl,
-    resolveTokenCandidates,
-  );
+  const resolveProjectItemRepository =
+    createConsoleProjectItemRepositoryResolver(
+      resolveGithubToken,
+      buildIssueRepositoryForToken,
+      resolveGithubTokenByProjectUrl,
+      resolveTokenCandidates,
+    );
   const projectRepositoryByToken = new Map<string, GraphqlProjectRepository>();
   projectRepositoryByToken.set(token, projectRepository);
   const buildProjectRepositoryForToken = (
