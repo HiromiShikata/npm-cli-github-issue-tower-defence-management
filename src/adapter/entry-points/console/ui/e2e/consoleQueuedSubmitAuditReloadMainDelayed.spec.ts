@@ -106,9 +106,16 @@ test('offline queued console actions survive reload and produce received, outcom
   const delayedAuditActionId = '79b369b0-5d33-4a9a-bfa2-08c58dd5258d';
   let delayedAuditHeld = false;
   const holdDelayedAudit = (line: string): boolean => {
-    if (delayedAuditHeld || !line.startsWith('[console-client-diagnostic] ')) return false;
-    const event = JSON.parse(line.slice('[console-client-diagnostic] '.length)) as { type?: string; actionId?: string };
-    if (event.type !== 'submit_removal_audit' || event.actionId !== delayedAuditActionId) return false;
+    if (delayedAuditHeld || !line.startsWith('[console-client-diagnostic] '))
+      return false;
+    const event = JSON.parse(
+      line.slice('[console-client-diagnostic] '.length),
+    ) as { type?: string; actionId?: string };
+    if (
+      event.type !== 'submit_removal_audit' ||
+      event.actionId !== delayedAuditActionId
+    )
+      return false;
     delayedAuditHeld = true;
     setTimeout(() => serverLogLines.push(line), 3000);
     return true;
