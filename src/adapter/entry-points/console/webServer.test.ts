@@ -9710,12 +9710,19 @@ describe('rejectRevokedConsoleV2Requests', () => {
     'returns $expectedStatus for $name',
     ({ url, headers, revoked, expectedStatus }) => {
       const handle = jest.fn();
-      const response = { writeHead: jest.fn(), end: jest.fn() };
+      const writeHead = jest.fn(
+        (statusCode: number, headers: Record<string, string>): unknown => ({
+          statusCode,
+          headers,
+        }),
+      );
+      const end = jest.fn((body: string): unknown => body);
+      const response = { writeHead, end };
       rejectRevokedConsoleV2Requests(revoked, handle)(
         { method: 'GET', url, headers },
         response,
       );
-      expect(response.writeHead.mock.calls[0]?.[0] ?? null).toBe(expectedStatus);
+      expect(writeHead.mock.calls[0]?.[0] ?? null).toBe(expectedStatus);
       expect(handle).toHaveBeenCalledTimes(expectedStatus === null ? 1 : 0);
     },
   );
