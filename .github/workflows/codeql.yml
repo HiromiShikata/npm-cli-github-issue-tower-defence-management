@@ -21,9 +21,9 @@ on:
 
 jobs:
   analyze:
-    name: Analyze (${{ matrix.language }})
+    name: Analyze (${{ matrix.check-name }})
     concurrency:
-      group: codeql-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}-${{ matrix.language }}
+      group: codeql-${{ github.event_name }}-${{ github.head_ref || github.ref_name }}-${{ matrix.language }}-${{ matrix.scope }}
       cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
     # Runner size impacts CodeQL analysis time. To learn more, please see:
     #   - https://gh.io/recommended-hardware-resources-for-running-codeql
@@ -49,8 +49,19 @@ jobs:
         include:
           - language: actions
             build-mode: none
+            scope: all
+            check-name: actions
+            category: '/language:actions'
           - language: javascript-typescript
             build-mode: none
+            scope: screen
+            check-name: javascript-typescript, screen
+            category: '/language:javascript-typescript/scope:screen'
+          - language: javascript-typescript
+            build-mode: none
+            scope: other
+            check-name: javascript-typescript
+            category: '/language:javascript-typescript'
         # CodeQL supports the following values keywords for 'language': 'actions', 'c-cpp', 'csharp', 'go', 'java-kotlin', 'javascript-typescript', 'python', 'ruby', 'rust', 'swift'
         # Use `c-cpp` to analyze code written in C, C++ or both
         # Use 'java-kotlin' to analyze code written in Java, Kotlin or both
@@ -68,6 +79,17 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Create CodeQL scope config
+        if: matrix.scope != 'all'
+        env:
+          SCOPE: ${{ matrix.scope }}
+        run: |
+          set -euo pipefail
+          SCOPE_DIR="$RUNNER_TEMP/codeql-scope"
+          mkdir -p "$SCOPE_DIR"
+          npm install --prefix "$SCOPE_DIR" --no-save --ignore-scripts --no-audit --no-fund typescript@npm:@typescript/typescript6@6.0.2
+          node scripts/codeqlScope.mjs --repo "$GITHUB_WORKSPACE" --prefix "$SCOPE_DIR" --range "$SCOPE" --out "$SCOPE_DIR/config.yml"
+
       # Add any setup steps before running the `github/codeql-action/init` action.
       # This includes steps like installing compilers or runtimes (`actions/setup-node`
       # or others). This is typically only required for manual builds.
@@ -76,6 +98,7 @@ jobs:
 
       # Initializes the CodeQL tools for scanning.
       - name: Initialize CodeQL
+        if: matrix.scope == 'all'
         uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
           languages: ${{ matrix.language }}
@@ -104,7 +127,15 @@ jobs:
           echo '  make release'
           exit 1
 
+      - name: Initialize CodeQL with scope config
+        if: matrix.scope != 'all'
+        uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
+        with:
+          languages: ${{ matrix.language }}
+          build-mode: ${{ matrix.build-mode }}
+          config-file: ${{ runner.temp }}/codeql-scope/config.yml
+
       - name: Perform CodeQL Analysis
         uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
         with:
-          category: '/language:${{matrix.language}}'
+          category: ${{ matrix.category }}
