@@ -196,9 +196,6 @@ const entryMatchesFile = (entry, file) =>
     ? file.startsWith(entry.slice(0, -'**'.length))
     : file === entry;
 
-// True only when the config entries select exactly the files of `expected`
-// out of the repository's source files. Checks the written config, not the
-// closure it was built from.
 export const entriesMatchFiles = (entries, expected, universe) => {
   const selected = universe.filter((file) =>
     entries.some((entry) => entryMatchesFile(entry, file)),
