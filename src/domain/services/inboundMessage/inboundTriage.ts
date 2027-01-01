@@ -82,6 +82,19 @@ export const INBOUND_TRIAGE_COMMENT_EXCERPT_MAX_CHARACTERS = 400;
 const removeWhitespaceLowerCase = (text: string): string =>
   text.replace(/\s+/g, '').toLowerCase();
 
+// Maps a whitespace-insensitive match back to its start index in the raw text.
+const rawIndexOfWhitespaceInsensitive = (text: string, needle: string): number => {
+  const characterIndexes: number[] = [];
+  let stripped = '';
+  for (let index = 0; index < text.length; index += 1) {
+    if (/\s/.test(text[index])) continue;
+    stripped += text[index].toLowerCase();
+    characterIndexes.push(index);
+  }
+  const matchIndex = stripped.indexOf(needle);
+  return matchIndex === -1 ? -1 : characterIndexes[matchIndex];
+};
+
 export const latestCommentExcerptBeforeNoticeOf = (
   records: readonly CandidateTaskCommentRecord[],
   name: string,
@@ -97,7 +110,7 @@ export const latestCommentExcerptBeforeNoticeOf = (
     )
     .sort((a, b) => Date.parse(b.createdAtIso) - Date.parse(a.createdAtIso))[0];
   if (latest === undefined) return null;
-  const nameIndex = latest.body.toLowerCase().indexOf(name.toLowerCase());
+  const nameIndex = rawIndexOfWhitespaceInsensitive(latest.body, needle);
   const start =
     nameIndex === -1
       ? 0

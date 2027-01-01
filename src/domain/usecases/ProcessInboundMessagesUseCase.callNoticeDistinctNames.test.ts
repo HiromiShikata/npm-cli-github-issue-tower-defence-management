@@ -216,3 +216,39 @@ describe('ProcessInboundMessagesUseCase call notice distinctive names', () => {
     },
   );
 });
+
+describe('ProcessInboundMessagesUseCase call notice latest pre-notice comment', () => {
+  it('passes the newest pre-notice comment that contains the name and omits comments after the notice', async () => {
+    const fakes = fakesWith();
+    const taskWithComments: CandidateTask = {
+      ...nameTask,
+      commentRecords: [
+        {
+          createdAtIso: '2026-12-20T09:00:00Z',
+          body: 'Sample Cleaning Store North asked about the older schedule.',
+        },
+        {
+          createdAtIso: '2026-12-22T10:00:00Z',
+          body: 'Sample Cleaning Store North asked for a callback on Tuesday.',
+        },
+        {
+          createdAtIso: '2026-12-23T01:00:00Z',
+          body: 'Sample Cleaning Store North sent a comment after the notice.',
+        },
+      ],
+    };
+    fakes.search.mockImplementation(async (_scope: unknown, term: string) =>
+      term === 'Sample Cleaning Store North' ? [taskWithComments] : [],
+    );
+
+    await execute(fakes);
+
+    const finalPrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
+    expect(finalPrompt).toContain(
+      'comment recorded at 2026-12-22T10:00:00Z: Sample Cleaning Store North asked for a callback on Tuesday.',
+    );
+    expect(finalPrompt).not.toContain('2026-12-23T01:00:00Z');
+    expect(finalPrompt).not.toContain('sent a comment after the notice');
+    expect(finalPrompt).not.toContain('older schedule');
+  });
+});

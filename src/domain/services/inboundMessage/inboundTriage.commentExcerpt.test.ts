@@ -47,6 +47,19 @@ describe('latest comment excerpt before a notice', () => {
     ).toEqual(expected);
   });
 
+  it('centers the window on a whitespace-different name found past character 400', () => {
+    const body = `${'x'.repeat(450)}Sample   Shop${'y'.repeat(100)}`;
+    const excerpt = latestCommentExcerptBeforeNoticeOf(
+      [{ createdAtIso: '2026-12-25T08:10:00Z', body }],
+      'Sample Shop',
+      noticeSentAtIso,
+    );
+
+    const snippet = excerpt?.replace(/^comment recorded at \S+: /, '') ?? '';
+    expect(snippet.length).toBeLessThanOrEqual(400);
+    expect(snippet).toContain('Sample   Shop');
+  });
+
   it('keeps at most 400 characters of the record around the name', () => {
     const body = `${'x'.repeat(500)}Sample Shop${'y'.repeat(500)}`;
     const excerpt = latestCommentExcerptBeforeNoticeOf(

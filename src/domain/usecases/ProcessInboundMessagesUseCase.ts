@@ -1723,9 +1723,13 @@ export class ProcessInboundMessagesUseCase {
         const match = matches[matchIndexes[nameIndex]];
         matchIndexes[nameIndex] += 1;
         addedIssueUrls.add(match.issueUrl);
+        const appendedExcerpts = commentExcerptsByUrl.get(match.issueUrl);
         appendedCandidates.push({
           ...match,
           sharedNames: sharedNamesByUrl.get(match.issueUrl),
+          ...(appendedExcerpts === undefined
+            ? {}
+            : { sharedNameCommentExcerpts: appendedExcerpts }),
         });
         added =
           meetingNameOfInboundMessage(message) !== null ||
