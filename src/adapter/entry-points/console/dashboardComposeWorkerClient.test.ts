@@ -1,75 +1,107 @@
 import * as fs from 'fs';
+import * as http from 'http';
+import { mock } from 'jest-mock-extended';
 import * as os from 'os';
 import * as path from 'path';
 import {
+  type DashboardComposeWorkerRequest,
   createCoalescedRunner,
   resolveDashboardComposeWorkerPath,
   runDashboardComposeInWorker,
   shouldRunDashboardComposeInProcess,
   terminateDashboardComposeWorkers,
 } from './dashboardComposeWorkerClient';
-import { resolveDashboardContent } from './webServer';
+import { handleWebRequest, resolveDashboardContent } from './webServer';
 import { computeDashboardContent } from './dashboardComposeWorker';
 
 describe('createCoalescedRunner', () => {
-  it('shares a pending result and starts a new computation after settlement', async () => {
+  it('coalesces requests arriving during a computation using the latest request', async () => {
     let resolveFirst: (value: string) => void = () => {
-      throw new Error('first computation was not started');
+      throw new Error('not started');
+    };
+    let resolveNext: (value: string) => void = () => {
+      throw new Error('not started');
     };
     const run = jest
       .fn<Promise<string>, [string]>()
       .mockImplementationOnce(
         () =>
-          new Promise<string>((resolve) => {
+          new Promise((resolve) => {
             resolveFirst = resolve;
           }),
       )
-      .mockResolvedValueOnce('next result');
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveNext = resolve;
+          }),
+      );
     const runner = createCoalescedRunner(run);
     const first = runner('first');
     const second = runner('second');
     const third = runner('third');
-    expect(run).toHaveBeenCalledTimes(1);
-    expect(run).toHaveBeenCalledWith('first');
-    resolveFirst('shared result');
-    await expect(Promise.all([first, second, third])).resolves.toEqual([
-      'shared result',
-      'shared result',
-      'shared result',
+    expect(run.mock.calls).toEqual([['first']]);
+    resolveFirst('first result');
+    await expect(first).resolves.toBe('first result');
+    expect(run.mock.calls).toEqual([['first'], ['third']]);
+    resolveNext('next result');
+    await expect(Promise.all([second, third])).resolves.toEqual([
+      'next result',
+      'next result',
     ]);
-    await expect(runner('next')).resolves.toBe('next result');
-    expect(run).toHaveBeenCalledTimes(2);
-    expect(run).toHaveBeenLastCalledWith('next');
   });
 
-  it('rejects all pending requests with the failure and retries after settlement', async () => {
-    let rejectFirst: (error: Error) => void = () => {
-      throw new Error('first computation was not started');
+  it('starts the computation answering a request after the request arrives', async () => {
+    const events: string[] = [];
+    let resolveFirst: (value: string) => void = () => {
+      throw new Error('not started');
     };
+    const run = jest.fn((value: string) => {
+      events.push(`run:${value}`);
+      return value === 'first'
+        ? new Promise<string>((resolve) => {
+            resolveFirst = resolve;
+          })
+        : Promise.resolve('second result');
+    });
+    const runner = createCoalescedRunner(run);
+    const first = runner('first');
+    events.push('arrive:second');
+    const second = runner('second');
+    expect(events).toEqual(['run:first', 'arrive:second']);
+    resolveFirst('first result');
+    await first;
+    await expect(second).resolves.toBe('second result');
+    expect(events).toEqual(['run:first', 'arrive:second', 'run:second']);
+  });
+
+  it('continues with queued requests when the running computation fails', async () => {
+    let rejectFirst: (error: Error) => void = () => {
+      throw new Error('not started');
+    };
+    const failure = new Error('dashboard failed');
     const run = jest
       .fn<Promise<string>, [string]>()
       .mockImplementationOnce(
         () =>
-          new Promise<string>((_resolve, reject) => {
+          new Promise((_resolve, reject) => {
             rejectFirst = reject;
           }),
       )
       .mockResolvedValueOnce('recovered');
     const runner = createCoalescedRunner(run);
     const first = runner('first');
+    const firstOutcome = expect(first).rejects.toBe(failure);
     const second = runner('second');
     const third = runner('third');
-    const outcomes = Promise.allSettled([first, second, third]);
-    expect(run).toHaveBeenCalledTimes(1);
-    rejectFirst(new Error('dashboard failed'));
-    expect(await outcomes).toEqual([
-      { status: 'rejected', reason: new Error('dashboard failed') },
-      { status: 'rejected', reason: new Error('dashboard failed') },
-      { status: 'rejected', reason: new Error('dashboard failed') },
+    expect(run.mock.calls).toEqual([['first']]);
+    rejectFirst(failure);
+    await firstOutcome;
+    await expect(Promise.all([second, third])).resolves.toEqual([
+      'recovered',
+      'recovered',
     ]);
-    await expect(runner('next')).resolves.toBe('recovered');
-    expect(run).toHaveBeenCalledTimes(2);
-    expect(run).toHaveBeenLastCalledWith('next');
+    expect(run.mock.calls).toEqual([['first'], ['third']]);
   });
 });
 
@@ -102,6 +134,7 @@ describe('dashboard compose worker path and mode', () => {
 describe('runDashboardComposeInWorker', () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-worker-'));
   const bootstrap = path.join(dataDir, 'bootstrap.js');
+  const delayedBootstrap = path.join(dataDir, 'delayed-bootstrap.js');
   const request = {
     dashboardDataDir: dataDir,
     dashboardProjectNames: ['sample-project'],
@@ -137,9 +170,8 @@ describe('runDashboardComposeInWorker', () => {
         cacheFile,
         '{"lastFetchedAt":"2026-06-26T12:05:00.000Z","project":{"story":{"stories":[]}},"issues":[{"title":"',
       );
-      const chunk = 'x'.repeat(1024 * 1024);
-      for (let index = 0; index < 44; index += 1)
-        fs.writeSync(cacheFile, chunk);
+      const chunk = 'x'.repeat(1024 * 1024 - 1024);
+      fs.writeSync(cacheFile, chunk);
       fs.writeSync(cacheFile, '"}]}');
     } finally {
       fs.closeSync(cacheFile);
@@ -154,6 +186,28 @@ require.extensions['.ts'] = (module, filename) => {
 };
 require(${JSON.stringify(path.join(__dirname, 'dashboardComposeWorker.ts'))});
 `,
+    );
+    const bootstrapSource = fs.readFileSync(bootstrap, 'utf8');
+    fs.writeFileSync(
+      delayedBootstrap,
+      `const fs = require('fs');
+const fixtureDir = ${JSON.stringify(dataDir)};
+const descriptors = new Set();
+const delay = new Int32Array(new SharedArrayBuffer(4));
+for (const name of ['statSync', 'readFileSync', 'openSync', 'readSync', 'closeSync', 'fstatSync', 'readdirSync', 'existsSync', 'lstatSync']) {
+  const original = fs[name];
+  if (typeof original !== 'function') continue;
+  fs[name] = function(...args) {
+    const target = args[0];
+    const matches = typeof target === 'string' ? target.startsWith(fixtureDir) : descriptors.has(target);
+    if (matches) Atomics.wait(delay, 0, 0, 1000);
+    const result = original.apply(this, args);
+    if (name === 'openSync' && matches) descriptors.add(result);
+    if (name === 'closeSync') descriptors.delete(target);
+    return result;
+  };
+}
+${bootstrapSource.replace("const fs = require('fs');", '')}`,
     );
   }, 120000);
 
@@ -260,30 +314,129 @@ require(${JSON.stringify(path.join(__dirname, 'dashboardComposeWorker.ts'))});
     await rejection;
   });
 
-  it('keeps the main thread responsive while composing a large project cache', async () => {
-    let lastTick = performance.now();
-    let largestGap = 0;
-    const recordTick = () => {
-      const now = performance.now();
-      largestGap = Math.max(largestGap, now - lastTick);
-      lastTick = now;
-    };
-    let monitor = setInterval(recordTick, 10);
-    computeDashboardContent(request);
-    await new Promise<void>((resolve) => setTimeout(resolve, 20));
-    clearInterval(monitor);
-    const synchronousGap = largestGap;
-    expect(synchronousGap).toBeGreaterThanOrEqual(200);
-
-    largestGap = 0;
-    lastTick = performance.now();
-    monitor = setInterval(recordTick, 10);
-    const result = await runDashboardComposeInWorker(request, {
-      forceWorkerThread: true,
-      workerFilePath: bootstrap,
+  const requestFor = (url: string) => {
+    const incoming = mock<http.IncomingMessage>();
+    incoming.method = 'GET';
+    incoming.url = url;
+    incoming.headers = {};
+    Object.defineProperty(incoming, 'socket', {
+      value: { remoteAddress: '203.0.113.10' },
     });
-    clearInterval(monitor);
-    expect(largestGap).toBeLessThan(200);
-    expect(Buffer.isBuffer(result)).toBe(true);
+    return incoming;
+  };
+
+  const measureRequests = async (
+    runner: (input: DashboardComposeWorkerRequest) => Promise<Buffer | null>,
+  ) => {
+    const options = {
+      ...request,
+      accessToken: 'sample-token',
+      uiDistDir: os.tmpdir(),
+      inTmuxDataDir: null,
+    };
+    const dashboardResponse = mock<http.ServerResponse>();
+    const writeHead = jest.fn();
+    const end = jest.fn();
+    Object.assign(dashboardResponse, { writeHead, end });
+    const otherResponse = mock<http.ServerResponse>();
+    const start = performance.now();
+    const dashboard = handleWebRequest(
+      options,
+      requestFor('/tdpm.txt?k=sample-token'),
+      dashboardResponse,
+      false,
+      false,
+      runner,
+    ).then(() => performance.now() - start);
+    const other = handleWebRequest(
+      options,
+      requestFor('/api/not-found?k=sample-token'),
+      otherResponse,
+      false,
+      false,
+      runner,
+    ).then(() => performance.now() - start);
+    const [dashboardDuration, otherLatency] = await Promise.all([
+      dashboard,
+      other,
+    ]);
+    return { dashboardDuration, otherLatency, writeHead, end };
+  };
+
+  it('keeps other HTTP requests responsive while the worker reads delayed files', async () => {
+    const expected = computeDashboardContent(request);
+    const runner = createCoalescedRunner(
+      (input: DashboardComposeWorkerRequest) =>
+        runDashboardComposeInWorker(input, {
+          forceWorkerThread: true,
+          workerFilePath: delayedBootstrap,
+        }),
+    );
+    const result = await measureRequests(runner);
+    expect(result.dashboardDuration).toBeGreaterThanOrEqual(1000);
+    expect(result.writeHead).toHaveBeenCalledWith(200, expect.anything());
+    expect(result.end).toHaveBeenCalledWith(expected);
+    expect(Buffer.isBuffer(expected)).toBe(true);
+    expect(result.otherLatency).toBeLessThan(200);
+  }, 120000);
+
+  it('detects blocking of other HTTP requests when the main thread reads delayed files', async () => {
+    const actualFs = jest.requireActual<typeof import('fs')>('fs');
+    const descriptors = new Set<unknown>();
+    const delay = new Int32Array(new SharedArrayBuffer(4));
+    const spies: jest.SpyInstance[] = [];
+    try {
+      const names: Array<
+        | 'statSync'
+        | 'readFileSync'
+        | 'openSync'
+        | 'readSync'
+        | 'closeSync'
+        | 'fstatSync'
+        | 'readdirSync'
+        | 'existsSync'
+        | 'lstatSync'
+      > = [
+        'statSync',
+        'readFileSync',
+        'openSync',
+        'readSync',
+        'closeSync',
+        'fstatSync',
+        'readdirSync',
+        'existsSync',
+        'lstatSync',
+      ];
+      for (const name of names) {
+        const original = actualFs[name];
+        if (typeof original !== 'function') continue;
+        const spy = jest.spyOn(actualFs, name);
+        Reflect.apply(spy.mockImplementation.bind(spy), spy, [
+          (...args: unknown[]) => {
+            const target = args[0];
+            const matches =
+              typeof target === 'string'
+                ? target.startsWith(dataDir)
+                : descriptors.has(target);
+            if (matches) Atomics.wait(delay, 0, 0, 1000);
+            const result: unknown = Reflect.apply(original, actualFs, args);
+            if (name === 'openSync' && matches) descriptors.add(result);
+            if (name === 'closeSync') descriptors.delete(target);
+            return result;
+          },
+        ]);
+        spies.push(spy);
+      }
+      const runner = createCoalescedRunner(
+        async (input: DashboardComposeWorkerRequest) =>
+          computeDashboardContent(input),
+      );
+      const result = await measureRequests(runner);
+      expect(result.otherLatency).toBeGreaterThan(200);
+      expect(result.dashboardDuration).toBeGreaterThanOrEqual(1000);
+      expect(result.writeHead).toHaveBeenCalledWith(200, expect.anything());
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+    }
   }, 120000);
 });
