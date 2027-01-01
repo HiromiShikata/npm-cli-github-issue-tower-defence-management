@@ -243,7 +243,6 @@ import {
   readMermaidFrameScriptHashSource,
 } from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
-import { consoleV2AccessTokenPresented } from './v2/server/adapter/http/consoleV2AccessToken';
 import {
   isConsoleAccessTokenInReplacementGrace,
   sha256Hex,
@@ -3510,53 +3509,6 @@ const byteLengthOfResponseChunk = (
   return 0;
 };
 
-type ConsoleRevocationGateRequest = {
-  method?: string;
-  url?: string;
-  headers: http.IncomingHttpHeaders;
-};
-
-type ConsoleRevocationGateResponse = {
-  writeHead: (statusCode: number, headers: Record<string, string>) => unknown;
-  end: (body: string) => unknown;
-};
-
-export const rejectRevokedConsoleV2Requests =
-  <
-    Request extends ConsoleRevocationGateRequest,
-    Response extends ConsoleRevocationGateResponse,
-  >(
-    revokedSha256s: readonly string[],
-    handle: (request: Request, response: Response) => void,
-  ) =>
-  (request: Request, response: Response): void => {
-    const url = new URL(
-      request.url ?? '/',
-      `http://${request.headers.host ?? 'localhost'}`,
-    );
-    if (url.pathname.startsWith('/v2/api/')) {
-      const headers: Record<string, string | undefined> = {};
-      for (const [name, value] of Object.entries(request.headers))
-        headers[name] = Array.isArray(value) ? value.join(', ') : value;
-      const presentedToken = consoleV2AccessTokenPresented({
-        method: request.method ?? 'GET',
-        url,
-        headers,
-      });
-      if (
-        presentedToken !== null &&
-        revokedSha256s.includes(sha256Hex(presentedToken))
-      ) {
-        response.writeHead(401, {
-          'content-type': 'text/plain; charset=utf-8',
-        });
-        response.end('Unauthorized');
-        return;
-      }
-    }
-    handle(request, response);
-  };
-
 const createConsoleRequestLogHandler =
   (listener: ConsoleHttpRequestListener): ConsoleHttpRequestListener =>
   (request, response) => {
@@ -3771,6 +3723,7 @@ const createRequestHandler = (
         attachmentOutbox === undefined
           ? undefined
           : (id: string) => attachmentOutbox.readAttachment(id),
+      revokedAccessTokenSha256s: options.revokedConsoleAccessTokenSha256 ?? [],
       changeLogBaseDirectory:
         options.consoleDataOutputDir === null
           ? null
@@ -3819,12 +3772,7 @@ const createRequestHandler = (
       now: () => new Date(),
     },
   });
-  return createConsoleRequestLogHandler(
-    rejectRevokedConsoleV2Requests(
-      options.revokedConsoleAccessTokenSha256 ?? [],
-      requestHandler,
-    ),
-  );
+  return createConsoleRequestLogHandler(requestHandler);
 };
 
 type ConsoleWebServer = http.Server & {
