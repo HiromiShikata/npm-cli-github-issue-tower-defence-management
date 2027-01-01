@@ -22,6 +22,7 @@ import {
   type ConsoleOwnerMove,
 } from '../console/consoleOwnerMoveStore';
 import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
+import { deferConsoleWriteUntilLockIsFree } from './consoleDeferredWriteQueue';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
 const CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS = 2 * 1000;
@@ -50,6 +51,7 @@ export type ConsoleListsWriterParams = {
   itemReadStartedAt?: Record<string, number>;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
+  waitForLock?: boolean;
   onSkipped?: (reason: 'invalid-input' | 'lock-unavailable' | 'stale') => void;
 };
 
@@ -465,6 +467,23 @@ export const writeConsoleLists = (
 
   const sourceReadAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
+  if (params.waitForLock !== true) {
+    let written = false;
+    const outcome = deferConsoleWriteUntilLockIsFree({
+      queueKey: JSON.stringify([consoleDataOutputDir, pjcode]),
+      lockPath,
+      write: () => {
+        written = writeConsoleListsWithLockHeld(params, sourceReadAt, nowMs);
+      },
+      onError: (error) =>
+        console.error(`Failed to write console lists for ${pjcode}:`, error),
+    });
+    if (outcome === 'deferred') {
+      params.onSkipped?.('lock-unavailable');
+      return false;
+    }
+    return written;
+  }
   const lockAlreadyHeld = consoleWriteLocksHeldByQueue.has(lockPath);
   const lockAcquired = lockAlreadyHeld || acquireLock(lockPath);
   if (!lockAcquired) {

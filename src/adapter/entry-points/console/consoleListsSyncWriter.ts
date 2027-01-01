@@ -43,6 +43,7 @@ export const createConsoleListsSyncWriter =
           consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
           urlOfStoryView: settings.urlOfStoryView,
           defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
+          waitForLock: true,
         });
       },
       onError: (error) =>

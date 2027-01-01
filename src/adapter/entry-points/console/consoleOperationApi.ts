@@ -657,11 +657,7 @@ const applyConsoleOwnerListMove = (
     console.error(
       `Deferred a console list move for ${pjcode}:`,
       new ConsoleListsWriteLockUnavailableError(
-        path.join(
-          consoleDataOutputDir,
-          pjcode,
-          '.console-list-write.lock',
-        ),
+        path.join(consoleDataOutputDir, pjcode, '.console-list-write.lock'),
       ),
     );
   } else if (writeFailed) {
@@ -4339,24 +4335,6 @@ const readIssuesForConsoleLists = async (
 export const createConsoleListsRebuilder = (
   deps: ConsoleListsRebuilderDeps,
 ): ConsoleListsRebuilder => {
-  const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
-  const scheduleRetry = (
-    pjcode: string,
-    project: Project,
-    options: ConsoleListsRebuildOptions,
-  ): void => {
-    if (retryTimers.has(pjcode)) return;
-    const timer = setTimeout(() => {
-      retryTimers.delete(pjcode);
-      void rebuild(pjcode, project, options).catch((error: unknown) => {
-        console.error(
-          `Failed to retry the console list rebuild for ${pjcode}:`,
-          error,
-        );
-      });
-    }, 1000);
-    retryTimers.set(pjcode, timer);
-  };
   const rebuild: ConsoleListsRebuilder = async (pjcode, project, options) => {
     if (deps.consoleProjectConfigDirectory === null) {
       throw new Error(
@@ -4426,6 +4404,7 @@ export const createConsoleListsRebuilder = (
         consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
         urlOfStoryView: settings.urlOfStoryView,
         defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
+        waitForLock: true,
         onSkipped: (reason) => {
           if (reason === 'invalid-input' || reason === 'stale') {
             throw new Error(
@@ -4434,11 +4413,6 @@ export const createConsoleListsRebuilder = (
           }
         },
       });
-      if (written) {
-        const timer = retryTimers.get(pjcode);
-        if (timer !== undefined) clearTimeout(timer);
-        retryTimers.delete(pjcode);
-      }
     };
     const outcome = deferConsoleWriteUntilLockIsFree({
       queueKey: JSON.stringify([deps.consoleDataOutputDir, pjcode]),
@@ -4446,16 +4420,13 @@ export const createConsoleListsRebuilder = (
       coalesceKey: 'rebuild',
       write: () => {
         writeLists();
-        if (!written) scheduleRetry(pjcode, project, options);
       },
-      onLockUnavailable: () => writeLists(),
       onError: (error) =>
         console.error(`Failed to write console lists for ${pjcode}:`, error),
       onLockAcquired: () => markConsoleListsWriteLockHeld(lockPath),
       onLockReleased: () => unmarkConsoleListsWriteLockHeld(lockPath),
     });
     if (outcome === 'deferred') {
-      scheduleRetry(pjcode, project, options);
       return;
     }
     if (!written && options.refreshCachedList) {
