@@ -930,11 +930,13 @@ describe('consoleOperationApi', () => {
           issueForBody,
         );
         issueRepository.getIssueByUrl.mockResolvedValue(issueForBody);
-        issueRepository.updateIssueBody.mockResolvedValue({
-          ok: true,
-          queued: true,
-          queueEntryId: 'q1',
-        } as never);
+        Reflect.set(
+          issueRepository,
+          'updateIssueBody',
+          jest
+            .fn()
+            .mockResolvedValue({ ok: true, queued: true, queueEntryId: 'q1' }),
+        );
         const stored = await outbox.storeUpload(
           {
             issueOrPullRequestUrl: url,
@@ -1020,11 +1022,13 @@ describe('consoleOperationApi', () => {
           project,
           cacheUsed: false,
         });
-        issueRepository.requestChangesWithInlineComment.mockResolvedValue({
-          ok: true,
-          queued: true,
-          queueEntryId: 'q1',
-        } as never);
+        issueRepository.requestChangesWithInlineComment.mockResolvedValue(
+          Object.assign(mock<PostedTextTarget[]>(), {
+            ok: true,
+            queued: true,
+            queueEntryId: 'q1',
+          }),
+        );
         await handleReview(
           { ...context, attachmentOutbox: outbox },
           {
