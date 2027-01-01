@@ -43,6 +43,7 @@ import {
 
 export type ConsoleV2HttpHandlerDependencies = {
   accessToken: string;
+  revokedAccessTokenSha256s?: readonly string[];
   readChangesAfter: (
     projectCode: string,
     cursorRevision: number,
@@ -165,7 +166,10 @@ export const createConsoleV2HttpHandler =
       if (
         !consoleV2AccessTokenMatches(
           dependencies.accessToken,
-          consoleV2AccessTokenPresented(request),
+          consoleV2AccessTokenPresented(
+            request,
+            dependencies.revokedAccessTokenSha256s ?? [],
+          ),
         )
       )
         return consoleV2Json(401, 'Unauthorized');

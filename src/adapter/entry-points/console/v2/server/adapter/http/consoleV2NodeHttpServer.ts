@@ -63,6 +63,7 @@ export const handleConsoleV2NodeHttpRequest = async (
     handle: (request: ConsoleV2HttpRequest) => Promise<ConsoleV2HttpResponse>;
     logError: (error: unknown) => void;
     accessToken: string;
+    revokedAccessTokenSha256s?: readonly string[];
     requestBodyMaxBytes?: number;
   },
   request: http.IncomingMessage,
@@ -84,7 +85,10 @@ export const handleConsoleV2NodeHttpRequest = async (
     requestUrl.pathname.startsWith('/v2/api/') &&
     !consoleV2AccessTokenMatches(
       input.accessToken,
-      consoleV2AccessTokenPresented(consoleRequest),
+      consoleV2AccessTokenPresented(
+        consoleRequest,
+        input.revokedAccessTokenSha256s ?? [],
+      ),
     )
   ) {
     response.writeHead(401, { 'content-type': 'text/plain; charset=utf-8' });
