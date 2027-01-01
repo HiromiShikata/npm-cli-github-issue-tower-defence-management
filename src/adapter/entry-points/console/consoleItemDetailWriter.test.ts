@@ -459,7 +459,6 @@ describe('writeConsoleItemDetailFiles', () => {
         if (endpointPath === CONSOLE_ITEM_DETAIL_ENDPOINTS.itemBody) {
           const count = (bodyCalls.get(url) ?? 0) + 1;
           bodyCalls.set(url, count);
-          // Bounds a runaway loop so that a regression fails instead of hanging.
           if (count > 20) return { statusCode: 500, body: {} };
         }
         return base(endpointPath, url);
@@ -680,8 +679,6 @@ describe('writeConsoleItemDetailFiles backoff across passes', () => {
   let dataDirectory: string;
   const pjcode = 'acme';
   const url = 'https://github.com/o/r/issues/1';
-  // Expected waits after each consecutive failure: doubling from one minute,
-  // capped at one hour.
   const backoffDelays = [
     60_000, 120_000, 240_000, 480_000, 960_000, 1_920_000, 3_600_000,
   ];

@@ -3122,8 +3122,6 @@ export const startConsoleE2eHarness = async (options?: {
         nextUpdatedAt.setTime(commentSync.latestUpdatedAt.getTime() + 1);
       }
       commentSync.latestUpdatedAt = nextUpdatedAt;
-      // The writer reads each tab's list.json snapshot, so the board updatedAt
-      // must also change there for the item to be seen as updated.
       for (const tab of Object.keys(CONSOLE_E2E_TAB_ITEMS)) {
         const listPath = path.join(
           consoleDataOutputDir,

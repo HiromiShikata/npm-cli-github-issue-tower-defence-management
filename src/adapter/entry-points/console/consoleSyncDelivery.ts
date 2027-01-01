@@ -1112,8 +1112,6 @@ export const createConsoleSyncService = (
     key: string,
     read: () => Promise<T>,
   ): Promise<T> => {
-    // Detail reads share one project state; running them one after another
-    // keeps each read's snapshot of state.details from being overwritten.
     const previous = detailReadQueues.get(key) ?? Promise.resolve();
     const result = previous.then(read);
     const settled = result.then(
