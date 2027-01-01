@@ -152,6 +152,39 @@ const routeItemDetail = async (page: Page) => {
   );
 };
 
+const installDetailBlankingRecorder = async (page: Page) => {
+  await page.evaluate(() => {
+    const blanked: string[] = [];
+    (
+      window as Window & { detailBlankingRecords?: string[] }
+    ).detailBlankingRecords = blanked;
+    const record = () => {
+      const text = document.body.textContent ?? '';
+      for (const notice of [
+        'Loading project item detail',
+        'Item detail is not available',
+        'Item not found',
+      ]) {
+        if (text.includes(notice)) blanked.push(notice);
+      }
+      if (!text.includes('Fictional issue body'))
+        blanked.push('Fictional issue body missing');
+    };
+    new MutationObserver(record).observe(document.body, {
+      childList: true,
+      subtree: true,
+      characterData: true,
+    });
+  });
+};
+
+const detailBlankingRecords = async (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as Window & { detailBlankingRecords?: string[] })
+        .detailBlankingRecords ?? [],
+  );
+
 const installSubmitMeasurement = async (page: Page) => {
   await page.evaluate(() => {
     const measurements: number[] = [];
@@ -307,6 +340,7 @@ test('resends from the dialog on an item detail page', async ({ page }) => {
     dialog.getByRole('heading', { name: 'Rejected operations (4)' }),
   ).toBeVisible();
   await expect(page.locator('body')).toContainText('Fictional issue body');
+  await installDetailBlankingRecorder(page);
   await dialog
     .getByRole('button', { name: 'Resend', exact: true })
     .first()
@@ -318,6 +352,7 @@ test('resends from the dialog on an item detail page', async ({ page }) => {
   await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
   await expect(page.getByText('Loading project item detail')).toHaveCount(0);
   await expect(page.locator('body')).toContainText('Fictional issue body');
+  expect(await detailBlankingRecords(page)).toEqual([]);
 });
 
 test('discards from the dialog on an item detail page', async ({ page }) => {
@@ -330,6 +365,7 @@ test('discards from the dialog on an item detail page', async ({ page }) => {
     dialog.getByRole('heading', { name: 'Rejected operations (4)' }),
   ).toBeVisible();
   await expect(page.locator('body')).toContainText('Fictional issue body');
+  await installDetailBlankingRecorder(page);
   await dialog
     .getByRole('button', { name: 'Discard', exact: true })
     .first()
@@ -341,6 +377,7 @@ test('discards from the dialog on an item detail page', async ({ page }) => {
   await expect(page.getByTestId('rejected-operation-count')).toContainText('3');
   await expect(page.getByText('Loading project item detail')).toHaveCount(0);
   await expect(page.locator('body')).toContainText('Fictional issue body');
+  expect(await detailBlankingRecords(page)).toEqual([]);
 });
 
 test('shows an alert when the operation is already gone from the device', async ({
