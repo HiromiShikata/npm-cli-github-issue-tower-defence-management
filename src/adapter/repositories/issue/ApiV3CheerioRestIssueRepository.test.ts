@@ -21952,6 +21952,26 @@ describe('ApiV3CheerioRestIssueRepository getIssueByUrl options', () => {
   });
 });
 
+const createStandaloneApiV3CheerioRestIssueRepository = () => {
+  const apiV3IssueRepository = mock<ApiV3IssueRepository>();
+  const restIssueRepository = mock<RestIssueRepository>();
+  const graphqlProjectItemRepository = mock<GraphqlProjectItemRepository>();
+  const localStorageCacheRepository = mock<LocalStorageCacheRepository>();
+  const projectRepository = mock<ProjectRepository>();
+  const dateRepository = mock<DateRepository>();
+  const localStorageRepository = mock<LocalStorageRepository>();
+  return new ApiV3CheerioRestIssueRepository(
+    apiV3IssueRepository,
+    restIssueRepository,
+    graphqlProjectItemRepository,
+    localStorageCacheRepository,
+    projectRepository,
+    dateRepository,
+    localStorageRepository,
+    'dummy',
+  );
+};
+
 describe('findPullRequestReviewIdByBodyContaining', () => {
   it('finds the first review containing every requested text', async () => {
     const fetchSpy = jest
@@ -21962,7 +21982,7 @@ describe('findPullRequestReviewIdByBodyContaining', () => {
           { status: 200 },
         ),
       );
-    const { repository } = createApiV3CheerioRestIssueRepository();
+    const repository = createStandaloneApiV3CheerioRestIssueRepository();
     await expect(
       repository.findPullRequestReviewIdByBodyContaining(
         'https://github.com/HiromiShikata/test-repository/pull/42',
@@ -21978,7 +21998,7 @@ describe('findPullRequestReviewIdByBodyContaining', () => {
     jest
       .spyOn(global, 'fetch')
       .mockResolvedValueOnce(new Response('[]', { status: 200 }));
-    const { repository } = createApiV3CheerioRestIssueRepository();
+    const repository = createStandaloneApiV3CheerioRestIssueRepository();
     await expect(
       repository.findPullRequestReviewIdByBodyContaining(
         'https://github.com/HiromiShikata/test-repository/pull/42',
@@ -21992,7 +22012,7 @@ describe('findPullRequestReviewIdByBodyContaining', () => {
       .mockResolvedValueOnce(
         new Response('failed', { status: 500, statusText: 'Failure' }),
       );
-    const { repository } = createApiV3CheerioRestIssueRepository();
+    const repository = createStandaloneApiV3CheerioRestIssueRepository();
     await expect(
       repository.findPullRequestReviewIdByBodyContaining(
         'https://github.com/HiromiShikata/test-repository/pull/42',
@@ -22010,7 +22030,7 @@ describe('requestChangesWithInlineComment response validation', () => {
       .mockResolvedValueOnce(
         new Response(JSON.stringify({ id: 'not-a-number' }), { status: 200 }),
       );
-    const { repository } = createApiV3CheerioRestIssueRepository();
+    const repository = createStandaloneApiV3CheerioRestIssueRepository();
     await repository.requestChangesWithInlineComment(
       'https://github.com/HiromiShikata/test-repository/pull/42',
       'src/index.ts',

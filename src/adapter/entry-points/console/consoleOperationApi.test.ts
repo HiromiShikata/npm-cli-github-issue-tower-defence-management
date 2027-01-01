@@ -852,11 +852,18 @@ describe('consoleOperationApi', () => {
           { fileName: 'image.png', status: 'uploaded', markdown },
         ]);
         await waitForPersistedAttachmentMarkdown(directory, markdown);
+        const attachmentId = stored.markdown.match(
+          /server-attachment:([0-9a-f-]+)/i,
+        )?.[1];
+        if (attachmentId === undefined) {
+          throw new Error('stored markdown did not contain an attachment id');
+        }
         await outbox.deferCommentBodyUpdate({
           issueUrl: url,
           commentId: 41,
           commentKind: 'issue',
           body: postedBody,
+          attachmentIds: [attachmentId],
         });
         issueRepository.getIssueOrPullRequestComments.mockResolvedValue([
           { id: 41, body: postedBody, author: 'user', createdAt: new Date(0) },
@@ -1032,11 +1039,18 @@ describe('consoleOperationApi', () => {
           7,
         );
         issueRepository.getPullRequestReviewBody.mockResolvedValue(postedBody);
+        const attachmentId = stored.markdown.match(
+          /server-attachment:([0-9a-f-]+)/i,
+        )?.[1];
+        if (attachmentId === undefined) {
+          throw new Error('stored markdown did not contain an attachment id');
+        }
         await outbox.deferCommentBodyUpdate({
           issueUrl: prUrl,
           commentId: 41,
           commentKind: 'review',
           body: postedBody,
+          attachmentIds: [attachmentId],
         });
         await outbox.deferWrite(
           '/api/review',
