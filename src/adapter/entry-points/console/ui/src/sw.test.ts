@@ -2818,7 +2818,7 @@ describe('sw.js cached-first navigation refresh (design N1)', () => {
   const OLD_BUNDLE = '/assets/old.js';
   const NEW_BUNDLE = '/assets/new.js';
   const SHARED_BUNDLE = '/assets/shared.js';
-  const STALE_BUNDLE = '/assets/stale.js';
+  const STALE_BUNDLE = '/assets/stale-Ab12Cd34.js';
 
   const shellDocumentHtml = (bundlePaths: string[]): string =>
     `<!doctype html><html><head>${bundlePaths
