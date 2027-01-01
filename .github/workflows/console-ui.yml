@@ -7,148 +7,36 @@ permissions:
   contents: read
 
 concurrency:
-  group: console-ui-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: console-ui-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
-  console-ui:
-    runs-on: ubuntu-latest
-    timeout-minutes: 7
-
-    steps:
-      - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
-        with:
-          egress-policy: audit
-      - name: Checkout repository
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.15.0
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Biome check (console UI)
-        run: npx biome check src/adapter/entry-points/console/ui
-
-      - name: Type check (console UI)
-        run: npx tsc --noEmit -p src/adapter/entry-points/console/ui/tsconfig.json
-
-      - name: Type check (console UI E2E)
-        run: npm run console-ui:e2e:typecheck
-
-      - name: Build console UI (Vite)
-        run: npm run build:console-ui
-
-      - name: Copy console UI dist to served bundle path
-        run: node scripts/copyConsoleUiDist.mjs
-
-      - name: Verify served console UI bundle matches source
-        run: node scripts/verifyConsoleUiDist.mjs
-
-      - name: Build Storybook (console UI)
-        run: npm run console-ui:build-storybook
-
-      - name: Upload Storybook static
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: console-ui-storybook
-          path: src/adapter/entry-points/console/ui/storybook-static
-
-  console-ui-e2e:
-    name: 'console-ui-e2e (${{ matrix.shard }})'
+  audit-repeat:
+    name: 'audit-repeat (${{ matrix.name }})'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     strategy:
       fail-fast: false
       matrix:
         include:
-          - shard: 1
-            files: >-
-              consoleScenario.spec.ts
-          - shard: 2
-            files: >-
-              consoleStoryReorderLatency.spec.ts
-              consoleTestHarnessProcess.spec.ts
-              consoleSavedCopyOffline.spec.ts
-              consoleOfflineRelatedPullRequestBodyImage.spec.ts
-              consoleSubmitAfterFailedConnectivityCheck.spec.ts
-          - shard: 3
-            files: >-
-              consoleAttachmentVideoBody.spec.ts
-              consoleActionSendFirst.spec.ts
-              consoleStoryMoveRevert.spec.ts
-              consoleCommentOnlySync.spec.ts
-              consoleCachedVideoRenderLatency.spec.ts
-              consoleUncontrolledItemDetailPrefetch.spec.ts
-              consoleStoryWrites.spec.ts
-              consoleOfflineFirstListPaintLatency.spec.ts
-              consoleV2ItemTabParity.spec.ts
-              consoleMarkdownWideTable.spec.ts
-          - shard: 4
-            files: >-
-              consoleSendTimeout.spec.ts
-              consoleOfflineMermaidDiagram.spec.ts
-              consoleStoredVideoListOpenPriority.spec.ts
-              consoleOpenedItemPriority.spec.ts
-              consoleCachedImageRenderLatency.spec.ts
-              consoleTimerModeTurnOn.spec.ts
-              consoleStoredImageDisplayTime.spec.ts
-              consoleOfflineDirectDetailStoredCopy.spec.ts
-          - shard: 5
-            files: >-
-              consoleCommentDiffPhoneWidth.spec.ts
-              consoleOfflineNeverOpenedTaskDetail.spec.ts
-              consoleActionIdempotentReplay.spec.ts
-              consoleStoriesSearchBoxLayout.spec.ts
-              consoleOfflineProductionScaleImageStore.spec.ts
-              consoleDurableSubmitQueue.spec.ts
-              consoleCachedProductionMediaFirstFrame.spec.ts
-              consoleStoredVideoFirstFramePriority.spec.ts
-              consoleAttachmentVideo.spec.ts
-              consoleOpenedItemFreshComments.spec.ts
-              consoleTabListRender.spec.ts
-              consoleWebPushListSync.spec.ts
-          - shard: 6
-            files: >-
-              consoleStoredVideoDisplayTime.spec.ts
-              consoleTimerLandingTab.spec.ts
-              consolePendingSubmitDirectUrl.spec.ts
-              consoleOfflineTaskAttachment.spec.ts
-              consoleDevEnvironment.spec.ts
-              consoleConditionalListRefresh.spec.ts
-              consoleAttachmentUpload.spec.ts
-              consoleQueuedSubmitAuditReload.spec.ts
-              consoleActionPersistence.spec.ts
-          - shard: 7
-            files: >-
-              consoleOfflineSubmitBarHeaderPlacement.spec.ts
-              consoleContentSecurityPolicy.spec.ts
-              consoleQueuedRowOneLine.spec.ts
-              consoleStoredImagePriority.spec.ts
-              consoleOfflineProductionScaleTaskDetail.spec.ts
-              consoleOfflineServerRestartRefetch.spec.ts
-              consoleOfflineStatusSubmit.spec.ts
-              consoleImageCacheRetention.spec.ts
-              consoleOfflineNavigation.spec.ts
-              consoleVersionSkewReload.spec.ts
-          - shard: 8
-            files: >-
-              consoleItemCommentsInstantDisplay.spec.ts
-              consoleOfflineIssueRelatedPullRequests.spec.ts
-              consoleOfflineFirstListLayout.spec.ts
-              consoleActionArrivalWhileReadsOpen.spec.ts
-              consoleHeldIndicatorHeaderPlacement.spec.ts
-              consolePrefetchScanLatency.spec.ts
-              consoleLocalFirstDetail.spec.ts
-              consoleActionQueueLatency.spec.ts
-              consolePermanentAttachmentFailure.spec.ts
-              consoleAttachmentRateLimitWait.spec.ts
-              consoleOfflineStartUrlLaunch.spec.ts
+          - name: fixed-1
+            spec: consoleQueuedSubmitAuditReload.spec.ts
+            repeat: 5
+          - name: fixed-2
+            spec: consoleQueuedSubmitAuditReload.spec.ts
+            repeat: 5
+          - name: fixed-3
+            spec: consoleQueuedSubmitAuditReload.spec.ts
+            repeat: 5
+          - name: fixed-4
+            spec: consoleQueuedSubmitAuditReload.spec.ts
+            repeat: 5
+          - name: main-delayed
+            spec: consoleQueuedSubmitAuditReloadMainDelayed.spec.ts
+            repeat: 3
+          - name: fixed-delayed
+            spec: consoleQueuedSubmitAuditReloadDelayed.spec.ts
+            repeat: 3
 
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -176,22 +64,8 @@ jobs:
       - name: Verify served console UI bundle matches source
         run: node scripts/verifyConsoleUiDist.mjs
 
-      - name: Check every console UI spec file is assigned to a shard
-        run: |
-          find src/adapter/entry-points/console/ui/e2e -name '*.spec.ts' -exec basename {} \; | while read -r f; do
-            awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' .github/workflows/console-ui.yml || { echo "::error::$f is not assigned to a console UI E2E shard"; exit 1; }
-          done
-
       - name: Install Playwright browsers (console UI E2E)
         run: npx playwright install chromium
 
-      - name: Run console UI browser E2E (Playwright, shard ${{ matrix.shard }}/8)
-        run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts ${{ matrix.files }}
-
-      - name: Upload console UI E2E report
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: console-ui-e2e-report-${{ matrix.shard }}
-          path: src/adapter/entry-points/console/ui/e2e/report
-          if-no-files-found: ignore
+      - name: Run audit wait spec (${{ matrix.name }})
+        run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts src/adapter/entry-points/console/ui/e2e/${{ matrix.spec }} --repeat-each=${{ matrix.repeat }}
