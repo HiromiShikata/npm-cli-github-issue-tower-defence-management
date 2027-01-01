@@ -1,4 +1,5 @@
 import { WorkerSessionFailureStreak } from '../entities/WorkerSessionFailureStreak';
+import { failureCycleBoundaryAt } from './countConsecutiveDispatchFailures';
 import { WorkerSessionFailureStreakRepository } from './adapter-interfaces/WorkerSessionFailureStreakRepository';
 import { WorkerSessionLogRepository } from './adapter-interfaces/WorkerSessionLogRepository';
 import {
@@ -139,6 +140,40 @@ describe('a streak saved before the failure timestamp existed', () => {
           WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD - 1,
       },
       boundaryAt: new Date('2026-12-29T02:00:00Z'),
+    });
+    expect(result.moveToFailedPreparation).toBe(false);
+    expect(saved.map((streak) => streak.consecutiveFailureCount)).toEqual([1]);
+  });
+});
+
+describe('a console return to Awaiting Workspace restarts the streak at 1', () => {
+  it('drops the streak saved before the return and counts the next failure as the first', async () => {
+    const boundaryAt = failureCycleBoundaryAt({
+      comments: [
+        {
+          author: 'bot',
+          content:
+            'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.',
+          createdAt: new Date('2026-12-29T00:00:00Z'),
+        },
+        {
+          author: 'owner',
+          content:
+            '{"openedToActionMs":142,"action":"set_status","value":"Awaiting Workspace"}<!-- tdpm-console-elapsed-time -->',
+          createdAt: new Date('2026-12-29T02:00:00Z'),
+        },
+      ],
+      isTrustedAuthor: (author) => author === 'bot' || author === 'owner',
+      latestReopenedAt: null,
+    });
+    const { result, saved } = await classify({
+      lines: [apiErrorLine(500, 'API Error: 500 Internal server error')],
+      stored: {
+        terminalReason: 'api_error',
+        consecutiveFailureCount: WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD - 1,
+        lastFailureAtEpochMs: Date.parse('2026-12-29T01:30:00Z'),
+      },
+      boundaryAt,
     });
     expect(result.moveToFailedPreparation).toBe(false);
     expect(saved.map((streak) => streak.consecutiveFailureCount)).toEqual([1]);

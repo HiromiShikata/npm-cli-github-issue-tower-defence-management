@@ -5629,6 +5629,48 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
   describe('when moveToFailedPreparation is true', () => {
     const issueUrl = 'https://github.com/user/repo/issues/1';
 
+    it('posts the Failed Preparation reason when an identical reason was posted before the current failure cycle began', async () => {
+      const now = Date.now();
+      const sessionErrorLine =
+        'Task failed 3 consecutive times with terminal_reason=api_error; moving to Failed Preparation status.';
+      const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        createMockComment({
+          author: 'test-user',
+          content: `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: ${sessionErrorLine}`,
+          createdAt: new Date(now - 30 * 60 * 1000),
+        }),
+        createMockComment({
+          author: 'test-user',
+          content:
+            '{"openedToActionMs":142,"action":"set_status","value":"Awaiting Workspace"}<!-- tdpm-console-elapsed-time -->',
+          createdAt: new Date(now - 20 * 60 * 1000),
+        }),
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        moveToFailedPreparation: true,
+        sessionErrorLine,
+      });
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Failed Preparation' }),
+        'failed-preparation-id',
+      );
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+        expect.objectContaining({ url: issueUrl }),
+        expect.stringContaining(sessionErrorLine),
+      );
+    });
+
     it('moves item to Failed Preparation status without creating any issue or setting nextActionDate', async () => {
       const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);

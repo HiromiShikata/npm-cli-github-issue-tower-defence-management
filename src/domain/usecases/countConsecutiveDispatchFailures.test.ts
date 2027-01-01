@@ -2,6 +2,7 @@ import {
   API_ERROR_TOKEN_FINGERPRINT_LINE_HEAD,
   apiErrorTokenFingerprintOf,
   countConsecutiveDispatchFailures,
+  failureCycleBoundaryAt,
   failureMarkerKindOf,
   isFailedPreparationTransitionComment,
   lastDispatchEndTokenFingerprintOf,
@@ -437,5 +438,37 @@ describe('API error token fingerprint line', () => {
     },
   ])('$name', ({ comments, expected }) => {
     expect(lastDispatchEndTokenFingerprintOf(comments)).toBe(expected);
+  });
+});
+
+describe('failureCycleBoundaryAt', () => {
+  const trustedForBoundary = (author: string): boolean =>
+    author === BOT || author === OWNER;
+  const consoleSetStatus = (minute: number, value: string): TestComment =>
+    comment(
+      minute,
+      OWNER,
+      `{"openedToActionMs":142,"action":"set_status","value":"${value}"}<!-- tdpm-console-elapsed-time -->\n<!-- tdpm-operation: 00000000-0000-4000-8000-000000000000 -->`,
+    );
+
+  it('starts a new failure cycle at a console return to Awaiting Workspace that follows a Failed Preparation move', () => {
+    const boundary = failureCycleBoundaryAt({
+      comments: [
+        failedTransition(0),
+        consoleSetStatus(10, 'Awaiting Workspace'),
+      ],
+      isTrustedAuthor: trustedForBoundary,
+      latestReopenedAt: null,
+    });
+    expect(boundary).toEqual(at(10));
+  });
+
+  it('does not start a new cycle at a console change to a status other than Awaiting Workspace', () => {
+    const boundary = failureCycleBoundaryAt({
+      comments: [failedTransition(0), consoleSetStatus(10, 'Preparation')],
+      isTrustedAuthor: trustedForBoundary,
+      latestReopenedAt: null,
+    });
+    expect(boundary).toEqual(at(0));
   });
 });
