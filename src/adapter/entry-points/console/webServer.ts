@@ -4,6 +4,15 @@ import {
   createPressedOperationRuntime,
   withConsoleOperationMarkers,
 } from './consolePressedOperationQueue';
+import {
+  createConsolePressedOperationComparison,
+  type ConsolePressedOperationComparison,
+} from './consolePressedOperationComparison';
+import {
+  fetchProjectReadme,
+  parseProjectReadmeConfig,
+} from '../cli/projectConfig';
+import { extractProjectOwner } from './consoleGithubTokenResolver';
 import { readBoundedRequestBody } from '../../http/boundedRequestBody';
 import {
   isClientDisconnect,
@@ -2194,6 +2203,36 @@ const dispatchPressedOperationReplay = async (
   return dispatch;
 };
 
+const pressedOperationComparisonOf = (
+  options: WebServerOptions,
+): ConsolePressedOperationComparison | undefined => {
+  const context = operationContextOf(options);
+  if (context === null) return undefined;
+  return createConsolePressedOperationComparison({
+    resolveIssueRepository: context.resolveIssueRepository,
+    resolveProject: context.resolveProject,
+    readLiveProject: async (project) =>
+      (await context
+        .resolveProjectRepository?.(project.url)
+        .getProject(project.id)) ?? null,
+    readMaxPreparingIssuesCount: async (project) => {
+      const owner = extractProjectOwner(project.url);
+      const readme =
+        owner === null || !options.resolveGithubToken
+          ? null
+          : await fetchProjectReadme(
+              project.url,
+              options.resolveGithubToken(owner),
+            );
+      return readme === null
+        ? null
+        : (parseProjectReadmeConfig(readme, project.url)
+            .maximumPreparingIssuesCount ?? null);
+    },
+    log: console.log,
+  });
+};
+
 const pressedOperationPaths = new Set([
   ...CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   '/api/reviewcomment',
@@ -3660,6 +3699,7 @@ export const createWebServer = (
       context === null
         ? undefined
         : (actionId) => readStoredActionRecordFor(context, actionId),
+      pressedOperationComparisonOf(options),
     );
     pressedOperationsByServerOptions.set(options, pressed);
     if (options.issueRepository != null) {
