@@ -1293,6 +1293,8 @@ program
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
           localStorageCacheRepository,
+          undefined,
+          readTokenSource,
         );
         const webhookRepository = new FetchWebhookRepository();
 
@@ -1498,6 +1500,8 @@ program
     const issueCommentRepository = new GitHubIssueCommentRepository(
       token,
       localStorageCacheRepository,
+      undefined,
+      readTokenSource,
     );
 
     const rawAllowedIssueAuthors = config.allowedIssueAuthors;

@@ -8,6 +8,11 @@ import { Issue } from '../../domain/entities/Issue';
 import { Comment } from '../../domain/entities/Comment';
 import { LocalStorageCacheRepository } from './LocalStorageCacheRepository';
 import {
+  noReadTokens,
+  ReadTokenSource,
+  withGithubReadToken,
+} from './BaseGitHubRepository';
+import {
   checkSecondaryRateLimitBreaker,
   secondaryRateLimitStateFilePath,
   writeSecondaryRateLimitState,
@@ -16,6 +21,7 @@ import {
   computeBoundedBackoffMs,
   computeRateLimitResetIso,
   computeSecondaryRateLimitBackoffMs,
+  GitHubAppReadRefusedError,
   GitHubRateLimitError,
   hasRateLimitSignals,
   isSecondaryRateLimit,
@@ -124,6 +130,7 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
     private readonly token: string,
     private readonly commentCacheRepository: CommentCacheRepository | null = null,
     private readonly sleep: Sleep = realSleep,
+    private readonly readTokenSource: ReadTokenSource = noReadTokens,
   ) {}
 
   private parseIssueUrl(issue: Pick<Issue, 'url'>): {
@@ -233,108 +240,132 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
       ? { ...existingCache.pages }
       : {};
 
-    const PER_PAGE = 100;
-    const comments: Comment[] = [];
-    const newlyFetchedPages: Record<string, PageCacheEntry> = {};
-    let page = 1;
-    let hasNextPage = true;
+    const { comments, newlyFetchedPages } = await withGithubReadToken(
+      'core',
+      this.readTokenSource,
+      this.token,
+      async (token) => {
+        const PER_PAGE = 100;
+        const comments: Comment[] = [];
+        const newlyFetchedPages: Record<string, PageCacheEntry> = {};
+        let page = 1;
+        let hasNextPage = true;
 
-    while (hasNextPage) {
-      const pageKey = String(page);
-      const url = `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}/comments?per_page=${PER_PAGE}&page=${page}`;
-      const headers: Record<string, string> = {
-        Authorization: `Bearer ${this.token}`,
-        Accept: 'application/vnd.github+json',
-      };
+        while (hasNextPage) {
+          const pageKey = String(page);
+          const url = `https://api.github.com/repos/${owner}/${repo}/issues/${issueNumber}/comments?per_page=${PER_PAGE}&page=${page}`;
+          const headers: Record<string, string> = {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/vnd.github+json',
+          };
 
-      const cachedPage = cachedPages[pageKey];
-      if (cachedPage) {
-        headers['If-None-Match'] = cachedPage.etag;
-      }
+          const cachedPage = cachedPages[pageKey];
+          if (cachedPage) {
+            headers['If-None-Match'] = cachedPage.etag;
+          }
 
-      const response = await this.fetchCommentsPage(url, headers);
+          const response = await this.fetchCommentsPage(url, headers);
 
-      if (response.status === 304 && cachedPage) {
-        for (const c of cachedPage.comments) {
-          comments.push({
-            author: c.author,
-            content: c.content,
-            createdAt: new Date(c.createdAt),
-            updatedAt: new Date(c.updatedAt),
-            id: c.id,
-          });
+          if (response.status === 304 && cachedPage) {
+            for (const c of cachedPage.comments) {
+              comments.push({
+                author: c.author,
+                content: c.content,
+                createdAt: new Date(c.createdAt),
+                updatedAt: new Date(c.updatedAt),
+                id: c.id,
+              });
+            }
+            hasNextPage =
+              cachedPage.hasNextPage || cachedPage.comments.length >= PER_PAGE;
+            page++;
+            continue;
+          }
+
+          if (!response.ok) {
+            const bodyText = await response.text().catch(() => '');
+            const nowMs = Date.now();
+            if (isSecondaryRateLimit(response.headers, bodyText)) {
+              const backoffMs = computeSecondaryRateLimitBackoffMs(
+                response.headers,
+                nowMs,
+              );
+              writeSecondaryRateLimitState(
+                nowMs + backoffMs,
+                nowMs,
+                stateFilePath,
+              );
+              throw new GitHubRateLimitError(
+                `HTTP ${response.status} GitHub API secondary rate limit exceeded`,
+                new Date(nowMs + backoffMs).toISOString(),
+              );
+            }
+            if (
+              response.status === 429 ||
+              hasRateLimitSignals(response.status, response.headers, bodyText)
+            ) {
+              throw new GitHubRateLimitError(
+                `HTTP ${response.status} GitHub API primary rate limit exceeded`,
+                computeRateLimitResetIso(response.headers),
+              );
+            }
+            if (
+              token !== this.token &&
+              (response.status === 401 ||
+                response.status === 403 ||
+                response.status === 404)
+            ) {
+              throw new GitHubAppReadRefusedError(response.status, url);
+            }
+            throw new GitHubCommentFetchHttpError(
+              response.status,
+              `Failed to fetch comments from GitHub REST API: ${response.status} ${response.statusText}`,
+            );
+          }
+
+          const responseData: unknown = await response.json();
+          if (!isRestCommentPayloadArray(responseData)) {
+            throw new Error(
+              'Unexpected response shape when fetching comments from GitHub REST API',
+            );
+          }
+
+          const pageComments: Comment[] = responseData.map((payload) => ({
+            author: payload.user?.login ?? '',
+            content: payload.body,
+            createdAt: new Date(payload.created_at),
+            updatedAt: new Date(payload.updated_at),
+            id: String(payload.id),
+          }));
+
+          for (const c of pageComments) {
+            comments.push(c);
+          }
+
+          const linkHeader = response.headers.get('Link') ?? '';
+          hasNextPage = linkHeader.includes('rel="next"');
+
+          const etag = response.headers.get('ETag');
+          if (etag) {
+            newlyFetchedPages[pageKey] = {
+              etag,
+              comments: pageComments.map((c) => ({
+                author: c.author,
+                content: c.content,
+                createdAt: c.createdAt.toISOString(),
+                updatedAt: c.updatedAt.toISOString(),
+                id: c.id,
+              })),
+              hasNextPage,
+            };
+          }
+
+          page++;
         }
-        hasNextPage =
-          cachedPage.hasNextPage || cachedPage.comments.length >= PER_PAGE;
-        page++;
-        continue;
-      }
 
-      if (!response.ok) {
-        const bodyText = await response.text().catch(() => '');
-        const nowMs = Date.now();
-        if (isSecondaryRateLimit(response.headers, bodyText)) {
-          const backoffMs = computeSecondaryRateLimitBackoffMs(
-            response.headers,
-            nowMs,
-          );
-          writeSecondaryRateLimitState(nowMs + backoffMs, nowMs, stateFilePath);
-          throw new GitHubRateLimitError(
-            `HTTP ${response.status} GitHub API secondary rate limit exceeded`,
-            new Date(nowMs + backoffMs).toISOString(),
-          );
-        }
-        if (hasRateLimitSignals(response.status, response.headers, bodyText)) {
-          throw new GitHubRateLimitError(
-            `HTTP ${response.status} GitHub API primary rate limit exceeded`,
-            computeRateLimitResetIso(response.headers),
-          );
-        }
-        throw new GitHubCommentFetchHttpError(
-          response.status,
-          `Failed to fetch comments from GitHub REST API: ${response.status} ${response.statusText}`,
-        );
-      }
-
-      const responseData: unknown = await response.json();
-      if (!isRestCommentPayloadArray(responseData)) {
-        throw new Error(
-          'Unexpected response shape when fetching comments from GitHub REST API',
-        );
-      }
-
-      const pageComments: Comment[] = responseData.map((payload) => ({
-        author: payload.user?.login ?? '',
-        content: payload.body,
-        createdAt: new Date(payload.created_at),
-        updatedAt: new Date(payload.updated_at),
-        id: String(payload.id),
-      }));
-
-      for (const c of pageComments) {
-        comments.push(c);
-      }
-
-      const linkHeader = response.headers.get('Link') ?? '';
-      hasNextPage = linkHeader.includes('rel="next"');
-
-      const etag = response.headers.get('ETag');
-      if (etag) {
-        newlyFetchedPages[pageKey] = {
-          etag,
-          comments: pageComments.map((c) => ({
-            author: c.author,
-            content: c.content,
-            createdAt: c.createdAt.toISOString(),
-            updatedAt: c.updatedAt.toISOString(),
-            id: c.id,
-          })),
-          hasNextPage,
-        };
-      }
-
-      page++;
-    }
+        return { comments, newlyFetchedPages };
+      },
+    );
 
     if (Object.keys(newlyFetchedPages).length > 0) {
       await this.withCommentCacheLock(

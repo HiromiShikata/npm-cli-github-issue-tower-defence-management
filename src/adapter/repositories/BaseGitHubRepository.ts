@@ -17,6 +17,47 @@ export type ReadTokenSource = () => Promise<string[]>;
 
 export const noReadTokens: ReadTokenSource = async () => [];
 
+export const withGithubReadToken = async <T>(
+  bucket: ReadQuotaBucket,
+  readTokenSource: ReadTokenSource,
+  ownerToken: string,
+  call: (token: string) => Promise<T>,
+): Promise<T> => {
+  const readTokens = await readTokenSource();
+  if (readTokens.length === 0) {
+    return call(ownerToken);
+  }
+  const quotas = await Promise.all(
+    readTokens.map((token) =>
+      readGithubRateLimitQuota(token, fetchGithubRateLimitJson),
+    ),
+  );
+  for (const index of orderIndicesByRemainingQuota(quotas, bucket)) {
+    const token = readTokens[index];
+    try {
+      return await call(token);
+    } catch (error) {
+      if (await isExhaustedReadTokenError(error)) {
+        console.error(
+          `GitHub App read token #${index} cannot serve the ${bucket} bucket (rate limit or rejected); trying the next token`,
+        );
+        continue;
+      }
+      if (isGitHubAppReadRefusedError(error)) {
+        console.error(
+          `GitHub App read token #${index} refused the ${bucket} read; retrying with the owner token`,
+        );
+        return call(ownerToken);
+      }
+      throw error;
+    }
+  }
+  console.error(
+    `All GitHub App read tokens are exhausted for the ${bucket} bucket; falling back to the owner token`,
+  );
+  return call(ownerToken);
+};
+
 type HttpResponseLike = {
   status: number;
   headers: Headers;
@@ -76,39 +117,12 @@ export class BaseGitHubRepository {
     bucket: ReadQuotaBucket,
     call: (token: string) => Promise<T>,
   ): Promise<T> {
-    const readTokens = await this.readTokenSource();
-    if (readTokens.length === 0) {
-      return call(this.ghToken);
-    }
-    const quotas = await Promise.all(
-      readTokens.map((token) =>
-        readGithubRateLimitQuota(token, fetchGithubRateLimitJson),
-      ),
+    return withGithubReadToken(
+      bucket,
+      this.readTokenSource,
+      this.ghToken,
+      call,
     );
-    for (const index of orderIndicesByRemainingQuota(quotas, bucket)) {
-      const token = readTokens[index];
-      try {
-        return await call(token);
-      } catch (error) {
-        if (await isExhaustedReadTokenError(error)) {
-          console.error(
-            `GitHub App read token #${index} cannot serve the ${bucket} bucket (rate limit or rejected); trying the next token`,
-          );
-          continue;
-        }
-        if (isGitHubAppReadRefusedError(error)) {
-          console.error(
-            `GitHub App read token #${index} refused the ${bucket} read; retrying with the owner token`,
-          );
-          return call(this.ghToken);
-        }
-        throw error;
-      }
-    }
-    console.error(
-      `All GitHub App read tokens are exhausted for the ${bucket} bucket; falling back to the owner token`,
-    );
-    return call(this.ghToken);
   }
 
   protected extractIssueFromUrl = (
