@@ -11,3 +11,9 @@ export const isAgentCommentWakeRateLimited = (
       wakeMs >= nowMs - AGENT_COMMENT_WAKE_WINDOW_MILLISECONDS &&
       wakeMs <= nowMs,
   ).length >= AGENT_COMMENT_WAKE_MAX_WAKES_PER_WINDOW;
+
+export const messageWakeCommentKeyOf = (messageId: string): string =>
+  `message:${messageId}`;
+
+export const isMessageWakeCommentKey = (commentKey: string): boolean =>
+  commentKey.startsWith('message:');
