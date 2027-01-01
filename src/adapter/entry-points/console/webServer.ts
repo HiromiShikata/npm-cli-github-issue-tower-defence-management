@@ -3641,6 +3641,7 @@ const createRequestHandler = (
       resolveUnqueuedContentRepository:
         options.resolveUnqueuedIssueRepository ?? undefined,
       issueRepository: options.issueRepository ?? undefined,
+      issueWritesEnabled: options.enableConsoleV2IssueOperations === true,
       attachmentRepository:
         options.enableConsoleV2IssueOperations === true
           ? (options.issueAttachmentRepository ?? undefined)

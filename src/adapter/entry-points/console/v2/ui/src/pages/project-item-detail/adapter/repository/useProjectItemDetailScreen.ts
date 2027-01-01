@@ -291,6 +291,15 @@ export const useProjectItemDetailScreen = (
         const result = await projectItemDetailSync(
           createHttpServerProjectItemDetailGateway(fetch, readToken()),
           store.repositories,
+          (detail) =>
+            setScreen((current) =>
+              current === null
+                ? current
+                : {
+                    ...current,
+                    issueWritesEnabled: detail.issueWritesEnabled ?? false,
+                  },
+            ),
         )(pjcode, projectItemId);
         if (!active) return;
         if (result === 'found')

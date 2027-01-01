@@ -76,6 +76,7 @@ type ConsoleV2HostInput = {
     resolveContentRepository?: (url: string) => IssueRepository;
     resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
+    issueWritesEnabled?: boolean;
     attachmentRepository?: IssueAttachmentRepository;
     isRepositoryConfigured?: (owner: string, repository: string) => boolean;
     writeLogLine?: (line: string) => void;
@@ -281,10 +282,21 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     streamPollIntervalMilliseconds: 1000,
     waitMilliseconds: consoleV2WaitMilliseconds,
     logError: input.v2.logError,
-    readProjectItemDetail: consoleProjectItemDetailRead({
-      projectItemLocator,
-      resolveContentRepository,
-    }),
+    readProjectItemDetail: async (projectCode, projectItemId) => {
+      const result = await consoleProjectItemDetailRead({
+        projectItemLocator,
+        resolveContentRepository,
+      })(projectCode, projectItemId);
+      return result.kind === 'found'
+        ? {
+            ...result,
+            detail: {
+              ...result.detail,
+              issueWritesEnabled: input.v2.issueWritesEnabled,
+            },
+          }
+        : result;
+    },
     operationApply: createOperationApply(),
     ...(input.v2.listProjectCodes === undefined ||
     input.v2.resolveProject === undefined
@@ -388,6 +400,7 @@ export const createConsoleHttpRequestListener = (input: {
     resolveContentRepository?: (url: string) => IssueRepository;
     resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
+    issueWritesEnabled?: boolean;
     attachmentRepository?: IssueAttachmentRepository;
     isRepositoryConfigured?: (owner: string, repository: string) => boolean;
     writeLogLine?: (line: string) => void;

@@ -439,14 +439,15 @@ const CommentPanel = ({
             {relativeTime(comment.createdAt)}
           </time>
           <p>{markdown(comment.body)}</p>
-          <button
-            data-action="CreateTaskStatus"
-            type="button"
-            disabled={!canCreateTask}
-            onClick={() => onCreateTask(comment)}
-          >
-            Task
-          </button>
+          {canCreateTask ? (
+            <button
+              data-action="CreateTaskStatus"
+              type="button"
+              onClick={() => onCreateTask(comment)}
+            >
+              Task
+            </button>
+          ) : null}
         </article>
       ))}
       {!expanded && folded.isFolded
@@ -773,10 +774,7 @@ export const ProjectItemDetailView = ({
             setTaskComment(selectedComment);
             setTaskTitle('');
           }}
-          canCreateTask={
-            typeof screen.defaultNameWithOwner === 'string' &&
-            screen.defaultNameWithOwner.length > 0
-          }
+          canCreateTask={screen.issueWritesEnabled === true}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>

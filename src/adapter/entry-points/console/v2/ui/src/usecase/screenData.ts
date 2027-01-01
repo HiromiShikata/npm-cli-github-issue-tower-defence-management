@@ -14,6 +14,7 @@ export type ScreenData = {
   stories: Story[];
   items: ProjectItem[];
   rejectedOperationCount: number;
+  issueWritesEnabled?: boolean;
   defaultNameWithOwner?: string | null;
   itemDetail?: ScreenItemDetail;
 };
@@ -41,6 +42,7 @@ export const screenDataBuild = (
     rejectedOperationCount: pendingOperations.filter(
       (operation) => operation.state === 'Rejected',
     ).length,
+    issueWritesEnabled: itemDetail?.detail?.issueWritesEnabled ?? false,
     defaultNameWithOwner,
   };
   if (itemDetail)
