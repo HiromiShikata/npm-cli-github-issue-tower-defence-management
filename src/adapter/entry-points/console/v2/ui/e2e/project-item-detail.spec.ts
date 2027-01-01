@@ -168,6 +168,7 @@ const seedLocalDatabase = async (
           });
           transaction.objectStore('projectItemDetails').put({
             projectItemId: 'fictional-issue',
+            issueOperationsEnabled: seededIssueOperationsEnabled,
             title: 'Fictional issue',
             body: '**Fictional issue body**',
             updatedAt: '2026-12-25T00:00:00.000Z',
@@ -412,6 +413,7 @@ test.beforeEach(async ({ page }) => {
       contentType: 'application/json',
       body: JSON.stringify({
         projectItemId,
+        issueOperationsEnabled: true,
         url: 'https://github.com/example/fictitious/pull/42',
         title: 'Server title',
         body: 'Changed server body',
@@ -434,6 +436,7 @@ test.beforeEach(async ({ page }) => {
         contentType: 'application/json',
         body: JSON.stringify({
           projectItemId: issueItemId,
+          issueOperationsEnabled: true,
           url: 'https://github.com/example/fictitious/issues/43',
           title: 'Fictional issue',
           body: '**Fictional issue body**',
@@ -1216,6 +1219,7 @@ const routeDetailWithChangedFile = async (page: Page) => {
       contentType: 'application/json',
       body: JSON.stringify({
         projectItemId,
+        issueOperationsEnabled: true,
         url: 'https://github.com/example/fictitious/pull/42',
         title: 'Server title',
         body: 'Changed server body',
