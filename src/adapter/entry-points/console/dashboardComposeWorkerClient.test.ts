@@ -135,6 +135,7 @@ describe('dashboard compose worker path and mode', () => {
 describe('runDashboardComposeInWorker', () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'dashboard-worker-'));
   let uiDistDir: string;
+  let responsiveDataDir: string;
   const bootstrap = path.join(dataDir, 'bootstrap.js');
   const delayedBootstrap = path.join(dataDir, 'delayed-bootstrap.js');
   const request = {
@@ -194,11 +195,50 @@ require.extensions['.ts'] = (module, filename) => {
 require(${JSON.stringify(path.join(__dirname, 'dashboardComposeWorker.ts'))});
 `,
     );
+    responsiveDataDir = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'dashboard-responsive-'),
+    );
+    const responsiveCacheDir = path.join(responsiveDataDir, 'cache');
+    fs.mkdirSync(path.join(responsiveDataDir, 'projects'), { recursive: true });
+    fs.mkdirSync(responsiveCacheDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(responsiveDataDir, 'projects', 'sample-project.json'),
+      JSON.stringify({
+        capturedAt: '2026-06-26T12:00:00.000Z',
+        assigneeLogin: 'sample-user',
+        allIssuesCacheDir: responsiveCacheDir,
+        todo: 0,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 0,
+      }),
+    );
+    const responsiveCache = fs.openSync(
+      path.join(responsiveCacheDir, 'latest.json'),
+      'w',
+    );
+    try {
+      fs.writeSync(
+        responsiveCache,
+        '{"lastFetchedAt":"2026-06-26T12:05:00.000Z","project":{"story":{"stories":[]}},"issues":[{"title":"',
+      );
+      const chunk = 'x'.repeat(1024 * 1024);
+      for (let index = 0; index < 44; index++)
+        fs.writeSync(responsiveCache, chunk);
+      fs.writeSync(responsiveCache, '"}]}');
+    } finally {
+      fs.closeSync(responsiveCache);
+    }
     const bootstrapSource = fs.readFileSync(bootstrap, 'utf8');
     fs.writeFileSync(
       delayedBootstrap,
       `const fs = require('fs');
-const fixtureDir = ${JSON.stringify(dataDir)};
+const fixtureDir = ${JSON.stringify(responsiveDataDir)};
 const descriptors = new Set();
 const delay = new Int32Array(new SharedArrayBuffer(4));
 for (const name of ['statSync', 'readFileSync', 'openSync', 'readSync', 'closeSync', 'fstatSync', 'readdirSync', 'existsSync', 'lstatSync']) {
@@ -219,6 +259,7 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
   }, 120000);
 
   afterAll(() => {
+    fs.rmSync(responsiveDataDir, { recursive: true, force: true });
     fs.rmSync(uiDistDir, { recursive: true, force: true });
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
@@ -316,6 +357,17 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
     ).rejects.toEqual(new Error('Missing dashboard compose request'));
   });
 
+  it('rejects with the error thrown while the worker loads', async () => {
+    const workerFilePath = path.join(dataDir, 'load-failure.js');
+    fs.writeFileSync(workerFilePath, "throw new Error('sample load failure');");
+    await expect(
+      runDashboardComposeInWorker(request, {
+        forceWorkerThread: true,
+        workerFilePath,
+      }),
+    ).rejects.toThrow('sample load failure');
+  });
+
   it('rejects when the worker exits without a result', async () => {
     const workerFilePath = path.join(dataDir, 'exit.js');
     fs.writeFileSync(workerFilePath, 'process.exit(3);');
@@ -359,13 +411,15 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
   ) => {
     const options = {
       ...request,
+      dashboardDataDir: responsiveDataDir,
+      dashboardDir: responsiveDataDir,
       accessToken: 'sample-token',
       uiDistDir,
       inTmuxDataDir: null,
     };
     const dashboardResponse = mock<http.ServerResponse>();
-    const writeHead = jest.fn();
-    const end = jest.fn();
+    const writeHead = jest.fn<void, [number, http.OutgoingHttpHeaders]>();
+    const end = jest.fn<void, [Buffer]>();
     Object.assign(dashboardResponse, { writeHead, end });
     const otherResponse = mock<http.ServerResponse>();
     const start = performance.now();
@@ -389,7 +443,12 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
       dashboard,
       other,
     ]);
-    return { dashboardDuration, otherLatency, writeHead, end };
+    return {
+      dashboardDuration,
+      otherLatency,
+      status: writeHead.mock.calls[0]?.[0],
+      body: end.mock.calls[0]?.[0],
+    };
   };
 
   it('keeps other HTTP requests responsive while the worker reads delayed files', async () => {
@@ -417,7 +476,11 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
         fixedDelayedBootstrap,
         `Date.now = () => ${fixedNow};\n${fs.readFileSync(delayedBootstrap, 'utf8')}`,
       );
-      const expected = computeDashboardContent(request);
+      const expected = computeDashboardContent({
+        ...request,
+        dashboardDataDir: responsiveDataDir,
+        dashboardDir: responsiveDataDir,
+      });
       const runner = createCoalescedRunner(
         (input: DashboardComposeWorkerRequest) =>
           runDashboardComposeInWorker(input, {
@@ -428,8 +491,8 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
       await measureRequests(runner);
       const result = await measureRequests(runner);
       expect(result.dashboardDuration).toBeGreaterThanOrEqual(1000);
-      expect(result.writeHead).toHaveBeenCalledWith(200, expect.anything());
-      expect(result.end).toHaveBeenCalledWith(expected);
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual(expected);
       expect(Buffer.isBuffer(expected)).toBe(true);
       expect(result.otherLatency).toBeLessThan(200);
     } finally {
@@ -438,6 +501,11 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
   }, 120000);
 
   it('detects blocking of other HTTP requests when the main thread reads delayed files', async () => {
+    const expected = computeDashboardContent({
+      ...request,
+      dashboardDataDir: responsiveDataDir,
+      dashboardDir: responsiveDataDir,
+    });
     const actualFs = jest.requireActual<typeof import('fs')>('fs');
     const descriptors = new Set<unknown>();
     const delay = new Int32Array(new SharedArrayBuffer(4));
@@ -473,7 +541,7 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
             const target = args[0];
             const matches =
               typeof target === 'string'
-                ? target.startsWith(dataDir)
+                ? target.startsWith(responsiveDataDir)
                 : descriptors.has(target);
             if (matches) Atomics.wait(delay, 0, 0, 1000);
             const result: unknown = Reflect.apply(original, actualFs, args);
@@ -491,7 +559,8 @@ ${bootstrapSource.replace("const fs = require('fs');", '')}`,
       const result = await measureRequests(runner);
       expect(result.otherLatency).toBeGreaterThan(200);
       expect(result.dashboardDuration).toBeGreaterThanOrEqual(1000);
-      expect(result.writeHead).toHaveBeenCalledWith(200, expect.anything());
+      expect(result.status).toBe(200);
+      expect(result.body).toEqual(expected);
     } finally {
       for (const spy of spies) spy.mockRestore();
     }
