@@ -20,8 +20,7 @@ const tabByLabel = (page: Page, label: string) =>
 const itemRowByText = (page: Page, text: string) =>
   page.locator('.console-item-row', { hasText: text });
 
-const offlineBarRows = (page: Page) =>
-  page.locator('.console-offline-bar-row');
+const offlineBarRows = (page: Page) => page.locator('.console-offline-bar-row');
 
 const commentButton = (page: Page) =>
   page.getByRole('button', { name: 'Comment', exact: true });

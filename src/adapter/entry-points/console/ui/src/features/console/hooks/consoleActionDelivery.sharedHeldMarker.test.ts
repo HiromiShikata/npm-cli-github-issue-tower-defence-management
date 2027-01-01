@@ -139,9 +139,9 @@ describe('held attachment files shared by several queued references', () => {
       {
         name: 'first action delivered',
         settleFirst: async (first) => {
-          await expect(
-            deliverPersistedConsoleAction(first),
-          ).resolves.toEqual(expect.objectContaining({ ok: true }));
+          await expect(deliverPersistedConsoleAction(first)).resolves.toEqual(
+            expect.objectContaining({ ok: true }),
+          );
         },
       },
     ];
