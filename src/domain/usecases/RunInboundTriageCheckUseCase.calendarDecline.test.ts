@@ -3,6 +3,7 @@ import type { InboundTriageRecord } from '../entities/inboundMessage/InboundTria
 import type { OpusCheckState } from '../services/inboundMessage/inboundOpusCheckSchedule';
 import { buildInboundOpusCheckPrompt } from '../services/inboundMessage/inboundOpusCheck';
 import type { InboundTriageRepository } from './adapter-interfaces/InboundTriageRepository';
+import type { InboundTaskRepository } from './adapter-interfaces/InboundTaskRepository';
 import { RunInboundTriageCheckUseCase } from './RunInboundTriageCheckUseCase';
 
 const project: InboundIngestProjectConfig = {
@@ -69,6 +70,7 @@ const run = async (
     checksCompleted?: number;
     opusResult?: string;
     runTriageReply?: (callIndex: number) => Promise<RunTriageReply>;
+    issueCreatedFromInboundMessage?: InboundTaskRepository['issueCreatedFromInboundMessage'];
   } = {},
 ) => {
   const writes: OpusCheckState[] = [];
@@ -106,6 +108,7 @@ const run = async (
     triageRepository: { runTriage },
     taskRepository: {
       findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
+      issueCreatedFromInboundMessage: options.issueCreatedFromInboundMessage,
       commentOnTask: jest.fn(),
       createTask: jest.fn(),
       searchOpenTasksMentioning: jest.fn(),
@@ -343,6 +346,29 @@ describe('RunInboundTriageCheckUseCase calendar-decline filtering', () => {
         }),
       );
     });
+  });
+
+  it('reports a lookup failure for a calendar-decline record', async () => {
+    const decline = {
+      ...record('fictional-decline-lookup-failure', 'calendarDecline'),
+      issueUrl: 'https://github.com/fictional-owner/fictional-tasks/issues/1',
+    };
+    const { result } = await run([decline], {
+      issueCreatedFromInboundMessage: async () => {
+        throw new Error('fictional lookup outage');
+      },
+    });
+
+    expect(result).toEqual(
+      expect.objectContaining({
+        failedFollowUps: [
+          {
+            messageId: 'fictional-decline-lookup-failure',
+            reason: 'created-by-triage lookup failed: fictional lookup outage',
+          },
+        ],
+      }),
+    );
   });
 
   describe('criterion 2 on failed and cut-short checks: the position stays on the unread records', () => {
