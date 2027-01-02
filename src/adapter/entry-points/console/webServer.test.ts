@@ -1946,6 +1946,13 @@ describe('webServer integration', () => {
       fs.writeFileSync(
         path.join(dashboardDataDir, 'projects', 'acme.json'),
         JSON.stringify({
+          todo: 0,
+          qc: 0,
+          fail: 0,
+          pr: 0,
+          ws: 0,
+          dep: 0,
+          blocker: 0,
           consoleTodoByHumanCount: row,
           consoleAwaitingOwnerCount: 0,
         }),
