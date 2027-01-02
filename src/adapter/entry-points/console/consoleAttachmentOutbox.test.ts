@@ -1781,27 +1781,21 @@ describe('console attachment outbox', () => {
         },
         [attachmentId],
       );
-      const write = jest
-        .fn<ReturnType<ExecuteWrite>, Parameters<ExecuteWrite>>()
-        .mockResolvedValueOnce({
-          statusCode: 502,
-          body: { ok: false, commentPosted: true },
-        })
-        .mockResolvedValueOnce({
-          statusCode: 200,
-          body: { ok: true },
-        });
       now += 60_000;
       let resolveFirstWrite: () => void = () => undefined;
       const firstWriteCalled = new Promise<void>((resolve) => {
         resolveFirstWrite = resolve;
       });
-      write.mockImplementation(async () => {
-        if (write.mock.calls.length === 1) resolveFirstWrite();
-        return write.mock.calls.length === 1
-          ? { statusCode: 502, body: { ok: false, commentPosted: true } }
-          : { statusCode: 200, body: { ok: true } };
-      });
+      const write = jest
+        .fn<ReturnType<ExecuteWrite>, Parameters<ExecuteWrite>>()
+        .mockImplementationOnce(async () => {
+          resolveFirstWrite();
+          return { statusCode: 502, body: { ok: false, commentPosted: true } };
+        })
+        .mockImplementationOnce(async () => ({
+          statusCode: 200,
+          body: { ok: true },
+        }));
       const processDue = outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
