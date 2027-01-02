@@ -9,6 +9,7 @@ import {
 } from '../logic/consoleProjectSettings';
 import {
   flushPersistedConsoleActions,
+  notifyConsolePersistedSubmitFailure,
   persistConsoleProjectSettingsActionAndWait,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
@@ -219,7 +220,12 @@ export const useConsoleProjectSettings = (
           };
           await persistConsoleProjectSettingsActionAndWait(action);
           if (typeof navigator === 'undefined' || navigator.onLine)
-            void flushPersistedConsoleActions();
+            void flushPersistedConsoleActions({
+              onFailed: (failed, cause, kind) => {
+                if (kind === 'rejected')
+                  notifyConsolePersistedSubmitFailure(failed, cause);
+              },
+            });
         }),
       );
       close();

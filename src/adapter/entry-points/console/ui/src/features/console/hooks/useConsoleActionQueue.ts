@@ -72,6 +72,7 @@ import {
   setPersistedSubmitFailureHandler,
   subscribeConsoleActionDelivered,
   subscribeConsoleActionQueueChanged,
+  subscribeConsolePersistedSubmitFailure,
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
@@ -617,6 +618,17 @@ export const useConsoleActionQueue = (
       setElapsedCommentFailureHandler(null);
     };
   }, [appendError]);
+  useEffect(
+    () =>
+      subscribeConsolePersistedSubmitFailure((action, cause) => {
+        if (!action.projectItemId.startsWith('project-settings:')) return;
+        appendError({
+          message: action.saveFailedMessage ?? action.message,
+          reason: errorReason(cause),
+        });
+      }),
+    [appendError],
+  );
   useEffect(() => {
     setPersistedSubmitFailureHandler((action, cause) => {
       appendError({

@@ -98,7 +98,7 @@ const durablePutAction = durableSubmitQueueStore.putAction.bind(
 const deferredProjectSettingsRemovals = new Set<Promise<void>>();
 
 export const isConsoleActionInFlight = (id: string): boolean =>
-  inFlightDeliveries.has(id);
+  inFlightDeliveries.has(id) || persistedDeliveryPromises.has(id);
 const deliveryControllers = new Map<string, AbortController>();
 const persistSourceByActionId = new Map<string, ClientDiagnosticSource>();
 const LEGACY_DELIVERY_STORAGE_KEY = 'console-action-delivery-queue';
@@ -376,7 +376,9 @@ const refreshPersistedConsoleActions = async (): Promise<void> => {
       const storedIds = new Set(stored.map((action) => action.id));
       const notYetDurable = persistedActions.filter(
         (action) =>
-          !storedIds.has(action.id) && committedWriteByActionId.has(action.id),
+          action.projectItemId.startsWith('project-settings:') &&
+          !storedIds.has(action.id) &&
+          committedWriteByActionId.has(action.id),
       );
       persistedActions = [
         ...stored.filter((action) => !acceptedActions.has(action.id)),
@@ -586,11 +588,14 @@ export const persistConsoleAction = (
   persistSourceByActionId.set(action.id, source);
   const existing = loadPersistedConsoleActions();
   let replacedInFlight = false;
+  const replaced = action.projectItemId.startsWith('project-settings:')
+    ? existing.filter(
+        (entry) =>
+          entry.projectItemId === action.projectItemId &&
+          entry.id !== action.id,
+      )
+    : [];
   if (action.projectItemId.startsWith('project-settings:')) {
-    const replaced = existing.filter(
-      (entry) =>
-        entry.projectItemId === action.projectItemId && entry.id !== action.id,
-    );
     const replacedInFlightEntries = replaced.filter((entry) =>
       isConsoleActionInFlight(entry.id),
     );
@@ -603,13 +608,6 @@ export const persistConsoleAction = (
     replacedInFlight =
       replacedInFlightEntries.length > 0 || persistedFlushInProgress;
   }
-  const replaced = action.projectItemId.startsWith('project-settings:')
-    ? existing.filter(
-        (entry) =>
-          entry.projectItemId === action.projectItemId &&
-          entry.id !== action.id,
-      )
-    : [];
   if (existing.some((entry) => entry.id === action.id)) {
     savePersistedConsoleActions(
       persistedActions.map((entry) =>
@@ -620,13 +618,9 @@ export const persistConsoleAction = (
     return;
   }
   savePersistedConsoleActions([...persistedActions, action]);
-  if (
-    persistedFlushInProgress &&
-    replaced.length > 0 &&
-    !replaced.some((entry) => isConsoleActionInFlight(entry.id))
-  )
-    deliverPersistedConsoleActionInBackground(replaced[0]);
   if (replaced.length > 0) {
+    for (const entry of replaced)
+      supersededByNewerSaveId.set(entry.id, action.id);
     const newerWrite = awaitPersistedConsoleAction(action.id);
     newerWrite.then(
       async () => {
@@ -648,6 +642,9 @@ export const persistConsoleAction = (
         removal.finally(() => deferredProjectSettingsRemovals.delete(removal));
       },
       () => {
+        for (const entry of replaced)
+          if (supersededByNewerSaveId.get(entry.id) === action.id)
+            supersededByNewerSaveId.delete(entry.id);
         const recovery = Promise.all(
           replaced.map((entry) => durablePutAction(entry)),
         ).then(() => {
@@ -1460,6 +1457,64 @@ const startAcceptedActionPolling = (
   });
 };
 
+const persistedDeliveryPromises = new Map<string, Promise<void>>();
+
+const supersededByNewerSaveId = new Map<string, string>();
+
+const isSupersededByDurableNewerSave = async (
+  action: ConsoleOfflineQueuedAction,
+): Promise<boolean> => {
+  const newerId = supersededByNewerSaveId.get(action.id);
+  if (newerId === undefined) return false;
+  try {
+    await awaitPersistedConsoleAction(newerId);
+  } catch {
+    return false;
+  }
+  return supersededByNewerSaveId.get(action.id) === newerId;
+};
+
+const SUPERSEDED_SAVE = Symbol('superseded-project-save');
+
+const awaitOlderSameProjectDeliveries = async (
+  action: ConsoleOfflineQueuedAction,
+): Promise<void> => {
+  if (!action.projectItemId.startsWith('project-settings:')) return;
+  for (;;) {
+    const older = [...persistedDeliveryPromises].filter(
+      ([id]) =>
+        id !== action.id &&
+        persistedActions.some(
+          (entry) =>
+            entry.id === id && entry.projectItemId === action.projectItemId,
+        ),
+    );
+    if (older.length === 0) return;
+    await Promise.all(older.map(([, delivery]) => delivery));
+  }
+};
+
+const trackPersistedDelivery = <T>(
+  action: ConsoleOfflineQueuedAction,
+  run: () => Promise<T>,
+): Promise<T> => {
+  const delivery = (async (): Promise<T> => {
+    await awaitPersistedConsoleAction(action.id);
+    await awaitOlderSameProjectDeliveries(action);
+    return run();
+  })();
+  const settled = delivery.then(
+    () => undefined,
+    () => undefined,
+  );
+  persistedDeliveryPromises.set(action.id, settled);
+  void settled.then(() => {
+    if (persistedDeliveryPromises.get(action.id) === settled)
+      persistedDeliveryPromises.delete(action.id);
+  });
+  return delivery;
+};
+
 export const deliverPersistedConsoleAction = async (
   action: ConsoleOfflineQueuedAction,
   keepalive = false,
@@ -1467,9 +1522,12 @@ export const deliverPersistedConsoleAction = async (
   if (inFlightActionIds.has(action.id)) return undefined;
   inFlightActionIds.add(action.id);
   try {
-    await awaitPersistedConsoleAction(action.id);
-    submitKeepalive = keepalive;
-    const result = await deliverUntilAnsweredOrOffline(action);
+    const result = await trackPersistedDelivery(action, async () => {
+      if (await isSupersededByDurableNewerSave(action)) return SUPERSEDED_SAVE;
+      submitKeepalive = keepalive;
+      return deliverUntilAnsweredOrOffline(action);
+    });
+    if (result === SUPERSEDED_SAVE) return undefined;
     removePersistedConsoleAction(action.id, 'delivered');
     notifyConsoleActionQueueChanged();
     return result;
@@ -1668,21 +1726,22 @@ const persistedSubmitQueue =
       save: (actions) =>
         savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions)),
     },
-    deliver: async (action) => {
-      await awaitPersistedConsoleAction(action.id);
-      const result = await deliverUntilAnsweredOrOffline(action, true);
-      if (!isAcceptedActionResponse(result)) {
-        removePersistedConsoleAction(action.id, 'delivered');
-        try {
-          await awaitPersistedConsoleAction(action.id);
-        } catch (error) {
-          console.error('Failed to await delivered console action:', error);
+    deliver: (action) =>
+      trackPersistedDelivery(action, async () => {
+        if (await isSupersededByDurableNewerSave(action)) return;
+        const result = await deliverUntilAnsweredOrOffline(action, true);
+        if (!isAcceptedActionResponse(result)) {
+          removePersistedConsoleAction(action.id, 'delivered');
+          try {
+            await awaitPersistedConsoleAction(action.id);
+          } catch (error) {
+            console.error('Failed to await delivered console action:', error);
+          }
+          notifyConsoleActionDelivered(action);
+          return;
         }
-        notifyConsoleActionDelivered(action);
-        return;
-      }
-      startAcceptedActionPolling(action);
-    },
+        startAcceptedActionPolling(action);
+      }),
     isDeferral: (cause: unknown): boolean =>
       cause instanceof HeldUploadWaitingError,
     isNetworkFailure: (cause: unknown): boolean =>

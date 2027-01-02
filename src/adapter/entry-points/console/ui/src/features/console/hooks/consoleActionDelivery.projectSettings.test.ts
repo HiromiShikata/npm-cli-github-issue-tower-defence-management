@@ -66,10 +66,14 @@ describe('project settings action delivery', () => {
       releaseFirst = resolve;
     });
     const requests: Record<string, unknown>[] = [];
+    let serverMaximumPreparingIssuesCount: number | undefined;
     global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       requests.push(body);
       if (body.actionId === first.id) await firstResponse;
+      serverMaximumPreparingIssuesCount = Number(
+        body.maximumPreparingIssuesCount,
+      );
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     }) as unknown as typeof fetch;
     Object.defineProperty(navigator, 'onLine', {
@@ -78,12 +82,16 @@ describe('project settings action delivery', () => {
     });
     await persistConsoleActionAndWait(first);
     const flushing = flushPersistedConsoleActions();
-    await Promise.resolve();
+    for (let i = 0; i < 200 && requests.length === 0; i += 1)
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(requests).toEqual([first.requestBody]);
     await persistConsoleActionAndWait(second);
+    await new Promise((resolve) => setTimeout(resolve, 20));
     expect(requests).toEqual([first.requestBody]);
     releaseFirst();
     await flushing;
     expect(requests).toEqual([first.requestBody, second.requestBody]);
+    expect(serverMaximumPreparingIssuesCount).toBe(5);
   });
 
   test('does not send an older unsent save while a flush is running after a newer save replaces it', async () => {
@@ -124,7 +132,9 @@ describe('project settings action delivery', () => {
   });
 
   test('sends only the newer save after the older connection times out', async () => {
-    jest.useFakeTimers();
+    jest.useFakeTimers({
+      doNotFake: ['setImmediate', 'nextTick', 'queueMicrotask'],
+    });
     try {
       const first = action('settings-hanging-first', 4);
       const second = action('settings-hanging-second', 5);
@@ -139,17 +149,30 @@ describe('project settings action delivery', () => {
         configurable: true,
         value: true,
       });
+      const { setImmediate: realSetImmediate } =
+        jest.requireActual<typeof import('node:timers')>('node:timers');
+      const waitUntilRequested = async (id: string): Promise<void> => {
+        for (let attempt = 0; attempt < 1000; attempt++) {
+          if (requests.some((body) => body.actionId === id)) return;
+          await new Promise<void>((resolve) => realSetImmediate(resolve));
+        }
+        throw new Error(`request ${id} was never sent`);
+      };
       await persistConsoleActionAndWait(first);
       void flushPersistedConsoleActions();
-      await Promise.resolve();
+      await waitUntilRequested(first.id);
       await persistConsoleActionAndWait(second);
-      jest.advanceTimersByTime(2000);
-      await Promise.resolve();
-      await Promise.resolve();
-      expect(
-        requests.filter((body) => body.actionId === first.id),
-      ).toHaveLength(1);
-      expect(requests).toContainEqual(second.requestBody);
+      for (let attempt = 0; attempt < 100; attempt++) {
+        jest.advanceTimersByTime(1000);
+        if (requests.some((body) => body.actionId === second.id)) break;
+        await new Promise<void>((resolve) => realSetImmediate(resolve));
+      }
+      await waitUntilRequested(second.id);
+      const actionIds = requests.map((body) => body.actionId);
+      const secondIndex = actionIds.indexOf(second.id);
+      expect(secondIndex).toBeGreaterThan(actionIds.lastIndexOf(first.id));
+      expect(requests[secondIndex]).toEqual(second.requestBody);
+      expect(actionIds.slice(secondIndex + 1)).not.toContain(first.id);
     } finally {
       jest.useRealTimers();
     }
