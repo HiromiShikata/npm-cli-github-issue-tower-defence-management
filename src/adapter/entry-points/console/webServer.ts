@@ -57,6 +57,7 @@ import type { LiveSessionRepository } from '../../../domain/usecases/adapter-int
 import type {
   ConsoleFieldOption,
   ConsoleStoryEntry,
+  ConsoleTabName,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
 import {
   OWNER_CALL_FILE_DIRECTORY_NAME,
@@ -1666,15 +1667,16 @@ type ProjectActionableCounts = {
   errors?: Record<string, string>;
 };
 
-const readPrsListItemCount = (
+const readConsoleTabListItemCount = (
   options: WebServerOptions,
   pjcode: string,
+  tab: ConsoleTabName,
 ): number | null => {
   if (options.consoleDataOutputDir === null) {
     return null;
   }
   const list = readConsoleTabListJson(
-    path.join(options.consoleDataOutputDir, pjcode, 'prs', 'list.json'),
+    path.join(options.consoleDataOutputDir, pjcode, tab, 'list.json'),
   );
   if (list === null || !Array.isArray(list.items)) {
     return null;
@@ -1704,8 +1706,14 @@ const buildActionableCounts = (
       errors[pjcode] = error instanceof Error ? error.message : String(error);
       continue;
     }
-    todoByHumanCounts[pjcode] = row?.consoleTodoByHumanCount ?? 0;
-    const prsListCount = readPrsListItemCount(options, pjcode);
+    const todoByHumanListCount = readConsoleTabListItemCount(
+      options,
+      pjcode,
+      'todo-by-human',
+    );
+    todoByHumanCounts[pjcode] =
+      todoByHumanListCount ?? row?.consoleTodoByHumanCount ?? 0;
+    const prsListCount = readConsoleTabListItemCount(options, pjcode, 'prs');
     awaitingOwnerCounts[pjcode] =
       prsListCount ?? row?.consoleAwaitingOwnerCount ?? 0;
   }
