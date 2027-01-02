@@ -83,6 +83,15 @@ describe('conversionSkipReason', () => {
       conversionSkipReason(await solidJpeg(8, 8), 'image/jpeg; charset=binary'),
     ).toBeNull();
   });
+
+  it('skips a claimed raster body without its leading signature', () => {
+    expect(
+      conversionSkipReason(Buffer.from('not png'), 'image/png'),
+    ).not.toBeNull();
+    expect(
+      conversionSkipReason(Buffer.from('not jpeg'), 'image/jpeg'),
+    ).not.toBeNull();
+  });
 });
 
 describe('convertImageToWebp', () => {
@@ -136,18 +145,20 @@ describe('createImageWebpCache', () => {
       maxConcurrentConversions: 2,
       maxCacheBytes: 1024 * 1024,
       timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
       convert,
     });
-    const first = await cache.serve(source, SOURCE_URL);
+    const first = await cache.serve(source, SOURCE_URL, 'opened-screen');
     expect(first.contentType).toBe('image/webp');
     const restarted = createImageWebpCache({
       cacheDir,
       maxConcurrentConversions: 2,
       maxCacheBytes: 1024 * 1024,
       timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
       convert,
     });
-    const second = await restarted.serve(source, SOURCE_URL);
+    const second = await restarted.serve(source, SOURCE_URL, 'opened-screen');
     expect(second.body.equals(first.body)).toBe(true);
     expect(conversions).toBe(1);
   });
@@ -159,13 +170,14 @@ describe('createImageWebpCache', () => {
       maxConcurrentConversions: 2,
       maxCacheBytes: 1024,
       timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
       convert: async () => {
         conversions += 1;
         return { kind: 'original', reason: 'unexpected' };
       },
     });
     const gif = original(Buffer.from('GIF89a'), 'image/gif');
-    expect(await cache.serve(gif, SOURCE_URL)).toBe(gif);
+    expect(await cache.serve(gif, SOURCE_URL, 'opened-screen')).toBe(gif);
     expect(conversions).toBe(0);
   });
 
@@ -176,10 +188,11 @@ describe('createImageWebpCache', () => {
       maxConcurrentConversions: 2,
       maxCacheBytes: 1024,
       timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
       log: (message) => logs.push(message),
     });
     const broken = original(Buffer.from('not an image at all'), 'image/png');
-    expect(await cache.serve(broken, SOURCE_URL)).toBe(broken);
+    expect(await cache.serve(broken, SOURCE_URL, 'opened-screen')).toBe(broken);
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain(SOURCE_URL);
     expect(logs[0]).toContain('conversion failed');
@@ -197,6 +210,7 @@ describe('createImageWebpCache', () => {
       maxConcurrentConversions: 2,
       maxCacheBytes: 1024 * 1024,
       timeoutMs: 10,
+      prefetchTimeoutMs: 10_000,
       log: (message) => logs.push(message),
       convert: async () => {
         conversions += 1;
@@ -208,10 +222,10 @@ describe('createImageWebpCache', () => {
       Buffer.from('source-bytes-for-timeout'),
       'image/png',
     );
-    expect(await cache.serve(source, SOURCE_URL)).toBe(source);
+    expect(await cache.serve(source, SOURCE_URL, 'opened-screen')).toBe(source);
     expect(logs.some((line) => line.includes('exceeded 10 ms'))).toBe(true);
     await new Promise((resolve) => setTimeout(resolve, 400));
-    const later = await cache.serve(source, SOURCE_URL);
+    const later = await cache.serve(source, SOURCE_URL, 'opened-screen');
     expect(later.contentType).toBe('image/webp');
     expect(later.body.equals(slowOutcome.body)).toBe(true);
     expect(conversions).toBe(1);
@@ -225,6 +239,7 @@ describe('createImageWebpCache', () => {
       maxConcurrentConversions: 1,
       maxCacheBytes: 1024,
       timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
       convert: async () => {
         inFlight += 1;
         peak = Math.max(peak, inFlight);
@@ -238,10 +253,47 @@ describe('createImageWebpCache', () => {
         cache.serve(
           original(Buffer.from(`image-${index}`), 'image/png'),
           SOURCE_URL,
+          'opened-screen',
         ),
       ),
     );
     expect(peak).toBe(1);
+  });
+
+  it('does not reconvert an original outcome in the same cache instance', async () => {
+    let conversions = 0;
+    const source = original(Buffer.from('same source bytes'), 'image/png');
+    const cache = createImageWebpCache({
+      cacheDir: null,
+      maxConcurrentConversions: 1,
+      maxCacheBytes: 1024,
+      timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
+      convert: async () => {
+        conversions += 1;
+        return { kind: 'original', reason: 'webp is not smaller' };
+      },
+    });
+    expect(await cache.serve(source, SOURCE_URL, 'opened-screen')).toBe(source);
+    expect(await cache.serve(source, SOURCE_URL, 'opened-screen')).toBe(source);
+    expect(conversions).toBe(1);
+  });
+
+  it('allows background prefetch to wait beyond the opened-screen timeout', async () => {
+    const source = original(Buffer.from('prefetch source bytes'), 'image/png');
+    const cache = createImageWebpCache({
+      cacheDir: null,
+      maxConcurrentConversions: 1,
+      maxCacheBytes: 1024,
+      timeoutMs: 1,
+      prefetchTimeoutMs: 100,
+      convert: async () => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return { kind: 'webp', body: Buffer.from('converted') };
+      },
+    });
+    const result = await cache.serve(source, SOURCE_URL, 'background-prefetch');
+    expect(result.contentType).toBe('image/webp');
   });
 
   it('evicts the oldest stored conversions once the size limit is exceeded', async () => {
@@ -251,6 +303,7 @@ describe('createImageWebpCache', () => {
       maxConcurrentConversions: 2,
       maxCacheBytes: 1,
       timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
       convert: async () => {
         conversions += 1;
         return { kind: 'webp', body: Buffer.from('RIFFxxxxWEBP') };
@@ -260,9 +313,9 @@ describe('createImageWebpCache', () => {
       Buffer.from('source-bytes-for-eviction'),
       'image/png',
     );
-    await cache.serve(source, SOURCE_URL);
+    await cache.serve(source, SOURCE_URL, 'opened-screen');
     expect(await readdir(cacheDir)).toEqual([]);
-    await cache.serve(source, SOURCE_URL);
+    await cache.serve(source, SOURCE_URL, 'opened-screen');
     expect(conversions).toBe(2);
   });
 });

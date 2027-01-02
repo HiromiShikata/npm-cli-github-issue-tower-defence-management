@@ -1,6 +1,6 @@
 import * as http from 'node:http';
 import sharp from 'sharp';
-import { createImageWebpCache } from './consoleImageWebp';
+import { createImageWebpCache, type ImageWebpCache } from './consoleImageWebp';
 import { createWebServer, type WebServerOptions } from './webServer';
 
 const imageUrl = 'https://github.com/user-attachments/assets/sample-image';
@@ -61,6 +61,7 @@ const optionsFor = (body: Buffer): WebServerOptions => ({
     maxConcurrentConversions: 2,
     maxCacheBytes: 1024 * 1024,
     timeoutMs: 10_000,
+    prefetchTimeoutMs: 10_000,
   }),
 });
 
@@ -114,6 +115,39 @@ describe('image proxy WebP conversion', () => {
       expect(response.headers['content-type']).toBe('image/png');
       expect(response.body.equals(png)).toBe(true);
       expect(response.headers.vary).toBe('Sec-Fetch-Dest');
+    } finally {
+      server.close();
+    }
+  });
+
+  it('passes the prefetch header as the background-prefetch request kind', async () => {
+    const png = await sharp({
+      create: { width: 16, height: 16, channels: 3, background: 'red' },
+    })
+      .png()
+      .toBuffer();
+    const requestKinds: string[] = [];
+    const server = createWebServer({
+      ...optionsFor(png),
+      imageWebpCache: {
+        serve: async (
+          image: Parameters<ImageWebpCache['serve']>[0],
+          _url: string,
+          requestKind: 'opened-screen' | 'background-prefetch',
+        ) => {
+          requestKinds.push(requestKind);
+          return image;
+        },
+      },
+    });
+    await new Promise<void>((resolve) => server.listen(0, resolve));
+    try {
+      await requestImage(server, {
+        'sec-fetch-dest': 'image',
+        'x-console-prefetch-id': 'prefetch-1',
+      });
+      await requestImage(server, { 'sec-fetch-dest': 'image' });
+      expect(requestKinds).toEqual(['background-prefetch', 'opened-screen']);
     } finally {
       server.close();
     }
