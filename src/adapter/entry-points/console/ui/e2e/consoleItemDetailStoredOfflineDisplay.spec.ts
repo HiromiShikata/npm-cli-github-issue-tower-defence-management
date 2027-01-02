@@ -68,18 +68,21 @@ const startHarnessWithHeldStoredDetail = () =>
     },
   });
 
-const waitForServiceWorkerControl = (page: Page) =>
-  page.waitForFunction(
-    async () => {
-      const registration = await navigator.serviceWorker.ready;
-      return (
-        registration.active !== null &&
-        navigator.serviceWorker.controller !== null
-      );
-    },
-    undefined,
-    { timeout: 0 },
-  );
+const waitForServiceWorkerControl = async (page: Page): Promise<void> => {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async () => {
+          const registration = await navigator.serviceWorker.ready;
+          return (
+            registration.active !== null &&
+            navigator.serviceWorker.controller !== null
+          );
+        }),
+      { timeout: 0 },
+    )
+    .toBe(true);
+};
 
 /**
  * Starts the real detail writer (writeConsoleItemDetailFiles) against the harness
@@ -135,78 +138,98 @@ const waitForWrittenDetail = async (
 };
 
 /** Waits until the app's details sync has stored the item detail at or after minRevision. */
-const waitForSyncedDetail = (
+const waitForSyncedDetail = async (
   page: Page,
   projectItemId: string,
   minRevision: number,
-) =>
-  page.waitForFunction(
-    async ({ pjcode, projectItemId, minRevision, databaseName }) => {
-      const database = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(databaseName);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      const record = await new Promise<{ revision: number } | undefined>(
-        (resolve, reject) => {
-          const transaction = database.transaction(
-            'projectDetails',
-            'readonly',
-          );
-          const request = transaction
-            .objectStore('projectDetails')
-            .get([pjcode, projectItemId]);
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        },
-      );
-      database.close();
-      return record !== undefined && record.revision > minRevision;
-    },
-    {
-      pjcode: CONSOLE_E2E_PJCODE,
-      projectItemId,
-      minRevision,
-      databaseName: SYNC_DATABASE_NAME,
-    },
-    { timeout: 10_000 },
-  );
+): Promise<void> => {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          async ({ pjcode, projectItemId, minRevision, databaseName }) => {
+            const database = await new Promise<IDBDatabase>(
+              (resolve, reject) => {
+                const request = indexedDB.open(databaseName);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+              },
+            );
+            const record = await new Promise<{ revision: number } | undefined>(
+              (resolve, reject) => {
+                const transaction = database.transaction(
+                  'projectDetails',
+                  'readonly',
+                );
+                const request = transaction
+                  .objectStore('projectDetails')
+                  .get([pjcode, projectItemId]);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+              },
+            );
+            database.close();
+            return record !== undefined && record.revision > minRevision;
+          },
+          {
+            pjcode: CONSOLE_E2E_PJCODE,
+            projectItemId,
+            minRevision,
+            databaseName: SYNC_DATABASE_NAME,
+          },
+        ),
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+};
 
 /** Waits until the device's own stored copy of the item detail contains the text. */
-const waitForDeviceStoredDetailText = (page: Page, text: string) =>
-  page.waitForFunction(
-    async ({ pjcode, projectItemId, databaseName, text }) => {
-      const database = await new Promise<IDBDatabase>((resolve, reject) => {
-        const request = indexedDB.open(databaseName);
-        request.onsuccess = () => resolve(request.result);
-        request.onerror = () => reject(request.error);
-      });
-      const record = await new Promise<{ detail: object } | undefined>(
-        (resolve, reject) => {
-          const transaction = database.transaction(
-            'projectDetails',
-            'readonly',
-          );
-          const request = transaction
-            .objectStore('projectDetails')
-            .get([pjcode, projectItemId]);
-          request.onsuccess = () => resolve(request.result);
-          request.onerror = () => reject(request.error);
-        },
-      );
-      database.close();
-      return (
-        record !== undefined && JSON.stringify(record.detail).includes(text)
-      );
-    },
-    {
-      pjcode: CONSOLE_E2E_PJCODE,
-      projectItemId: PROJECT_ITEM_ID,
-      databaseName: SYNC_DATABASE_NAME,
-      text,
-    },
-    { timeout: 10_000 },
-  );
+const waitForDeviceStoredDetailText = async (
+  page: Page,
+  text: string,
+): Promise<void> => {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(
+          async ({ pjcode, projectItemId, databaseName, text }) => {
+            const database = await new Promise<IDBDatabase>(
+              (resolve, reject) => {
+                const request = indexedDB.open(databaseName);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+              },
+            );
+            const record = await new Promise<{ detail: object } | undefined>(
+              (resolve, reject) => {
+                const transaction = database.transaction(
+                  'projectDetails',
+                  'readonly',
+                );
+                const request = transaction
+                  .objectStore('projectDetails')
+                  .get([pjcode, projectItemId]);
+                request.onsuccess = () => resolve(request.result);
+                request.onerror = () => reject(request.error);
+              },
+            );
+            database.close();
+            return (
+              record !== undefined &&
+              JSON.stringify(record.detail).includes(text)
+            );
+          },
+          {
+            pjcode: CONSOLE_E2E_PJCODE,
+            projectItemId: PROJECT_ITEM_ID,
+            databaseName: SYNC_DATABASE_NAME,
+            text,
+          },
+        ),
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+};
 
 /** Reads the revision of the item detail the device itself has stored in IndexedDB. */
 const readDeviceDetailRevision = (page: Page): Promise<number> =>
@@ -474,18 +497,30 @@ for (const updated of [false, true]) {
         }
         harness.setHoldAllResponses(true);
         const itemUrl = `${harness.appUrl}#item/${encodeURIComponent(PROJECT_ITEM_ID)}`;
+        const expectedItemUrls = new Set([
+          itemUrl,
+          itemUrl.replace(`?k=${CONSOLE_E2E_TOKEN}`, ''),
+        ]);
         if (route === 'direct URL') {
           await page.evaluate((url) => {
             window.location.href = url;
           }, itemUrl);
         }
         if (route === 'reload') {
+          const navigation = page.waitForURL(
+            (url) => expectedItemUrls.has(url.href),
+            { waitUntil: 'commit' },
+          );
           await page.evaluate((url) => {
             window.location.href = url;
           }, itemUrl);
+          await navigation;
           await page.reload({ waitUntil: 'commit', timeout: 0 });
         }
         if (route === 'list') {
+          await page
+            .locator('.console-item-row', { hasText: PR_TITLE })
+            .waitFor();
           await page.evaluate((title) => {
             const row = [
               ...document.querySelectorAll('.console-item-row'),
