@@ -1195,19 +1195,32 @@ program
       now: () => Date.now(),
       writeLine: (line) => console.log(line),
     });
-    const sessionEndFlags = await runSessionEndReadWithRateLimitWait(() =>
-      notifyFinishedSessionEndFlagsResolve(options, {
-        token,
-        readTokenSource: createGithubAppReadTokenSource(
-          config.githubAppPrivateKeyPaths ?? [],
-        ),
-        isTrustedAuthor: (author: string) =>
-          isAuthorAuthorizedForAutoStatusCheck(
-            author,
-            notifyAllowedIssueAuthors,
+    let sessionEndFlags: Awaited<
+      ReturnType<typeof notifyFinishedSessionEndFlagsResolve>
+    >;
+    try {
+      sessionEndFlags = await runSessionEndReadWithRateLimitWait(() =>
+        notifyFinishedSessionEndFlagsResolve(options, {
+          token,
+          readTokenSource: createGithubAppReadTokenSource(
+            config.githubAppPrivateKeyPaths ?? [],
           ),
-      }),
-    );
+          isTrustedAuthor: (author: string) =>
+            isAuthorAuthorizedForAutoStatusCheck(
+              author,
+              notifyAllowedIssueAuthors,
+            ),
+        }),
+      );
+    } catch (error) {
+      if (error instanceof GitHubRateLimitError) {
+        console.warn(
+          `notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${error.message}`,
+        );
+        return;
+      }
+      throw error;
+    }
 
     const notifyFleetConfigFilePath = resolveFleetConfigFilePath(
       options.fleetConfigFilePath ?? null,

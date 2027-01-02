@@ -8,6 +8,8 @@ export const NOTIFY_FINISHED_ISSUE_PREPARATION_RETRY_DELAYS_MILLISECONDS: readon
 
 export const RATE_LIMIT_UNKNOWN_RESET_WAIT_MILLISECONDS = 60000;
 
+export const RATE_LIMIT_WAIT_CAP_MILLISECONDS = 65 * 60 * 1000;
+
 const MILLISECONDS_PER_SECOND = 1000;
 
 export type RateLimitWaitDependencies = {
@@ -41,6 +43,7 @@ export const createRateLimitWaitRunner = (
   const now = dependencies.now ?? (() => Date.now());
   const writeWarning =
     dependencies.writeWarning ?? ((line: string) => console.warn(line));
+  let waitedMilliseconds = 0;
   return async <T>(operation: () => Promise<T>): Promise<T> => {
     for (;;) {
       try {
@@ -50,6 +53,13 @@ export const createRateLimitWaitRunner = (
           throw error;
         }
         const waitMilliseconds = rateLimitWaitMilliseconds(error, now());
+        if (
+          waitedMilliseconds + waitMilliseconds >
+          RATE_LIMIT_WAIT_CAP_MILLISECONDS
+        ) {
+          throw error;
+        }
+        waitedMilliseconds += waitMilliseconds;
         writeWarning(
           `notifyFinishedIssuePreparation rate-limited, waiting ${waitMilliseconds / MILLISECONDS_PER_SECOND} seconds before running it again...`,
         );

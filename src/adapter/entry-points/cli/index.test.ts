@@ -4007,7 +4007,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         }
       });
 
-      it('waits past 65 minutes for a known rate-limit reset, then runs the notification again until success without a fatal error', async () => {
+      it('does not wait past the 65 minute cap for a known rate-limit reset, and runs the notification again after the retry delay until success without a fatal error', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');
@@ -4107,7 +4107,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         }
       });
 
-      it('waits for a known rate-limit reset of the session-end comment read past 65 minutes, then completes the notification', async () => {
+      it('stops waiting for a session-end comment read whose known reset is past the 65 minute cap, and reports through the will-retry-next-cycle line without a fatal error or a notification run', async () => {
         jest.useFakeTimers();
         const { GitHubRateLimitError } =
           await import('../../repositories/issue/githubRateLimitRetry');
@@ -4149,15 +4149,11 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           );
 
           expect(handleFatalError).not.toHaveBeenCalled();
-          expect(consoleWarnSpy).not.toHaveBeenCalledWith(
+          expect(consoleWarnSpy).toHaveBeenCalledWith(
             expect.stringContaining('will retry next cycle'),
           );
-          expect(mockRun).toHaveBeenCalledTimes(1);
-          expect(sessionEndReadAtMilliseconds).toHaveLength(2);
-          const waitedMilliseconds =
-            (sessionEndReadAtMilliseconds.at(1) ?? 0) -
-            (sessionEndReadAtMilliseconds.at(0) ?? 0);
-          expect(waitedMilliseconds).toBeGreaterThanOrEqual(66 * 60 * 1000);
+          expect(mockRun).not.toHaveBeenCalled();
+          expect(sessionEndReadAtMilliseconds).toHaveLength(1);
         } finally {
           consoleWarnSpy.mockRestore();
           jest
