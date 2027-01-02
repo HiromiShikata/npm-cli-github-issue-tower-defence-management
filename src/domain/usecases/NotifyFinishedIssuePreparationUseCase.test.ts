@@ -10025,7 +10025,9 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
           interruptedAt(new Date(launchStartedAt.getTime() + 60 * 1000)),
         ]);
 
-        expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
+        expect(
+          mockIssueCommentRepository.createComment,
+        ).not.toHaveBeenCalledWith(
           expect.anything(),
           SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
         );
