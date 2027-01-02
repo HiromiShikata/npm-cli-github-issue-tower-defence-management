@@ -229,7 +229,7 @@ export const useConsoleItemDetailData = (
       active = false;
       unsubscribeFromDetailWrites();
     };
-  }, [caches, isPr, item, key, pjcode]);
+  }, [caches, item, key, pjcode]);
 
   const body = useConsoleResource(
     caches.body,

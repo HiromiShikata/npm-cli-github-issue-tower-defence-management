@@ -103,10 +103,7 @@ describe('item detail prefetch local store concurrency', () => {
       async (
         _url: string,
         _signal?: AbortSignal,
-        onNetworkSource?: (
-          value: typeof localComments,
-          asOf?: number,
-        ) => void,
+        onNetworkSource?: (value: typeof localComments, asOf?: number) => void,
       ) => {
         onNetworkSource?.(localComments, localAsOf);
         return localComments;

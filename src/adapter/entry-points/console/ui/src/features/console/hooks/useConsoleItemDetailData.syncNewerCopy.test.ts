@@ -107,7 +107,10 @@ const removeFakeCaches = (): void => {
 
 describe('useConsoleItemDetailData with a copy the sync stored later', () => {
   it('uses a newer prefetched memory detail over an older resource cache copy while offline', async () => {
-    const newerMemoryComment: ConsoleComment = { ...newComment, body: 'newest' };
+    const newerMemoryComment: ConsoleComment = {
+      ...newComment,
+      body: 'newest',
+    };
     seedConsoleItemDetailMemory(
       pullRequestItem.url,
       'newest body',
