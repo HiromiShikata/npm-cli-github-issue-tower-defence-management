@@ -114,7 +114,7 @@ const createUsage = (
   modelWeeklyLimits: {
     seven_day: {
       rejected: false,
-      resetsAt: Math.floor(Date.now() / 1000) + 100,
+      resetsAt: Math.floor(Date.now() / 1000) + 259200,
     },
   },
 });
@@ -331,7 +331,7 @@ describe('StartPreparationUseCase resume slot reservation', () => {
       .mockResolvedValueOnce(false)
       .mockResolvedValueOnce(true);
     const harness = createHarness({
-      inFlightCounts: { [TOKEN_A]: 50, [TOKEN_B]: 60 },
+      inFlightCounts: { [TOKEN_A]: 0, [TOKEN_B]: 50 },
       reservationResults: [],
     });
     harness.reserveTokenLaunchSlot.mockImplementation(reserveTokenLaunchSlot);
