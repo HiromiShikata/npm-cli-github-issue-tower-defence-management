@@ -178,12 +178,12 @@ const originalSetTimeout = globalThis.setTimeout;
 const flushMicrotasks = () =>
   new Promise<void>((resolve) => originalSetTimeout(resolve, 0));
 
-it('keeps the notification shown when the push ends, then closes every notification after 3 seconds', async () => {
+it('keeps the notification shown when the push ends, then closes every notification after 10 seconds', async () => {
   const scheduled: Array<() => void> = [];
   const setTimeoutSpy = jest
     .spyOn(globalThis, 'setTimeout')
     .mockImplementation(((callback: () => void, delay?: number) => {
-      if (delay === 3_000) {
+      if (delay === 10_000) {
         scheduled.push(callback);
         return 0;
       }
@@ -224,7 +224,7 @@ it('still schedules the close and rejects the push when saving fails', async () 
   const setTimeoutSpy = jest
     .spyOn(globalThis, 'setTimeout')
     .mockImplementation(((callback: () => void, delay?: number) => {
-      if (delay === 3_000) {
+      if (delay === 10_000) {
         scheduled.push(callback);
         return 0;
       }
