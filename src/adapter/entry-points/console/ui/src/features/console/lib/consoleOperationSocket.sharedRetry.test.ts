@@ -224,6 +224,54 @@ describe('shared operation retry socket', () => {
     await Promise.all([first, second]);
   });
 
+  it('resends an operation after six unanswered sockets once the network recovers while the page is visible', async () => {
+    const result = start('recovered');
+    void result.catch(() => undefined);
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const socket = TestSocket.instances[attempt];
+      socket.emit('open', new Event('open'));
+      socket.emit('close', new Event('close'));
+      await jest.advanceTimersByTimeAsync(2500);
+    }
+
+    window.dispatchEvent(new Event('online'));
+    await jest.advanceTimersByTimeAsync(0);
+
+    expect(TestSocket.instances).toHaveLength(7);
+    const recovered = TestSocket.instances[6];
+    recovered.emit('open', new Event('open'));
+    reply(recovered, envelope(recovered, 0).requestId, 'recovered');
+    await expect(result).resolves.toEqual({
+      statusCode: 200,
+      payload: 'recovered',
+    });
+  });
+
+  it('delivers within 5 seconds after connections recover when media requests occupy connection slots', async () => {
+    const result = start('media-saturated');
+    void result.catch(() => undefined);
+    const stalled = TestSocket.instances[0];
+    stalled.emit('open', new Event('open'));
+
+    await jest.advanceTimersByTimeAsync(10000);
+    const socketCountBeforeRecovery = TestSocket.instances.length;
+    window.dispatchEvent(new Event('online'));
+    await jest.advanceTimersByTimeAsync(5000);
+
+    expect(TestSocket.instances.length).toBeGreaterThan(
+      socketCountBeforeRecovery,
+    );
+    const recovered = TestSocket.instances.at(-1);
+    if (recovered === undefined) throw new Error('Missing recovered socket');
+    recovered.emit('open', new Event('open'));
+    reply(recovered, envelope(recovered, 0).requestId, 'media-saturated');
+    await expect(result).resolves.toEqual({
+      statusCode: 200,
+      payload: 'media-saturated',
+    });
+  });
+
   it('answers an id-less reply on a socket that sent nothing only when one operation waits', async () => {
     const only = start('only');
     reply(TestSocket.instances[0], null, 'only');
