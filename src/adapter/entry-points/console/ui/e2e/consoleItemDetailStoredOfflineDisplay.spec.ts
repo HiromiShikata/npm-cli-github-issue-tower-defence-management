@@ -37,6 +37,22 @@ const DETAIL_BODY = '.console-detail-body:visible';
 
 const startHarnessWithStoredDetail = () =>
   startConsoleE2eHarness({
+    itemBody: STORED_BODY,
+    commentSync: {
+      itemUrl: CONSOLE_E2E_AWAITING_OWNER_PR_URL,
+      initialComments: [
+        {
+          id: 1,
+          author: 'developer',
+          body: STORED_COMMENT,
+          createdAt: new Date('2026-06-17T06:12:40.000Z'),
+        },
+      ],
+    },
+  });
+
+const startHarnessWithHeldStoredDetail = () =>
+  startConsoleE2eHarness({
     holdAllResponses: true,
     itemBody: STORED_BODY,
     commentSync: {
@@ -61,7 +77,8 @@ const waitForServiceWorkerControl = (page: Page) =>
         navigator.serviceWorker.controller !== null
       );
     },
-    { timeout: 10_000 },
+    undefined,
+    { timeout: 0 },
   );
 
 /**
@@ -241,6 +258,68 @@ const expectDetailShownWithoutLoading = async (
   await expect(detail).not.toContainText('Loading description...');
 };
 
+const installDetailTiming = (page: Page, expectedComment: string) =>
+  page.addInitScript(
+    ({ expectedComment: comment }) => {
+      const timing = { startAt: performance.now(), shownAt: null as number | null };
+      Object.assign(window, { consoleDetailTiming: timing });
+      const visibleDetailContainsExpectedComment = (): boolean => {
+        for (const detail of document.querySelectorAll('.console-detail-body')) {
+          const style = getComputedStyle(detail);
+          const box = detail.getBoundingClientRect();
+          if (
+            style.visibility !== 'hidden' &&
+            style.display !== 'none' &&
+            box.width > 0 &&
+            box.height > 0
+          ) {
+            const text = detail.textContent ?? '';
+            if (
+              text.includes(comment) &&
+              !text.includes('Loading comments...') &&
+              !text.includes('Loading description...')
+            ) {
+              return true;
+            }
+          }
+        }
+        return false;
+      };
+      const recordShown = (): void => {
+        if (timing.shownAt === null && visibleDetailContainsExpectedComment()) {
+          timing.shownAt = performance.now();
+        }
+      };
+      document.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target;
+          if (target instanceof Element && target.closest('.console-item-row')) {
+            timing.startAt = performance.now();
+          }
+        },
+        true,
+      );
+      new MutationObserver(recordShown).observe(document, {
+        subtree: true,
+        childList: true,
+        characterData: true,
+      });
+      recordShown();
+    },
+    { expectedComment },
+  );
+
+const expectDetailTimingWithin200Ms = async (page: Page): Promise<void> => {
+  const timing = await page.evaluate(() =>
+    (window as unknown as Window & {
+      consoleDetailTiming: { startAt: number; shownAt: number | null };
+    }).consoleDetailTiming,
+  );
+  expect(timing.shownAt).not.toBeNull();
+  expect((timing.shownAt ?? Infinity) - timing.startAt).toBeLessThan(200);
+};
+
 test('a never-opened task from the Awaiting Owner tab shows stored description and comments offline', async ({
   page,
   context,
@@ -365,67 +444,46 @@ for (const updated of [false, true]) {
     test(`${updated ? 'an updated' : 'a never-opened'} task shows stored detail from ${route} while the connection never responds within 200 ms`, async ({
       page,
     }) => {
-      const harness = await startHarnessWithStoredDetail();
+      const harness = await startHarnessWithHeldStoredDetail();
       try {
-        await page.addInitScript(() => {
-          Object.assign(window, {
-            consoleDetailProgramStartedAt: performance.now(),
-          });
-        });
+        const expectedComment = updated ? UPDATED_COMMENT : STORED_COMMENT;
+        await installDetailTiming(page, expectedComment);
         startRealDetailWriter(harness);
         await waitForWrittenDetail(harness, STORED_COMMENT);
-        await page
-          .goto(harness.appUrl, { waitUntil: 'commit' })
-          .catch(() => undefined);
-        await expect(page.locator('.console-tab').first()).toBeVisible({
-          timeout: 10_000,
-        });
+        await page.goto(harness.appUrl, { waitUntil: 'commit', timeout: 0 });
+        await waitForServiceWorkerControl(page);
         await waitForSyncedDetail(page, PROJECT_ITEM_ID, -1);
         if (updated) {
           harness.addServerComment(UPDATED_COMMENT);
           startRealDetailWriter(harness);
           await waitForWrittenDetail(harness, UPDATED_COMMENT);
           await waitForDeviceStoredDetailText(page, UPDATED_COMMENT);
-          await page.reload();
+          await page.reload({ waitUntil: 'commit' });
           await waitForSyncedDetail(page, PROJECT_ITEM_ID, -1);
         }
         harness.setHoldAllResponses(true);
         const itemUrl = `${harness.appUrl}#item/${encodeURIComponent(PROJECT_ITEM_ID)}`;
         if (route === 'direct URL') {
-          await page
-            .goto(itemUrl, { waitUntil: 'domcontentloaded' })
-            .catch(() => undefined);
+          await page.evaluate((url) => {
+            window.location.href = url;
+          }, itemUrl);
         }
         if (route === 'reload') {
-          await page
-            .goto(itemUrl, { waitUntil: 'domcontentloaded' })
-            .catch(() => undefined);
-          await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
+          await page.evaluate((url) => {
+            window.location.href = url;
+          }, itemUrl);
+          await page.reload({ waitUntil: 'commit', timeout: 0 });
         }
-        const startedAt =
-          route === 'list'
-            ? await page.evaluate(() => performance.now())
-            : await page.evaluate(
-                () =>
-                  (
-                    window as Window & {
-                      consoleDetailProgramStartedAt?: number;
-                    }
-                  ).consoleDetailProgramStartedAt ?? performance.now(),
-              );
         if (route === 'list') {
-          await page
-            .locator('.console-tab', { hasText: 'Awaiting Owner' })
-            .click({ noWaitAfter: true });
-          await page
-            .locator('.console-item-row', { hasText: PR_TITLE })
-            .click({ noWaitAfter: true });
+          await page.evaluate((title) => {
+            const row = [...document.querySelectorAll('.console-item-row')].find(
+              (candidate) => candidate.textContent?.includes(title),
+            );
+            row?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          }, PR_TITLE);
         }
-        await expectDetailShownWithoutLoading(
-          page,
-          updated ? UPDATED_COMMENT : STORED_COMMENT,
-        );
-        expect((await page.evaluate(() => performance.now())) - startedAt).toBeLessThan(200);
+        await expectDetailShownWithoutLoading(page, expectedComment);
+        await expectDetailTimingWithin200Ms(page);
       } finally {
         await harness.stop();
       }

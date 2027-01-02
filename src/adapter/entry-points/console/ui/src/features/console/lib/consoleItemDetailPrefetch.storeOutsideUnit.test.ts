@@ -77,6 +77,60 @@ describe('item detail prefetch local store concurrency', () => {
     expect(started).toContain('third');
   });
 
+  it('keeps the as-of time supplied by a device-local detail response', async () => {
+    const localAsOf = Date.parse('2026-12-20T00:00:00.000Z');
+    const localBody = 'body from the device';
+    const localComments = [
+      {
+        id: 1,
+        author: 'agent',
+        body: 'comment from the device',
+        createdAt: '2026-12-20T00:00:01.000Z',
+      },
+    ];
+    const client = createClient([]);
+    client.fetchItemBody = jest.fn(
+      async (
+        _url: string,
+        _signal?: AbortSignal,
+        onNetworkSource?: (value: string, asOf?: number) => void,
+      ) => {
+        onNetworkSource?.(localBody, localAsOf);
+        return localBody;
+      },
+    );
+    client.fetchComments = jest.fn(
+      async (
+        _url: string,
+        _signal?: AbortSignal,
+        onNetworkSource?: (
+          value: typeof localComments,
+          asOf?: number,
+        ) => void,
+      ) => {
+        onNetworkSource?.(localComments, localAsOf);
+        return localComments;
+      },
+    );
+    const prefetcher = createItemDetailPrefetcher({
+      client,
+      signatureStore: createSignatureStore(),
+      hasLocalCopy: async () => false,
+      concurrency: 1,
+      onNetworkFailure: jest.fn(),
+    });
+
+    await prefetcher.enqueue([target('local-copy')]);
+    await flushMicrotasks();
+
+    expect(mockStoreLocalItemDetailCopies).toHaveBeenCalledWith(
+      'local-copy',
+      localBody,
+      localComments,
+      localAsOf,
+    );
+  });
+
   it('warns and abandons a target when its local store fails', async () => {
     mockStoreLocalItemDetailCopies.mockRejectedValue(new Error('store failed'));
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
