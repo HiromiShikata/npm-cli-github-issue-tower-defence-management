@@ -703,7 +703,7 @@ describe('GithubUserAssetUploader', () => {
     });
     expect(result).toEqual({
       status: 'unavailable',
-      reason: expect.any(String),
+      reason: expect.stringMatching(/^[\s\S]*$/),
       retryNotBeforeEpochMs: null,
     });
     expect(recorder.requests).toHaveLength(0);
@@ -736,7 +736,7 @@ describe('GithubUserAssetUploader', () => {
         contentType,
         content: bytes,
       });
-      resultPromise.then(() => {
+      void resultPromise.then(() => {
         settled = true;
       });
       await jest.advanceTimersByTimeAsync(pendingMs);
@@ -767,7 +767,7 @@ describe('GithubUserAssetUploader', () => {
       contentType: 'image/png',
       content: bytes,
     });
-    resultPromise.then(() => {
+    void resultPromise.then(() => {
       settled = true;
     });
     await jest.advanceTimersByTimeAsync(9_999);

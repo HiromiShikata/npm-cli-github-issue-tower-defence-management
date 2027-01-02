@@ -184,7 +184,7 @@ export class GithubUserAssetUploader implements GithubUserAssetUploadPort {
       return this.unavailable('unsupported issue or pull request URL');
     }
     const key = `${repository.owner}/${repository.repository}`;
-    let repositoryId = this.repositoryIds.get(key);
+    let repositoryId: number | null | undefined = this.repositoryIds.get(key);
     if (repositoryId === undefined) {
       try {
         repositoryId = await this.withTimeout(
