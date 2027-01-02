@@ -20,6 +20,11 @@ export type GithubUserAssetHttpSend = (
   request: GithubUserAssetHttpRequest,
 ) => Promise<GithubUserAssetHttpResponse>;
 
+export interface GithubRepositoryIdStore {
+  load(repositoryKey: string): Promise<number | null>;
+  save(repositoryKey: string, repositoryId: number): Promise<void>;
+}
+
 export interface GithubUserAssetUploadRequest {
   issueOrPullRequestUrl: string;
   token: string;
@@ -106,8 +111,59 @@ export class GithubUserAssetUploader implements GithubUserAssetUploadPort {
     private readonly options: {
       send: GithubUserAssetHttpSend;
       nowEpochMs: () => number;
+      repositoryIdStore?: GithubRepositoryIdStore;
+      lookupRepositoryIdWithClient?: (
+        repositoryKey: string,
+      ) => Promise<number | null>;
+      timeouts?: {
+        repositoryLookupMs: number;
+        imageUploadMs: number;
+        videoUploadMs: number;
+      };
     },
   ) {}
+
+  private readonly timeouts = {
+    repositoryLookupMs: this.options.timeouts?.repositoryLookupMs ?? 10000,
+    imageUploadMs: this.options.timeouts?.imageUploadMs ?? 60000,
+    videoUploadMs: this.options.timeouts?.videoUploadMs ?? 300000,
+  };
+
+  private async withTimeout<T>(
+    operation: Promise<T>,
+    timeoutMs: number,
+  ): Promise<T> {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        operation,
+        new Promise<T>((_, reject) => {
+          timer = setTimeout(
+            () =>
+              reject(
+                new Error(
+                  `official user-asset request timed out after ${timeoutMs}ms`,
+                ),
+              ),
+            timeoutMs,
+          );
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
+  private async saveRepositoryId(
+    repositoryKey: string,
+    repositoryId: number,
+  ): Promise<void> {
+    try {
+      await this.options.repositoryIdStore?.save(repositoryKey, repositoryId);
+    } catch {
+      return;
+    }
+  }
 
   async upload(
     request: GithubUserAssetUploadRequest,
@@ -130,16 +186,47 @@ export class GithubUserAssetUploader implements GithubUserAssetUploadPort {
     const key = `${repository.owner}/${repository.repository}`;
     let repositoryId = this.repositoryIds.get(key);
     if (repositoryId === undefined) {
+      try {
+        repositoryId = await this.withTimeout(
+          this.options.repositoryIdStore?.load(key) ?? Promise.resolve(null),
+          this.timeouts.repositoryLookupMs,
+        );
+      } catch {
+        repositoryId = null;
+      }
+      if (repositoryId !== null && repositoryId !== undefined) {
+        this.repositoryIds.set(key, repositoryId);
+      }
+    }
+    if (repositoryId === undefined || repositoryId === null) {
+      try {
+        repositoryId = await this.withTimeout(
+          this.options.lookupRepositoryIdWithClient?.(key) ??
+            Promise.resolve(null),
+          this.timeouts.repositoryLookupMs,
+        );
+      } catch {
+        repositoryId = null;
+      }
+      if (repositoryId !== null && repositoryId !== undefined) {
+        this.repositoryIds.set(key, repositoryId);
+        await this.saveRepositoryId(key, repositoryId);
+      }
+    }
+    if (repositoryId === undefined || repositoryId === null) {
       let response: GithubUserAssetHttpResponse | null = null;
       try {
-        response = await this.options.send({
-          method: 'GET',
-          url: `https://api.github.com/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.repository)}`,
-          headers: {
-            authorization: `token ${request.token}`,
-            accept: 'application/vnd.github+json',
-          },
-        });
+        response = await this.withTimeout(
+          this.options.send({
+            method: 'GET',
+            url: `https://api.github.com/repos/${encodeURIComponent(repository.owner)}/${encodeURIComponent(repository.repository)}`,
+            headers: {
+              authorization: `token ${request.token}`,
+              accept: 'application/vnd.github+json',
+            },
+          }),
+          this.timeouts.repositoryLookupMs,
+        );
         const body: unknown = JSON.parse(response.bodyText);
         if (
           response.status < 200 ||
@@ -153,6 +240,7 @@ export class GithubUserAssetUploader implements GithubUserAssetUploadPort {
         }
         repositoryId = body.id;
         this.repositoryIds.set(key, repositoryId);
+        await this.saveRepositoryId(key, repositoryId);
       } catch (error) {
         return this.unavailable(
           redactedError(response?.bodyText || error, request.token),
@@ -165,16 +253,21 @@ export class GithubUserAssetUploader implements GithubUserAssetUploadPort {
     uploadUrl.searchParams.set('repository_id', String(repositoryId));
     let response: GithubUserAssetHttpResponse | null = null;
     try {
-      response = await this.options.send({
-        method: 'POST',
-        url: uploadUrl.toString(),
-        headers: {
-          authorization: `token ${request.token}`,
-          accept: 'application/vnd.github+json',
-          'content-type': 'application/octet-stream',
-        },
-        body: request.content,
-      });
+      response = await this.withTimeout(
+        this.options.send({
+          method: 'POST',
+          url: uploadUrl.toString(),
+          headers: {
+            authorization: `token ${request.token}`,
+            accept: 'application/vnd.github+json',
+            'content-type': 'application/octet-stream',
+          },
+          body: request.content,
+        }),
+        request.contentType.startsWith('video/')
+          ? this.timeouts.videoUploadMs
+          : this.timeouts.imageUploadMs,
+      );
       if (response.status === 429) {
         const retryNotBeforeEpochMs = this.retryTime(response.headers, now);
         this.retryNotBeforeEpochMs = retryNotBeforeEpochMs;
