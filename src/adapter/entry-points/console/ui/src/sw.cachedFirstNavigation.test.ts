@@ -615,21 +615,38 @@ describe('sw.js cached-first navigation refresh (design N1)', () => {
   }
 
   it.each(['/', '/projects/some-project'])(
-    'sends %s with a token query to the network even when a shell is cached',
+    'redirects %s to the URL without the token query while fetching the token URL',
     async (pagePath) => {
       const harness = createSwHarness({ consoleCachedFirstNavigation: true });
       seedShell(harness, [OLD_BUNDLE]);
-      const networkResponse = new UndiciResponse('network-with-token');
-      harness.mockFetch.mockResolvedValue(networkResponse);
+      harness.mockFetch.mockReturnValue(new Promise(() => undefined));
 
-      const event = dispatchFetchEvent(harness, {
-        method: 'GET',
-        url: `${ORIGIN}${pagePath}?k=token-value`,
-        mode: 'navigate',
-      });
+      const event = createFetchEvent(
+        {
+          method: 'GET',
+          url: `${ORIGIN}${pagePath}?k=token-value`,
+          mode: 'navigate',
+        },
+        [],
+      );
+      const handler = harness.listeners.fetch;
+      if (handler === undefined) {
+        throw new Error('sw.js did not register a fetch listener');
+      }
+      handler(event);
 
-      await expect(event.respondWith.mock.calls[0][0]).resolves.toBe(
-        networkResponse,
+      const timeoutMarker = Symbol('network-timeout');
+      const response = await Promise.race([
+        event.respondWith.mock.calls[0][0] as Promise<UndiciResponse>,
+        new Promise<symbol>((resolve) =>
+          setTimeout(() => resolve(timeoutMarker), 100),
+        ),
+      ]);
+      expect(response).not.toBe(timeoutMarker);
+      const redirectResponse = response as UndiciResponse;
+      expect(redirectResponse.status).toBe(302);
+      expect(redirectResponse.headers.get('location')).toBe(
+        `${ORIGIN}${pagePath}`,
       );
       expect(harness.mockFetch).toHaveBeenCalledTimes(1);
       const requested = new URL(
@@ -637,6 +654,7 @@ describe('sw.js cached-first navigation refresh (design N1)', () => {
         ORIGIN,
       );
       expect(requested.searchParams.get('k')).toBe('token-value');
+      expect(requested.href).toBe(`${ORIGIN}${pagePath}?k=token-value`);
     },
   );
 
