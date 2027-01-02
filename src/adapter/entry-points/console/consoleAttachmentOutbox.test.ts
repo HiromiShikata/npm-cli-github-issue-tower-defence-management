@@ -1875,7 +1875,7 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('keeps a completed attachment for drafts until seven days after upload', async () => {
+  test('keeps a completed attachment for drafts after seven days from upload', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-retention-'),
     );
@@ -1956,7 +1956,7 @@ describe('console attachment outbox', () => {
         uploadAttachment: upload,
         executeWrite: executeWrite,
       });
-      expect(await fs.readdir(join(directory, 'attachments'))).not.toContain(
+      expect(await fs.readdir(join(directory, 'attachments'))).toContain(
         recordFile,
       );
     } finally {
@@ -1964,7 +1964,75 @@ describe('console attachment outbox', () => {
     }
   });
 
-  test('keeps a permanent failure record until seven days after applying its failure text', async () => {
+  test.each([
+    {
+      draft: (attachmentId: string) =>
+        `![image.png](server-attachment:${attachmentId})`,
+      expected: '![image.png](https://github.com/user-attachments/image)',
+    },
+    {
+      draft: (attachmentId: string) =>
+        `(attachment upload pending: image.png; image will be attached later)<!-- server-attachment:${attachmentId} -->`,
+      expected: '![image.png](https://github.com/user-attachments/image)',
+    },
+  ])(
+    'resolves a finished upload from a draft after seven days without a held write',
+    async ({ draft, expected }) => {
+      const directory = await mkdtemp(
+        join(tmpdir(), 'console-attachment-outbox-draft-retention-'),
+      );
+      try {
+        let now = 1_700_000_000_000;
+        const upload = uploadMock().mockResolvedValue([
+          {
+            fileName: 'image.png',
+            status: 'uploaded',
+            markdown: '![image.png](https://github.com/user-attachments/image)',
+          },
+        ]);
+        const outbox = new ConsoleAttachmentOutbox({
+          directory,
+          now: () => now,
+          inlineUploadWaitMs: 0,
+        });
+        const response = await handleAttachmentUpload(
+          makeContext(outbox, upload),
+          {
+            pjcode: 'acme',
+            url: issueUrl,
+            files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
+          },
+        );
+        const placeholder = markdownFromUploadResponse(response);
+        const attachmentId = placeholderIdOf(placeholder);
+
+        await waitForPersistedAttachmentRecord(
+          directory,
+          (record) =>
+            record.markdown ===
+            '![image.png](https://github.com/user-attachments/image)',
+        );
+        await outbox.processDue({
+          uploadAttachment: upload,
+          executeWrite: executeWrite(),
+        });
+
+        now += 8 * 24 * 60 * 60 * 1000;
+        await outbox.processDue({
+          uploadAttachment: upload,
+          executeWrite: executeWrite(),
+        });
+
+        await expect(outbox.resolveText(draft(attachmentId))).resolves.toBe(
+          expected,
+        );
+      } finally {
+        await rm(directory, { recursive: true, force: true });
+      }
+    },
+  );
+
+  test('keeps a permanent failure record after seven days from applying its failure text', async () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-failure-retention-'),
     );
@@ -2027,7 +2095,7 @@ describe('console attachment outbox', () => {
         uploadAttachment: upload,
         executeWrite: executeWrite(),
       });
-      expect(await fs.readdir(join(directory, 'attachments'))).not.toContain(
+      expect(await fs.readdir(join(directory, 'attachments'))).toContain(
         recordFile,
       );
     } finally {
