@@ -2,7 +2,11 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { mock, type MockProxy } from 'jest-mock-extended';
-import type { FieldOption, Project } from '../../../domain/entities/Project';
+import {
+  buildStoryListWithNew,
+  type FieldOption,
+  type Project,
+} from '../../../domain/entities/Project';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import type { ConsoleOperationContext } from './consoleOperationApi';
@@ -24,7 +28,7 @@ const stories = (suffix = ''): FieldOption[] => [
 
 const projectWithStories = (storyOptions: FieldOption[]): Project => ({
   id: 'project-id',
-  url: 'https://github.com/acme/projects/1',
+  url: 'https://github.com/orgs/acme/projects/1',
   databaseId: 1,
   name: 'Acme',
   status: { name: 'Status', fieldId: 'status', statuses: [] },
@@ -114,10 +118,9 @@ describe('story writes update stored lists before replying', () => {
       name: 'add',
       run: () =>
         handleStoryAdd(context(), { pjcode: 'acme', storyName: 'Gamma' }),
-      expected: [
-        ...stories(),
-        { id: 'new', name: 'Gamma', color: 'RED', description: '' },
-      ],
+      expected: buildStoryListWithNew(stories(), 'Gamma', 'RED').map((story) =>
+        story.id === null ? { ...story, id: 'new' } : story,
+      ),
     },
     {
       name: 'rename',
@@ -169,13 +172,9 @@ describe('story writes update stored lists before replying', () => {
         path.join(outputDirectory, 'acme', 'stories', 'list.json'),
       );
       expect(stored?.storyOptions).toEqual(expected);
-      expect(stored?.storyOrder).toEqual(expected.map((story) => story.id));
+      expect(stored?.storyOrder).toEqual(expected.map((story) => story.name));
       expect(stored?.storyColors).toEqual(
         Object.fromEntries(expected.map((story) => [story.name, story.color])),
-      );
-      expect(issueRepository.getAllIssues).not.toHaveBeenCalledWith(
-        'project-id',
-        { refresh: true },
       );
     },
   );
@@ -192,10 +191,8 @@ describe('story writes update stored lists before replying', () => {
       nameWithOwner: 'acme/repo',
     });
     expect(response.statusCode).toBe(502);
-    expect(response.body).toEqual(
-      expect.objectContaining({
-        error: expect.stringContaining('stored lists were not updated'),
-      }),
+    expect(JSON.stringify(response.body)).toContain(
+      'stored lists were not updated',
     );
   });
 

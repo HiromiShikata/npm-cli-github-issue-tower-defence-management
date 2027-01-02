@@ -68,6 +68,9 @@ const issue = (story: FieldOption, itemId = 'item-1'): Issue => ({
   stateReason: null,
 });
 
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
 const readList = (
   outputDirectory: string,
   tab: string,
@@ -174,10 +177,7 @@ describe('accepted story options are protected from older list builds', () => {
       'stories',
     ]) {
       const filePath = path.join(outputDirectory, 'example', tab, 'list.json');
-      const list = JSON.parse(fs.readFileSync(filePath, 'utf8')) as Record<
-        string,
-        unknown
-      >;
+      const list = readList(outputDirectory, tab);
       fs.writeFileSync(
         filePath,
         JSON.stringify({ ...list, generatedAt: future }),
@@ -224,13 +224,13 @@ describe('accepted story options are protected from older list builds', () => {
       'stories',
     ]) {
       const list = readList(outputDirectory, tab);
-      const items = Array.isArray(list.items) ? list.items : [];
-      const nested = Array.isArray(list.stories)
-        ? list.stories.flatMap((story) =>
+      const items: unknown[] = isUnknownArray(list.items) ? list.items : [];
+      const nested: unknown[] = isUnknownArray(list.stories)
+        ? list.stories.flatMap((story: unknown): unknown[] =>
             typeof story === 'object' &&
             story !== null &&
             'items' in story &&
-            Array.isArray(story.items)
+            isUnknownArray(story.items)
               ? story.items
               : [],
           )
@@ -278,8 +278,8 @@ describe('accepted story options are protected from older list builds', () => {
         }),
       ).toBe(false);
       expect(readList(outputDirectory, 'stories').storyOrder).toEqual([
-        'story-two',
-        'story-three',
+        'Story Two Renamed',
+        'Story Three',
       ]);
     },
   );
@@ -305,8 +305,8 @@ describe('accepted story options are protected from older list builds', () => {
       }),
     ).toBe(true);
     expect(readList(outputDirectory, 'stories').storyOrder).toEqual([
-      'story-one',
-      'story-two',
+      'Story One',
+      'Story Two',
     ]);
   });
 });

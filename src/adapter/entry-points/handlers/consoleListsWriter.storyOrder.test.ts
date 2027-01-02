@@ -114,10 +114,10 @@ describe('applyAcceptedStoryOptionsToStoredLists', () => {
         acceptedStories,
         Date.parse('2026-01-03T00:00:00.000Z'),
       ),
-    ).toBe(true);
+    ).toBe('stored');
 
     const stories = readStories(outputDirectory);
-    expect(stories.storyOrder).toEqual(['story-two', 'story-added']);
+    expect(stories.storyOrder).toEqual(['Story Two Renamed', 'Story Added']);
     expect(stories.storyOptions).toEqual([
       {
         id: 'story-two',
@@ -161,7 +161,7 @@ describe('applyAcceptedStoryOptionsToStoredLists', () => {
         acceptedStories,
         writeTime,
       ),
-    ).toBe(true);
+    ).toBe('stored');
 
     for (const tab of [
       'todo-by-human',
@@ -186,7 +186,7 @@ describe('applyAcceptedStoryOptionsToStoredLists', () => {
         acceptedStories,
         Date.parse('2026-01-03T00:00:00.000Z'),
       ),
-    ).toBe(true);
+    ).toBe('stored');
 
     expect(
       writeConsoleLists({
@@ -201,8 +201,8 @@ describe('applyAcceptedStoryOptionsToStoredLists', () => {
       }),
     ).toBe(false);
     expect(readStories(outputDirectory).storyOrder).toEqual([
-      'story-two',
-      'story-added',
+      'Story Two Renamed',
+      'Story Added',
     ]);
   });
 });

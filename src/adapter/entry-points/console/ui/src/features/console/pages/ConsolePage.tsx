@@ -77,6 +77,7 @@ import { useConsoleSwipeNavigation } from '../hooks/useConsoleSwipeNavigation';
 import {
   fetchConsoleProjectCreateOptions,
   isConsoleActiveTabLoading,
+  type ConsoleTabSnapshot,
   useConsoleTabData,
 } from '../hooks/useConsoleTabData';
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';

@@ -351,6 +351,9 @@ const writeTabLists = (
   }
 };
 
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
 export const applyAcceptedStoryOptionsToStoredLists = (
   consoleDataOutputDir: string,
   pjcode: string,
@@ -415,8 +418,8 @@ export const applyAcceptedStoryOptionsToStoredLists = (
       storyOptions.map((option) => [option.id, option.name]),
     );
     const renameStoryItems = (items: unknown): unknown =>
-      Array.isArray(items)
-        ? items.map((item) => {
+      isUnknownArray(items)
+        ? items.map((item: unknown) => {
             if (!isRecord(item) || typeof item.storyOptionId !== 'string') {
               return item;
             }
@@ -428,12 +431,12 @@ export const applyAcceptedStoryOptionsToStoredLists = (
         : items;
     const updateTabItems = (list: Record<string, unknown>) => ({
       ...list,
-      ...(Array.isArray(list.items)
+      ...(isUnknownArray(list.items)
         ? { items: renameStoryItems(list.items) }
         : {}),
-      ...(Array.isArray(list.stories)
+      ...(isUnknownArray(list.stories)
         ? {
-            stories: list.stories.map((story) =>
+            stories: list.stories.map((story: unknown) =>
               isRecord(story)
                 ? {
                     ...story,
@@ -455,7 +458,7 @@ export const applyAcceptedStoryOptionsToStoredLists = (
           acceptedStoryWriteAtMs: nowMs,
           ...(tabName === 'stories'
             ? {
-                storyOrder: storyOptions.map((option) => option.id),
+                storyOrder: storyOptions.map((option) => option.name),
                 storyOptions,
                 storyColors: Object.fromEntries(
                   storyOptions.map((option) => [option.name, option.color]),
