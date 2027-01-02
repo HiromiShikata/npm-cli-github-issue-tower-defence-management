@@ -22,7 +22,6 @@ import {
   type ConsoleOwnerMove,
 } from '../console/consoleOwnerMoveStore';
 import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
-import { deferConsoleWriteUntilLockIsFree } from './consoleDeferredWriteQueue';
 
 export const CONSOLE_WRITE_LOCK_STALE_TIMEOUT_MS = 30 * 1000;
 const CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS = 2 * 1000;
@@ -78,9 +77,10 @@ const tryCreateLock = (lockPath: string): boolean => {
   }
 };
 
-const acquireLock = (lockPath: string): boolean => {
-  const deadline = Date.now() + CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS;
-  while (Date.now() <= deadline) {
+// waitTimeoutMs 0 makes a single attempt and never blocks the calling thread.
+const acquireLock = (lockPath: string, waitTimeoutMs: number): boolean => {
+  const deadline = Date.now() + waitTimeoutMs;
+  for (;;) {
     if (tryCreateLock(lockPath)) return true;
     try {
       const stat = fs.statSync(lockPath);
@@ -89,9 +89,9 @@ const acquireLock = (lockPath: string): boolean => {
         continue;
       }
     } catch (error) {
-      if (errorCode(error) === 'ENOENT') continue;
-      throw error;
+      if (errorCode(error) !== 'ENOENT') throw error;
     }
+    if (Date.now() >= deadline) return false;
     Atomics.wait(
       new Int32Array(new SharedArrayBuffer(4)),
       0,
@@ -99,7 +99,6 @@ const acquireLock = (lockPath: string): boolean => {
       CONSOLE_WRITE_LOCK_WAIT_INTERVAL_MS,
     );
   }
-  return false;
 };
 
 export class ConsoleListsWriteLockUnavailableError extends Error {
@@ -117,7 +116,10 @@ export const withConsoleListsWriteLock = (
   const lockDir = path.join(consoleDataOutputDir, pjcode);
   fs.mkdirSync(lockDir, { recursive: true });
   const lockPath = path.join(lockDir, '.console-list-write.lock');
-  const lockAcquired = acquireLock(lockPath);
+  const lockAcquired = acquireLock(
+    lockPath,
+    CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS,
+  );
   if (!lockAcquired) {
     throw new ConsoleListsWriteLockUnavailableError(lockPath);
   }
@@ -467,25 +469,13 @@ export const writeConsoleLists = (
 
   const sourceReadAt =
     params.generatedAt ?? formatConsoleGeneratedAt(new Date());
-  if (params.waitForLock !== true) {
-    let written = false;
-    const outcome = deferConsoleWriteUntilLockIsFree({
-      queueKey: JSON.stringify([consoleDataOutputDir, pjcode]),
-      lockPath,
-      write: () => {
-        written = writeConsoleListsWithLockHeld(params, sourceReadAt, nowMs);
-      },
-      onError: (error) =>
-        console.error(`Failed to write console lists for ${pjcode}:`, error),
-    });
-    if (outcome === 'deferred') {
-      params.onSkipped?.('lock-unavailable');
-      return false;
-    }
-    return written;
-  }
   const lockAlreadyHeld = consoleWriteLocksHeldByQueue.has(lockPath);
-  const lockAcquired = lockAlreadyHeld || acquireLock(lockPath);
+  const lockAcquired =
+    lockAlreadyHeld ||
+    acquireLock(
+      lockPath,
+      params.waitForLock === true ? CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS : 0,
+    );
   if (!lockAcquired) {
     params.onSkipped?.('lock-unavailable');
     return false;

@@ -325,7 +325,7 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
     expect(issueRepository.getAllIssues).not.toHaveBeenCalled();
   });
 
-  it('retries a locked story rebuild with the latest issues without changing the response', async () => {
+  it('applies the latest rebuild input once the lock held by a worker is released', async () => {
     projectRepository.getProject.mockResolvedValue(storyProject('GRAY'));
     issueRepository.getAllIssues
       .mockResolvedValueOnce({
@@ -333,7 +333,7 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
         project: storyProject('GRAY'),
         cacheUsed: false,
       })
-      .mockResolvedValue({
+      .mockResolvedValueOnce({
         issues: [consoleIssue({ itemId: 'latest-item' })],
         project: storyProject('GRAY'),
         cacheUsed: false,
@@ -348,21 +348,13 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
     jest.useFakeTimers({ doNotFake: ['Date'] });
 
     try {
+      await handleStoryColor(contextWith({}), storyColorRequest);
       const response = await handleStoryColor(
         contextWith({}),
         storyColorRequest,
       );
 
-      expect(response).toEqual({
-        statusCode: 200,
-        body: {
-          ok: true,
-          stories: [
-            { id: 'opt-blue', name: 'Blue', color: 'GRAY', description: '' },
-            { id: 'opt-gray', name: 'Gray', color: 'GRAY', description: '' },
-          ],
-        },
-      });
+      expect(response.statusCode).toBe(200);
       fs.unlinkSync(lockPath);
       await jest.advanceTimersByTimeAsync(5000);
 

@@ -70,7 +70,10 @@ import {
 } from './consoleOwnerMoveStore';
 import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
 import { moveFieldOption } from '../../../domain/entities/FieldOptionMove';
-import { deferConsoleWriteUntilLockIsFree } from '../handlers/consoleDeferredWriteQueue';
+import {
+  deferConsoleWriteUntilLockIsFree,
+  hasPendingDeferredConsoleWritesFor,
+} from '../handlers/consoleDeferredWriteQueue';
 
 const isConsoleListTabName = (tab: string): tab is ConsoleListTabName =>
   CONSOLE_LIST_TAB_NAMES.some((knownTab) => knownTab === tab) ||
@@ -644,6 +647,13 @@ const applyConsoleOwnerListMove = (
       '.console-list-write.lock',
     ),
     write: apply,
+    onStillLocked: () =>
+      console.error(
+        `Deferred a console list move for ${pjcode}:`,
+        new ConsoleListsWriteLockUnavailableError(
+          path.join(consoleDataOutputDir, pjcode, '.console-list-write.lock'),
+        ),
+      ),
     onError: (error) => {
       writeFailed = true;
       immediateError = error;
@@ -4384,14 +4394,9 @@ export const createConsoleListsRebuilder = (
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
-    let written = false;
-    const lockPath = path.join(
-      deps.consoleDataOutputDir,
-      pjcode,
-      '.console-list-write.lock',
-    );
-    const writeLists = (): void => {
-      written = writeConsoleLists({
+    const queueKey = JSON.stringify([deps.consoleDataOutputDir, pjcode]);
+    const writeLists = (): boolean =>
+      writeConsoleLists({
         consoleDataOutputDir: deps.consoleDataOutputDir,
         pjcode,
         assigneeLogin: settings.manager,
@@ -4404,7 +4409,6 @@ export const createConsoleListsRebuilder = (
         consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
         urlOfStoryView: settings.urlOfStoryView,
         defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
-        waitForLock: true,
         onSkipped: (reason) => {
           if (reason === 'invalid-input' || reason === 'stale') {
             throw new Error(
@@ -4413,13 +4417,30 @@ export const createConsoleListsRebuilder = (
           }
         },
       });
-    };
+    if (options.refreshCachedList) {
+      // The status-change path never enqueues. It tries the lock once and
+      // reports false, so consoleListsRewriteQueue retries after 1 s. A
+      // waiting deferred write for the same project keeps this write behind it.
+      const written =
+        !hasPendingDeferredConsoleWritesFor(queueKey) && writeLists();
+      if (!written) {
+        throw new Error(`Console list rewrite discarded for ${pjcode}`);
+      }
+      deps.updateProjectCacheEntry?.(pjcode, freshProject);
+      return;
+    }
+    const lockPath = path.join(
+      deps.consoleDataOutputDir,
+      pjcode,
+      '.console-list-write.lock',
+    );
+    let written = false;
     const outcome = deferConsoleWriteUntilLockIsFree({
-      queueKey: JSON.stringify([deps.consoleDataOutputDir, pjcode]),
+      queueKey,
       lockPath,
       coalesceKey: 'rebuild',
       write: () => {
-        writeLists();
+        written = writeLists();
       },
       onError: (error) =>
         console.error(`Failed to write console lists for ${pjcode}:`, error),
@@ -4428,9 +4449,6 @@ export const createConsoleListsRebuilder = (
     });
     if (outcome === 'deferred') {
       return;
-    }
-    if (!written && options.refreshCachedList) {
-      throw new Error(`Console list rewrite discarded for ${pjcode}`);
     }
     if (!written) return;
     deps.updateProjectCacheEntry?.(pjcode, freshProject);

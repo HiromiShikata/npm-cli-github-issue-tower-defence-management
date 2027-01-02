@@ -10,6 +10,13 @@ const repositoryPath = path.join(
   'FileSystemConsoleTabsRepository.ts',
 );
 
+const readListItems = (filePath: string): unknown => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  return typeof parsed === 'object' && parsed !== null && 'items' in parsed
+    ? parsed.items
+    : undefined;
+};
+
 describe('one-shot console deferred writes', () => {
   test('keeps a one-shot process alive and flushes its deferred write before exit', async () => {
     const outputDirectory = fs.mkdtempSync(
@@ -24,7 +31,14 @@ describe('one-shot console deferred writes', () => {
     fs.writeFileSync(lockPath, 'holder');
     fs.writeFileSync(
       sourcePath,
-      JSON.stringify({ items: [{ projectItemId: 'one-shot-item', url: 'https://github.com/example/project/issues/1' }] }),
+      JSON.stringify({
+        items: [
+          {
+            projectItemId: 'one-shot-item',
+            url: 'https://github.com/example/project/issues/1',
+          },
+        ],
+      }),
     );
     fs.writeFileSync(targetPath, JSON.stringify({ items: [] }));
 
@@ -82,7 +96,10 @@ describe('one-shot console deferred writes', () => {
     child.stdout.on('data', (chunk: string) => {
       output += chunk;
     });
-    const exit = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>((resolve, reject) => {
+    const exit = new Promise<{
+      code: number | null;
+      signal: NodeJS.Signals | null;
+    }>((resolve, reject) => {
       child.once('error', reject);
       child.once('exit', (code, signal) => {
         exited = true;
@@ -106,7 +123,7 @@ describe('one-shot console deferred writes', () => {
       fs.unlinkSync(lockPath);
       const result = await exit;
       expect(result).toEqual({ code: 0, signal: null });
-      expect(JSON.parse(fs.readFileSync(targetPath, 'utf8')).items).toEqual([
+      expect(readListItems(targetPath)).toEqual([
         expect.objectContaining({ projectItemId: 'one-shot-item' }),
       ]);
     } finally {

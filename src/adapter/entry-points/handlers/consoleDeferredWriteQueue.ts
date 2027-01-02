@@ -2,6 +2,7 @@ import fs from 'fs';
 import path from 'path';
 
 export const DEFERRED_CONSOLE_WRITE_RETRY_INTERVAL_MS = 100;
+export const DEFERRED_CONSOLE_WRITE_STILL_LOCKED_NOTICE_INTERVAL_MS = 5000;
 const consoleWriteLockStaleTimeoutMs = 30 * 1000;
 
 export type DeferredConsoleWriteOutcome = 'written' | 'deferred';
@@ -13,6 +14,7 @@ export type DeferConsoleWriteInput = {
   coalesceKey?: string;
   onError: (error: unknown) => void;
   onLockUnavailable?: () => void;
+  onStillLocked?: () => void;
   onLockAcquired?: () => void;
   onLockReleased?: () => void;
 };
@@ -27,6 +29,7 @@ const deferredConsoleWritesByQueueKey = new Map<
   {
     lockPath: string;
     writes: DeferredConsoleWrite[];
+    lockBusyAttempts: number;
     timer: ReturnType<typeof setTimeout>;
   }
 >();
@@ -116,6 +119,13 @@ const drainQueue = (queueKey: string): void => {
     return;
   }
   if (!lockAcquired) {
+    queue.lockBusyAttempts += 1;
+    const attemptsPerNotice =
+      DEFERRED_CONSOLE_WRITE_STILL_LOCKED_NOTICE_INTERVAL_MS /
+      DEFERRED_CONSOLE_WRITE_RETRY_INTERVAL_MS;
+    if (queue.lockBusyAttempts % attemptsPerNotice === 0) {
+      deferredWrite.onStillLocked?.();
+    }
     queue.timer = setTimeout(
       () => drainQueue(queueKey),
       DEFERRED_CONSOLE_WRITE_RETRY_INTERVAL_MS,
@@ -134,6 +144,7 @@ const enqueueWrite = (input: DeferConsoleWriteInput): void => {
     coalesceKey: input.coalesceKey,
     onError: input.onError,
     onLockUnavailable: input.onLockUnavailable,
+    onStillLocked: input.onStillLocked,
     onLockAcquired: input.onLockAcquired,
     onLockReleased: input.onLockReleased,
   };
@@ -153,6 +164,7 @@ const enqueueWrite = (input: DeferConsoleWriteInput): void => {
   const queue = {
     lockPath: input.lockPath,
     writes: [deferredWrite],
+    lockBusyAttempts: 0,
     timer: setTimeout(
       () => drainQueue(input.queueKey),
       DEFERRED_CONSOLE_WRITE_RETRY_INTERVAL_MS,
@@ -180,6 +192,9 @@ export const deferConsoleWriteUntilLockIsFree = (
 
 export const hasPendingDeferredConsoleWrites = (): boolean =>
   deferredConsoleWritesByQueueKey.size > 0;
+
+export const hasPendingDeferredConsoleWritesFor = (queueKey: string): boolean =>
+  deferredConsoleWritesByQueueKey.has(queueKey);
 
 export const waitForDeferredConsoleWrites = (): Promise<void> => {
   if (!hasPendingDeferredConsoleWrites()) return Promise.resolve();

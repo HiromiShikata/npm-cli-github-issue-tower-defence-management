@@ -17,6 +17,13 @@ import {
 } from './consoleOperationApi';
 import { listConsoleOwnerMoves } from './consoleOwnerMoveStore';
 
+const readListItems = (filePath: string): unknown => {
+  const parsed: unknown = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  return typeof parsed === 'object' && parsed !== null && 'items' in parsed
+    ? parsed.items
+    : undefined;
+};
+
 describe('console deferred write wiring', () => {
   let outputDirectory: string;
   let configurationDirectory: string;
@@ -207,24 +214,18 @@ describe('console deferred write wiring', () => {
         });
         expect(Date.now() - startedAt).toBeLessThan(200);
         expect(
-          JSON.parse(
-            fs.readFileSync(
-              path.join(outputDirectory, 'example', 'queued', 'list.json'),
-              'utf8',
-            ),
-          ).items,
+          readListItems(
+            path.join(outputDirectory, 'example', 'queued', 'list.json'),
+          ),
         ).toEqual([]);
         fs.unlinkSync(
           path.join(outputDirectory, 'example', '.console-list-write.lock'),
         );
         await jest.advanceTimersByTimeAsync(5000);
         expect(
-          JSON.parse(
-            fs.readFileSync(
-              path.join(outputDirectory, 'example', 'queued', 'list.json'),
-              'utf8',
-            ),
-          ).items,
+          readListItems(
+            path.join(outputDirectory, 'example', 'queued', 'list.json'),
+          ),
         ).toEqual([item]);
       },
     ],

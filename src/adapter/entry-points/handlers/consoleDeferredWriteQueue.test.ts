@@ -150,16 +150,15 @@ describe('deferConsoleWriteUntilLockIsFree', () => {
       write: () => undefined,
       onError: () => undefined,
     });
-    const timer = setTimeoutSpy.mock.results.at(-1)?.value;
-    if (
-      typeof timer !== 'object' ||
-      timer === null ||
-      !('hasRef' in timer) ||
-      typeof timer.hasRef !== 'function'
-    ) {
+    const timer: unknown = setTimeoutSpy.mock.results.at(-1)?.value;
+    if (typeof timer !== 'object' || timer === null || !('hasRef' in timer)) {
       throw new Error('Expected a timer handle');
     }
-    expect(timer.hasRef()).toBe(true);
+    const hasRef: unknown = timer.hasRef;
+    if (typeof hasRef !== 'function') {
+      throw new Error('Expected a hasRef method');
+    }
+    expect(Reflect.apply(hasRef, timer, [])).toBe(true);
     setTimeoutSpy.mockRestore();
   });
 
