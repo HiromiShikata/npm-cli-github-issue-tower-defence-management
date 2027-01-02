@@ -45,7 +45,7 @@ import type { ConsoleWebPushOptions } from '../../webPush/consoleWebPushOptions'
 import { startWebServer, stopWebServer } from '../../webServer';
 
 const PROBE_DELAY_TARGET = 'production-video-target-3';
-const PROBE_DELAY_MS = 0;
+const PROBE_DELAY_MS = 5000;
 const PROBE_HONOR_RANGE = true;
 
 export const CONSOLE_E2E_PJCODE = 'acme';
