@@ -399,6 +399,11 @@ const openTab = async (
   expectedCount = 40,
 ) => {
   await page.getByRole('link', { name }).click();
+  if (expectedCount > 0) {
+    await expect(
+      page.locator(`[data-item-id="item-${prefix}-00"]`),
+    ).toBeVisible();
+  }
   await expect(page.getByTestId('item-row')).toHaveCount(expectedCount);
   if (expectedCount > 0) {
     await expectRowsInOrder(page, prefix);
