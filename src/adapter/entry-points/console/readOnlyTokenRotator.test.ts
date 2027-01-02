@@ -3774,7 +3774,9 @@ describe('getIssueByUrl for a board read by project id', () => {
   const appToken = 'app-token';
   const ownerToken = 'owner-token';
 
-  const buildRepositories = async (userOwnedBoardProjectNames: ReadonlySet<string>) => {
+  const buildRepositories = async (
+    userOwnedBoardProjectNames: ReadonlySet<string>,
+  ) => {
     const appRepository = mock<IssueRepository>();
     const ownRepository = mock<IssueRepository>();
     const readRemainingQuotaForToken = jest.fn(async () => ({
@@ -3795,7 +3797,12 @@ describe('getIssueByUrl for a board read by project id', () => {
       readRemainingQuotaForToken,
       userOwnedBoardProjectNames,
     );
-    return { resolver, appRepository, ownRepository, readRemainingQuotaForToken };
+    return {
+      resolver,
+      appRepository,
+      ownRepository,
+      readRemainingQuotaForToken,
+    };
   };
 
   it.each([
@@ -3850,16 +3857,24 @@ describe('getIssueByUrl for a board read by project id', () => {
       expectsQuotaCheck,
       expectedResult,
     }) => {
-      const { resolver, appRepository, ownRepository, readRemainingQuotaForToken } =
-        await buildRepositories(userOwnedBoardProjectNames);
+      const {
+        resolver,
+        appRepository,
+        ownRepository,
+        readRemainingQuotaForToken,
+      } = await buildRepositories(userOwnedBoardProjectNames);
       const appIssue = mock<Issue>();
       appRepository.getIssueByUrl.mockResolvedValue(appIssue);
       ownRepository.getIssueByUrl.mockResolvedValue(ownResult);
 
       const result = await resolver(issueUrl).getIssueByUrl(issueUrl, options);
 
-      expect(appRepository.getIssueByUrl.mock.calls.length).toBe(expectedAppReads);
-      expect(ownRepository.getIssueByUrl.mock.calls.length).toBe(expectedOwnReads);
+      expect(appRepository.getIssueByUrl.mock.calls.length).toBe(
+        expectedAppReads,
+      );
+      expect(ownRepository.getIssueByUrl.mock.calls.length).toBe(
+        expectedOwnReads,
+      );
       expect(readRemainingQuotaForToken.mock.calls.length > 0).toBe(
         expectsQuotaCheck,
       );
@@ -3867,7 +3882,10 @@ describe('getIssueByUrl for a board read by project id', () => {
       if (expectedResult === 'own') expect(result).toBe(ownResult);
       if (expectedResult === null) expect(result).toBeNull();
       if (expectedOwnReads === 1) {
-        expect(ownRepository.getIssueByUrl).toHaveBeenCalledWith(issueUrl, options);
+        expect(ownRepository.getIssueByUrl).toHaveBeenCalledWith(
+          issueUrl,
+          options,
+        );
       }
     },
   );
@@ -3877,7 +3895,9 @@ describe('getIssueByUrl for a board read by project id', () => {
       new Set(['project']),
     );
     appRepository.getProjectItemById.mockResolvedValue(
-      mock<NonNullable<Awaited<ReturnType<IssueRepository['getProjectItemById']>>>>(),
+      mock<
+        NonNullable<Awaited<ReturnType<IssueRepository['getProjectItemById']>>>
+      >(),
     );
 
     await resolver(issueUrl).getProjectItemById('project-item-id');

@@ -125,10 +125,19 @@ describe('buildStoryListWithNew', () => {
 
 describe('isUserOwnedProjectUrl', () => {
   it.each<{ projectUrl: string; expected: boolean }>([
-    { projectUrl: 'https://github.com/users/example-user/projects/1', expected: true },
-    { projectUrl: 'https://github.com/orgs/example-org/projects/1', expected: false },
+    {
+      projectUrl: 'https://github.com/users/example-user/projects/1',
+      expected: true,
+    },
+    {
+      projectUrl: 'https://github.com/orgs/example-org/projects/1',
+      expected: false,
+    },
     { projectUrl: 'https://github.com/users/example-user', expected: false },
-    { projectUrl: 'https://example.com/users/example-user/projects/1', expected: false },
+    {
+      projectUrl: 'https://example.com/users/example-user/projects/1',
+      expected: false,
+    },
     { projectUrl: '', expected: false },
   ])('returns $expected for $projectUrl', ({ projectUrl, expected }) => {
     expect(isUserOwnedProjectUrl(projectUrl)).toBe(expected);
