@@ -2,6 +2,7 @@ import { act, renderHook, waitFor } from '@testing-library/react';
 import * as consoleApi from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { useConsoleProjectSettings } from './useConsoleProjectSettings';
+import * as consoleActionDelivery from './consoleActionDelivery';
 
 jest.mock('../lib/consoleApi', () => ({
   fetchProjectReadmeConfig: jest.fn(),
@@ -224,6 +225,42 @@ describe('useConsoleProjectSettings', () => {
     expect(result.current.isOpen).toBe(false);
     expect(result.current.isSaving).toBe(false);
     expect(window.location.hash).toBe('');
+  });
+
+  it('assigns a distinct action id to each save so the second value is executed', async () => {
+    localStorage.setItem(
+      'console-project-settings',
+      JSON.stringify({ acme: 3 }),
+    );
+    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '4'));
+    await act(async () => result.current.save());
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '5'));
+    await act(async () => result.current.save());
+    const actionIds = queueMock.mock.calls.map(([action]) => action.id);
+    expect(actionIds).toHaveLength(2);
+    expect(actionIds[0]).not.toBe(actionIds[1]);
+  });
+
+  it('starts delivery within two seconds when an online save is made', async () => {
+    const flushSpy = jest
+      .spyOn(consoleActionDelivery, 'flushPersistedConsoleActions')
+      .mockResolvedValue('drained');
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
+    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '4'));
+    await act(async () => result.current.save());
+    await waitFor(() => expect(flushSpy).toHaveBeenCalled());
+    expect(flushSpy).toHaveBeenCalledTimes(1);
   });
 
   it('save skips projects with empty or invalid values', async () => {
