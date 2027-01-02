@@ -108,6 +108,16 @@ export const ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object';
 
+const redactToken = (text: string, resolve: () => string): string => {
+  let token: string;
+  try {
+    token = resolve();
+  } catch {
+    return text;
+  }
+  return token.length === 0 ? text : text.split(token).join('[redacted]');
+};
+
 const RATE_LIMITED_HTTP_STATUS = 429;
 const RATE_LIMITED_ERROR_MARKER = `HTTP ${RATE_LIMITED_HTTP_STATUS}`;
 export const UPLOAD_RATE_LIMIT_RETRY_AFTER_MARKER =
@@ -381,9 +391,9 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     errorText: string,
     permanent: boolean = isPermanentAttachmentUploadFailure(errorText),
   ): void {
-    const singleLineErrorText = errorText
-      .split(this.resolveGithubToken(issueOrPullRequestUrl))
-      .join('[redacted]')
+    const singleLineErrorText = redactToken(errorText, () =>
+      this.resolveGithubToken(issueOrPullRequestUrl),
+    )
       .trim()
       .replace(/\s*[\r\n]+\s*/g, ' ');
     this.writeLogLine(
@@ -399,9 +409,10 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     try {
       return await run();
     } catch (error) {
-      const errorText = (error instanceof Error ? error.message : String(error))
-        .split(this.resolveGithubToken(issueOrPullRequestUrl))
-        .join('[redacted]');
+      const errorText = redactToken(
+        error instanceof Error ? error.message : String(error),
+        () => this.resolveGithubToken(issueOrPullRequestUrl),
+      );
       for (const fileName of fileNames) {
         this.logUploadFailure(
           issueOrPullRequestUrl,
@@ -465,7 +476,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
         });
       } else {
         this.writeLogLine(
-          `${new Date().toISOString()} official attachment upload unavailable: url=${request.issueOrPullRequestUrl} file=${file.fileName} reason=${outcome.reason.split(this.resolveGithubToken(request.issueOrPullRequestUrl)).join('[redacted]')}`,
+          `${new Date().toISOString()} official attachment upload unavailable: url=${request.issueOrPullRequestUrl} file=${file.fileName} reason=${redactToken(outcome.reason, () => this.resolveGithubToken(request.issueOrPullRequestUrl))}`,
         );
         commandFiles.push({ ...file, index });
       }
@@ -508,7 +519,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     const result = results[0];
     if (result?.status === 'uploaded') return result.markdown;
     throw new Error(
-      `${UPLOAD_COMMAND} failed with ${result?.error?.split(this.resolveGithubToken(request.issueOrPullRequestUrl)).join('[redacted]') ?? result?.status}`,
+      `${UPLOAD_COMMAND} failed with ${result?.error === undefined ? result?.status : redactToken(result.error, () => this.resolveGithubToken(request.issueOrPullRequestUrl))}`,
     );
   }
 
@@ -580,7 +591,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
             result.stderr,
           );
           throw new Error(
-            `${UPLOAD_COMMAND} failed with exit code ${result.exitCode}: ${result.stderr.trim().split(token).join('[redacted]')}`,
+            `${UPLOAD_COMMAND} failed with exit code ${result.exitCode}: ${redactToken(result.stderr.trim(), () => token)}`,
           );
         }
         const markdown = result.stdout.trim();
@@ -678,9 +689,10 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
               ),
             };
           }
-          const error = (record?.error ?? fallbackError)
-            .split(token)
-            .join('[redacted]');
+          const error = redactToken(
+            record?.error ?? fallbackError,
+            () => token,
+          );
           const permanent =
             record?.error !== undefined &&
             isPermanentAttachmentUploadFailure(record.error);
@@ -718,7 +730,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
         const result = results[0];
         if (result?.status === 'uploaded') return result.markdown;
         throw new Error(
-          `${UPLOAD_COMMAND} failed with exit code ${result?.error?.split(token).join('[redacted]') ?? result?.status}`,
+          `${UPLOAD_COMMAND} failed with exit code ${result?.error === undefined ? result?.status : redactToken(result.error, () => token)}`,
         );
       }
       return results;
