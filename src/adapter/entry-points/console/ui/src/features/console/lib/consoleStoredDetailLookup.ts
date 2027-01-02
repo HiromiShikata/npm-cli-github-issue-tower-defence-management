@@ -14,13 +14,83 @@ type ConsoleStoredPayloadIndex = Map<string, ConsoleStoredDetailKey[]>;
 type ConsoleStoredPayloadLookupState = {
   index?: ConsoleStoredPayloadIndex;
   scan?: Promise<ConsoleStoredPayloadIndex>;
-  rescan?: Promise<ConsoleStoredPayloadIndex>;
 };
 
 const payloadLookupStates = new WeakMap<
   IDBFactory,
   ConsoleStoredPayloadLookupState
 >();
+
+const storedPayloadLookupState = (
+  factory: IDBFactory,
+): ConsoleStoredPayloadLookupState => {
+  const state = payloadLookupStates.get(factory) ?? {};
+  payloadLookupStates.set(factory, state);
+  return state;
+};
+
+const payloadKeysOfDetail = (detail: object): string[] => {
+  const payloads = (detail as { payloads?: unknown }).payloads;
+  return payloads !== null && typeof payloads === 'object'
+    ? Object.keys(payloads)
+    : [];
+};
+
+const removeStoredDetailFromPayloadIndex = (
+  index: ConsoleStoredPayloadIndex,
+  key: ConsoleStoredDetailKey,
+): void => {
+  for (const [payloadKey, recordKeys] of index) {
+    const remaining = recordKeys.filter(
+      ([pjcode, projectItemId]) =>
+        pjcode !== key[0] || projectItemId !== key[1],
+    );
+    if (remaining.length === 0) index.delete(payloadKey);
+    else index.set(payloadKey, remaining);
+  }
+};
+
+export const notifyStoredConsoleDetailWrites = (
+  details: ConsoleStoredDetail[],
+  factory: IDBFactory = globalThis.indexedDB,
+): void => {
+  const state = payloadLookupStates.get(factory);
+  if (state?.index === undefined) return;
+  for (const record of details) {
+    const key: ConsoleStoredDetailKey = [record.pjcode, record.projectItemId];
+    removeStoredDetailFromPayloadIndex(state.index, key);
+    for (const payloadKey of payloadKeysOfDetail(record.detail)) {
+      const recordKeys = state.index.get(payloadKey) ?? [];
+      recordKeys.push(key);
+      state.index.set(payloadKey, recordKeys);
+    }
+  }
+};
+
+export const notifyStoredConsoleDetailDeletes = (
+  pjcode?: string,
+  projectItemIds?: string[],
+  factory: IDBFactory = globalThis.indexedDB,
+): void => {
+  const state = payloadLookupStates.get(factory);
+  if (state === undefined) return;
+  if (state.index === undefined) return;
+  if (pjcode === undefined) {
+    state.index.clear();
+    return;
+  }
+  const deletedItemIds =
+    projectItemIds === undefined ? undefined : new Set(projectItemIds);
+  for (const [payloadKey, recordKeys] of state.index) {
+    const remaining = recordKeys.filter(
+      ([recordPjcode, projectItemId]) =>
+        recordPjcode !== pjcode ||
+        (deletedItemIds !== undefined && !deletedItemIds.has(projectItemId)),
+    );
+    if (remaining.length === 0) state.index.delete(payloadKey);
+    else state.index.set(payloadKey, remaining);
+  }
+};
 
 const readStoredDetails = (
   factory: IDBFactory,
@@ -114,46 +184,12 @@ export const readStoredConsolePayload = async (
   payloadKey: string,
 ): Promise<{ payload: unknown; asOf: number | null } | undefined> => {
   const factory = globalThis.indexedDB;
-  const state = payloadLookupStates.get(factory) ?? {};
-  payloadLookupStates.set(factory, state);
-  const indexWasAlreadyBuilt = state.index !== undefined;
-  let index = state.index ?? (await scanStoredPayloadIndex(factory, state));
-  let details = await readStoredDetailsByKeys(
+  const state = storedPayloadLookupState(factory);
+  const index = state.index ?? (await scanStoredPayloadIndex(factory, state));
+  const details = await readStoredDetailsByKeys(
     factory,
     index.get(payloadKey) ?? [],
   );
-  if (
-    indexWasAlreadyBuilt &&
-    (!index.has(payloadKey) ||
-      details.every((record) => {
-        const payloads = (record.detail as { payloads?: unknown }).payloads;
-        return (
-          payloads === null ||
-          typeof payloads !== 'object' ||
-          !Object.prototype.hasOwnProperty.call(payloads, payloadKey)
-        );
-      }))
-  ) {
-    if (state.rescan === undefined) {
-      state.scan = undefined;
-      state.rescan = scanStoredPayloadIndex(factory, state);
-      void state.rescan.then(
-        () => {
-          queueMicrotask(() => {
-            state.rescan = undefined;
-          });
-        },
-        () => {
-          state.rescan = undefined;
-        },
-      );
-    }
-    index = await state.rescan;
-    details = await readStoredDetailsByKeys(
-      factory,
-      index.get(payloadKey) ?? [],
-    );
-  }
   let selected: { payload: unknown; asOf: number | null } | undefined;
   for (const record of details) {
     const detail = record.detail as {

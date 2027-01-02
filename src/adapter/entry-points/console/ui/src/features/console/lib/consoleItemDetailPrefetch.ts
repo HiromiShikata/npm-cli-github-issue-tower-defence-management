@@ -176,6 +176,32 @@ const isUnreachable = (cause: unknown): boolean =>
 
 type ItemDetailPrefetchStage = 'essentials' | 'remainder';
 
+let crossReferenceFetchQueue = Promise.resolve();
+
+const fetchCrossReferencesAfterImages = (
+  client: ConsoleApiClient,
+  target: ItemDetailPrefetchTarget,
+  signal?: AbortSignal,
+): Promise<void> => {
+  const fetchCrossReferences = async (): Promise<void> => {
+    await sharedConsoleImagePrefetcher.whenIdle();
+    if (signal === undefined) {
+      await client.fetchCrossReferences(target.url);
+    } else {
+      await client.fetchCrossReferences(target.url, signal);
+    }
+  };
+  const queuedFetch = crossReferenceFetchQueue.then(
+    fetchCrossReferences,
+    fetchCrossReferences,
+  );
+  crossReferenceFetchQueue = queuedFetch.then(
+    () => undefined,
+    () => undefined,
+  );
+  return queuedFetch;
+};
+
 const ESSENTIALS_REQUEST_COUNT = 2;
 const SYNCHRONOUS_SLICE_BUDGET_MS = 16;
 const ENQUEUE_SLICE_BUDGET_MS = 40;
@@ -230,10 +256,8 @@ const fetchItemRemainder = async (
 ): Promise<void> => {
   if (signal === undefined) {
     await client.fetchIssueState(target.url);
-    await client.fetchCrossReferences(target.url);
   } else {
     await client.fetchIssueState(target.url, signal);
-    await client.fetchCrossReferences(target.url, signal);
   }
   if (target.isPr) {
     if (signal === undefined) {
@@ -247,6 +271,7 @@ const fetchItemRemainder = async (
     }
   }
   if (!target.loadsRelatedPullRequests) {
+    await fetchCrossReferencesAfterImages(client, target, signal);
     return;
   }
   const relatedPullRequests =
@@ -277,6 +302,7 @@ const fetchItemRemainder = async (
       await client.fetchPrCommits(relatedPullRequest.url, signal);
     }
   }
+  await fetchCrossReferencesAfterImages(client, target, signal);
 };
 
 export const createItemDetailPrefetcher = (options: {
