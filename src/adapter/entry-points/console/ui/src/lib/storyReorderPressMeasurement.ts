@@ -10,12 +10,7 @@ export const selectStoryReorderClickProcessingMs = (input: {
   clickTimeStamp: number;
   paintMs: number;
 }): number => {
-  const matchingEntries = input.entries.filter(
-    (entry) =>
-      entry.name === 'click' &&
-      Math.abs(entry.startTime - input.clickTimeStamp) <= 1,
-  );
-  const nearestEntry = matchingEntries.reduce<
+  const nearestEntry = input.entries.reduce<
     StoryReorderPressEventEntry | undefined
   >(
     (nearest, entry) =>
