@@ -2105,24 +2105,61 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
   });
 
   it.each([
-    '- [x] first\n- [x] second\nChanged text',
-    '- [ ] first\n- [x] other',
+    {
+      name: 'server changed other text and already has the requested state',
+      currentBody: '- [x] first\n- [x] second\nChanged text',
+      body: '- [x] first\n- [x] second',
+      previousBody: '- [ ] first\n- [x] second',
+      expected: { kind: 'applied' },
+      expectedWrite: undefined,
+    },
+    {
+      name: 'server changed another line',
+      currentBody: '- [ ] first\n- [x] second\nChanged text',
+      body: '- [x] first\n- [x] second',
+      previousBody: '- [ ] first\n- [x] second',
+      expected: { kind: 'applied' },
+      expectedWrite: '- [x] first\n- [x] second\nChanged text',
+    },
+    {
+      name: 'changed checkbox line was removed on the server',
+      currentBody: '- [x] second',
+      body: '- [x] first\n- [x] second',
+      previousBody: '- [ ] first\n- [x] second',
+      expected: { kind: 'rejected', reason: 'serverValueChanged' },
+      expectedWrite: undefined,
+    },
+    {
+      name: 'requested and previous bodies differ beyond checkbox marks',
+      currentBody: '- [ ] first\nserver text',
+      body: '- [x] first\nrequested text',
+      previousBody: '- [ ] first\nprevious text',
+      expected: { kind: 'rejected', reason: 'serverValueChanged' },
+      expectedWrite: undefined,
+    },
   ])(
-    'rejects a body operation when server text is not checkbox-only changed: %s',
-    async (currentBody) => {
+    '$name',
+    async ({ currentBody, body, previousBody, expected, expectedWrite }) => {
       const repository = createIssueRepositoryFake();
       repository.getIssueOrPullRequestBody.mockResolvedValue(currentBody);
       const operation = createOperation('IssueBodyUpdate', {
         kind: 'IssueBodyUpdate',
-        body: '- [x] first\n- [x] second',
-        previousBody: '- [ ] first\n- [x] second',
+        body,
+        previousBody,
       } as unknown as ConsoleOperationValue);
       await expect(
         createGitHubConsoleIssueOperationKindApplier(
           createContext(repository),
         ).apply('example', operation),
-      ).resolves.toEqual({ kind: 'rejected', reason: 'serverValueChanged' });
-      expect(repository.updateIssueBody).not.toHaveBeenCalled();
+      ).resolves.toEqual(expected);
+      if (expectedWrite === undefined) {
+        expect(repository.updateIssueBody).not.toHaveBeenCalled();
+      } else {
+        expect(repository.updateIssueBody).toHaveBeenCalledWith(
+          { org: 'example', repo: 'repository', number: 12 },
+          expectedWrite,
+        );
+      }
     },
   );
 
@@ -2141,10 +2178,9 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       previousBody: '- [ ] comment task',
     } as unknown as ConsoleOperationValue);
     await expect(
-      createGitHubConsoleIssueOperationKindApplier(createContext(repository)).apply(
-        'example',
-        operation,
-      ),
+      createGitHubConsoleIssueOperationKindApplier(
+        createContext(repository),
+      ).apply('example', operation),
     ).resolves.toEqual({ kind: 'applied' });
     expect(repository.updateIssueCommentBody).toHaveBeenCalledWith(
       { org: 'example', repo: 'repository', commentId: 1 },

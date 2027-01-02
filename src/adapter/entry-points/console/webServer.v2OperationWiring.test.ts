@@ -333,6 +333,7 @@ describe('createWebServer V2 issue edit operations', () => {
       itemUpdatedAtByItemId: { [issue.itemId]: '2026-12-25T00:00:00.000Z' },
     };
     const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueByUrl.mockResolvedValue(issue);
     issueRepository.getIssueByUrlForWritePreRead.mockResolvedValue(issue);
     issueRepository.updateIssueTitle.mockResolvedValue(undefined);
     issueRepository.updateIssueBody.mockResolvedValue(undefined);
@@ -419,11 +420,19 @@ describe('createWebServer V2 issue edit operations', () => {
   const editBodies = [
     {
       kind: 'IssueRename',
-      value: { kind: 'IssueRename', newTitle: 'Renamed issue' },
+      value: {
+        kind: 'IssueRename',
+        newTitle: 'Renamed issue',
+        previousTitle: 'Issue',
+      },
     },
     {
       kind: 'IssueBodyUpdate',
-      value: { kind: 'IssueBodyUpdate', body: '- [x] Checked task' },
+      value: {
+        kind: 'IssueBodyUpdate',
+        body: '- [x] Checked task',
+        previousBody: '',
+      },
     },
   ] as const;
 
