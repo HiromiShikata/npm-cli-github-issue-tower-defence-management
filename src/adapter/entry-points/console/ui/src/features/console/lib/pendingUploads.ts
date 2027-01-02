@@ -34,6 +34,11 @@ type PendingUpload = { readonly markdown: Promise<string> };
 
 const pendingUploads = new Map<string, PendingUpload[]>();
 
+// Uploads that finished successfully. A request releases its pending entry as
+// soon as its upload settles, so a placeholder still in the body afterwards is
+// claimed from here instead of being refused.
+const receivedUploads = new Map<string, PendingUpload[]>();
+
 const pendingUploadKey = (scope: string, fileName: string): string =>
   JSON.stringify([scope, fileName]);
 
@@ -75,21 +80,31 @@ const releasePendingUpload = (
   }
 };
 
+const recordReceivedUpload = (
+  scope: string,
+  fileName: string,
+  entry: PendingUpload,
+): void => {
+  const key = pendingUploadKey(scope, fileName);
+  receivedUploads.set(key, [...(receivedUploads.get(key) ?? []), entry]);
+};
+
 export const registerPendingUploadBatch = (
   scope: string,
   fileNames: string[],
   upload: Promise<string>,
 ): (() => void) => {
-  const entries = fileNames.map((fileName, index) => ({
-    fileName,
-    entry: registerPendingUpload(
-      scope,
-      fileName,
-      upload.then((rawResult) =>
-        markdownFromUploadResult(rawResult, index, fileNames.length, fileName),
-      ),
-    ),
-  }));
+  const entries = fileNames.map((fileName, index) => {
+    const markdown = upload.then((rawResult) =>
+      markdownFromUploadResult(rawResult, index, fileNames.length, fileName),
+    );
+    const entry = registerPendingUpload(scope, fileName, markdown);
+    markdown.then(
+      () => recordReceivedUpload(scope, fileName, entry),
+      () => undefined,
+    );
+    return { fileName, entry };
+  });
   return () => {
     for (const { fileName, entry } of entries) {
       releasePendingUpload(scope, fileName, entry);
@@ -111,12 +126,13 @@ export const claimPendingUploads = (
   const claimed: { fileName: string; entry: PendingUpload }[] = [];
   const nextIndexByName = new Map<string, number>();
   for (const fileName of fileNamesInBody) {
-    const registered =
-      pendingUploads.get(pendingUploadKey(scope, fileName)) ?? [];
+    const key = pendingUploadKey(scope, fileName);
+    const registered = pendingUploads.get(key) ?? [];
+    const received = receivedUploads.get(key) ?? [];
     const occurrences = fileNamesInBody.filter(
       (name) => name === fileName,
     ).length;
-    if (registered.length === 0) {
+    if (registered.length === 0 && received.length < occurrences) {
       throw new PendingUploadFailedError(
         fileName,
         new Error(
@@ -124,7 +140,7 @@ export const claimPendingUploads = (
         ),
       );
     }
-    if (registered.length !== occurrences) {
+    if (registered.length > 0 && registered.length !== occurrences) {
       throw new PendingUploadFailedError(
         fileName,
         new Error(
@@ -132,9 +148,10 @@ export const claimPendingUploads = (
         ),
       );
     }
+    const candidates = registered.length > 0 ? registered : received;
     const index = nextIndexByName.get(fileName) ?? 0;
     nextIndexByName.set(fileName, index + 1);
-    claimed.push({ fileName, entry: registered[index] });
+    claimed.push({ fileName, entry: candidates[index] });
   }
   return {
     resolve: async () => {
