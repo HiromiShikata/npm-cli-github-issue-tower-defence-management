@@ -152,8 +152,6 @@ const readVideoBody = async (
 
 const MAX_ATTEMPTS_WITHOUT_PROGRESS = 3;
 
-class StructuralVideoResponseError extends Error {}
-
 const downloadVideo = async (
   proxyUrl: string,
   cacheKey: string | null,
@@ -191,7 +189,6 @@ const downloadVideo = async (
     let completed = false;
     let sizeMismatch = false;
     let responseRejected = false;
-    let structuralFailure = false;
     const unsubscribeForeground = gate.onForegroundStart(() => {
       foregroundStarted = true;
       controller.abort();
@@ -208,22 +205,6 @@ const downloadVideo = async (
       } catch (cause: unknown) {
         responseRejected = true;
         throw cause;
-      }
-      const contentType = response.headers.get('content-type');
-      if (
-        contentType !== null &&
-        !contentType.toLowerCase().startsWith('video/')
-      ) {
-        structuralFailure = true;
-        throw new StructuralVideoResponseError(
-          `Video response has content type ${contentType}`,
-        );
-      }
-      if (contentType === null && download.responses === 1) {
-        structuralFailure = true;
-        throw new StructuralVideoResponseError(
-          'Video response has no content type',
-        );
       }
       await readVideoBody(response, download);
       const hasCompleteVideo =
@@ -267,7 +248,6 @@ const downloadVideo = async (
       !completed &&
       (foregroundStarted ||
         (!sizeMismatch &&
-          !structuralFailure &&
           !responseRejected &&
           download.receivedBytes > 0 &&
           attemptsWithoutProgress < MAX_ATTEMPTS_WITHOUT_PROGRESS));

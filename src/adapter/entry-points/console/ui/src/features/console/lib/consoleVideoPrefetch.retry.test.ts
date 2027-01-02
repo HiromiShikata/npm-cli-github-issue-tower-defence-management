@@ -1,9 +1,6 @@
 import { resetAttachmentKindCacheForTests } from '../hooks/useAttachmentKinds';
 import { createConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
-import {
-  type ConsoleMediaFetch,
-  prefetchAttachmentVideos,
-} from './consoleVideoPrefetch';
+import { prefetchAttachmentVideos } from './consoleVideoPrefetch';
 
 const itemUrl = 'https://github.com/owner/repo/issues/1';
 const videoSource = 'https://github.com/user-attachments/assets/clip-1';

@@ -2090,6 +2090,8 @@ export type ConsoleE2eHarness = {
   restoreNetwork: () => void;
   liftSlowLink: () => void;
   setMediaResponseDelayMs: (mediaResponseDelayMs: number) => void;
+  mediaFetchCount: () => number;
+  clientDiagnosticBodies: () => string[];
   setOpenedItemBodyDelayMs: (bodyDelayMs: number) => void;
   restart: (options: { downMs: number }) => Promise<number>;
   setProjectTimer: (durationSeconds: number) => void;
@@ -2149,6 +2151,7 @@ export const startConsoleE2eHarness = async (options?: {
   mediaResponse?: { body: Buffer; contentType: string };
   mediaResponseDelayMs?: number;
   mediaTcpProxy?: { bytesPerSecond: number };
+  mediaFailure?: { status: number; failures: number };
   holdCommentPosts?: boolean;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
@@ -2537,6 +2540,8 @@ export const startConsoleE2eHarness = async (options?: {
     now: () => Date.now() + outboxOffsetMs,
   });
   let mediaResponseDelayMs = options?.mediaResponseDelayMs ?? 0;
+  let mediaFetchCount = 0;
+  const clientDiagnosticBodies: string[] = [];
   const imageResponseDelayMs = {
     value: openedItemPriorityLoad?.imageDelayMs ?? 800,
   };
@@ -2669,6 +2674,18 @@ export const startConsoleE2eHarness = async (options?: {
         ? async (_url: string, _headers: Record<string, string>) => {
             const endImageFetch = load.beginImageFetch();
             try {
+              mediaFetchCount += 1;
+              if (
+                options?.mediaFailure !== undefined &&
+                mediaFetchCount <= options.mediaFailure.failures
+              ) {
+                return {
+                  status: options.mediaFailure.status,
+                  contentType: 'text/plain',
+                  headers: { 'content-length': '13' },
+                  body: Readable.from(Buffer.from('media failure')),
+                };
+              }
               if (options?.mediaResponse !== undefined) {
                 await new Promise<void>((resolve) =>
                   setTimeout(resolve, mediaResponseDelayMs),
@@ -2945,6 +2962,18 @@ export const startConsoleE2eHarness = async (options?: {
     proxyServer = createServer((request, response) => {
       if (
         request.method === 'POST' &&
+        request.url === '/api/clientdiagnostics'
+      ) {
+        const diagnosticChunks: Buffer[] = [];
+        request.on('data', (chunk: Buffer) => diagnosticChunks.push(chunk));
+        request.on('end', () => {
+          clientDiagnosticBodies.push(
+            Buffer.concat(diagnosticChunks).toString('utf8'),
+          );
+        });
+      }
+      if (
+        request.method === 'POST' &&
         /^\/api\/(comment|triage)\b/.test(request.url ?? '')
       ) {
         proxyImagesAtAction = proxyInFlightImages;
@@ -3163,6 +3192,8 @@ export const startConsoleE2eHarness = async (options?: {
     setMediaResponseDelayMs: (delayMs: number): void => {
       mediaResponseDelayMs = delayMs;
     },
+    mediaFetchCount: (): number => mediaFetchCount,
+    clientDiagnosticBodies: (): string[] => [...clientDiagnosticBodies],
     setOpenedItemBodyDelayMs: (delayMs: number): void => {
       openedItemBodyDelayMs.value = delayMs;
     },

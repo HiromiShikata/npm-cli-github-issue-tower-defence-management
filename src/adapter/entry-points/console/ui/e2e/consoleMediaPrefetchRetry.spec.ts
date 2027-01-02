@@ -13,33 +13,25 @@ test('saves a never-opened task image after response failures and shows it offli
   page,
 }) => {
   const imageUrl = 'https://github.com/user-attachments/assets/retry-shot';
-  let imageAttempts = 0;
   const harness = await startConsoleE2eHarness({
     itemBody: `![shot](${imageUrl})`,
     mediaResponse: {
       body: ONE_PIXEL_PNG,
       contentType: 'image/png',
     },
+    mediaFailure: { status: 503, failures: 2 },
   });
   try {
-    await page.route('**/api/img*', async (route) => {
-      imageAttempts += 1;
-      await route.fulfill(
-        imageAttempts <= 2
-          ? { status: 503, body: 'upstream failure' }
-          : {
-              status: 200,
-              contentType: 'image/png',
-              body: ONE_PIXEL_PNG,
-            },
-      );
-    });
+    await page.clock.install();
     await page.goto(harness.appUrl);
     await expect(page.locator('.console-item-row')).toHaveCount(
       CONSOLE_E2E_TAB_ITEMS.prs.length,
     );
     await expect
-      .poll(() => imageAttempts, { timeout: 20_000 })
+      .poll(async () => {
+        await page.clock.runFor(1000);
+        return harness.mediaFetchCount();
+      })
       .toBeGreaterThan(2);
 
     const storedStatuses = await page.evaluate(async (source) => {
@@ -66,6 +58,62 @@ test('saves a never-opened task image after response failures and shows it offli
     await expect(page.locator('img[alt="shot"]')).toBeVisible();
   } finally {
     await page.context().setOffline(false);
+    await harness.stop();
+  }
+});
+
+test('keeps a not-found image loading until five failed attempts, then shows the failure and reports it once', async ({
+  page,
+}) => {
+  const imageUrl = 'https://github.com/user-attachments/assets/missing-shot';
+  const harness = await startConsoleE2eHarness({
+    itemBody: `![shot](${imageUrl})`,
+    mediaResponse: {
+      body: ONE_PIXEL_PNG,
+      contentType: 'image/png',
+    },
+    mediaFailure: { status: 404, failures: Number.POSITIVE_INFINITY },
+  });
+  try {
+    await page.clock.install();
+    await page.goto(harness.appUrl);
+    await expect(page.locator('.console-item-row')).toHaveCount(
+      CONSOLE_E2E_TAB_ITEMS.prs.length,
+    );
+    await page
+      .locator('.console-item-row', {
+        hasText: CONSOLE_E2E_TAB_ITEMS.prs[0].title,
+      })
+      .click();
+
+    const frame = page.getByTestId('console-markdown-image-frame');
+    await expect(frame).toHaveAttribute('data-status', 'loading');
+    await expect(frame).not.toContainText('読み込み失敗');
+    expect(harness.clientDiagnosticBodies()).toHaveLength(0);
+
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(1000);
+        return frame.getAttribute('data-status');
+      })
+      .toBe('failed');
+    await expect(frame).toContainText('読み込み失敗');
+    expect(harness.mediaFetchCount()).toBeGreaterThanOrEqual(5);
+
+    await expect
+      .poll(async () => {
+        await page.clock.runFor(1000);
+        return harness
+          .clientDiagnosticBodies()
+          .filter((body) => body.includes('media_load_failed')).length;
+      })
+      .toBe(1);
+    const report =
+      harness
+        .clientDiagnosticBodies()
+        .find((body) => body.includes('media_load_failed')) ?? '';
+    expect(report).toContain('not_found');
+  } finally {
     await harness.stop();
   }
 });
