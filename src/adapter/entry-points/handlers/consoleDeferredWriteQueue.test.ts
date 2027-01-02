@@ -32,6 +32,7 @@ describe('deferConsoleWriteUntilLockIsFree', () => {
 
   afterEach(() => {
     fs.rmSync(directory, { recursive: true, force: true });
+    jest.restoreAllMocks();
   });
 
   const createLock = (queueKey: string): string => {
@@ -168,6 +169,9 @@ describe('deferConsoleWriteUntilLockIsFree', () => {
   ])(
     '%s lock is handled according to the 30 second expiry',
     (name, ageMs, removed) => {
+      jest
+        .spyOn(Date, 'now')
+        .mockReturnValue(Date.parse('2026-06-01T00:00:00.000Z'));
       const lockPath = createLock(name);
       fs.utimesSync(
         lockPath,
