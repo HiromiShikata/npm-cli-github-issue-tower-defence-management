@@ -29,7 +29,10 @@ describe('multiplexed operation WebSocket', () => {
       });
   });
   afterEach(() => jest.restoreAllMocks());
-  const setup = async (previousTokenExpiresAt?: Date) => {
+  const setup = async (
+    previousTokenExpiresAt?: Date,
+    githubWriteDelayMsByMethod?: Record<string, number>,
+  ) => {
     if (previousTokenExpiresAt !== undefined) {
       const startWebServer = webServer.startWebServer;
       jest.spyOn(webServer, 'startWebServer').mockImplementation((options) =>
@@ -45,6 +48,7 @@ describe('multiplexed operation WebSocket', () => {
     }
     const harness = await startConsoleE2eHarness({
       https: previousTokenExpiresAt !== undefined,
+      githubWriteDelayMsByMethod,
     });
     const base = new URL(harness.appRootUrl);
     const socket = new WebSocket(
@@ -177,6 +181,71 @@ describe('multiplexed operation WebSocket', () => {
           ),
         ).toHaveLength(1);
       }
+    } finally {
+      jest.useRealTimers();
+      await cleanup();
+    }
+  });
+  it('completes an operation accepted before token expiry and replies on the same socket after expiry', async () => {
+    const expiresAt = new Date('2099-01-01T00:00:00.000Z');
+    const consoleLog = jest
+      .spyOn(console, 'log')
+      .mockImplementation(() => undefined);
+    const { harness, socket, messages, waitFor, cleanup } = await setup(
+      expiresAt,
+      { updateStatus: 500 },
+    );
+    try {
+      jest.useFakeTimers({
+        now: expiresAt.getTime() - 60_000,
+        doNotFake: [
+          'nextTick',
+          'setImmediate',
+          'clearImmediate',
+          'setTimeout',
+          'clearTimeout',
+          'setInterval',
+          'clearInterval',
+          'hrtime',
+          'performance',
+          'queueMicrotask',
+        ],
+      });
+      const item = CONSOLE_E2E_TAB_ITEMS['workflow-blocker'][0];
+      socket.send(
+        JSON.stringify({
+          requestId: 'operation',
+          apiPath: '/api/triage',
+          body: {
+            pjcode: 'acme',
+            action: 'set_status',
+            issueUrl: item.url,
+            projectItemId: item.projectItemId,
+            statusName: 'Awaiting Workspace',
+            actionId: 'operation-action',
+          },
+        }),
+      );
+      for (
+        let index = 0;
+        index < 100 &&
+        !consoleLog.mock.calls.some((call) =>
+          String(call[0]).includes('"actionId":"operation-action"'),
+        );
+        index += 1
+      )
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      jest.setSystemTime(expiresAt.getTime() + 1);
+      await waitFor(1);
+      expect(messages).toEqual([
+        expect.objectContaining({ statusCode: 200, requestId: 'operation' }),
+      ]);
+      expect(socket.readyState).toBe(WEBSOCKET_OPEN_STATE);
+      expect(
+        harness.githubWriteOrder.filter(
+          (write) => write.method === 'updateStatus',
+        ),
+      ).toHaveLength(1);
     } finally {
       jest.useRealTimers();
       await cleanup();
