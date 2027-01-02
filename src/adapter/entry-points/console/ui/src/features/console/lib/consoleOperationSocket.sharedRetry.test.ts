@@ -248,6 +248,30 @@ describe('shared operation retry socket', () => {
     });
   });
 
+  it('resends after six open sockets stay silent once the network recovers while the page is visible', async () => {
+    const result = start('silent-recovered');
+    void result.catch(() => undefined);
+
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const socket = TestSocket.instances[attempt];
+      socket.emit('open', new Event('open'));
+      if (attempt < 5) await jest.advanceTimersByTimeAsync(2500);
+    }
+    expect(TestSocket.instances).toHaveLength(6);
+
+    window.dispatchEvent(new Event('online'));
+    await jest.advanceTimersByTimeAsync(2500);
+
+    expect(TestSocket.instances).toHaveLength(7);
+    const recovered = TestSocket.instances[6];
+    recovered.emit('open', new Event('open'));
+    reply(recovered, envelope(recovered, 0).requestId, 'silent-recovered');
+    await expect(result).resolves.toEqual({
+      statusCode: 200,
+      payload: 'silent-recovered',
+    });
+  });
+
   it('delivers within 5 seconds after connections recover when media requests occupy connection slots', async () => {
     const result = start('media-saturated');
     void result.catch(() => undefined);
