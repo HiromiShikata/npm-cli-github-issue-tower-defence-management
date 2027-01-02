@@ -430,6 +430,7 @@ test('shows every cached production-size list video within 200 ms', async ({
         )
         .toBe(true);
     }
+    console.log(`PROBE-P1\n${await dumpTimingProbe(page)}`);
     harness.setMediaResponseDelayMs(2_000);
     await page.goto(harness.appRootUrl);
     await page.getByText('Awaiting Owner', { exact: true }).click();
