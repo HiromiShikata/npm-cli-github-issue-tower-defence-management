@@ -36,9 +36,8 @@ test.describe('console timer-mode landing tab', () => {
     lateListPoll = Promise.resolve(200);
   });
 
-  test.afterEach(async ({ page }) => {
+  test.afterEach(async () => {
     releaseHeldListRequest();
-    await page.unrouteAll({ behavior: 'wait' });
     await harness.stop();
     expect(await lateListPoll).toBe(200);
   });
