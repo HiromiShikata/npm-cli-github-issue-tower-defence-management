@@ -869,6 +869,7 @@ const writeFixtureData = (
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions,
   relatedPullRequestBodyImage = false,
   offlineFirstListLayout = false,
+  secondProjectHasTodoByHumanItem: boolean,
 ): void => {
   for (const [tab, sourceItems] of Object.entries(
     consoleE2eTabItems(relatedPullRequestBodyImage),
@@ -921,18 +922,17 @@ const writeFixtureData = (
     'todo-by-human',
     'queued',
   ] as const;
-  const secondProjectTodoByHumanItems =
-    options?.secondProjectAwaitingOwnerItemTitle === undefined
-      ? [
-          issueItem(
-            5002,
-            'Review the owner task queue',
-            'SECOND0002',
-            'TDPM Console port',
-            '2026-06-18T05:01:00.000Z',
-          ),
-        ]
-      : [];
+  const secondProjectTodoByHumanItems = secondProjectHasTodoByHumanItem
+    ? [
+        issueItem(
+          5002,
+          'Review the owner task queue',
+          'SECOND0002',
+          'TDPM Console port',
+          '2026-06-18T05:01:00.000Z',
+        ),
+      ]
+    : [];
   for (const tab of emptyTabs) {
     const tabDir = path.join(
       consoleDataOutputDir,
@@ -2226,6 +2226,7 @@ export const startConsoleE2eHarness = async (options?: {
     options?.productionScaleTaskDetail,
     options?.relatedPullRequestBodyImage === true,
     options?.offlineFirstListLayout === true,
+    options?.secondProjectAwaitingOwnerItemTitle === undefined,
   );
   const productionScale = options?.productionScaleTaskDetail;
   const projectStoryOptions =
