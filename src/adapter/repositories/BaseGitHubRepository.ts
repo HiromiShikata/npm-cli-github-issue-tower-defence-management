@@ -41,12 +41,13 @@ const rateLimitResetAtOfExhaustedError = (error: unknown): string | null => {
 };
 
 /**
- * Reads with the GitHub App read tokens, most remaining quota first. When any
- * App token is rate-limited and none can read, throws GitHubRateLimitError
- * carrying the latest reset time and never reads with the owner token. When
- * every App token refuses the read (401, 403 or 404 without a rate-limit
- * signal), reads with the owner token. With no App token, reads with the owner
- * token.
+ * Reads with the GitHub App read tokens, most remaining quota first. A refusal
+ * (401, 403 or 404 without a rate-limit signal) from an App token that comes
+ * before any rate-limited token reads with the owner token at once, as the App
+ * cannot serve that repository. Once any App token is rate-limited, the owner
+ * token is never used: the read moves on to the next App token, and if none
+ * can read, throws GitHubRateLimitError carrying the latest reset time. With no
+ * App token, reads with the owner token.
  */
 export const withGithubReadToken = async <T>(
   bucket: ReadQuotaBucket,
@@ -82,24 +83,24 @@ export const withGithubReadToken = async <T>(
         continue;
       }
       if (isGitHubAppReadRefusedError(error)) {
+        if (exhaustedTokenCount > 0) {
+          console.error(
+            `GitHub App read token #${index} refused the ${bucket} read after another token was rate-limited; not reading with the owner token`,
+          );
+          break;
+        }
         console.error(
-          `GitHub App read token #${index} refused the ${bucket} read; trying the next token`,
+          `GitHub App read token #${index} refused the ${bucket} read; retrying with the owner token`,
         );
-        continue;
+        return call(ownerToken);
       }
       throw error;
     }
   }
-  if (exhaustedTokenCount > 0) {
-    throw new GitHubRateLimitError(
-      `GitHub App read tokens are rate-limited for the ${bucket} bucket; not reading with the owner token`,
-      latestResetAt(exhaustedResetAts),
-    );
-  }
-  console.error(
-    `Every GitHub App read token refused the ${bucket} read; retrying with the owner token`,
+  throw new GitHubRateLimitError(
+    `GitHub App read tokens are rate-limited for the ${bucket} bucket; not reading with the owner token`,
+    latestResetAt(exhaustedResetAts),
   );
-  return call(ownerToken);
 };
 
 type HttpResponseLike = {

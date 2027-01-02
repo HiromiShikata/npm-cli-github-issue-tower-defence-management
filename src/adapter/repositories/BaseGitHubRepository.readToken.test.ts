@@ -168,7 +168,7 @@ describe('withGithubReadToken', () => {
     expect(call.mock.calls).toEqual([['app-token-1'], [OWNER_TOKEN]]);
   });
 
-  it('reads with the owner token when every App token refuses the read with HTTP 401', async () => {
+  it('reads with the owner token at the first App token refusal with HTTP 401, without trying the other App tokens', async () => {
     quotaByToken(['app-token-1', 'app-token-2']);
     const call = jest.fn(async (token: string): Promise<string> => {
       if (token.startsWith('app-token-')) {
@@ -187,23 +187,44 @@ describe('withGithubReadToken', () => {
     );
 
     expect(result).toBe(`read with ${OWNER_TOKEN}`);
-    expect(call.mock.calls).toEqual([
-      ['app-token-1'],
-      ['app-token-2'],
-      [OWNER_TOKEN],
-    ]);
+    expect(call.mock.calls).toEqual([['app-token-1'], [OWNER_TOKEN]]);
   });
 
-  it('throws GitHubRateLimitError without the owner token when one App token refuses and another is exhausted', async () => {
+  it('reads with the owner token when an App token refuses before another App token is rate-limited', async () => {
     quotaByToken(['app-token-1', 'app-token-2']);
     const call = jest.fn(async (token: string): Promise<string> => {
       if (token === 'app-token-1') {
-        throw Object.assign(new Error('bad credentials'), {
-          response: new Response('bad credentials', { status: 401 }),
+        throw Object.assign(new Error('forbidden'), {
+          response: new Response('forbidden', { status: 403 }),
         });
       }
       if (token === 'app-token-2') {
         throw rateLimitedError(429);
+      }
+      return `read with ${token}`;
+    });
+
+    const result = await withGithubReadToken(
+      'core',
+      sourceOf(['app-token-1', 'app-token-2']),
+      OWNER_TOKEN,
+      call,
+    );
+
+    expect(result).toBe(`read with ${OWNER_TOKEN}`);
+    expect(call.mock.calls).toEqual([['app-token-1'], [OWNER_TOKEN]]);
+  });
+
+  it('throws GitHubRateLimitError without the owner token when an App token is rate-limited before another App token refuses', async () => {
+    quotaByToken(['app-token-1', 'app-token-2']);
+    const call = jest.fn(async (token: string): Promise<string> => {
+      if (token === 'app-token-1') {
+        throw rateLimitedError(429);
+      }
+      if (token === 'app-token-2') {
+        throw Object.assign(new Error('bad credentials'), {
+          response: new Response('bad credentials', { status: 401 }),
+        });
       }
       return `read with ${token}`;
     });
