@@ -223,4 +223,48 @@ describe('shared operation retry socket', () => {
     reply(socket, envelope(socket, 1).requestId, 'second');
     await Promise.all([first, second]);
   });
+
+  it('answers an id-less reply on a socket that sent nothing only when one operation waits', async () => {
+    const only = start('only');
+    reply(TestSocket.instances[0], null, 'only');
+    await expect(only).resolves.toEqual({ statusCode: 200, payload: 'only' });
+
+    const first = start('first');
+    const second = start('second');
+    const unsent = TestSocket.instances[1];
+    reply(unsent, null, 'ignored');
+    const settled = jest.fn();
+    void first.then(settled, settled);
+    void second.then(settled, settled);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(settled).not.toHaveBeenCalled();
+    unsent.emit('open', new Event('open'));
+    reply(unsent, envelope(unsent, 0).requestId, 'first');
+    reply(unsent, envelope(unsent, 1).requestId, 'second');
+    await expect(first).resolves.toEqual({ statusCode: 200, payload: 'first' });
+    await expect(second).resolves.toEqual({
+      statusCode: 200,
+      payload: 'second',
+    });
+  });
+
+  it('binds an id-less reply to the first operation sent on that socket only', async () => {
+    const first = start('first');
+    const second = start('second');
+    const socket = TestSocket.instances[0];
+    socket.emit('open', new Event('open'));
+    expect(envelope(socket, 0).body.actionId).toBe('first');
+    expect(envelope(socket, 1).body.actionId).toBe('second');
+    reply(socket, null, 'first');
+    await expect(first).resolves.toEqual({ statusCode: 200, payload: 'first' });
+    const settled = jest.fn();
+    void second.then(settled, settled);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(settled).not.toHaveBeenCalled();
+    reply(socket, envelope(socket, 1).requestId, 'second');
+    await expect(second).resolves.toEqual({
+      statusCode: 200,
+      payload: 'second',
+    });
+  });
 });

@@ -21,7 +21,12 @@ type SharedSocketRequest = {
   abort: () => void;
 };
 
-type SharedSocketState = { socket: WebSocket; open: boolean; closed: boolean };
+type SharedSocketState = {
+  socket: WebSocket;
+  open: boolean;
+  closed: boolean;
+  firstRequest?: SharedSocketRequest;
+};
 
 const sharedRequests: SharedSocketRequest[] = [];
 const sharedSockets = new Set<SharedSocketState>();
@@ -44,7 +49,7 @@ const sharedHasPendingRequest = (): boolean =>
   );
 
 const sharedRequestForReply = (
-  socket: WebSocket,
+  state: SharedSocketState,
   requestId: string | undefined,
 ): SharedSocketRequest | undefined => {
   if (requestId !== undefined)
@@ -52,9 +57,13 @@ const sharedRequestForReply = (
       (request) =>
         request.requestId === requestId && sharedRequestIsPending(request),
     );
-  return sharedRequests.find(
-    (request) => request.sentOn.has(socket) && sharedRequestIsPending(request),
-  );
+  if (state.firstRequest === undefined) {
+    const pending = sharedRequests.filter(sharedRequestIsPending);
+    return pending.length === 1 ? pending[0] : undefined;
+  }
+  return sharedRequestIsPending(state.firstRequest)
+    ? state.firstRequest
+    : undefined;
 };
 
 const closeSharedSocketIfUnused = (state: SharedSocketState): void => {
@@ -125,6 +134,7 @@ const sendSharedRequest = (
   try {
     state.socket.send(JSON.stringify(request.envelope));
     request.sentOn.add(state.socket);
+    state.firstRequest ??= request;
     if (request.timer !== undefined) clearTimeout(request.timer);
     request.timer = setTimeout(() => {
       if (sharedRequestIsPending(request)) startSharedConnection();
@@ -199,7 +209,7 @@ const startSharedConnection = (): void => {
         typeof (value as { requestId?: unknown }).requestId === 'string'
           ? String((value as { requestId?: unknown }).requestId)
           : undefined;
-      const request = sharedRequestForReply(socket, requestId);
+      const request = sharedRequestForReply(state, requestId);
       if (request !== undefined)
         finishSharedRequest(request, {
           statusCode: Number((value as Record<string, unknown>).statusCode),
