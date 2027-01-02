@@ -1,4 +1,5 @@
-import { mkdtemp, readdir, rm } from 'fs/promises';
+import { mkdir, mkdtemp, readdir, rm, writeFile } from 'fs/promises';
+import { createHash } from 'crypto';
 import * as os from 'os';
 import * as path from 'path';
 import { crc32 } from 'zlib';
@@ -271,10 +272,7 @@ describe('createImageWebpCache', () => {
 
   it('does not reconvert an original outcome in the same cache instance', async () => {
     let conversions = 0;
-    const source = original(
-      signedPngFixture('same source bytes'),
-      'image/png',
-    );
+    const source = original(signedPngFixture('same source bytes'), 'image/png');
     const cache = createImageWebpCache({
       cacheDir: null,
       maxConcurrentConversions: 1,
@@ -298,7 +296,10 @@ describe('createImageWebpCache', () => {
       releaseBlocker = resolve;
     });
     const blocker = original(signedPngFixture('blocker'), 'image/png');
-    const source = original(signedPngFixture('same failing bytes'), 'image/png');
+    const source = original(
+      signedPngFixture('same failing bytes'),
+      'image/png',
+    );
     const cache = createImageWebpCache({
       cacheDir: null,
       maxConcurrentConversions: 1,
@@ -367,5 +368,114 @@ describe('createImageWebpCache', () => {
     expect(await readdir(cacheDir)).toEqual([]);
     await cache.serve(source, SOURCE_URL, 'opened-screen');
     expect(conversions).toBe(2);
+  });
+
+  it('serves the converted result when the disk cache cannot be written', async () => {
+    const invalidCachePath = path.join(cacheDir, 'cache-file');
+    await writeFile(invalidCachePath, 'not a directory');
+    const logs: string[] = [];
+    const converted = Buffer.from('converted image/webp');
+    const source = original(signedPngFixture('unwritable cache'), 'image/png');
+    const cache = createImageWebpCache({
+      cacheDir: invalidCachePath,
+      maxConcurrentConversions: 2,
+      maxCacheBytes: 1024,
+      timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
+      log: (message) => logs.push(message),
+      convert: async () => ({ kind: 'webp', body: converted }),
+    });
+
+    const result = await cache.serve(source, SOURCE_URL, 'opened-screen');
+
+    expect(result.contentType).toBe('image/webp');
+    expect(result.body).toEqual(converted);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain(SOURCE_URL);
+    expect(logs[0]).toContain('cache');
+  });
+
+  it('serves all concurrent conversions when cache eviction races', async () => {
+    const logs: string[] = [];
+    const cache = createImageWebpCache({
+      cacheDir,
+      maxConcurrentConversions: 8,
+      maxCacheBytes: 0,
+      timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
+      log: (message) => logs.push(message),
+      convert: async (body) => ({
+        kind: 'webp',
+        body: Buffer.from(`converted-${body.toString('hex')}`),
+      }),
+    });
+    const sources = Array.from({ length: 24 }, (_, index) =>
+      original(signedPngFixture(`concurrent-image-${index}`), 'image/png'),
+    );
+
+    const results = await Promise.all(
+      sources.map((source) => cache.serve(source, SOURCE_URL, 'opened-screen')),
+    );
+
+    expect(results).toHaveLength(24);
+    results.forEach((result, index) => {
+      expect(result.contentType).toBe('image/webp');
+      expect(result.body).toEqual(
+        Buffer.from(`converted-${sources[index].body.toString('hex')}`),
+      );
+    });
+    expect(logs).toHaveLength(0);
+  });
+
+  it('logs a cache read failure and serves a converted result', async () => {
+    const source = original(
+      signedPngFixture('directory cache entry'),
+      'image/png',
+    );
+    const entryName = `${createHash('sha256').update(source.body).digest('hex')}.webp`;
+    await mkdir(path.join(cacheDir, entryName));
+    const logs: string[] = [];
+    const converted = Buffer.from('converted after cache read failure');
+    const cache = createImageWebpCache({
+      cacheDir,
+      maxConcurrentConversions: 2,
+      maxCacheBytes: 1024,
+      timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
+      log: (message) => logs.push(message),
+      convert: async () => ({ kind: 'webp', body: converted }),
+    });
+
+    const result = await cache.serve(source, SOURCE_URL, 'opened-screen');
+
+    expect(result.contentType).toBe('image/webp');
+    expect(result.body).toEqual(converted);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain(SOURCE_URL);
+  });
+
+  it('does not log when a cache entry is missing', async () => {
+    const logs: string[] = [];
+    const cache = createImageWebpCache({
+      cacheDir,
+      maxConcurrentConversions: 2,
+      maxCacheBytes: 1024,
+      timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
+      log: (message) => logs.push(message),
+      convert: async () => ({
+        kind: 'webp',
+        body: Buffer.from('converted missing cache entry'),
+      }),
+    });
+    const source = original(
+      signedPngFixture('missing cache entry'),
+      'image/png',
+    );
+
+    const result = await cache.serve(source, SOURCE_URL, 'opened-screen');
+
+    expect(result.contentType).toBe('image/webp');
+    expect(logs).toHaveLength(0);
   });
 });
