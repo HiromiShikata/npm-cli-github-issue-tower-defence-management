@@ -69,11 +69,13 @@ type DeferredResponse = {
 const setup = (): {
   fetchMock: jest.Mock;
   postResponses: DeferredResponse[];
+  setListSnapshot: (names: string[], generatedAt: string) => void;
   renderStories: () => Promise<ReturnType<typeof render>>;
 } => {
   const postResponses: DeferredResponse[] = [];
   const responseByActionId = new Map<string, Promise<Response>>();
   const serverStoryNames = [...storyNames];
+  let listSnapshot: { names: string[]; generatedAt: string } | null = null;
   const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
     const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
@@ -82,7 +84,11 @@ const setup = (): {
         status: 200,
         json: async () =>
           listMatch[1] === 'stories'
-            ? storiesPayload(serverStoryNames)
+            ? {
+                ...storiesPayload(listSnapshot?.names ?? serverStoryNames),
+                generatedAt:
+                  listSnapshot?.generatedAt ?? '2026-06-19T00:00:00.000Z',
+              }
             : { pjcode: 'demo', stories: [] },
       } as Response;
     }
@@ -154,7 +160,14 @@ const setup = (): {
     return view;
   };
 
-  return { fetchMock, postResponses, renderStories };
+  return {
+    fetchMock,
+    postResponses,
+    setListSnapshot: (names, generatedAt) => {
+      listSnapshot = { names: [...names], generatedAt };
+    },
+    renderStories,
+  };
 };
 
 const storyRow = (container: HTMLElement, name: string): HTMLElement => {
@@ -293,6 +306,7 @@ const advanceNextQueuedWriteWindow = async (): Promise<void> => {
 const resolveSuccess = async (
   response: DeferredResponse,
   names: string[] | null,
+  generatedAt = '2026-06-20T00:00:00.000Z',
 ): Promise<void> => {
   response.applySuccess();
   response.resolve({
@@ -302,6 +316,7 @@ const resolveSuccess = async (
       names === null
         ? {}
         : {
+            generatedAt,
             stories: names.map((name) => ({
               id: storyIdForName(name),
               name,
@@ -570,5 +585,37 @@ describe('ConsolePage pending story write responses', () => {
       'Story Gamma',
       'Story Alpha',
     ]);
+  });
+
+  it('shows a newer story list with an unrelated story immediately after a write', async () => {
+    const { fetchMock, postResponses, renderStories, setListSnapshot } =
+      setup();
+    const view = await renderStories();
+    moveDown(view.container, 'Story Alpha');
+    await startQueuedWrites(fetchMock);
+    setListSnapshot(
+      ['Story Beta', 'Story Alpha', 'Story Gamma', 'Story Delta'],
+      '2026-06-21T00:00:00.000Z',
+    );
+    await resolveSuccess(
+      postResponses[0],
+      ['Story Beta', 'Story Alpha', 'Story Gamma'],
+      '2026-06-20T00:00:00.000Z',
+    );
+    expect(visibleStoryNames(view.container)).toEqual([
+      'Story Beta',
+      'Story Alpha',
+      'Story Gamma',
+      'Story Delta',
+    ]);
+  });
+
+  it('restores the old story state after a failed write', async () => {
+    const { fetchMock, postResponses, renderStories } = setup();
+    const view = await renderStories();
+    moveDown(view.container, 'Story Alpha');
+    await startQueuedWrites(fetchMock);
+    await resolveFailure(postResponses[0]);
+    expect(visibleStoryNames(view.container)).toEqual(storyNames);
   });
 });

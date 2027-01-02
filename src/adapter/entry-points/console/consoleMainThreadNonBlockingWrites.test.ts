@@ -53,7 +53,7 @@ describe('console main-thread deferred writes', () => {
     return Promise.resolve(call()).then(() => performance.now() - startedAt);
   };
 
-  test('returns within 200 ms for every lock-deferred main-thread route', async () => {
+  test('returns without waiting for the held lock for every lock-deferred main-thread route', async () => {
     const issue = mock<Issue>({
       itemId: 'item-1',
       url: 'https://github.com/example/repository/issues/1',

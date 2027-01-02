@@ -1,7 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import type { Issue } from '../../../domain/entities/Issue';
-import type { Project } from '../../../domain/entities/Project';
+import type { FieldOption, Project } from '../../../domain/entities/Project';
 import {
   ConsoleLists,
   ConsoleListItem,
@@ -48,6 +48,7 @@ export type ConsoleListsWriterParams = {
   generatedAt?: string;
   refreshCachedList?: boolean;
   itemReadStartedAt?: Record<string, number>;
+  projectReadStartedAtMs?: number;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
   waitForLock?: boolean;
@@ -285,12 +286,18 @@ const writeLists = (
   pjcode: string,
   lists: ConsoleLists,
 ): void => {
-  const listsWithPreservedUpdates = preserveNewerIssueUpdates(
+  writeTabLists(
     consoleDataOutputDir,
     pjcode,
-    lists,
+    preserveNewerIssueUpdates(consoleDataOutputDir, pjcode, lists),
   );
+};
 
+const writeTabLists = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  listsWithPreservedUpdates: Record<string, unknown>,
+): void => {
   const staged: Array<{
     filePath: string;
     temporaryPath: string;
@@ -357,8 +364,171 @@ const writeLists = (
   }
 };
 
+const isUnknownArray = (value: unknown): value is unknown[] =>
+  Array.isArray(value);
+
+export const applyAcceptedStoryOptionsToStoredLists = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  storyOptions: FieldOption[],
+  nowMs: number,
+): 'stored' | 'lock-unavailable' | 'lists-missing' => {
+  const lockDir = path.join(consoleDataOutputDir, pjcode);
+  fs.mkdirSync(lockDir, { recursive: true });
+  const lockPath = path.join(lockDir, '.console-list-write.lock');
+  if (!acquireLock(lockPath, 0)) {
+    return 'lock-unavailable';
+  }
+  try {
+    return applyAcceptedStoryOptionsWithLockHeld(
+      consoleDataOutputDir,
+      pjcode,
+      storyOptions,
+      nowMs,
+    );
+  } finally {
+    fs.unlinkSync(lockPath);
+  }
+};
+
+export const applyAcceptedStoryOptionsWithLockHeld = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  storyOptions: FieldOption[],
+  nowMs: number,
+): 'stored' | 'lists-missing' => {
+  const storedLists = new Map<string, Record<string, unknown>>();
+  for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+    let stored: Record<string, unknown> | null;
+    try {
+      stored = readTabListJson(
+        path.join(consoleDataOutputDir, pjcode, tabName, 'list.json'),
+      );
+    } catch {
+      stored = null;
+    }
+    if (stored === null) return 'lists-missing';
+    storedLists.set(tabName, stored);
+  }
+  const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
+    consoleDataOutputDir,
+    pjcode,
+  );
+  const generatedAt = formatConsoleGeneratedAt(
+    new Date(Math.max(nowMs, (newestGeneratedAtMs ?? 0) + 1)),
+  );
+  const existingStories = storedLists.get('stories')?.stories;
+  const storiesById = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(existingStories)) {
+    for (const story of existingStories) {
+      if (isRecord(story) && typeof story.storyOptionId === 'string') {
+        storiesById.set(story.storyOptionId, story);
+      }
+    }
+  }
+  const updatedStories = storyOptions.map((option) => {
+    const existing = storiesById.get(option.id);
+    const existingItems = Array.isArray(existing?.items)
+      ? existing.items.filter(isRecord)
+      : [];
+    return {
+      openItemCount: 0,
+      storyViewUrl: null,
+      ...existing,
+      storyName: option.name,
+      storyOptionId: option.id,
+      color: option.color,
+      description: option.description,
+      items: existingItems.map((item) => ({
+        ...item,
+        story: option.name,
+        storyOptionId: option.id,
+      })),
+    };
+  });
+  const storyNamesById = new Map(
+    storyOptions.map((option) => [option.id, option.name]),
+  );
+  const renameStoryItems = (items: unknown): unknown =>
+    isUnknownArray(items)
+      ? items.map((item: unknown) => {
+          if (!isRecord(item) || typeof item.storyOptionId !== 'string') {
+            return item;
+          }
+          const storyName = storyNamesById.get(item.storyOptionId);
+          return storyName === undefined ? item : { ...item, story: storyName };
+        })
+      : items;
+  const updateTabItems = (list: Record<string, unknown>) => ({
+    ...list,
+    ...(isUnknownArray(list.items)
+      ? { items: renameStoryItems(list.items) }
+      : {}),
+    ...(isUnknownArray(list.stories)
+      ? {
+          stories: list.stories.map((story: unknown) =>
+            isRecord(story)
+              ? {
+                  ...story,
+                  ...(Array.isArray(story.items)
+                    ? { items: renameStoryItems(story.items) }
+                    : {}),
+                }
+              : story,
+          ),
+        }
+      : {}),
+  });
+  const updatedTabs = Object.fromEntries(
+    [...storedLists.entries()].map(([tabName, list]) => [
+      tabName,
+      {
+        ...updateTabItems(list),
+        generatedAt,
+        acceptedStoryWriteAtMs: nowMs,
+        ...(tabName === 'stories'
+          ? {
+              storyOrder: storyOptions.map((option) => option.name),
+              storyOptions,
+              storyColors: Object.fromEntries(
+                storyOptions.map((option) => [option.name, option.color]),
+              ),
+              stories: updatedStories,
+            }
+          : {}),
+      },
+    ]),
+  );
+  writeTabLists(consoleDataOutputDir, pjcode, updatedTabs);
+  return 'stored';
+};
+
 const generatedAtMsOf = (generatedAt: string): number =>
   Date.parse(generatedAt);
+
+const pendingAcceptedStoryWriteAtMsByLockPath = new Map<string, number>();
+
+export const markAcceptedStoryWritePending = (
+  lockPath: string,
+  acceptedAtMs: number,
+): void => {
+  pendingAcceptedStoryWriteAtMsByLockPath.set(
+    lockPath,
+    Math.max(
+      acceptedAtMs,
+      pendingAcceptedStoryWriteAtMsByLockPath.get(lockPath) ?? acceptedAtMs,
+    ),
+  );
+};
+
+export const clearAcceptedStoryWritePending = (
+  lockPath: string,
+  acceptedAtMs: number,
+): void => {
+  if (pendingAcceptedStoryWriteAtMsByLockPath.get(lockPath) === acceptedAtMs) {
+    pendingAcceptedStoryWriteAtMsByLockPath.delete(lockPath);
+  }
+};
 
 const newestGeneratedAtMsOnDisk = (
   consoleDataOutputDir: string,
@@ -376,6 +546,27 @@ const newestGeneratedAtMsOnDisk = (
       (newest === null || generatedAtMs > newest)
     ) {
       newest = generatedAtMs;
+    }
+  }
+  return newest;
+};
+
+const acceptedStoryWriteAtMsOnDisk = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+): number | null => {
+  let newest: number | null = null;
+  for (const tab of CONSOLE_LIST_TAB_NAMES) {
+    const list = readTabListJson(
+      path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
+    );
+    const acceptedAtMs = list?.acceptedStoryWriteAtMs;
+    if (
+      typeof acceptedAtMs === 'number' &&
+      Number.isFinite(acceptedAtMs) &&
+      (newest === null || acceptedAtMs > newest)
+    ) {
+      newest = acceptedAtMs;
     }
   }
   return newest;
@@ -532,6 +723,21 @@ export const writeConsoleListsWithLockHeld = (
     newestGeneratedAtMs !== null &&
     generatedAtMsOf(generatedAt) < newestGeneratedAtMs
   ) {
+    params.onSkipped?.('stale');
+    return false;
+  }
+  const lockPath = path.join(
+    consoleDataOutputDir,
+    pjcode,
+    '.console-list-write.lock',
+  );
+  const acceptedWriteAtMs = Math.max(
+    acceptedStoryWriteAtMsOnDisk(consoleDataOutputDir, pjcode) ?? -Infinity,
+    pendingAcceptedStoryWriteAtMsByLockPath.get(lockPath) ?? -Infinity,
+  );
+  const inputReadAtMs =
+    params.projectReadStartedAtMs ?? generatedAtMsOf(generatedAt);
+  if (Number.isFinite(acceptedWriteAtMs) && inputReadAtMs < acceptedWriteAtMs) {
     params.onSkipped?.('stale');
     return false;
   }

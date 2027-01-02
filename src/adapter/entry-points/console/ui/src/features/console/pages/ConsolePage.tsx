@@ -75,6 +75,7 @@ import { useConsoleProjectSettings } from '../hooks/useConsoleProjectSettings';
 import { useConsoleProjectTimer } from '../hooks/useConsoleProjectTimer';
 import { useConsoleSwipeNavigation } from '../hooks/useConsoleSwipeNavigation';
 import {
+  type ConsoleTabSnapshot,
   fetchConsoleProjectCreateOptions,
   isConsoleActiveTabLoading,
   useConsoleTabData,
@@ -1101,10 +1102,9 @@ export const ConsolePage = () => {
   );
 
   const caches = useConsoleCaches();
-  const refreshQueuedTab = useCallback(
-    () => refreshSingleTab('queued'),
-    [refreshSingleTab],
-  );
+  const refreshQueuedTab = useCallback(async (): Promise<void> => {
+    await refreshSingleTab('queued');
+  }, [refreshSingleTab]);
   const operations = useConsoleOperations(pjcode, caches, refreshQueuedTab);
   const [{ initialCommentDrafts, recovery }] = useState(() => {
     const recovery = recoverUnsentCommentSends();
@@ -2210,7 +2210,10 @@ export const ConsolePage = () => {
   const storyEntriesBeforeWrites =
     localStoryEntriesOverride !== null &&
     localStoryEntriesOverride.pjcode === pjcode &&
-    localStoryEntriesOverride.generatedAt === storiesSnapshot?.generatedAt
+    storiesSnapshot?.generatedAt !== undefined &&
+    localStoryEntriesOverride.generatedAt !== undefined &&
+    Date.parse(storiesSnapshot.generatedAt) <=
+      Date.parse(localStoryEntriesOverride.generatedAt)
       ? localStoryEntriesOverride.stories
       : pendingAppliedStoryEntries;
   const storyEntries = useMemo(
@@ -2761,16 +2764,30 @@ export const ConsolePage = () => {
     ],
   );
 
-  const applyStoryListFromServer = useCallback(async (): Promise<void> => {
-    await refreshSingleTab('stories');
-    setLocalStoryEntriesOverride(null);
-  }, [refreshSingleTab]);
+  const applyStoryListFromServer =
+    useCallback(async (): Promise<ConsoleTabSnapshot | null> => {
+      const fresh = await refreshSingleTab('stories');
+      if (fresh === null) return null;
+      setLocalStoryEntriesOverride((previous) => {
+        if (
+          previous === null ||
+          previous.pjcode !== pjcode ||
+          previous.generatedAt === undefined
+        ) {
+          return previous;
+        }
+        return Date.parse(fresh.generatedAt) > Date.parse(previous.generatedAt)
+          ? null
+          : previous;
+      });
+      return fresh;
+    }, [pjcode, refreshSingleTab]);
 
   const showStoryEntriesAtOnce = useCallback(
-    (stories: ConsoleStoryEntry[]): void => {
+    (stories: ConsoleStoryEntry[], generatedAt?: string): void => {
       setLocalStoryEntriesOverride({
         pjcode,
-        generatedAt: latestStoriesGeneratedAtRef.current,
+        generatedAt: generatedAt ?? latestStoriesGeneratedAtRef.current,
         stories,
       });
     },
@@ -2801,7 +2818,6 @@ export const ConsolePage = () => {
                       pendingWrite.id !== deliveredPendingWrite.id,
                   );
                 flushSync(() => {
-                  setLocalStoryEntriesOverride(null);
                   pendingStoryWritesRef.current = remainingPendingWrites;
                   setPendingStoryWrites(remainingPendingWrites);
                 });
@@ -2925,6 +2941,13 @@ export const ConsolePage = () => {
                   Array.isArray(response.stories)
                     ? response.stories
                     : null;
+                const returnedGeneratedAt =
+                  typeof response === 'object' &&
+                  response !== null &&
+                  'generatedAt' in response &&
+                  typeof response.generatedAt === 'string'
+                    ? response.generatedAt
+                    : undefined;
                 const deliveredPendingWrite =
                   pendingStoryWritesRef.current.find(
                     (pendingWrite) => pendingWrite.actionId === actionId,
@@ -2935,8 +2958,9 @@ export const ConsolePage = () => {
                     lastShownStoryWriteSequenceRef.current;
                 let shouldRemoveEarlierReorders = false;
                 try {
+                  let fresh: ConsoleTabSnapshot | null = null;
                   if (result === null) {
-                    await applyStoryListFromServer();
+                    fresh = await applyStoryListFromServer();
                   } else {
                     const returnedStories = consoleStoryEntriesFromWriteResult(
                       result,
@@ -2947,17 +2971,33 @@ export const ConsolePage = () => {
                       lastShownStoryWriteSequenceRef.current =
                         deliveredPendingWrite?.sequence ??
                         lastShownStoryWriteSequenceRef.current;
-                      showStoryEntriesAtOnce(returnedStories);
+                      showStoryEntriesAtOnce(
+                        returnedStories,
+                        returnedGeneratedAt,
+                      );
+                      await Promise.resolve();
+                      fresh = await applyStoryListFromServer();
                     } else if (write?.type === 'update_description') {
                       showStoryEntriesAtOnce(
                         applyConsoleStoryWrite(
                           latestConfirmedStoryEntriesRef.current,
                           write,
                         ),
+                        returnedGeneratedAt,
                       );
+                      await Promise.resolve();
+                      fresh = await applyStoryListFromServer();
                     } else {
-                      await applyStoryListFromServer();
+                      fresh = await applyStoryListFromServer();
                     }
+                  }
+                  const serverReachedWrite =
+                    returnedGeneratedAt === undefined ||
+                    (fresh !== null &&
+                      Date.parse(fresh.generatedAt) >=
+                        Date.parse(returnedGeneratedAt));
+                  if (!serverReachedWrite) {
+                    return;
                   }
                 } catch (refreshError: unknown) {
                   console.error(
@@ -2968,6 +3008,7 @@ export const ConsolePage = () => {
                 removePendingWrite(shouldRemoveEarlierReorders);
               } catch (error: unknown) {
                 if (!isHeldOfflineCommitFailure(error, 0, 1)) {
+                  setLocalStoryEntriesOverride(null);
                   try {
                     await applyStoryListFromServer();
                   } catch (refreshError: unknown) {
@@ -3004,6 +3045,7 @@ export const ConsolePage = () => {
         ],
         revertOptimistic: () => {
           removePendingWrite();
+          setLocalStoryEntriesOverride(null);
           void applyStoryListFromServer().catch((error: unknown) => {
             console.error(
               'Failed to refresh stories after reverted write:',
@@ -3014,6 +3056,7 @@ export const ConsolePage = () => {
         onUncommitted: (outcome) => {
           if (outcome.status === 'undone' || outcome.status === 'failed') {
             removePendingWrite();
+            setLocalStoryEntriesOverride(null);
             onUncommitted?.(outcome.status);
           }
         },

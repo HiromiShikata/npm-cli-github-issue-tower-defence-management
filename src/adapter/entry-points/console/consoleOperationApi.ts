@@ -59,6 +59,10 @@ import {
 import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRepository';
 import {
   ConsoleListsWriteLockUnavailableError,
+  applyAcceptedStoryOptionsToStoredLists,
+  applyAcceptedStoryOptionsWithLockHeld,
+  clearAcceptedStoryWritePending,
+  markAcceptedStoryWritePending,
   formatConsoleGeneratedAt,
   markConsoleListsWriteLockHeld,
   unmarkConsoleListsWriteLockHeld,
@@ -4362,6 +4366,7 @@ export const createConsoleListsRebuilder = (
       `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
     );
     let freshProject: Project | null;
+    const projectReadStartedAtMs = Date.now();
     try {
       freshProject = await deps
         .resolveProjectRepository(project.url)
@@ -4406,6 +4411,7 @@ export const createConsoleListsRebuilder = (
         generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
         refreshCachedList: options.refreshCachedList,
         itemReadStartedAt: options.itemReadStartedAt,
+        projectReadStartedAtMs,
         workflowBlockerStoryName: settings.workflowBlockerStoryName,
         consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
         urlOfStoryView: settings.urlOfStoryView,
@@ -4551,6 +4557,54 @@ const finishStoryWrite = async (
   options: ConsoleListsRebuildOptions = { refreshIssues: false },
 ): Promise<ConsoleOperationResponse> => {
   context.invalidateProject?.(pjcode);
+  if (context.consoleDataOutputDir !== null) {
+    const consoleDataOutputDir = context.consoleDataOutputDir;
+    const acceptedAtMs = Date.now();
+    const acceptedStoryOptionsResult = applyAcceptedStoryOptionsToStoredLists(
+      consoleDataOutputDir,
+      pjcode,
+      stories,
+      acceptedAtMs,
+    );
+    if (acceptedStoryOptionsResult === 'lock-unavailable') {
+      const lockPath = path.join(
+        consoleDataOutputDir,
+        pjcode,
+        '.console-list-write.lock',
+      );
+      markAcceptedStoryWritePending(lockPath, acceptedAtMs);
+      deferConsoleWriteUntilLockIsFree({
+        queueKey: JSON.stringify([consoleDataOutputDir, pjcode]),
+        lockPath,
+        write: () => {
+          try {
+            applyAcceptedStoryOptionsWithLockHeld(
+              consoleDataOutputDir,
+              pjcode,
+              stories,
+              acceptedAtMs,
+            );
+          } finally {
+            clearAcceptedStoryWritePending(lockPath, acceptedAtMs);
+          }
+        },
+        onError: (error) => {
+          clearAcceptedStoryWritePending(lockPath, acceptedAtMs);
+          console.error(
+            'Failed to store the accepted story order for pjcode:',
+            pjcode,
+            error,
+          );
+        },
+      });
+    } else if (acceptedStoryOptionsResult !== 'stored') {
+      console.error(
+        'The stored console lists were not updated directly after a story change for pjcode:',
+        pjcode,
+        acceptedStoryOptionsResult,
+      );
+    }
+  }
   const projectOwner =
     typeof project.url === 'string' ? extractProjectOwner(project.url) : null;
   const issueRepository =
