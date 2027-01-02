@@ -173,6 +173,58 @@ describe('GraphqlProjectItemRepository', () => {
       jest.useFakeTimers();
     });
 
+    it.each([
+      { name: 'a GitHub App bot', authorType: 'Bot', expected: true },
+      { name: 'a user', authorType: 'User', expected: false },
+    ])(
+      'sets authorIsBot from the author type when the author is $name',
+      async ({ authorType, expected }) => {
+        mockPost.mockReset();
+        mockPost.mockReturnValueOnce(
+          mockJsonResponse({
+            data: {
+              node: {
+                items: {
+                  totalCount: 1,
+                  pageInfo: { endCursor: null, hasNextPage: false },
+                  nodes: [
+                    {
+                      id: 'item-author-type',
+                      fieldValues: { nodes: [] },
+                      content: {
+                        repository: {
+                          nameWithOwner: 'owner/repo',
+                          isArchived: false,
+                        },
+                        number: 1,
+                        title: 'Issue',
+                        state: 'OPEN',
+                        url: 'https://github.com/owner/repo/issues/1',
+                        body: 'body',
+                        createdAt: '2024-01-01T00:00:00Z',
+                        updatedAt: '2024-01-01T00:00:00Z',
+                        author: { __typename: authorType, login: 'example-app' },
+                        labels: { nodes: [] },
+                        assignees: { nodes: [] },
+                      },
+                    },
+                  ],
+                },
+              },
+            },
+          }),
+        );
+        const repository = new GraphqlProjectItemRepository(
+          new LocalStorageRepository(),
+          'dummy-token',
+        );
+
+        const result = await repository.fetchProjectItems('test-project-id');
+
+        expect(result.issues[0].authorIsBot).toBe(expected);
+      },
+    );
+
     it('reads the older comment pages of an item once while its comment count is unchanged', async () => {
       mockPost.mockReset();
       const notice =
