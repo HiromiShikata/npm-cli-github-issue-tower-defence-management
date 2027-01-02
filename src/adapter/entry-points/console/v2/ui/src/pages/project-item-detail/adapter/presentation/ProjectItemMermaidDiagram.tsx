@@ -108,9 +108,9 @@ export const ProjectItemMermaidDiagram = ({ code }: { code: string }) => {
   }, [clearResponseTimer]);
 
   useEffect(() => {
-    if (isEnlarged) return;
+    if (isEnlarged || renderState.status === 'failed') return;
     frameRef.current?.setAttribute('height', String(renderState.height));
-  }, [isEnlarged, renderState.height]);
+  }, [isEnlarged, renderState]);
 
   useEffect(() => {
     if (!isEnlarged) return;
