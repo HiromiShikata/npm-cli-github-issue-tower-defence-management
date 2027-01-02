@@ -71,11 +71,15 @@ const isVulnerablePostcssSelectorParserVersion = (version: string): boolean =>
 const lockfiles = ['package-lock.json', 'scripts/typescript/package-lock.json'];
 
 describe('npm is replaced by an empty package that ships no bin', () => {
-  it('overrides npm with the local empty package lib/npm-stub', () => {
+  it('depends on the local empty package lib/npm-stub and overrides npm with it', () => {
     const pkg = readJsonRecord('package.json');
     const overrides = isRecord(pkg.overrides) ? pkg.overrides : {};
+    const devDependencies = isRecord(pkg.devDependencies)
+      ? pkg.devDependencies
+      : {};
 
-    expect(overrides.npm).toBe('file:./lib/npm-stub');
+    expect(devDependencies.npm).toBe('file:./lib/npm-stub');
+    expect(overrides.npm).toBe('$npm');
   });
 
   it('declares no bin and no dependencies in lib/npm-stub', () => {
