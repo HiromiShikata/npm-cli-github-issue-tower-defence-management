@@ -3856,23 +3856,28 @@ const createOperationUpgradeHandler = (
         return;
       }
     }
-    const authorization = authorizeConsoleRequest({
-      accessToken: options.accessToken,
-      previousAccessToken: options.previousAccessToken ?? null,
-      previousAccessTokens: options.previousAccessTokens,
-      secure,
-      now: new Date(),
-      queryToken: null,
-      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
-      cookieToken: extractCookieToken(request.headers.cookie, secure),
-    });
-    if (authorization.outcome === 'rejected') {
+    const authorize = () =>
+      authorizeConsoleRequest({
+        accessToken: options.accessToken,
+        previousAccessToken: options.previousAccessToken ?? null,
+        previousAccessTokens: options.previousAccessTokens,
+        secure,
+        now: new Date(),
+        queryToken: null,
+        headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+        cookieToken: extractCookieToken(request.headers.cookie, secure),
+      });
+    if (authorize().outcome === 'rejected') {
       rejectUpgrade(401);
       return;
     }
     operationSockets.handleUpgrade(request, socket, head, (ws) => {
       ws.on('error', () => undefined);
       ws.on('message', function (data: Buffer, ...messageArguments: unknown[]) {
+        if (authorize().outcome === 'rejected') {
+          ws.close();
+          return;
+        }
         const isBinary = messageArguments[0] === true;
         const envelope = isBinary ? null : parseRequestBody(data.toString());
         const requestId =
