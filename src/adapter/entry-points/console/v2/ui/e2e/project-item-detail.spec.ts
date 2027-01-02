@@ -1048,6 +1048,7 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
     '```mermaid',
     'flowchart LR',
     '  A["Start label"] --> B["Finish label"]',
+    '  click B href "https://example.invalid/x"',
     '```',
     '',
     '<img src="https://example.com/fictional.png" onerror="window.projectItemPayloadRan = true">',
@@ -1086,6 +1087,28 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
   const inlineSvgWidth = await mermaidFrame
     .locator('svg')
     .evaluate((svg) => svg.getBoundingClientRect().width);
+  const finishLabel = mermaidFrame.getByText('Finish label', { exact: true });
+  await finishLabel.scrollIntoViewIfNeeded();
+  const finishLabelBox = await finishLabel.boundingBox();
+  expect(finishLabelBox).not.toBeNull();
+  const hitElement = await page.evaluate(
+    ({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return element
+        ? {
+            tagName: element.tagName,
+            insideDiagram: element.closest('.console-mermaid-diagram') !== null,
+          }
+        : null;
+    },
+    {
+      x: finishLabelBox.x + finishLabelBox.width / 2,
+      y: finishLabelBox.y + finishLabelBox.height / 2,
+    },
+  );
+  expect(hitElement).not.toBeNull();
+  expect(hitElement?.insideDiagram).toBe(true);
+  expect(hitElement?.tagName).not.toBe('IFRAME');
   await page.getByRole('button', { name: 'Enlarge diagram' }).click();
   const enlargedFrame = page.frameLocator('iframe.console-mermaid-frame');
   await expect
