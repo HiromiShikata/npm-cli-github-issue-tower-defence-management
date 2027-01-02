@@ -156,6 +156,27 @@ describe('ProcessInboundMessagesUseCase call notice distinctive names', () => {
     );
   });
 
+  it('does not extract a call notice whose body holds only the service footer', async () => {
+    const footerOnlyNotice = {
+      ...callNotice,
+      body: '---\n上記はスマート留守電の自動通知です。',
+    };
+    const fakes = fakesWith();
+
+    await execute(fakes, footerOnlyNotice);
+
+    expect(fakes.triage).not.toHaveBeenCalledWith(
+      expect.objectContaining({
+        prompt: buildInboundDistinctiveNamesPrompt(footerOnlyNotice),
+      }),
+    );
+    expect(fakes.search).not.toHaveBeenCalledWith(
+      project,
+      'Sample Cleaning Store North',
+      expect.anything(),
+    );
+  });
+
   it.each([
     {
       name: 'a non-call-notice non-chat message',
