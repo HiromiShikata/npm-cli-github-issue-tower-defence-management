@@ -556,7 +556,6 @@ export const ConsoleCommentComposer = ({
     const displayNames: string[] = [];
     for (const [index, file] of files.entries()) {
       const displayName = allocateUploadDisplayName(
-        'console-comment-composer',
         file.name,
         draftWithPlaceholders,
       );

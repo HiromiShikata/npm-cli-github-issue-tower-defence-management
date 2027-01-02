@@ -124,15 +124,12 @@ describe('claimPendingUploads', () => {
       ['image.png'],
       new Promise<string>(() => undefined),
     );
-    expect(
-      allocateUploadDisplayName('scope-allocation', 'image.png', 'Draft'),
-    ).toBe('image.png (2)');
-    expect(allocateUploadDisplayName('scope-empty', 'image.png', 'Draft')).toBe(
-      'image.png',
+    expect(allocateUploadDisplayName('image.png', 'Draft')).toBe(
+      'image.png (2)',
     );
+    expect(allocateUploadDisplayName('image.png', 'Draft')).toBe('image.png');
     expect(
       allocateUploadDisplayName(
-        'scope-empty',
         'image.png',
         uploadingPlaceholderFor('image.png'),
       ),

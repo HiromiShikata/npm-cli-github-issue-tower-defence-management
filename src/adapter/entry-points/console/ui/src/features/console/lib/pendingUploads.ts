@@ -69,7 +69,6 @@ const hasEntryWithDisplayName = (
 };
 
 export const allocateUploadDisplayName = (
-  scope: string,
   fileName: string,
   draftBody: string,
 ): string => {
