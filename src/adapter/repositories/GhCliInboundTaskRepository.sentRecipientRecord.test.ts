@@ -1,6 +1,7 @@
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { SentMessage } from '../../domain/services/inboundMessage/inboundSentMessageOwner';
 import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
+import { withBatchedGraphqlFallback } from './batchedGraphqlTestRunner';
 
 const sentMessage: SentMessage = {
   sentMessageId: 'sent-message-1',
@@ -52,10 +53,10 @@ const searchRunner = (comments: { body: string }[], body: string) =>
 
 const repository = (comments: { body: string }[], body: string) =>
   new GhCliInboundTaskRepository(
-    {
+    withBatchedGraphqlFallback({
       runCommand: searchRunner(comments, body),
       spawnInteractive: () => undefined,
-    } satisfies LocalCommandRunner,
+    }),
     'hs-test-login',
   );
 
@@ -176,8 +177,10 @@ describe('GhCliInboundTaskRepository sent recipient record uniqueness', () => {
     ]);
     const result = await new GhCliInboundTaskRepository(
       {
-        runCommand: runner,
-        spawnInteractive: () => undefined,
+        ...withBatchedGraphqlFallback({
+          runCommand: runner,
+          spawnInteractive: () => undefined,
+        }),
       } satisfies LocalCommandRunner,
       'hs-test-login',
     ).searchOpenTasksMentioningSentMessages(
@@ -256,8 +259,10 @@ describe('GhCliInboundTaskRepository sent recipient record owner resolution', ()
   const lookup = (items: Parameters<typeof recordingRunner>[0]) =>
     new GhCliInboundTaskRepository(
       {
-        runCommand: recordingRunner(items),
-        spawnInteractive: () => undefined,
+        ...withBatchedGraphqlFallback({
+          runCommand: recordingRunner(items),
+          spawnInteractive: () => undefined,
+        }),
       } satisfies LocalCommandRunner,
       'hs-test-login',
     ).searchOpenTasksMentioningSentMessages(
@@ -361,8 +366,10 @@ describe('GhCliInboundTaskRepository sent record search query limits', () => {
 
     await new GhCliInboundTaskRepository(
       {
-        runCommand: runner,
-        spawnInteractive: () => undefined,
+        ...withBatchedGraphqlFallback({
+          runCommand: runner,
+          spawnInteractive: () => undefined,
+        }),
       } satisfies LocalCommandRunner,
       'hs-test-login',
     ).searchOpenTasksMentioningSentMessages(

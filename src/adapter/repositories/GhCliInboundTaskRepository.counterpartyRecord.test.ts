@@ -1,6 +1,6 @@
-import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import { inboundCounterpartyKeyRulesTestFixture } from '../../domain/services/inboundMessage/inboundCounterpartyKeyRules.testFixture';
 import { GhCliInboundTaskRepository } from './GhCliInboundTaskRepository';
+import { withBatchedGraphqlFallback } from './batchedGraphqlTestRunner';
 
 const ownDomains = ['own-mailbox.example'];
 const projectScope = {
@@ -69,10 +69,10 @@ const runnerFor = (fixtures: Fixture[], queries: string[]) =>
 
 const repositoryFor = (fixtures: Fixture[], queries: string[]) =>
   new GhCliInboundTaskRepository(
-    {
+    withBatchedGraphqlFallback({
       runCommand: runnerFor(fixtures, queries),
       spawnInteractive: () => undefined,
-    } satisfies LocalCommandRunner,
+    }),
     'hs-test-login',
   );
 

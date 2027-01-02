@@ -5,6 +5,7 @@ import type {
   InboundTriageJudgement,
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
+import type { InboundTaskText } from '../entities/inboundMessage/InboundTaskText';
 import {
   eligibleCandidatesOf,
   findSingleThreadMatchedTask,
@@ -474,6 +475,41 @@ type InboundCandidateResult = {
 
 const INBOUND_COMPANY_READING_BATCH_SIZE = 50;
 
+export const INBOUND_SLOW_CANDIDATE_LOOKUP_MILLISECONDS = 10000;
+
+const settledWithin = async (
+  promise: Promise<unknown>,
+  milliseconds: number,
+): Promise<boolean> => {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), milliseconds);
+  });
+  try {
+    return await Promise.race([
+      promise.then(
+        () => true,
+        () => true,
+      ),
+      timeout,
+    ]);
+  } finally {
+    if (timer !== undefined) clearTimeout(timer);
+  }
+};
+
+type CandidateSearchRepository = InboundTaskRepository & {
+  runCandidateSearch: <Result>(
+    callback: () => Promise<Result>,
+  ) => Promise<Result>;
+};
+
+const hasCandidateSearch = (
+  repository: InboundTaskRepository,
+): repository is CandidateSearchRepository =>
+  'runCandidateSearch' in repository &&
+  typeof repository.runCandidateSearch === 'function';
+
 const withCompanyNameMatches = (
   baseCandidates: CandidateTask[],
   boardTasks: CandidateTask[],
@@ -758,26 +794,117 @@ export class ProcessInboundMessagesUseCase {
         index,
       ]),
     );
-    for (const messageBatch of chunkInboundItems(
+    const deferredKeys = new Set<string>();
+    const noWorkCounterpartyTasksByMessageKey = new Map<
+      string,
+      CandidateTask[]
+    >();
+    const slowMessages: InboundMessage[] = [];
+    const candidatePreparationByMessageKey = new Map<
+      string,
+      Promise<{
+        candidateResult: InboundCandidateResult;
+        item: InboundTriageBatchItem;
+        usage: InboundTriageUsage | null;
+      }>
+    >();
+    const runCandidateSearch = async <Result>(
+      callback: () => Promise<Result>,
+    ): Promise<Result> => {
+      if (hasCandidateSearch(this.dependencies.taskRepository))
+        return this.dependencies.taskRepository.runCandidateSearch(callback);
+      return callback();
+    };
+    const preparationOf = (
+      message: InboundMessage,
+    ): Promise<{
+      candidateResult: InboundCandidateResult;
+      item: InboundTriageBatchItem;
+      usage: InboundTriageUsage | null;
+    }> => {
+      const messageKey = inboundMessageKeyOf(message);
+      const stored = candidatePreparationByMessageKey.get(messageKey);
+      if (stored !== undefined) return stored;
+      input.onCandidateSearchStarted?.(messageKey);
+      const preparation = runCandidateSearch(async () => {
+        try {
+          const candidateResult = await this.candidatesOf(
+            message,
+            input.project,
+            input.ownMailboxDomains ??
+              input.ownDomains ??
+              this.dependencies.ownMailboxDomains ??
+              [],
+            input.counterpartyKeyRules ??
+              this.dependencies.counterpartyKeyRules ??
+              EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
+          );
+          const distinctNames = await this.appendDistinctiveNameCandidates(
+            message,
+            input.project,
+            candidateResult.item,
+            input.triageModel,
+          );
+          const companyReadings = await this.appendCompanyReadingCandidates(
+            message,
+            input.project,
+            distinctNames.item,
+            input.triageModel,
+          );
+          return {
+            candidateResult,
+            item: companyReadings.item,
+            usage: sumTriageUsages(
+              [distinctNames.usage, companyReadings.usage].filter(
+                (usage): usage is InboundTriageUsage => usage !== null,
+              ),
+            ),
+          };
+        } finally {
+          input.onCandidateSearchEnded?.(messageKey);
+        }
+      });
+      candidatePreparationByMessageKey.set(messageKey, preparation);
+      void preparation.catch((error: unknown) => {
+        if (error instanceof InboundSearchRateLimitError)
+          searchRateLimitError = error;
+      });
+      return preparation;
+    };
+    const messageBatches = chunkInboundItems(
       uniqueMessages,
       INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
-    )) {
+    );
+    while (messageBatches.length > 0 || slowMessages.length > 0) {
+      if (messageBatches.length === 0) {
+        await Promise.race(
+          slowMessages.map((message) =>
+            preparationOf(message).then(
+              () => undefined,
+              () => undefined,
+            ),
+          ),
+        );
+        const settledMessages: InboundMessage[] = [];
+        for (const message of slowMessages)
+          if (await settledWithin(preparationOf(message), 0))
+            settledMessages.push(message);
+        for (const message of settledMessages)
+          slowMessages.splice(slowMessages.indexOf(message), 1);
+        messageBatches.push(
+          ...chunkInboundItems(
+            settledMessages,
+            INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
+          ),
+        );
+      }
+      const messageBatch = messageBatches.shift();
+      if (messageBatch === undefined) continue;
       const outcomesBeforeBatch = outcomes.length;
       const triageUsagesBeforeBatch = triageUsages.length;
       const aiItems: InboundTriageBatchItem[] = [];
-      const noWorkCounterpartyTasksByMessageKey = new Map<
-        string,
-        CandidateTask[]
-      >();
       const seenMessageKeys = new Set<string>();
-      const candidatePreparationByMessageKey = new Map<
-        string,
-        Promise<{
-          candidateResult: InboundCandidateResult;
-          item: InboundTriageBatchItem;
-          usage: InboundTriageUsage | null;
-        }>
-      >();
+      const deferredFromBatch = new Set<string>();
       let candidatePreparationsStarted = false;
       const startCandidatePreparations = (): void => {
         if (candidatePreparationsStarted) return;
@@ -794,52 +921,7 @@ export class ProcessInboundMessagesUseCase {
           while (nextIndex < pending.length) {
             if (searchRateLimitError !== null) return;
             const message = pending[nextIndex++];
-            input.onCandidateSearchStarted?.(inboundMessageKeyOf(message));
-            const preparation = (async () => {
-              try {
-                const candidateResult = await this.candidatesOf(
-                  message,
-                  input.project,
-                  input.ownMailboxDomains ??
-                    input.ownDomains ??
-                    this.dependencies.ownMailboxDomains ??
-                    [],
-                  input.counterpartyKeyRules ??
-                    this.dependencies.counterpartyKeyRules ??
-                    EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
-                );
-                const distinctNames =
-                  await this.appendDistinctiveNameCandidates(
-                    message,
-                    input.project,
-                    candidateResult.item,
-                    input.triageModel,
-                  );
-                const companyReadings =
-                  await this.appendCompanyReadingCandidates(
-                    message,
-                    input.project,
-                    distinctNames.item,
-                    input.triageModel,
-                  );
-                return {
-                  candidateResult,
-                  item: companyReadings.item,
-                  usage: sumTriageUsages(
-                    [distinctNames.usage, companyReadings.usage].filter(
-                      (usage): usage is InboundTriageUsage => usage !== null,
-                    ),
-                  ),
-                };
-              } finally {
-                input.onCandidateSearchEnded?.(inboundMessageKeyOf(message));
-              }
-            })();
-            candidatePreparationByMessageKey.set(
-              inboundMessageKeyOf(message),
-              preparation,
-            );
-            await preparation.catch((error: unknown) => {
+            await preparationOf(message).catch((error: unknown) => {
               if (error instanceof InboundSearchRateLimitError)
                 searchRateLimitError = error;
             });
@@ -1322,49 +1404,19 @@ export class ProcessInboundMessagesUseCase {
         }
         try {
           if (messageBatch.length > 1) startCandidatePreparations();
-          const prepared =
-            candidatePreparationByMessageKey.get(messageKey) ??
-            (async () => {
-              input.onCandidateSearchStarted?.(messageKey);
-              try {
-                const candidateResult = await this.candidatesOf(
-                  message,
-                  input.project,
-                  input.ownMailboxDomains ??
-                    input.ownDomains ??
-                    this.dependencies.ownMailboxDomains ??
-                    [],
-                  input.counterpartyKeyRules ??
-                    this.dependencies.counterpartyKeyRules ??
-                    EMPTY_INBOUND_COUNTERPARTY_KEY_RULES,
-                );
-                const distinctNames =
-                  await this.appendDistinctiveNameCandidates(
-                    message,
-                    input.project,
-                    candidateResult.item,
-                    input.triageModel,
-                  );
-                const companyReadings =
-                  await this.appendCompanyReadingCandidates(
-                    message,
-                    input.project,
-                    distinctNames.item,
-                    input.triageModel,
-                  );
-                return {
-                  candidateResult,
-                  item: companyReadings.item,
-                  usage: sumTriageUsages(
-                    [distinctNames.usage, companyReadings.usage].filter(
-                      (usage): usage is InboundTriageUsage => usage !== null,
-                    ),
-                  ),
-                };
-              } finally {
-                input.onCandidateSearchEnded?.(messageKey);
-              }
-            })();
+          const prepared = preparationOf(message);
+          if (
+            !deferredKeys.has(messageKey) &&
+            !(await settledWithin(
+              prepared,
+              INBOUND_SLOW_CANDIDATE_LOOKUP_MILLISECONDS,
+            ))
+          ) {
+            deferredKeys.add(messageKey);
+            slowMessages.push(message);
+            deferredFromBatch.add(messageKey);
+            continue;
+          }
           const {
             candidateResult,
             item: candidateItem,
@@ -1536,7 +1588,9 @@ export class ProcessInboundMessagesUseCase {
       const batchCompletion = Promise.all(triagePromises).then(async () => {
         await previousBatchReport;
         await input.onBatchOutcomes?.({
-          messages: messageBatch,
+          messages: messageBatch.filter(
+            (message) => !deferredFromBatch.has(inboundMessageKeyOf(message)),
+          ),
           outcomes: outcomes
             .slice(outcomesBeforeBatch)
             .map((outcome) =>
@@ -2468,23 +2522,52 @@ export class ProcessInboundMessagesUseCase {
       message.channel === 'chat'
         ? (terms.conversationId?.match(/^spaces\/[^/]+/)?.[0] ?? null)
         : null;
+    const conversationRecordingTasksOf = async (
+      tasks: CandidateTask[],
+      key: string,
+      bodyMatches: (task: CandidateTask) => boolean,
+    ): Promise<CandidateTask[]> => {
+      const taskRepository = this.dependencies.taskRepository;
+      const bodyMatchedTasks = tasks.filter((task) => bodyMatches(task));
+      const tasksNeedingLookup = tasks.filter((task) => !bodyMatches(task));
+      if (tasksNeedingLookup.length === 0) return bodyMatchedTasks;
+      const candidatesNeedingLookup = tasksNeedingLookup.map(
+        ({ matchedKeys: _matchedKeys, ...task }) => task,
+      );
+      let matchedTasks: CandidateTask[];
+      if (taskRepository.filterTasksRecordingConversation !== undefined)
+        matchedTasks = await taskRepository.filterTasksRecordingConversation(
+          candidatesNeedingLookup,
+          key,
+        );
+      else if (taskRepository.taskRecordsConversation === undefined)
+        matchedTasks = [];
+      else {
+        matchedTasks = [];
+        for (const task of tasksNeedingLookup)
+          if (
+            await taskRepository.taskRecordsConversation(
+              { ...task, matchedKeys: undefined },
+              key,
+            )
+          )
+            matchedTasks.push(task);
+      }
+      const matchedIssueUrls = new Set(
+        matchedTasks.map((task) => task.issueUrl),
+      );
+      return tasks.filter(
+        (task) =>
+          bodyMatchedTasks.includes(task) ||
+          matchedIssueUrls.has(task.issueUrl),
+      );
+    };
     const conversationScopedCandidatesOf = async (
       tasks: CandidateTask[],
     ): Promise<CandidateTask[]> => {
       if (message.channel !== 'chat') return tasks;
       if (conversationKey === null) return [];
-      const taskRepository = this.dependencies.taskRepository;
-      if (taskRepository.taskRecordsConversation === undefined) return [];
-      const matchingTasks: CandidateTask[] = [];
-      for (const task of tasks)
-        if (
-          await taskRepository.taskRecordsConversation(
-            { ...task, matchedKeys: undefined },
-            conversationKey,
-          )
-        )
-          matchingTasks.push(task);
-      return matchingTasks;
+      return conversationRecordingTasksOf(tasks, conversationKey, () => false);
     };
     const senderFollowUpCandidates = async (): Promise<CandidateTask[]> => {
       if (message.forwardedSmsOrigin !== undefined) return [];
@@ -2649,21 +2732,11 @@ export class ProcessInboundMessagesUseCase {
           project,
           chatSpaceName,
         );
-      const matchingMentionedTasks: CandidateTask[] = [];
-      for (const task of mentionedTasks) {
-        const bodyMatches = chatSpaceRecordedInTaskBody(
-          task.body ?? '',
-          chatSpaceName,
-        );
-        const structuredRecord =
-          this.dependencies.taskRepository.taskRecordsConversation === undefined
-            ? false
-            : await this.dependencies.taskRepository.taskRecordsConversation(
-                { ...task, matchedKeys: undefined },
-                chatSpaceName,
-              );
-        if (bodyMatches || structuredRecord) matchingMentionedTasks.push(task);
-      }
+      const matchingMentionedTasks = await conversationRecordingTasksOf(
+        mentionedTasks,
+        chatSpaceName,
+        (task) => chatSpaceRecordedInTaskBody(task.body ?? '', chatSpaceName),
+      );
       return eligibleCandidatesOf(
         trackerKey,
         mergeCandidateTasks(
@@ -2906,6 +2979,7 @@ export class ProcessInboundMessagesUseCase {
       if (message.channel !== 'gmail') return tasks;
       const taskRepository = this.dependencies.taskRepository;
       const gatedTasks: CandidateTask[] = [];
+      const tasksNeedingLookup: CandidateTask[] = [];
       for (const task of tasks) {
         if (
           keyTermIssueUrls.has(task.issueUrl) ||
@@ -2932,12 +3006,29 @@ export class ProcessInboundMessagesUseCase {
           gatedTasks.push(task);
           continue;
         }
-        if (taskRepository.findTaskTextByIssueUrl === undefined) continue;
-        const taskText = await taskRepository.findTaskTextByIssueUrl(
-          task.issueUrl,
+        tasksNeedingLookup.push(task);
+      }
+      if (tasksNeedingLookup.length === 0) return gatedTasks;
+      let taskTexts: (InboundTaskText | null)[];
+      if (taskRepository.findTaskTextsByIssueUrls !== undefined)
+        taskTexts = await taskRepository.findTaskTextsByIssueUrls(
+          tasksNeedingLookup.map((task) => task.issueUrl),
         );
+      else if (taskRepository.findTaskTextByIssueUrl === undefined)
+        taskTexts = tasksNeedingLookup.map(() => null);
+      else {
+        taskTexts = [];
+        for (const task of tasksNeedingLookup)
+          taskTexts.push(
+            await taskRepository.findTaskTextByIssueUrl(task.issueUrl),
+          );
+      }
+      const keptIssueUrls = new Set(gatedTasks.map((task) => task.issueUrl));
+      tasksNeedingLookup.forEach((task, index) => {
+        const taskText = taskTexts[index];
         if (
           taskText !== null &&
+          taskText !== undefined &&
           isInboundTaskTextMentioningCounterparty(
             message,
             taskText,
@@ -2945,9 +3036,9 @@ export class ProcessInboundMessagesUseCase {
             counterpartyKeyRules,
           )
         )
-          gatedTasks.push(task);
-      }
-      return gatedTasks;
+          keptIssueUrls.add(task.issueUrl);
+      });
+      return tasks.filter((task) => keptIssueUrls.has(task.issueUrl));
     };
     const groupIndexes = searchGroups.map(() => 0);
     const loadedGroups: (CandidateTask[] | null)[] = searchGroups.map(

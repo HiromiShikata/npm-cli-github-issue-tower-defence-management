@@ -44,10 +44,11 @@ const task: CandidateTask = {
 };
 
 type Fakes = {
-  triage: jest.Mock;
+  triage: jest.MockedFunction<InboundTriageRepository['runTriage']>;
   search: jest.Mock;
   recordingSearch: jest.Mock;
   taskRecordsConversation: jest.Mock;
+  filterTasksRecordingConversation?: jest.Mock;
   commentOnTask: jest.Mock;
   createTask: jest.Mock;
   processed: Set<string>;
@@ -57,13 +58,16 @@ type Fakes = {
 const fakesWith = (overrides: Partial<Fakes> = {}): Fakes => {
   const processed = new Set<string>();
   return {
-    triage: jest.fn(async (input: { prompt: string }) => ({
+    triage: jest.fn<
+      ReturnType<InboundTriageRepository['runTriage']>,
+      Parameters<InboundTriageRepository['runTriage']>
+    >(async ({ prompt }) => ({
       rawText: JSON.stringify({
         judgements: [
           {
             messageId: 'm1',
             category: 'action',
-            candidateIssueUrl: input.prompt.includes(task.issueUrl)
+            candidateIssueUrl: prompt.includes(task.issueUrl)
               ? task.issueUrl
               : 'new',
           },
@@ -93,6 +97,12 @@ const useCaseWith = (fakes: Fakes) => {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksRecordingConversation: fakes.recordingSearch,
     taskRecordsConversation: fakes.taskRecordsConversation,
+    ...(fakes.filterTasksRecordingConversation === undefined
+      ? {}
+      : {
+          filterTasksRecordingConversation:
+            fakes.filterTasksRecordingConversation,
+        }),
     commentOnTask: fakes.commentOnTask,
     createTask: fakes.createTask,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
@@ -122,6 +132,77 @@ const run = (fakes: Fakes, inboundMessage: InboundMessage) =>
   });
 
 describe('ProcessInboundMessagesUseCase chat conversation candidates', () => {
+  it('passes every conversation candidate to the batch filter and keeps its result', async () => {
+    const recordedTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/10',
+      title: 'Already recorded task',
+      body: 'Conversation id: spaces/AAA',
+    };
+    const unrecordedTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/11',
+      title: 'Unrecorded task',
+    };
+    const filterTasksRecordingConversation = jest.fn(
+      async (candidates: CandidateTask[]) => [candidates[0]],
+    );
+    const fakes = fakesWith({
+      search: jest.fn(async () => [recordedTask, unrecordedTask]),
+      taskRecordsConversation: jest.fn(async () => {
+        throw new Error('single-item lookup must not be used');
+      }),
+      filterTasksRecordingConversation,
+    });
+
+    await run(fakes, chatMessage('m1'));
+
+    expect(filterTasksRecordingConversation).toHaveBeenCalledTimes(1);
+    expect(filterTasksRecordingConversation).toHaveBeenCalledWith(
+      [recordedTask, unrecordedTask],
+      'spaces/AAA',
+    );
+    expect(fakes.taskRecordsConversation).not.toHaveBeenCalled();
+    const prompt = fakes.triage.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).toContain(recordedTask.issueUrl);
+    expect(prompt).not.toContain(unrecordedTask.issueUrl);
+  });
+
+  it('uses the conversation batch filter for Gmail chat-space recording tasks', async () => {
+    const recordedTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/12',
+      title: 'Already recorded task',
+      body: 'Conversation id: spaces/AAA',
+    };
+    const unrecordedTask: CandidateTask = {
+      issueUrl: 'https://github.com/example-owner/example-repo/issues/13',
+      title: 'Unrecorded task',
+    };
+    const filterTasksRecordingConversation = jest.fn(
+      async (candidates: CandidateTask[]) => [candidates[0]],
+    );
+    const fakes = fakesWith({
+      search: jest.fn(async () => [recordedTask, unrecordedTask]),
+      taskRecordsConversation: jest.fn(async () => {
+        throw new Error('single-item lookup must not be used');
+      }),
+      filterTasksRecordingConversation,
+    });
+
+    await run(
+      fakes,
+      chatMessage('m1', {
+        channel: 'gmail',
+        chatSpaceName: 'spaces/AAA',
+      }),
+    );
+
+    expect(filterTasksRecordingConversation).toHaveBeenCalledTimes(1);
+    expect(filterTasksRecordingConversation).toHaveBeenCalledWith(
+      [unrecordedTask],
+      'spaces/AAA',
+    );
+    expect(fakes.taskRecordsConversation).not.toHaveBeenCalled();
+  });
+
   it('keeps a display-name match from the same conversation as a candidate', async () => {
     const fakes = fakesWith({
       search: jest.fn(async () => [task]),

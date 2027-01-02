@@ -72,6 +72,7 @@ const executeWith = async (options: {
   searchGroupCandidates?: CandidateTask[];
   searchGroupCandidatesByTerm?: Record<string, CandidateTask[]>;
   taskTexts?: Record<string, InboundTaskText | null>;
+  taskTextsBatch?: jest.Mock;
   waitingIssueUrls?: string[];
   counterpartyKeyRules?: typeof inboundCounterpartyKeyRulesTestFixture;
 }) => {
@@ -82,6 +83,7 @@ const executeWith = async (options: {
   const findTaskTextByIssueUrl = jest.fn(
     async (issueUrl: string) => options.taskTexts?.[issueUrl] ?? null,
   );
+  const findTaskTextsByIssueUrls = options.taskTextsBatch;
   const candidatesForTerm = (term: string): CandidateTask[] => {
     const matchingKeyTerm = Object.keys(
       options.searchGroupCandidatesByTerm ?? {},
@@ -153,6 +155,9 @@ const executeWith = async (options: {
     searchOpenTasksRecordingCounterpartyKeys: searchCounterparty,
     findTaskByExactTitleUpdatedSince: jest.fn(async () => null),
     findTaskTextByIssueUrl,
+    ...(findTaskTextsByIssueUrls === undefined
+      ? {}
+      : { findTaskTextsByIssueUrls }),
     commentOnTask,
     createTask,
   };
@@ -192,10 +197,90 @@ const executeWith = async (options: {
     triageRun,
     createTask,
     findTaskTextByIssueUrl,
+    findTaskTextsByIssueUrls,
   };
 };
 
 describe('counterparty-record use case routing', () => {
+  it('uses one counterparty text batch for a search group and preserves candidates', async () => {
+    const firstTask = { ...owner('1201'), body: 'No matching counterparty' };
+    const secondTask = { ...owner('1202'), body: 'No matching counterparty' };
+    const taskTextsBatch = jest.fn(async (issueUrls: string[]) =>
+      issueUrls.map((issueUrl) => ({
+        issueUrl,
+        title:
+          issueUrl === firstTask.issueUrl ? firstTask.title : secondTask.title,
+        body:
+          issueUrl === secondTask.issueUrl
+            ? 'Counterparty: sender@company.example'
+            : 'No matching counterparty',
+        inboundWrittenComments: [],
+        otherComments: [],
+      })),
+    );
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      searchGroupCandidatesByTerm: {
+        山田太郎: [firstTask, secondTask],
+        '*': [],
+      },
+      taskTextsBatch,
+      message: {
+        ...inboundMessage,
+        senderDisplayName: '山田太郎',
+        subject: '山田太郎さんからご連絡',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(taskTextsBatch).toHaveBeenCalledTimes(1);
+    expect(taskTextsBatch).toHaveBeenCalledWith([
+      firstTask.issueUrl,
+      secondTask.issueUrl,
+    ]);
+    expect(actual.findTaskTextByIssueUrl).not.toHaveBeenCalled();
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt).not.toContain(firstTask.issueUrl);
+    expect(prompt).toContain(secondTask.issueUrl);
+  });
+
+  it('preserves search group order when batching follows an in-memory match', async () => {
+    const lookupTask = { ...owner('1203'), body: 'No matching counterparty' };
+    const inMemoryMatch = {
+      ...owner('1204'),
+      body: 'Counterparty: sender@company.example',
+    };
+    const taskTextsBatch = jest.fn(async (issueUrls: string[]) =>
+      issueUrls.map((issueUrl) => ({
+        issueUrl,
+        title: lookupTask.title,
+        body: 'Counterparty: sender@company.example',
+        inboundWrittenComments: [],
+        otherComments: [],
+      })),
+    );
+    const actual = await executeWith({
+      counterpartyOwners: [],
+      searchGroupCandidatesByTerm: {
+        山田太郎: [lookupTask, inMemoryMatch],
+        '*': [],
+      },
+      taskTextsBatch,
+      message: {
+        ...inboundMessage,
+        senderDisplayName: '山田太郎',
+        subject: '山田太郎さんからご連絡',
+      },
+      triageIssueUrl: null,
+    });
+
+    expect(taskTextsBatch).toHaveBeenCalledWith([lookupTask.issueUrl]);
+    const prompt = actual.triageRun.mock.calls[0]?.[0].prompt ?? '';
+    expect(prompt.indexOf(lookupTask.issueUrl)).toBeLessThan(
+      prompt.indexOf(inMemoryMatch.issueUrl),
+    );
+  });
+
   it('records a reply on the task that recorded its deal code', async () => {
     const taskA = owner('301');
     const actual = await executeWith({
