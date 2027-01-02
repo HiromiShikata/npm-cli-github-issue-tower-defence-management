@@ -16,14 +16,18 @@ const ONE_HOUR = 3_600_000;
 const ORPHANED_COMMENT =
   'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION\n\nFailed to pass the check automatically for 3 times';
 const INTERRUPTED_COMMENT =
-  'Auto Status Check: SESSION_INTERRUPTED_BEFORE_COMPLETION (no next-step agent)\nThe prior dispatch\'s worker session ended before completing its turn, so this report is excluded from the consecutive-dispatch loop count.\n\nSession ended before completing its turn for 3 consecutive dispatches. Moved to Failed Preparation.';
+  "Auto Status Check: SESSION_INTERRUPTED_BEFORE_COMPLETION (no next-step agent)\nThe prior dispatch's worker session ended before completing its turn, so this report is excluded from the consecutive-dispatch loop count.\n\nSession ended before completing its turn for 3 consecutive dispatches. Moved to Failed Preparation.";
 const API_ERROR_COMMENT =
   'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: Task failed 3 consecutive times with terminal_reason=api_error; moving to Failed Preparation status. URL=https://github.com/user/repo/issues/1';
 const NO_REPORT_COMMENT =
   'Session ended without a completion comment for 3 consecutive dispatches. Moved to Failed Preparation.';
 const RECOVERY_COMMENT = `${FAILED_PREPARATION_RECOVERY_COMMENT_PREFIX}\n\nReturned from Failed Preparation to Awaiting Workspace.`;
 
-const comment = (author: string, content: string, createdAt: Date): Comment => ({
+const comment = (
+  author: string,
+  content: string,
+  createdAt: Date,
+): Comment => ({
   author,
   content,
   createdAt,
@@ -58,7 +62,10 @@ const baseIssue: Omit<Issue, 'number' | 'url' | 'itemId'> = {
   statusEnteredAt: at(-60_000),
 };
 
-const failedIssue = (number: number, overrides: Partial<Issue> = {}): Issue => ({
+const failedIssue = (
+  number: number,
+  overrides: Partial<Issue> = {},
+): Issue => ({
   ...baseIssue,
   number,
   url: `https://github.com/user/repo/issues/${number}`,
@@ -229,7 +236,9 @@ describe('RevertFailedPreparationAfterRecoveryUseCase', () => {
       },
       {
         name: 'a dependency blocks the revert',
-        candidate: { dependedIssueUrls: ['https://github.com/user/repo/issues/2'] },
+        candidate: {
+          dependedIssueUrls: ['https://github.com/user/repo/issues/2'],
+        },
         comments: [comment(TRUSTED, ORPHANED_COMMENT, at(0))],
         expectRevert: false,
       },
@@ -305,7 +314,9 @@ describe('RevertFailedPreparationAfterRecoveryUseCase', () => {
   });
 
   test('the incident scenario reverts nothing while no worker runs and reads no comments', async () => {
-    const issues = Array.from({ length: 61 }, (_, index) => failedIssue(index + 1));
+    const issues = Array.from({ length: 61 }, (_, index) =>
+      failedIssue(index + 1),
+    );
     const { failures, updateStatus, getCommentsFromIssue } = await runUseCase({
       issues,
       commentsByUrl: {},
@@ -340,9 +351,7 @@ describe('RevertFailedPreparationAfterRecoveryUseCase', () => {
     });
     expect(failures).toEqual([]);
     expect(updateStatus).toHaveBeenCalledTimes(60);
-    const revertedUrls = updateStatus.mock.calls.map(
-      ([, issue]) => issue.url,
-    );
+    const revertedUrls = updateStatus.mock.calls.map(([, issue]) => issue.url);
     expect(revertedUrls).not.toContain(humanMoved.url);
   });
 

@@ -7,9 +7,7 @@ export const FAILED_PREPARATION_RECOVERY_COMMENT_PREFIX =
 export const MAX_FAILED_PREPARATION_RECOVERY_RETURNS = 3;
 
 export type FailedPreparationTransitionKind =
-  | 'orphanedPreparation'
-  | 'sessionInterrupted'
-  | 'apiErrorStreak';
+  'orphanedPreparation' | 'sessionInterrupted' | 'apiErrorStreak';
 
 const ORPHANED_PREPARATION_TRANSITION_PREFIX =
   'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION\n\nFailed to pass the check automatically for ';

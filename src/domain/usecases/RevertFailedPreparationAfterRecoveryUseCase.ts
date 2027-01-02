@@ -69,7 +69,8 @@ export class RevertFailedPreparationAfterRecoveryUseCase {
           project: params.project,
           runningWorkers,
           isTrustedAuthor,
-          awaitingWorkspaceStatusOptionId: params.awaitingWorkspaceStatusOptionId,
+          awaitingWorkspaceStatusOptionId:
+            params.awaitingWorkspaceStatusOptionId,
         });
       } catch (error) {
         failures.push({ issueUrl: issue.url, error });
@@ -117,7 +118,8 @@ export class RevertFailedPreparationAfterRecoveryUseCase {
       awaitingWorkspaceStatusOptionId: string;
     },
   ): Promise<void> => {
-    const comments = await this.issueCommentRepository.getCommentsFromIssue(issue);
+    const comments =
+      await this.issueCommentRepository.getCommentsFromIssue(issue);
     const transition = findFailedPreparationTransition(
       comments,
       context.isTrustedAuthor,
@@ -135,13 +137,20 @@ export class RevertFailedPreparationAfterRecoveryUseCase {
       return;
     }
     const workersStartedAfterTransition = context.runningWorkers.filter(
-      (worker) => worker.startedAt.getTime() > transition.transitionAt.getTime(),
+      (worker) =>
+        worker.startedAt.getTime() > transition.transitionAt.getTime(),
     );
     if (workersStartedAfterTransition.length === 0) {
       return;
     }
-    const liveIssue = await this.issueRepository.get(issue.url, context.project);
-    if (liveIssue === null || liveIssue.status !== FAILED_PREPARATION_STATUS_NAME) {
+    const liveIssue = await this.issueRepository.get(
+      issue.url,
+      context.project,
+    );
+    if (
+      liveIssue === null ||
+      liveIssue.status !== FAILED_PREPARATION_STATUS_NAME
+    ) {
       return;
     }
     await this.issueRepository.updateStatus(
