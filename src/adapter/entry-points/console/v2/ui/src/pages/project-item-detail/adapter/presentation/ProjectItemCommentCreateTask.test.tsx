@@ -186,6 +186,42 @@ describe('ProjectItemCommentCreateTask', () => {
     root.unmount();
   });
 
+  it('closes the create-task form on submit without waiting for the send to settle', async () => {
+    const onSubmit = vi.fn(() => new Promise<boolean>(() => undefined));
+    const { container, root } = await renderView(onSubmit);
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('[data-action="CreateTaskStatus"]')
+        ?.click();
+    });
+    const title = container.querySelector<HTMLInputElement>(
+      '[aria-label="Task title"]',
+    );
+    expect(title).not.toBeNull();
+    if (title) {
+      await act(async () => {
+        const setValue = Object.getOwnPropertyDescriptor(
+          HTMLInputElement.prototype,
+          'value',
+        )?.set;
+        setValue?.call(title, 'Task from comment');
+        title.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+    const submit = Array.from(container.querySelectorAll('button')).find(
+      (button) => button.textContent === 'Create task',
+    );
+    expect(submit).not.toBeUndefined();
+    await act(async () => {
+      submit?.click();
+    });
+    await flush();
+
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(container.querySelector('[aria-label="Task title"]')).toBeNull();
+    root.unmount();
+  });
+
   it('enqueues a CreateTaskStatus for the project default repository when created from a comment', async () => {
     const onSubmit = vi.fn(async () => true);
     const { container, root } = await renderViewWithScreen(
