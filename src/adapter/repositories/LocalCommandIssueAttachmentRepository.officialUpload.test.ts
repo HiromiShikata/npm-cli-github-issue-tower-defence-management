@@ -1,6 +1,6 @@
 import { mkdtemp, readdir } from 'fs/promises';
 import { tmpdir } from 'os';
-import { join } from 'path';
+import { basename, dirname, join } from 'path';
 import { LocalCommandRunner, LocalCommandRunnerOptions } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import { IssueAttachmentUploadRequest } from '../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import { GithubUserAssetUploadPort, resolveGithubUserAssetContentType } from './GithubUserAssetUploader';
@@ -17,6 +17,17 @@ const createRunner = (result: { stdout: string; stderr: string; exitCode: number
   const runner: LocalCommandRunner = {
     runCommand: async (program, args, options) => {
       calls.push({ program, args, options });
+      if (args.includes('--output-format=jsonl') && result.exitCode === 0) {
+        const filePaths = args.slice(0, -1).filter((argument) => argument !== '--output-format=jsonl');
+        return {
+          ...result,
+          stdout: filePaths.map((filePath) => JSON.stringify({
+            filePath,
+            status: 'uploaded',
+            markdown: `[${basename(filePath)}](https://assets/command)`,
+          })).join('\n'),
+        };
+      }
       return result;
     },
     spawnInteractive: jest.fn(),
@@ -55,10 +66,10 @@ describe('LocalCommandIssueAttachmentRepository official upload', () => {
     ['image.gif', 1, true],
     ['image.webp', 1, true],
     ['image.svg', 1, true],
-    ['video.mp4', 100 * 1024 * 1024, true],
-    ['video.mov', 100 * 1024 * 1024, true],
-    ['video.webm', 100 * 1024 * 1024, true],
-    ['video.mp4', 100 * 1024 * 1024 + 1, false],
+    ['video.mp4', 100 * 1000 * 1000, true],
+    ['video.mov', 100 * 1000 * 1000, true],
+    ['video.webm', 100 * 1000 * 1000, true],
+    ['video.mp4', 100 * 1000 * 1000 + 1, false],
     ['file.pdf', 1, false],
     ['file.zip', 1, false],
     ['file.exe', 1, false],
@@ -80,11 +91,11 @@ describe('LocalCommandIssueAttachmentRepository official upload', () => {
     expect(command.calls).toHaveLength(0);
   });
 
-  it('returns bare video URL from official success without running the command', async () => {
+  it('returns video markdown from official success without running the command', async () => {
     const command = createRunner({ stdout: '', stderr: '', exitCode: 0 });
     const port: GithubUserAssetUploadPort = { upload: async () => ({ status: 'uploaded', assetUrl: 'https://assets/video' }) };
     const repository = await createRepository(command.runner, port);
-    expect(await repository.uploadAttachment(request('clip.mp4', bytes(1)))).toBe('https://assets/video');
+    expect(await repository.uploadAttachment(request('clip.mp4', bytes(1)))).toBe('[clip.mp4](https://assets/video)');
     expect(command.calls).toHaveLength(0);
   });
 
@@ -169,7 +180,13 @@ describe('LocalCommandIssueAttachmentRepository official upload', () => {
     const withDefault = await createRepository(first.runner);
     const commandOnly = await createRepository(second.runner);
     await expect(withDefault.uploadAttachment(input)).resolves.toEqual(await commandOnly.uploadAttachment(input));
-    expect(first.calls.map(({ program, args }) => ({ program, args }))).toEqual(second.calls.map(({ program, args }) => ({ program, args })));
+    const normalizeArgs = (args: string[]) => {
+      const directory = dirname(args[0]);
+      return args.map((argument) => argument.startsWith(`${directory}/`) ? argument.replace(directory, '<dir>') : argument);
+    };
+    expect(first.calls.map(({ program, args }) => ({ program, args: normalizeArgs(args) }))).toEqual(
+      second.calls.map(({ program, args }) => ({ program, args: normalizeArgs(args) })),
+    );
     expect(await readdir(await mkdtemp(join(tmpdir(), 'official-cleanup-')))).toEqual([]);
   });
 
