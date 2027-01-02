@@ -374,14 +374,26 @@ const delayTabClicksAndDatabaseReads = () => {
   };
 };
 
-const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
-  const ids = await page
+const readRowIds = (page: Page) =>
+  page
     .getByTestId('item-row')
     .evaluateAll((rows) =>
       rows.map((row) =>
         row.closest('[data-item-id]')?.getAttribute('data-item-id'),
       ),
     );
+
+const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
+  await expect
+    .poll(() => readRowIds(page))
+    .toEqual(
+      Array.from(
+        { length: 40 },
+        (_, itemIndex) =>
+          `item-${expectedPrefix}-${String(itemIndex).padStart(2, '0')}`,
+      ),
+    );
+  const ids = await readRowIds(page);
   expect(ids).toEqual(
     Array.from(
       { length: 40 },
@@ -389,6 +401,12 @@ const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
         `item-${expectedPrefix}-${String(itemIndex).padStart(2, '0')}`,
     ),
   );
+};
+
+const expectFirstRowOfTabDrawn = async (page: Page, prefix: string) => {
+  await expect(
+    page.locator(`[data-item-id="item-${prefix}-00"]`),
+  ).toBeVisible();
 };
 
 const openTab = async (
@@ -399,6 +417,9 @@ const openTab = async (
   expectedCount = 40,
 ) => {
   await page.getByRole('link', { name }).click();
+  if (expectedCount > 0) {
+    await expectFirstRowOfTabDrawn(page, prefix);
+  }
   await expect(page.getByTestId('item-row')).toHaveCount(expectedCount);
   if (expectedCount > 0) {
     await expectRowsInOrder(page, prefix);
@@ -444,6 +465,7 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   await expect(page.getByText('No items')).toBeVisible();
   await page.goto(`/v2/projects/${projectCode}`);
   await page.getByRole('link', { name: 'Todo by human' }).click();
+  await expectFirstRowOfTabDrawn(page, 'todo');
   await expect(page.getByTestId('item-row')).toHaveCount(40);
   await page
     .locator('[data-item-id="item-todo-00"]')
@@ -479,6 +501,7 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.getByRole('link', { name: 'Awaiting Owner' }).click();
+  await expectFirstRowOfTabDrawn(page, 'awaiting');
   await expect(page.getByTestId('item-row')).toHaveCount(40);
   const okElapsed = await page.evaluate(() => {
     const clickElement = (selector: string) => {
