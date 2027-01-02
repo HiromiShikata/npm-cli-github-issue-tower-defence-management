@@ -11,6 +11,7 @@ import {
   parseDiskUsedPercent,
   parseLoadAverages,
   parseMemoryUsedPercent,
+  parseMemoryAvailableMiB,
   parseSwapUsedPercent,
   parseCpuRunqueueStateLine,
   parseIoPressureSome60,
@@ -29,6 +30,25 @@ describe('parseMemoryUsedPercent', () => {
     expect(() =>
       parseMemoryUsedPercent('MemTotal: 0 kB\nMemAvailable: 0 kB\n'),
     ).toThrow();
+  });
+});
+
+describe('parseMemoryAvailableMiB', () => {
+  it.each([
+    ['10485760 kB', 10240],
+    ['10485759 kB', 10239],
+  ])('floors %s to %d MiB', (available, expected) => {
+    expect(
+      parseMemoryAvailableMiB(
+        `MemTotal: 20000000 kB\nMemAvailable: ${available}\n`,
+      ),
+    ).toBe(expected);
+  });
+
+  it('throws when MemAvailable is missing', () => {
+    expect(() => parseMemoryAvailableMiB('MemTotal: 20000000 kB\n')).toThrow(
+      'MemTotal and MemAvailable are required',
+    );
   });
 });
 
@@ -213,6 +233,15 @@ describe('ProcHostMetricsRepository', () => {
     );
     const repository = new ProcHostMetricsRepository(procDirectory);
     expect(repository.readMemoryUsedPercent()).toBe(62);
+  });
+
+  it('reads available memory MiB from the same meminfo file', () => {
+    fs.writeFileSync(
+      path.join(procDirectory, 'meminfo'),
+      'MemTotal: 20000000 kB\nMemAvailable: 10485759 kB\n',
+    );
+    const repository = new ProcHostMetricsRepository(procDirectory);
+    expect(repository.readMemoryAvailableMiB()).toBe(10239);
   });
 
   it('reads load averages from /proc/loadavg', () => {

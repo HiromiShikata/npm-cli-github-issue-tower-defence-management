@@ -2,6 +2,25 @@ import { formatMachineStatusLines } from '../../../domain/usecases/dashboard/Com
 import { parseMachineStatusFile } from './dashboardComposeService';
 
 describe('parseMachineStatusFile', () => {
+  it.each([
+    { name: 'missing', value: undefined },
+    { name: 'non-numeric', value: 'unavailable' },
+  ])('normalizes $name memAvailableMiB to null', ({ value }) => {
+    expect(
+      parseMachineStatusFile({
+        memPct: 66,
+        cpuPct: 60,
+        diskPct: 86,
+        load: [181, 151, 144],
+        cycleMinutes: 0,
+        diskWaitProcessCount: 9,
+        swapUsedPercent: 3,
+        capturedAt: '2026-12-28T08:38:00.000Z',
+        memAvailableMiB: value,
+      }),
+    ).toMatchObject({ memAvailableMiB: null });
+  });
+
   it('parses a previous CLI file with null new fields and renders it', () => {
     const parsed = parseMachineStatusFile({
       memPct: 66,
