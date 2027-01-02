@@ -2666,20 +2666,40 @@ export const startConsoleE2eHarness = async (options?: {
           }
         : undefined,
       attachmentMediaFetcher: serveImages
-        ? async (_url: string, _headers: Record<string, string>) => {
+        ? async (_url: string, headers: Record<string, string>) => {
             const endImageFetch = load.beginImageFetch();
             try {
               if (options?.mediaResponse !== undefined) {
                 await new Promise<void>((resolve) =>
                   setTimeout(resolve, mediaResponseDelayMs),
                 );
+                const mediaBody = options.mediaResponse.body;
+                const rangeMatch = /^bytes=(\d+)-(\d*)$/.exec(
+                  headers.Range ?? headers.range ?? '',
+                );
+                if (rangeMatch !== null) {
+                  const start = Number(rangeMatch[1]);
+                  const end =
+                    rangeMatch[2] === ''
+                      ? mediaBody.length - 1
+                      : Math.min(Number(rangeMatch[2]), mediaBody.length - 1);
+                  return {
+                    status: 206,
+                    contentType: options.mediaResponse.contentType,
+                    headers: {
+                      'content-length': String(end - start + 1),
+                      'content-range': `bytes ${start}-${end}/${mediaBody.length}`,
+                    } as Record<string, string>,
+                    body: Readable.from(mediaBody.subarray(start, end + 1)),
+                  };
+                }
                 return {
                   status: 200,
                   contentType: options.mediaResponse.contentType,
                   headers: {
-                    'content-length': String(options.mediaResponse.body.length),
+                    'content-length': String(mediaBody.length),
                   },
-                  body: Readable.from(options.mediaResponse.body),
+                  body: Readable.from(mediaBody),
                 };
               }
               await new Promise<void>((resolve) =>
