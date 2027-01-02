@@ -2,6 +2,7 @@ import {
   API_ERROR_TOKEN_FINGERPRINT_LINE_HEAD,
   apiErrorTokenFingerprintOf,
   countConsecutiveDispatchFailures,
+  failureCycleBoundaryAt,
   failureMarkerKindOf,
   isFailedPreparationTransitionComment,
   lastDispatchEndTokenFingerprintOf,
@@ -12,7 +13,7 @@ import { SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE } from './autoStatusCheck
 
 type TestComment = { author: string; content: string; createdAt: Date };
 
-const BOT = 'umino-bot';
+const BOT = 'tdpm-bot';
 const OWNER = 'HiromiShikata';
 const isTrustedAuthor = (author: string): boolean => author === BOT;
 
@@ -110,6 +111,18 @@ describe('countConsecutiveDispatchFailures', () => {
       expected: 1,
     },
     {
+      name: 'regression guard: repeated accepted progress reports keep interrupted failures at one',
+      comments: [
+        progressReport(1),
+        interrupted(2),
+        progressReport(3),
+        interrupted(4),
+        progressReport(5),
+        interrupted(6),
+      ],
+      expected: 1,
+    },
+    {
       name: 'a rejected progress report does not reset the count',
       comments: [noReportAgain(1, 1), progressReport(2), rejected(3)],
       expected: 2,
@@ -153,11 +166,44 @@ describe('countConsecutiveDispatchFailures', () => {
       expected: 1,
     },
     {
-      name: 'a rejection after a progress report is a separate failure',
+      name: 'an orphaned rejection after a progress report is one failure of the next dispatch',
       comments: [
         interrupted(1),
         progressReport(2),
         rejected(3, 'ORPHANED_PREPARATION'),
+      ],
+      expected: 1,
+    },
+    {
+      name: 'a progress report followed by an interrupted end, an orphaned rejection and a no-report end counts two',
+      comments: [
+        noReportAgain(1, 1),
+        progressReport(2),
+        interrupted(3),
+        rejected(4, 'ORPHANED_PREPARATION'),
+        noReportAgain(5, 2),
+      ],
+      expected: 2,
+    },
+    {
+      name: 'a no-report rejection after a progress report does not reject the report',
+      comments: [
+        noReportAgain(1, 1),
+        progressReport(2),
+        rejected(3, 'NO_REPORT_FROM_AGENT_BOT'),
+      ],
+      expected: 1,
+    },
+    {
+      name: 'a content reason among several reasons still rejects the report',
+      comments: [
+        noReportAgain(1, 1),
+        progressReport(2),
+        comment(
+          3,
+          BOT,
+          'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION\n- ANY_CI_JOB_FAILED_OR_IN_PROGRESS: https://github.com/o/r/pull/1',
+        ),
       ],
       expected: 2,
     },
@@ -366,7 +412,63 @@ describe('API error token fingerprint line', () => {
       comments: [ownerComment(1)],
       expected: null,
     },
+    {
+      name: 'a Failed Preparation transition that carries the failed token is read as the latest mark',
+      comments: [
+        progressReport(1),
+        comment(
+          2,
+          BOT,
+          `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\n\n${API_ERROR_TOKEN_FINGERPRINT_LINE_HEAD}${fingerprint}`,
+        ),
+      ],
+      expected: fingerprint,
+    },
+    {
+      name: 'an agent report after a transition that carried the failed token clears it',
+      comments: [
+        comment(
+          2,
+          BOT,
+          `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\n\n${API_ERROR_TOKEN_FINGERPRINT_LINE_HEAD}${fingerprint}`,
+        ),
+        progressReport(3),
+      ],
+      expected: null,
+    },
   ])('$name', ({ comments, expected }) => {
     expect(lastDispatchEndTokenFingerprintOf(comments)).toBe(expected);
+  });
+});
+
+describe('failureCycleBoundaryAt', () => {
+  const trustedForBoundary = (author: string): boolean =>
+    author === BOT || author === OWNER;
+  const consoleSetStatus = (minute: number, value: string): TestComment =>
+    comment(
+      minute,
+      OWNER,
+      `{"openedToActionMs":142,"action":"set_status","value":"${value}"}<!-- tdpm-console-elapsed-time -->\n<!-- tdpm-operation: 00000000-0000-4000-8000-000000000000 -->`,
+    );
+
+  it('starts a new failure cycle at a console return to Awaiting Workspace that follows a Failed Preparation move', () => {
+    const boundary = failureCycleBoundaryAt({
+      comments: [
+        failedTransition(0),
+        consoleSetStatus(10, 'Awaiting Workspace'),
+      ],
+      isTrustedAuthor: trustedForBoundary,
+      latestReopenedAt: null,
+    });
+    expect(boundary).toEqual(at(10));
+  });
+
+  it('does not start a new cycle at a console change to a status other than Awaiting Workspace', () => {
+    const boundary = failureCycleBoundaryAt({
+      comments: [failedTransition(0), consoleSetStatus(10, 'Preparation')],
+      isTrustedAuthor: trustedForBoundary,
+      latestReopenedAt: null,
+    });
+    expect(boundary).toEqual(at(0));
   });
 });

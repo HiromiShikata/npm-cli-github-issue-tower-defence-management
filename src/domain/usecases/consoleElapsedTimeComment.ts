@@ -43,6 +43,28 @@ export const stripConsoleElapsedTimeLine = (body: string): string => {
   return body.slice(0, lineStart);
 };
 
+export const consoleSetStatusValueOf = (body: string): string | null => {
+  const markerLine = body
+    .split('\n')
+    .find((line) => line.includes(CONSOLE_ELAPSED_TIME_MARKER));
+  if (markerLine === undefined) {
+    return null;
+  }
+  try {
+    const fields: unknown = JSON.parse(
+      markerLine.slice(0, markerLine.indexOf(CONSOLE_ELAPSED_TIME_MARKER)),
+    );
+    if (typeof fields !== 'object' || fields === null) {
+      return null;
+    }
+    const action = 'action' in fields ? fields.action : undefined;
+    const value = 'value' in fields ? fields.value : undefined;
+    return action === 'set_status' && typeof value === 'string' ? value : null;
+  } catch {
+    return null;
+  }
+};
+
 export const shouldRecordConsoleElapsedTime = (itemUrl: string): boolean => {
   const match =
     /^https:\/\/github\.com\/([^/]+)\/[^/]+\/(issues|pull)\/\d+$/.exec(itemUrl);

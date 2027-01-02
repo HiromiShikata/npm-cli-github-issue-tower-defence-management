@@ -63,7 +63,7 @@ import {
   previousDispatchTokenKeepDecision,
   previousDispatchTokenKeepLimitOf,
 } from './previousDispatchTokenKeepDecision';
-import { lastDispatchEndTokenFingerprintOf } from './countConsecutiveDispatchFailures';
+import { lastDispatchEndApiErrorOf } from './countConsecutiveDispatchFailures';
 import {
   AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
   WorkerHostCredentialRejectedError,
@@ -199,6 +199,7 @@ export class StartPreparationUseCase {
         diagnostic: null,
       }),
       writeSelectedTokenFingerprint: () => null,
+      writeApiErrorTokenFingerprint: () => null,
     },
     private readonly workerHostName: string = 'unknown host',
     private readonly dispatchHostLoadRepository: DispatchHostLoadRepository | null = null,
@@ -1547,22 +1548,34 @@ export class StartPreparationUseCase {
         );
       }
       const apiErrorFailedTokens = new Set<string>();
+      let apiErrorEndedAtEpochSeconds: number | null = null;
       if (isClaudeTask && rotationTokens !== null && proxyBaseUrl !== null) {
         const dispatchEndComments =
           await this.issueRepository.getIssueOrPullRequestComments(issue.url);
-        const apiErrorFingerprint = lastDispatchEndTokenFingerprintOf(
+        const apiError = lastDispatchEndApiErrorOf(
           dispatchEndComments.map((comment) => ({
             author: comment.author,
             content: comment.body,
             createdAt: comment.createdAt,
           })),
         );
-        if (apiErrorFingerprint !== null) {
+        apiErrorEndedAtEpochSeconds = apiError?.endedAtEpochSeconds ?? null;
+        const apiErrorTokenWriteDiagnostic =
+          this.previousDispatchOauthTokenRepository.writeApiErrorTokenFingerprint(
+            sessionName,
+            apiError?.fingerprint ?? null,
+            nowEpochSeconds,
+            apiErrorEndedAtEpochSeconds,
+          );
+        if (apiErrorTokenWriteDiagnostic !== null) {
+          console.error(apiErrorTokenWriteDiagnostic);
+        }
+        if (apiError !== null) {
           for (const candidate of selectedTokensWithLimits) {
             if (
               this.previousDispatchOauthTokenRepository.fingerprintOfToken(
                 candidate.token,
-              ) === apiErrorFingerprint
+              ) === apiError.fingerprint
             ) {
               apiErrorFailedTokens.add(candidate.token);
             }
@@ -1646,10 +1659,17 @@ export class StartPreparationUseCase {
             })),
         );
         if (tokenUsableWithoutApiErrorFailure === null) {
-          console.log(
-            `Skipped ${issue.url}: the only usable Claude OAuth token ended this task's previous dispatch in an API error; the task waits for the next cycle.`,
-          );
-          continue;
+          const apiErrorWaitElapsed =
+            apiErrorEndedAtEpochSeconds !== null &&
+            nowEpochSeconds - apiErrorEndedAtEpochSeconds >=
+              PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS;
+          if (!apiErrorWaitElapsed) {
+            console.log(
+              `Skipped ${issue.url}: the only usable Claude OAuth token ended this task's previous dispatch in an API error; the task waits for the next cycle.`,
+            );
+            continue;
+          }
+          apiErrorFailedTokens.clear();
         }
       }
       try {

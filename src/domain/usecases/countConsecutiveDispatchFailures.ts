@@ -1,8 +1,12 @@
-import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
+import {
+  consoleSetStatusValueOf,
+  stripConsoleElapsedTimeLine,
+} from './consoleElapsedTimeComment';
 import { isAgentReportBody } from './isAgentReportBody';
 import { isOwnerAnswerComment } from './isOwnerAnswerComment';
 import { SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE } from './autoStatusCheckComments';
 import { NO_REPORT_REDISPATCH_COUNT_PREFIX } from './resolveDispatchRepetition';
+import { AWAITING_WORKSPACE_STATUS_NAME } from '../entities/WorkflowStatus';
 
 export const API_ERROR_TOKEN_FINGERPRINT_LINE_HEAD =
   'API_ERROR_TOKEN_FINGERPRINT: ';
@@ -95,6 +99,25 @@ const reopenedBoundaryIndex = (
         -1,
       );
 
+const rejectionReasonsOf = (content: string): string[] =>
+  bodyOf(content)
+    .split('\n')
+    .filter((line) => line.startsWith('- '))
+    .map((line) => line.slice('- '.length).split(':')[0].trim());
+
+const LATER_DISPATCH_REJECTION_REASONS = [
+  'ORPHANED_PREPARATION',
+  'NO_REPORT_FROM_AGENT_BOT',
+];
+
+const isReportContentRejectionComment = (content: string): boolean => {
+  const reasons = rejectionReasonsOf(content);
+  return (
+    reasons.length === 0 ||
+    reasons.some((reason) => !LATER_DISPATCH_REJECTION_REASONS.includes(reason))
+  );
+};
+
 const acceptedReportBoundaryIndex = (
   comments: FailureCommentLike[],
   isTrustedAuthor: (author: string) => boolean,
@@ -115,7 +138,8 @@ const acceptedReportBoundaryIndex = (
       .some(
         (comment) =>
           isTrustedAuthor(comment.author) &&
-          failureMarkerKindOf(comment.content) === 'rejected',
+          failureMarkerKindOf(comment.content) === 'rejected' &&
+          isReportContentRejectionComment(comment.content),
       );
     if (!rejectedAfterReport) {
       accepted = reportIndex;
@@ -137,6 +161,15 @@ const cycleBoundaryIndex = (params: ConsecutiveDispatchFailureParams): number =>
       (found, comment, index) =>
         params.isTrustedAuthor(comment.author) &&
         isFailedPreparationTransitionComment(comment.content)
+          ? index
+          : found,
+      -1,
+    ),
+    params.comments.reduce(
+      (found, comment, index) =>
+        params.isTrustedAuthor(comment.author) &&
+        consoleSetStatusValueOf(comment.content) ===
+          AWAITING_WORKSPACE_STATUS_NAME
           ? index
           : found,
       -1,
@@ -242,14 +275,28 @@ const isDispatchEndComment = (content: string): boolean => {
   );
 };
 
-export const lastDispatchEndTokenFingerprintOf = (
+export const lastDispatchEndApiErrorOf = (
   comments: FailureCommentLike[],
-): string | null => {
+): { fingerprint: string; endedAtEpochSeconds: number } | null => {
   const lastDispatchEnd = [...comments]
     .reverse()
-    .find((comment) => isDispatchEndComment(comment.content));
-  if (lastDispatchEnd === undefined) {
-    return null;
-  }
-  return apiErrorTokenFingerprintOf(lastDispatchEnd.content);
+    .find(
+      (comment) =>
+        isDispatchEndComment(comment.content) ||
+        apiErrorTokenFingerprintOf(comment.content) !== null,
+    );
+  if (lastDispatchEnd === undefined) return null;
+  const fingerprint = apiErrorTokenFingerprintOf(lastDispatchEnd.content);
+  return fingerprint === null
+    ? null
+    : {
+        fingerprint,
+        endedAtEpochSeconds: Math.floor(
+          lastDispatchEnd.createdAt.getTime() / 1000,
+        ),
+      };
 };
+
+export const lastDispatchEndTokenFingerprintOf = (
+  comments: FailureCommentLike[],
+): string | null => lastDispatchEndApiErrorOf(comments)?.fingerprint ?? null;

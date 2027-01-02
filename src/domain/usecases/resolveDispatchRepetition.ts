@@ -397,14 +397,13 @@ const isReportOfAssignedAgent = (
   );
 };
 
-const getCountedReportBodiesInCurrentCycle = <
+const currentCycleStartIndex = <
   CommentLike extends { author: string; content: string; createdAt: Date },
 >(params: {
-  agentFieldValue: string | null;
   comments: CommentLike[];
   isTrustedAuthor: (author: string) => boolean;
   latestReopenedAt: Date | null;
-}): string[] => {
+}): number => {
   const lastHumanCommentIndex = findLastHumanCommentIndex(
     params.comments,
     params.isTrustedAuthor,
@@ -435,12 +434,23 @@ const getCountedReportBodiesInCurrentCycle = <
     params.comments,
     params.latestReopenedAt,
   );
-  const cycleStart = Math.max(
+  return Math.max(
     lastHumanCommentIndex,
     lastEscalationCommentIndex,
     lastReactivationTriggerConfirmationIndex,
     reopenedEventBoundaryIndex,
   );
+};
+
+const getCountedReportBodiesInCurrentCycle = <
+  CommentLike extends { author: string; content: string; createdAt: Date },
+>(params: {
+  agentFieldValue: string | null;
+  comments: CommentLike[];
+  isTrustedAuthor: (author: string) => boolean;
+  latestReopenedAt: Date | null;
+}): string[] => {
+  const cycleStart = currentCycleStartIndex(params);
   const reportsInCurrentCycle = params.comments
     .slice(cycleStart + 1)
     .filter(
@@ -457,6 +467,23 @@ const getCountedReportBodiesInCurrentCycle = <
     )
     .map((comment) => comment.content);
 };
+
+const countInterruptedEndsInCurrentCycle = <
+  CommentLike extends { author: string; content: string; createdAt: Date },
+>(params: {
+  comments: CommentLike[];
+  isTrustedAuthor: (author: string) => boolean;
+  latestReopenedAt: Date | null;
+}): number =>
+  params.comments
+    .slice(currentCycleStartIndex(params) + 1)
+    .filter(
+      (comment) =>
+        params.isTrustedAuthor(comment.author) &&
+        comment.content.startsWith(
+          SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        ),
+    ).length;
 
 const countReportsWhenLatestReportIsStalled = (
   reportBodies: string[],
@@ -551,6 +578,11 @@ Failed to receive a report from the dispatched agent for ${params.thresholdForAu
   const dispatchesInCycle = Math.max(
     1,
     countReportsWhenLatestReportIsStalled(countedReportBodies),
+    countInterruptedEndsInCurrentCycle({
+      comments: params.comments,
+      isTrustedAuthor: params.isTrustedAuthor,
+      latestReopenedAt: params.latestReopenedAt ?? null,
+    }),
   );
   const countedReportCount = countedReportBodies.length;
   const reportCeilingReached =

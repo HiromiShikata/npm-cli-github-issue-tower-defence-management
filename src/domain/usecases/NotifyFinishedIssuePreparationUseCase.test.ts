@@ -906,6 +906,725 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     );
   });
 
+  it('should record the fingerprint of the token the dispatch ran with when it ended with an API error', async () => {
+    const fingerprintOfUsedToken = 'f'.repeat(16);
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Preparation',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://github.com/user/repo/issues/1' }),
+      expect.stringContaining(
+        `API_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`,
+      ),
+    );
+  });
+
+  it('should record the fingerprint of the token on the status check that follows an agent report when the dispatch ended with an API error', async () => {
+    const fingerprintOfUsedToken = 'e'.repeat(16);
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Preparation',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createMockComment({
+        author: 'test-user',
+        content: `From: :robot: developer (model)\n\n\`\`\`json\n{}\n\`\`\`\n\nReport.`,
+        createdAt: new Date(Date.now() - 60 * 60 * 1000),
+      }),
+    ]);
+    mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
+      {
+        url: 'https://github.com/user/repo/pull/1',
+        isConflicted: false,
+        isPassedAllCiJob: false,
+        isCiStateSuccess: false,
+        isResolvedAllReviewComments: true,
+        isBranchOutOfDate: false,
+        missingRequiredCheckNames: [],
+      },
+    ]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://github.com/user/repo/issues/1' }),
+      expect.stringContaining(
+        `API_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`,
+      ),
+    );
+  });
+
+  it.each([
+    {
+      name: 'the threshold transition to Failed Preparation carries the failed token',
+      thresholdForAutoReject: 1,
+      apiErrorEnded: true,
+      expectedCommentPattern: new RegExp(
+        `Moved to Failed Preparation\\.[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+    {
+      name: 'the interrupted comment below the threshold carries the failed token',
+      thresholdForAutoReject: 3,
+      apiErrorEnded: true,
+      expectedCommentPattern: new RegExp(
+        `SESSION_INTERRUPTED_BEFORE_COMPLETION[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+  ])(
+    'writes the API error token fingerprint when $name',
+    async ({
+      thresholdForAutoReject,
+      apiErrorEnded,
+      expectedCommentPattern,
+    }) => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Preparation',
+      });
+
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        sessionTerminatedBySignal: true,
+        apiErrorEnded,
+        readDispatchTokenFingerprint: () => 'e'.repeat(16),
+      });
+
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://github.com/user/repo/issues/1',
+        }),
+        expect.stringMatching(expectedCommentPattern),
+      );
+    },
+  );
+
+  const escapeForRegExp = (text: string): string =>
+    text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+  const apiErrorTokenRowAt = (hour: number): Date =>
+    new Date(`2026-01-01T${String(hour).padStart(2, '0')}:00:00Z`);
+  const noNextStepReportRowAt = (hour: number): Comment =>
+    createMockComment({
+      content: 'From: :robot: agent (model)\n```json\n{"nextStep": null}\n```',
+      createdAt: apiErrorTokenRowAt(hour),
+    });
+  const ownerConfirmationReportRowAt = (hour: number): Comment =>
+    createMockComment({
+      content:
+        'From: :robot: agent (model)\n```json\n{"needOwnerConfirmationOrApproval": true, "nextStep": null}\n```',
+      createdAt: apiErrorTokenRowAt(hour),
+    });
+
+  it.each([
+    {
+      name: 'the NO_REPORT repetition counter carries the failed token',
+      params: { thresholdForAutoReject: 3, apiErrorEnded: true },
+      comments: [
+        createMockComment({
+          content:
+            'Auto Status Check: NO_REPORT_AGAIN 1/3\n\nNo completion comment was posted. Dispatch 1 of 3 before escalation.',
+          createdAt: new Date(Date.now() - 90 * 60 * 1000),
+        }),
+        createMockComment({
+          content: 'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
+          createdAt: new Date(Date.now() - 30 * 60 * 1000),
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `NO_REPORT_AGAIN 2/3[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+    {
+      name: 'the rate-limit session end carries the failed token',
+      params: { rateLimitRejected: true, apiErrorEnded: true },
+      comments: [],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `${escapeForRegExp(RATE_LIMIT_SESSION_END_MESSAGE)}[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+    {
+      name: 'the transient failure deferral carries the failed token',
+      params: { deferPreparation: true, apiErrorEnded: true },
+      comments: [],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `Auto Status Check: DEFERRED_TRANSIENT_FAILURE[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+    {
+      name: 'the status check after a conflicted pull request carries the failed token',
+      issueOverrides: { agent: 'developer' },
+      params: {
+        thresholdForAutoReject: 3,
+        apiErrorEnded: true,
+        developerAgentNames: ['developer'],
+      },
+      comments: [
+        createMockComment({
+          author: 'test-user',
+          content: `From: :robot: developer (model)\n\n\`\`\`json\n{}\n\`\`\`\n\nReport.`,
+          createdAt: new Date(Date.now() - 60 * 60 * 1000),
+        }),
+      ],
+      openPullRequests: [
+        {
+          url: 'https://github.com/user/repo/pull/1',
+          isConflicted: true,
+          isPassedAllCiJob: true,
+          isCiStateSuccess: true,
+          isResolvedAllReviewComments: true,
+          isBranchOutOfDate: false,
+          missingRequiredCheckNames: [],
+        },
+      ],
+      expectedCommentPattern: new RegExp(
+        `^Auto Status Check: REJECTED\\n- PULL_REQUEST_CONFLICTED: https://github\\.com/user/repo/pull/1\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the no-report transition to Failed Preparation carries the failed token',
+      params: { thresholdForAutoReject: 2, apiErrorEnded: true },
+      comments: [
+        createMockComment({
+          content:
+            'Auto Status Check: NO_REPORT_AGAIN 1/2\n\nNo completion comment was posted. Dispatch 1 of 2 before escalation.',
+          createdAt: new Date(Date.now() - 90 * 60 * 1000),
+        }),
+        createMockComment({
+          content: 'Auto Status Check: REJECTED\n- NO_REPORT_FROM_AGENT_BOT',
+          createdAt: new Date(Date.now() - 30 * 60 * 1000),
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `Moved to Failed Preparation[\\s\\S]*API_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+      ),
+    },
+    {
+      name: 'the silent redispatch escalation carries the failed token',
+      issueOverrides: { agent: 'accounting', story: 'regular / some story' },
+      params: { thresholdForAutoReject: 3, apiErrorEnded: true },
+      comments: [
+        createMockComment({
+          content: 'Auto Status Check: DISPATCH_AGAIN accounting',
+        }),
+        createMockComment({
+          content: 'Auto Status Check: DISPATCH_AGAIN accounting',
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `Failed to receive a report from the dispatched agent for 3 consecutive dispatches[\\s\\S]*\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the reporting loop escalation carries the failed token',
+      issueOverrides: { agent: 'accounting', story: 'regular / some story' },
+      params: {
+        thresholdForAutoReject: 3,
+        apiErrorEnded: true,
+        dispatchStartedAt: apiErrorTokenRowAt(3),
+      },
+      comments: [
+        createMockComment({
+          content: 'Auto Status Check: DISPATCH_AGAIN accounting',
+          createdAt: apiErrorTokenRowAt(0),
+        }),
+        createMockComment({
+          content:
+            'From: :robot: accounting (model)\n```json\n{"nextStep": null}\n```',
+          createdAt: apiErrorTokenRowAt(1),
+        }),
+        createMockComment({
+          content: 'Auto Status Check: DISPATCH_AGAIN accounting',
+          createdAt: apiErrorTokenRowAt(2),
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `The agent has been reporting every cycle[\\s\\S]*\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the dispatch loop escalation carries the failed token',
+      params: {
+        thresholdForAutoReject: 3,
+        thresholdForDispatchLoop: 6,
+        apiErrorEnded: true,
+      },
+      comments: [0, 1, 2, 3, 4, 5].map(noNextStepReportRowAt),
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `This no-next-step-agent task has been dispatched[\\s\\S]*\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the APPROVED status of a non-developer task carries the failed token',
+      issueOverrides: { agent: 'triager' },
+      params: {
+        thresholdForAutoReject: 3,
+        apiErrorEnded: true,
+        agents: ['triager', 'developer'],
+      },
+      comments: [
+        createMockComment({
+          content:
+            'From: :robot: triager (claude-sonnet-4-6)\n```json\n{"nextStep": null}\n```',
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `^Auto Status Check: APPROVED\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the AWAITING_OWNER status carries the failed token',
+      params: {
+        thresholdForAutoReject: 3,
+        thresholdForDispatchLoop: 6,
+        apiErrorEnded: true,
+      },
+      comments: [
+        ...[0, 1, 2, 3].map(noNextStepReportRowAt),
+        ownerConfirmationReportRowAt(4),
+        ownerConfirmationReportRowAt(5),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `^Auto Status Check: AWAITING_OWNER\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+    {
+      name: 'the AWAITING_WORKSPACE status after a send-back reply carries the failed token',
+      params: {
+        thresholdForAutoReject: 3,
+        thresholdForDispatchLoop: 6,
+        apiErrorEnded: true,
+      },
+      comments: [
+        ownerConfirmationReportRowAt(0),
+        createMockComment({
+          content: 'Please check the scope again.',
+          createdAt: apiErrorTokenRowAt(1),
+        }),
+      ],
+      openPullRequests: [],
+      expectedCommentPattern: new RegExp(
+        `^Auto Status Check: AWAITING_WORKSPACE\\n\\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}$`,
+      ),
+    },
+  ])(
+    'writes the API error token fingerprint when $name',
+    async ({
+      issueOverrides,
+      params,
+      comments,
+      openPullRequests,
+      expectedCommentPattern,
+    }) => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Preparation',
+        ...issueOverrides,
+      });
+
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+        comments,
+      );
+      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue(
+        openPullRequests,
+      );
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        thresholdForAutoReject: 3,
+        readDispatchTokenFingerprint: () => 'e'.repeat(16),
+        ...params,
+      });
+
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://github.com/user/repo/issues/1',
+        }),
+        expect.stringMatching(expectedCommentPattern),
+      );
+    },
+  );
+
+  it('writes the API error token fingerprint as the last line when the Awaiting Workspace keep follows a send-back', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Awaiting Workspace',
+    });
+    const agentReport = ownerConfirmationReportRowAt(0);
+    const sendBack = createMockComment({
+      content: 'Please check the scope again.',
+      createdAt: apiErrorTokenRowAt(1),
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue
+      .mockResolvedValueOnce([agentReport])
+      .mockResolvedValue([agentReport, sendBack]);
+    mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      thresholdForAutoReject: 3,
+      deferPreparation: true,
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => 'e'.repeat(16),
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: 'https://github.com/user/repo/issues/1',
+      }),
+      `Auto Status Check: AWAITING_WORKSPACE\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${'e'.repeat(16)}`,
+    );
+  });
+
+  it('writes no token fingerprint line when the dispatch did not end with an API error', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Preparation',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      sessionTerminatedBySignal: true,
+      apiErrorEnded: false,
+      readDispatchTokenFingerprint: () => 'e'.repeat(16),
+    });
+
+    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining('API_ERROR_TOKEN_FINGERPRINT'),
+    );
+  });
+
+  it.each([
+    {
+      name: 'Done',
+      status: 'Done',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Awaiting Workspace',
+      status: 'Awaiting Workspace',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Todo by human',
+      status: 'Todo by human',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Icebox',
+      status: 'Icebox',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Awaiting Owner without an owner answer',
+      status: 'Awaiting Owner',
+      comments: [
+        createMockComment({
+          content:
+            'From: :robot: developer (model)\n```json\n{"needOwnerConfirmationOrApproval": true}\n```',
+        }),
+      ],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Awaiting Owner with an owner answer',
+      status: 'Awaiting Owner',
+      issueOverrides: { author: 'test-user' },
+      comments: [
+        createMockComment({
+          content:
+            'From: :robot: developer (model)\n```json\n{"needOwnerConfirmationOrApproval": true}\n```',
+        }),
+        createMockComment({ author: 'test-user', content: 'Please continue.' }),
+      ],
+      expectedStatusId: 'awaiting-workspace-id',
+    },
+    {
+      name: 'Disabled',
+      status: 'Disabled',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'In Tmux by human',
+      status: 'In Tmux by human',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Failed Preparation',
+      status: 'Failed Preparation',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'pending reactivation trigger',
+      status: 'Preparation',
+      issueOverrides: {
+        dependedIssueUrls: ['https://github.com/user/repo/issues/2'],
+      },
+      comments: [],
+      expectedStatusId: 'awaiting-workspace-id',
+    },
+  ])(
+    'writes one API error end comment with the token fingerprint for $name',
+    async ({ status, issueOverrides, comments, expectedStatusId }) => {
+      const fingerprintOfUsedToken = 'a'.repeat(16);
+      const expectedComment = `Auto Status Check: API_ERROR_END\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`;
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status,
+        ...issueOverrides,
+      });
+
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+        comments,
+      );
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        apiErrorEnded: true,
+        readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+      });
+
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledTimes(1);
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://github.com/user/repo/issues/1',
+        }),
+        expectedComment,
+      );
+      if (expectedStatusId === null) {
+        expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      } else {
+        expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+          mockProject,
+          expect.objectContaining({ status: 'Awaiting Workspace' }),
+          expectedStatusId,
+        );
+      }
+    },
+  );
+
+  it('writes a new API error end comment even when the same comment already exists', async () => {
+    const fingerprintOfUsedToken = 'b'.repeat(16);
+    const expectedComment = `Auto Status Check: API_ERROR_END\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`;
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Done',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createMockComment({ content: expectedComment }),
+    ]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledTimes(1);
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://github.com/user/repo/issues/1' }),
+      expectedComment,
+    );
+  });
+
+  it('keeps the reactivation trigger comment and adds exactly one API error end comment when the trigger already posts a message', async () => {
+    const fingerprintOfUsedToken = 'c'.repeat(16);
+    const expectedComment = `Auto Status Check: API_ERROR_END\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`;
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Preparation',
+      dependedIssueUrls: ['not-a-github-issue-url'],
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+    });
+
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+      mockProject,
+      expect.objectContaining({ status: 'Awaiting Workspace' }),
+      'awaiting-workspace-id',
+    );
+    expect(
+      mockIssueCommentRepository.createComment.mock.calls.filter(
+        ([, body]) => body === expectedComment,
+      ),
+    ).toHaveLength(1);
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://github.com/user/repo/issues/1' }),
+      expect.stringContaining(REACTIVATION_TRIGGER_COMMENT_HEAD),
+    );
+  });
+
+  it.each([
+    {
+      name: 'without an API error',
+      apiErrorEnded: false,
+      fingerprint: 'd'.repeat(16),
+    },
+    {
+      name: 'without a token fingerprint',
+      apiErrorEnded: true,
+      fingerprint: null,
+    },
+  ])(
+    'does not write an API error end comment when the dispatch ended $name',
+    async ({ apiErrorEnded, fingerprint }) => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Done',
+      });
+
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        apiErrorEnded,
+        readDispatchTokenFingerprint: () => fingerprint,
+      });
+
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining('API_ERROR_TOKEN_FINGERPRINT'),
+      );
+    },
+  );
+
+  it('writes no token fingerprint line on the dispatch loop escalation when the dispatch did not end with an API error', async () => {
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Preparation',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+      [0, 1, 2, 3, 4, 5].map(noNextStepReportRowAt),
+    );
+    mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      thresholdForDispatchLoop: 6,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: false,
+      readDispatchTokenFingerprint: () => 'e'.repeat(16),
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining(
+        'This no-next-step-agent task has been dispatched',
+      ),
+    );
+    expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
+      expect.anything(),
+      expect.stringContaining('API_ERROR_TOKEN_FINGERPRINT'),
+    );
+  });
+
   it('should move to Failed Preparation on third dispatch without report', async () => {
     const issue = createMockIssue({
       url: 'https://github.com/user/repo/issues/1',
@@ -5141,6 +5860,48 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
   describe('when moveToFailedPreparation is true', () => {
     const issueUrl = 'https://github.com/user/repo/issues/1';
 
+    it('posts the Failed Preparation reason when an identical reason was posted before the current failure cycle began', async () => {
+      const now = Date.now();
+      const sessionErrorLine =
+        'Task failed 3 consecutive times with terminal_reason=api_error; moving to Failed Preparation status.';
+      const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        createMockComment({
+          author: 'test-user',
+          content: `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: ${sessionErrorLine}`,
+          createdAt: new Date(now - 30 * 60 * 1000),
+        }),
+        createMockComment({
+          author: 'test-user',
+          content:
+            '{"openedToActionMs":142,"action":"set_status","value":"Awaiting Workspace"}<!-- tdpm-console-elapsed-time -->',
+          createdAt: new Date(now - 20 * 60 * 1000),
+        }),
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        moveToFailedPreparation: true,
+        sessionErrorLine,
+      });
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        expect.objectContaining({ status: 'Failed Preparation' }),
+        'failed-preparation-id',
+      );
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+        expect.objectContaining({ url: issueUrl }),
+        expect.stringContaining(sessionErrorLine),
+      );
+    });
+
     it('moves item to Failed Preparation status without creating any issue or setting nextActionDate', async () => {
       const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
       mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
@@ -5168,6 +5929,56 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
       );
       expect(mockIssueRepository.searchIssue).not.toHaveBeenCalled();
       expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+    });
+
+    it('resets the host-side failure streak once the status update has moved the item', async () => {
+      const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
+      const resetFailureStreakAfterMove = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl,
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        moveToFailedPreparation: true,
+        resetFailureStreakAfterMove,
+      });
+
+      expect(resetFailureStreakAfterMove).toHaveBeenCalledTimes(1);
+      expect(
+        mockIssueRepository.updateStatus.mock.invocationCallOrder[0],
+      ).toBeLessThan(resetFailureStreakAfterMove.mock.invocationCallOrder[0]);
+    });
+
+    it('keeps the host-side failure streak when the status update fails', async () => {
+      const issue = createMockIssue({ url: issueUrl, status: 'Preparation' });
+      const resetFailureStreakAfterMove = jest
+        .fn()
+        .mockResolvedValue(undefined);
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueRepository.updateStatus.mockRejectedValue(
+        new Error('status update failed'),
+      );
+
+      await expect(
+        useCase.run({
+          projectUrl: 'https://github.com/users/user/projects/1',
+          issueUrl,
+          thresholdForAutoReject: 3,
+          workflowBlockerResolvedWebhookUrl: null,
+          allowedIssueAuthors: ['test-user'],
+          moveToFailedPreparation: true,
+          resetFailureStreakAfterMove,
+        }),
+      ).rejects.toThrow('status update failed');
+
+      expect(resetFailureStreakAfterMove).not.toHaveBeenCalled();
     });
 
     it('states the session stop reason in the comment', async () => {
@@ -9163,6 +9974,66 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
   });
 
   describe('sessionEndedWithoutCompletingTurn (issue 3325)', () => {
+    describe('interrupted end comment is counted once per launch', () => {
+      const launchStartedAt = new Date(Date.now() - 10 * 60 * 1000);
+      const interruptedAt = (createdAt: Date): Comment =>
+        createMockComment({
+          author: 'test-user',
+          content: SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+          createdAt,
+        });
+      const runInterruptedLaunch = (comments: Comment[]): Promise<void> => {
+        mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+        mockIssueRepository.get.mockResolvedValue(
+          createMockIssue({
+            url: 'https://github.com/user/repo/issues/1',
+            status: 'Preparation',
+            story: 'regular / some story',
+            agent: 'general',
+          }),
+        );
+        mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+          comments,
+        );
+        mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+        return useCase.run({
+          projectUrl: 'https://github.com/users/user/projects/1',
+          issueUrl: 'https://github.com/user/repo/issues/1',
+          thresholdForAutoReject: 3,
+          thresholdForDispatchLoop: 3,
+          workflowBlockerResolvedWebhookUrl: null,
+          allowedIssueAuthors: ['test-user'],
+          sessionEndedWithoutCompletingTurn: true,
+          sessionTerminatedBySignal: true,
+          dispatchStartedAt: launchStartedAt,
+        });
+      };
+
+      it('posts the interrupted end of a new launch even when an identical one from an earlier launch is within 2 hours', async () => {
+        await runInterruptedLaunch([
+          interruptedAt(new Date(launchStartedAt.getTime() - 30 * 60 * 1000)),
+        ]);
+
+        expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+          expect.anything(),
+          SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        );
+      });
+
+      it('does not post a second interrupted end for the same launch', async () => {
+        await runInterruptedLaunch([
+          interruptedAt(new Date(launchStartedAt.getTime() + 60 * 1000)),
+        ]);
+
+        expect(
+          mockIssueCommentRepository.createComment,
+        ).not.toHaveBeenCalledWith(
+          expect.anything(),
+          SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        );
+      });
+    });
+
     it('posts the session-interrupted comment instead of escalating to Failed Preparation when the current dispatch was interrupted before completing its turn (criterion 6, 7)', async () => {
       const issue = createMockIssue({
         url: 'https://github.com/user/repo/issues/1',

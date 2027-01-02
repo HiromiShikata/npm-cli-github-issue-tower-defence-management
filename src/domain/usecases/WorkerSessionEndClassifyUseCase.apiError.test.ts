@@ -1,4 +1,5 @@
 import { WorkerSessionFailureStreak } from '../entities/WorkerSessionFailureStreak';
+import { failureCycleBoundaryAt } from './countConsecutiveDispatchFailures';
 import { WorkerSessionFailureStreakRepository } from './adapter-interfaces/WorkerSessionFailureStreakRepository';
 import { WorkerSessionLogRepository } from './adapter-interfaces/WorkerSessionLogRepository';
 import {
@@ -142,5 +143,89 @@ describe('a streak saved before the failure timestamp existed', () => {
     });
     expect(result.moveToFailedPreparation).toBe(false);
     expect(saved.map((streak) => streak.consecutiveFailureCount)).toEqual([1]);
+  });
+});
+
+describe('a console return to Awaiting Workspace restarts the streak at 1', () => {
+  it('drops the streak saved before the return and counts the next failure as the first', async () => {
+    const boundaryAt = failureCycleBoundaryAt({
+      comments: [
+        {
+          author: 'bot',
+          content:
+            'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.',
+          createdAt: new Date('2026-12-29T00:00:00Z'),
+        },
+        {
+          author: 'owner',
+          content:
+            '{"openedToActionMs":142,"action":"set_status","value":"Awaiting Workspace"}<!-- tdpm-console-elapsed-time -->',
+          createdAt: new Date('2026-12-29T02:00:00Z'),
+        },
+      ],
+      isTrustedAuthor: (author) => author === 'bot' || author === 'owner',
+      latestReopenedAt: null,
+    });
+    const { result, saved } = await classify({
+      lines: [apiErrorLine(500, 'API Error: 500 Internal server error')],
+      stored: {
+        terminalReason: 'api_error',
+        consecutiveFailureCount:
+          WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD - 1,
+        lastFailureAtEpochMs: Date.parse('2026-12-29T01:30:00Z'),
+      },
+      boundaryAt,
+    });
+    expect(result.moveToFailedPreparation).toBe(false);
+    expect(saved.map((streak) => streak.consecutiveFailureCount)).toEqual([1]);
+  });
+});
+
+describe('the failure streak restarts after the move to Failed Preparation is carried out', () => {
+  it('counts the first failure after a comment-less resumption as 1', async () => {
+    const streaks = new Map<string, WorkerSessionFailureStreak>();
+    const repository: WorkerSessionFailureStreakRepository = {
+      findByIssueUrl: async (url) => streaks.get(url) ?? null,
+      save: async (url, streak) => {
+        streaks.set(url, { ...streak });
+      },
+      deleteByIssueUrl: async (url) => {
+        streaks.delete(url);
+      },
+    };
+    const useCase = new WorkerSessionEndClassifyUseCase(
+      {
+        readLines: async () => ({
+          outcome: 'read' as const,
+          lines: [apiErrorLine(500, 'API Error: 500 Internal server error')],
+        }),
+      },
+      repository,
+    );
+    const boundaryAt = new Date('2026-12-29T00:00:00Z');
+    const runOnce = () =>
+      useCase.run({
+        issueUrl,
+        sessionLogFilePath,
+        sessionWasResumed: false,
+        missingAgentNameReported: false,
+        failureStreakBoundaryAt: boundaryAt,
+      });
+    const moves: boolean[] = [];
+    for (
+      let failure = 1;
+      failure <= WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD;
+      failure += 1
+    ) {
+      moves.push((await runOnce()).moveToFailedPreparation);
+    }
+    expect(moves[moves.length - 1]).toBe(true);
+    expect(streaks.get(issueUrl)?.consecutiveFailureCount).toBe(
+      WORKER_SESSION_CONSECUTIVE_FAILURE_THRESHOLD,
+    );
+    await repository.deleteByIssueUrl(issueUrl);
+    const afterResumption = await runOnce();
+    expect(afterResumption.moveToFailedPreparation).toBe(false);
+    expect(streaks.get(issueUrl)?.consecutiveFailureCount).toBe(1);
   });
 });

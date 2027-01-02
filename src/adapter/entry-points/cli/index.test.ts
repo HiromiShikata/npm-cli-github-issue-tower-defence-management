@@ -25,6 +25,7 @@ import {
   parseDashboardProjectNames,
 } from './index';
 import { StartPreparationUseCase } from '../../../domain/usecases/StartPreparationUseCase';
+import type * as StreakRepositoryModule from '../../repositories/FileSystemWorkerSessionFailureStreakRepository';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { mock } from 'jest-mock-extended';
 import { NotifyFinishedIssuePreparationUseCase } from '../../../domain/usecases/NotifyFinishedIssuePreparationUseCase';
@@ -41,6 +42,7 @@ import {
 import { ScheduledEventHandlerInputValidationError } from '../handlers/HandleScheduledEventUseCaseHandler';
 import { FileSystemAgentDefinitionRepository } from '../../repositories/FileSystemAgentDefinitionRepository';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
+import { tokenFingerprintOf } from '../handlers/previousDispatchOauthToken';
 
 jest.mock('../../../domain/usecases/StartPreparationUseCase');
 jest.mock('../../../domain/usecases/NotifyFinishedIssuePreparationUseCase');
@@ -48,6 +50,34 @@ jest.mock('../../../domain/usecases/CheckIssueReviewReadinessUseCase');
 jest.mock('../../../domain/usecases/RevertOrphanedPreparationUseCase');
 jest.mock('../../../domain/usecases/RevertOrphanedWaitConditionUseCase');
 jest.mock('../handlers/FileSystemConsoleTabsRepository');
+
+const mockDeleteFailureStreakByIssueUrl = jest.fn(
+  (_issueUrl: string): Promise<void> | undefined => undefined,
+);
+jest.mock(
+  '../../repositories/FileSystemWorkerSessionFailureStreakRepository',
+  () => {
+    const actual: typeof StreakRepositoryModule = jest.requireActual(
+      '../../repositories/FileSystemWorkerSessionFailureStreakRepository',
+    );
+    class RecordingFileSystemWorkerSessionFailureStreakRepository
+      extends actual.FileSystemWorkerSessionFailureStreakRepository
+    {
+      constructor() {
+        super();
+        const deleteFromFile = this.deleteByIssueUrl;
+        this.deleteByIssueUrl = (issueUrl: string): Promise<void> =>
+          mockDeleteFailureStreakByIssueUrl(issueUrl) ??
+          deleteFromFile(issueUrl);
+      }
+    }
+    return {
+      ...actual,
+      FileSystemWorkerSessionFailureStreakRepository:
+        RecordingFileSystemWorkerSessionFailureStreakRepository,
+    };
+  },
+);
 jest.mock('../../../domain/usecases/PullRequestProjectItemRemoveUseCase');
 jest.mock('../../repositories/FileSystemAgentDefinitionRepository', () => ({
   ...jest.requireActual<
@@ -102,11 +132,16 @@ jest.mock('../../repositories/issue/RestIssueRepository', () => ({
 jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
   GraphqlProjectItemRepository: jest.fn().mockImplementation(() => ({})),
 }));
+const mockGetIssueByUrl = jest.fn();
+const mockGetLatestReopenedEventAt = jest.fn();
 jest.mock('../../repositories/issue/ApiV3CheerioRestIssueRepository', () => ({
   ApiV3CheerioRestIssueRepository: jest.fn().mockImplementation(() => ({
     getCachedProject: jest.fn().mockResolvedValue(null),
+    getIssueByUrl: mockGetIssueByUrl,
+    getLatestReopenedEventAt: mockGetLatestReopenedEventAt,
   })),
 }));
+const mockGetCommentsFromIssue = jest.fn().mockResolvedValue([]);
 const mockRunCommand = jest.fn<
   Promise<{ stdout: string; stderr: string; exitCode: number }>,
   [string, string[]]
@@ -126,7 +161,7 @@ jest.mock('../../repositories/OauthAPIClaudeRepository', () => ({
 }));
 jest.mock('../../repositories/GitHubIssueCommentRepository', () => ({
   GitHubIssueCommentRepository: jest.fn().mockImplementation(() => ({
-    getCommentsFromIssue: jest.fn().mockResolvedValue([]),
+    getCommentsFromIssue: mockGetCommentsFromIssue,
   })),
 }));
 jest.mock('../../repositories/FetchWebhookRepository', () => ({
@@ -276,6 +311,7 @@ describe('CLI', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGetCommentsFromIssue.mockReset().mockResolvedValue([]);
     mockFetchReturningReadme(null);
     mockRunCommand.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
     process.env = {
@@ -2540,6 +2576,173 @@ ${removedSettingName}: 'claude-sonnet-4-6'
   });
 
   describe('notifyFinishedIssuePreparation', () => {
+    it('provides the fingerprint of CLAUDE_CODE_OAUTH_TOKEN to the auto status comment callback', async () => {
+      const previousToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+      const fakeToken = 'fake-cli-oauth-token';
+      let readDispatchTokenFingerprint: (() => string | null) | undefined;
+      try {
+        process.env.CLAUDE_CODE_OAUTH_TOKEN = fakeToken;
+        const mockRun = jest
+          .fn()
+          .mockImplementation(
+            (options: {
+              readDispatchTokenFingerprint?: () => string | null;
+            }) => {
+              readDispatchTokenFingerprint =
+                options.readDispatchTokenFingerprint;
+              return Promise.resolve({ rotationOrder: null });
+            },
+          );
+        const MockedNotifyFinishedUseCase = jest.mocked(
+          NotifyFinishedIssuePreparationUseCase,
+        );
+        MockedNotifyFinishedUseCase.mockImplementation(function (
+          this: NotifyFinishedIssuePreparationUseCase,
+        ) {
+          this.run = mockRun;
+          return this;
+        });
+
+        await program.parseAsync([
+          'node',
+          'test',
+          'notifyFinishedIssuePreparation',
+          '--configFilePath',
+          configFilePath,
+          '--issueUrl',
+          'https://github.com/test/repo/issues/1',
+        ]);
+
+        expect(readDispatchTokenFingerprint).toBeDefined();
+        expect(readDispatchTokenFingerprint?.()).toBe(
+          tokenFingerprintOf(fakeToken),
+        );
+      } finally {
+        if (previousToken === undefined) {
+          delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+        } else {
+          process.env.CLAUDE_CODE_OAUTH_TOKEN = previousToken;
+        }
+      }
+    });
+
+    it.each([
+      { name: 'unset', token: undefined },
+      { name: 'empty', token: '' },
+    ])(
+      'returns null and warns when CLAUDE_CODE_OAUTH_TOKEN is $name',
+      async ({ token }) => {
+        const previousToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+        let readDispatchTokenFingerprint: (() => string | null) | undefined;
+        const mockRun = jest
+          .fn()
+          .mockImplementation(
+            (options: {
+              readDispatchTokenFingerprint?: () => string | null;
+            }) => {
+              readDispatchTokenFingerprint =
+                options.readDispatchTokenFingerprint;
+              return Promise.resolve({ rotationOrder: null });
+            },
+          );
+        const MockedNotifyFinishedUseCase = jest.mocked(
+          NotifyFinishedIssuePreparationUseCase,
+        );
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+        try {
+          if (token === undefined) {
+            delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+          } else {
+            process.env.CLAUDE_CODE_OAUTH_TOKEN = token;
+          }
+          MockedNotifyFinishedUseCase.mockImplementation(function (
+            this: NotifyFinishedIssuePreparationUseCase,
+          ) {
+            this.run = mockRun;
+            return this;
+          });
+
+          await program.parseAsync([
+            'node',
+            'test',
+            'notifyFinishedIssuePreparation',
+            '--configFilePath',
+            configFilePath,
+            '--issueUrl',
+            'https://github.com/test/repo/issues/1',
+          ]);
+
+          expect(readDispatchTokenFingerprint).toBeDefined();
+          expect(readDispatchTokenFingerprint?.()).toBeNull();
+          expect(warn).toHaveBeenCalledWith(
+            'notifyFinishedIssuePreparation: the token this dispatch ran with is not in the environment, so no API error token fingerprint is recorded.',
+          );
+        } finally {
+          warn.mockRestore();
+          if (previousToken === undefined) {
+            delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+          } else {
+            process.env.CLAUDE_CODE_OAUTH_TOKEN = previousToken;
+          }
+        }
+      },
+    );
+
+    it('should clear the host failure streak of the issue through the move callback, and warn instead of failing when the clear fails', async () => {
+      let capturedResetFailureStreakAfterMove:
+        (() => Promise<void>) | undefined;
+      const mockRun = jest
+        .fn()
+        .mockImplementation(
+          (options: {
+            resetFailureStreakAfterMove?: (() => Promise<void>) | null;
+          }) => {
+            capturedResetFailureStreakAfterMove =
+              options.resetFailureStreakAfterMove ?? undefined;
+            return Promise.resolve({ rotationOrder: null });
+          },
+        );
+      const MockedNotifyFinishedUseCase = jest.mocked(
+        NotifyFinishedIssuePreparationUseCase,
+      );
+      MockedNotifyFinishedUseCase.mockImplementation(function (
+        this: NotifyFinishedIssuePreparationUseCase,
+      ) {
+        this.run = mockRun;
+        return this;
+      });
+      mockDeleteFailureStreakByIssueUrl.mockReset();
+      const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'notifyFinishedIssuePreparation',
+        '--configFilePath',
+        configFilePath,
+        '--issueUrl',
+        'https://github.com/test/repo/issues/1',
+      ]);
+      if (capturedResetFailureStreakAfterMove === undefined) {
+        throw new Error('resetFailureStreakAfterMove was not passed to run');
+      }
+      const resetFailureStreakAfterMove = capturedResetFailureStreakAfterMove;
+      await resetFailureStreakAfterMove();
+      expect(mockDeleteFailureStreakByIssueUrl).toHaveBeenCalledWith(
+        'https://github.com/test/repo/issues/1',
+      );
+
+      mockDeleteFailureStreakByIssueUrl.mockRejectedValueOnce(
+        new Error('streak file is locked'),
+      );
+      await expect(resetFailureStreakAfterMove()).resolves.toBeUndefined();
+      expect(warn).toHaveBeenCalledWith(
+        expect.stringContaining('streak file is locked'),
+      );
+      warn.mockRestore();
+    });
+
     it('should read parameters from config file', async () => {
       const mockRun = jest.fn().mockResolvedValue({ rotationOrder: null });
       const MockedNotifyFinishedUseCase = jest.mocked(
@@ -3552,6 +3755,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       const writeStoredWorkerSessionFailureStreak = (
         terminalReason: string,
         consecutiveFailureCount: number,
+        lastFailureAtEpochMs?: number,
       ): void => {
         fs.mkdirSync(path.dirname(workerSessionFailureStreakFilePath()), {
           recursive: true,
@@ -3562,6 +3766,9 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             issueUrl: workerSessionIssueUrl,
             terminalReason,
             consecutiveFailureCount,
+            ...(lastFailureAtEpochMs === undefined
+              ? {}
+              : { lastFailureAtEpochMs }),
           }),
         );
       };
@@ -3887,6 +4094,94 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           terminalReason: 'blocking_limit',
           consecutiveFailureCount: 1,
         });
+      });
+
+      it('passes the comment-derived failure boundary when the issue has not been reopened', async () => {
+        const failedPreparationCommentAt = new Date('2026-12-30T00:00:00.000Z');
+        const issue = { url: workerSessionIssueUrl };
+        mockGetCommentsFromIssue.mockResolvedValue([
+          {
+            author: 'owner',
+            content:
+              'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.',
+            createdAt: failedPreparationCommentAt,
+          },
+        ]);
+        writeConfig({ ...defaultConfig, allowedIssueAuthors: 'owner' });
+        writeStoredWorkerSessionFailureStreak(
+          'api_error',
+          2,
+          failedPreparationCommentAt.getTime() - 1,
+        );
+        const mockRun = jest.fn().mockResolvedValue(undefined);
+        useNotifyRun(mockRun);
+        mockGetLatestReopenedEventAt.mockResolvedValue(null);
+        mockGetIssueByUrl.mockResolvedValue(issue);
+
+        try {
+          await program.parseAsync(
+            notifyFinishedArgv([
+              '--sessionLogFilePath',
+              writeWorkerSessionLog([overloadedEndingLine]),
+            ]),
+          );
+
+          expect(mockRun).toHaveBeenCalledWith(
+            expect.objectContaining({ moveToFailedPreparation: null }),
+          );
+          expect(readStoredWorkerSessionFailureStreak()).toEqual(
+            expect.objectContaining({ consecutiveFailureCount: 1 }),
+          );
+        } finally {
+          mockRun.mockReset();
+          mockGetCommentsFromIssue.mockReset().mockResolvedValue([]);
+        }
+      });
+
+      it('starts the failure boundary at an owner reopen without a comment', async () => {
+        const failedPreparationCommentAt = new Date('2026-12-30T00:00:00.000Z');
+        const reopenedAt = new Date('2026-12-31T00:00:00.000Z');
+        const reopenedIssue = { url: workerSessionIssueUrl };
+        mockGetCommentsFromIssue.mockResolvedValue([
+          {
+            author: 'owner',
+            content: 'note',
+            createdAt: failedPreparationCommentAt,
+          },
+        ]);
+        writeConfig({ ...defaultConfig, allowedIssueAuthors: 'owner' });
+        writeStoredWorkerSessionFailureStreak(
+          'api_error',
+          2,
+          failedPreparationCommentAt.getTime() - 1,
+        );
+        const mockRun = jest.fn().mockResolvedValue(undefined);
+        useNotifyRun(mockRun);
+        mockGetIssueByUrl.mockResolvedValue(reopenedIssue);
+        mockGetLatestReopenedEventAt.mockResolvedValue(reopenedAt);
+
+        try {
+          await program.parseAsync(
+            notifyFinishedArgv([
+              '--sessionLogFilePath',
+              writeWorkerSessionLog([overloadedEndingLine]),
+            ]),
+          );
+
+          expect(mockGetIssueByUrl).toHaveBeenCalledWith(workerSessionIssueUrl);
+          expect(mockGetLatestReopenedEventAt).toHaveBeenCalledWith(
+            reopenedIssue,
+          );
+          expect(mockRun).toHaveBeenCalledWith(
+            expect.objectContaining({ moveToFailedPreparation: null }),
+          );
+          expect(readStoredWorkerSessionFailureStreak()).toEqual(
+            expect.objectContaining({ consecutiveFailureCount: 1 }),
+          );
+        } finally {
+          mockRun.mockReset();
+          mockGetCommentsFromIssue.mockReset().mockResolvedValue([]);
+        }
       });
 
       it('does not pass promptTooLongOnResume for the same log when --sessionWasResumed is absent', async () => {

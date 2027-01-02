@@ -65,6 +65,7 @@ import {
 } from './resolveDispatchRepetition';
 import {
   apiErrorTokenLineOf,
+  failureCycleBoundaryAt,
   lastDispatchEndTokenFingerprintOf,
   nextDispatchFailureOf,
 } from './countConsecutiveDispatchFailures';
@@ -132,9 +133,8 @@ type NotifyFinishedIssuePreparationParams = {
   dispatchStartedAt?: Date | null;
   noWorkerAdmitted?: boolean | null;
   apiErrorEnded?: boolean | null;
-  readDispatchTokenFingerprint?:
-    ((sessionName: string) => string | null) | null;
-  markDispatchApiErrorToken?: ((sessionName: string) => void) | null;
+  readDispatchTokenFingerprint?: (() => string | null) | null;
+  resetFailureStreakAfterMove?: (() => Promise<void>) | null;
 };
 
 const parseOrgRepo = (
@@ -274,19 +274,18 @@ export class NotifyFinishedIssuePreparationUseCase {
       return;
     }
     const apiErrorTokenLine = apiErrorTokenLineOf(
-      params.apiErrorEnded === true &&
-        params.readDispatchTokenFingerprint &&
-        issue.agent !== null
-        ? params.readDispatchTokenFingerprint(`${issue.url}/${issue.agent}`)
+      params.apiErrorEnded === true && params.readDispatchTokenFingerprint
+        ? params.readDispatchTokenFingerprint()
         : null,
     );
-    if (
-      params.apiErrorEnded === true &&
-      params.markDispatchApiErrorToken &&
-      issue.agent !== null
-    ) {
-      params.markDispatchApiErrorToken(`${issue.url}/${issue.agent}`);
-    }
+    const writeApiErrorEndComment = async (): Promise<void> => {
+      if (apiErrorTokenLine !== '') {
+        await this.issueCommentRepository.createComment(
+          issue,
+          `Auto Status Check: API_ERROR_END${apiErrorTokenLine}`,
+        );
+      }
+    };
 
     const statusAtRunStart = issue.status;
 
@@ -301,6 +300,9 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingWorkspaceStatusOption,
         await this.isReactivationTriggerPending(issue, project),
         params.sessionErrorLine ?? null,
+        apiErrorTokenLine,
+        await this.failureCycleBoundaryOf(issue, isTrustedAuthor),
+        params.resetFailureStreakAfterMove ?? null,
       );
       return;
     }
@@ -315,6 +317,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         await this.isReactivationTriggerPending(issue, project),
         isTrustedAuthor,
         params.sessionErrorLine ?? null,
+        apiErrorTokenLine,
       );
       return;
     }
@@ -342,6 +345,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingOwnerStatusOption,
         await this.isReactivationTriggerPending(issue, project),
         isTrustedAuthor,
+        apiErrorTokenLine,
       );
       return;
     }
@@ -350,21 +354,25 @@ export class NotifyFinishedIssuePreparationUseCase {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is already Done`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === AWAITING_WORKSPACE_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is already Awaiting Workspace`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === TODO_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is in Todo by human`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === ICEBOX_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is in Icebox`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === AWAITING_OWNER_STATUS_NAME) {
       const ownerCheckComments =
@@ -397,26 +405,31 @@ export class NotifyFinishedIssuePreparationUseCase {
           awaitingWorkspaceStatusOption.id,
         );
         await this.patchConsoleTab(issue);
+        await writeApiErrorEndComment();
         return;
       }
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is already Awaiting Owner`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === DISABLED_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is Disabled`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === IN_TMUX_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is In Tmux by human; the owner is operating it directly in a terminal session`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === FAILED_PREPARATION_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is already Failed Preparation`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status !== PREPARATION_STATUS_NAME) {
       throw new IllegalIssueStatusError(
@@ -446,6 +459,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         reportingTarget,
         params.projectName ?? null,
       );
+      await writeApiErrorEndComment();
       return;
     }
 
@@ -488,6 +502,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           ),
         );
       }
+      await writeApiErrorEndComment();
       return;
     }
 
@@ -536,9 +551,11 @@ export class NotifyFinishedIssuePreparationUseCase {
         issue.status = DONE_STATUS_NAME;
         await this.issueRepository.update(issue, project);
         await this.patchConsoleTab(issue);
+        await writeApiErrorEndComment();
         return;
       }
       if (closeIssueAsRequestApplication === 'issueClosedWithStatusUnchanged') {
+        await writeApiErrorEndComment();
         return;
       }
     }
@@ -562,7 +579,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       );
       await this.createCommentWithDedup(
         issue,
-        `Auto Status Check: REJECTED\n- ANY_CI_JOB_FAILED_OR_IN_PROGRESS: ${ciFailingPrUrl}`,
+        `Auto Status Check: REJECTED\n- ANY_CI_JOB_FAILED_OR_IN_PROGRESS: ${ciFailingPrUrl}${apiErrorTokenLine}`,
       );
       return;
     }
@@ -594,6 +611,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingWorkspaceStatusOption.id,
       );
       await this.patchConsoleTab(issue);
+      await writeApiErrorEndComment();
       return;
     }
     if (
@@ -620,6 +638,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           lastAgentReport,
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -651,7 +670,11 @@ export class NotifyFinishedIssuePreparationUseCase {
           project,
         );
       }
-      await this.createCommentWithDedup(issue, transitionComment);
+      await this.createCommentWithDedup(
+        issue,
+        transitionComment,
+        failureCycleBoundaryAt(failureContext),
+      );
       await this.sendWorkflowBlockerNotification(
         params.issueUrl,
         params.workflowBlockerResolvedWebhookUrl,
@@ -688,7 +711,10 @@ export class NotifyFinishedIssuePreparationUseCase {
           failedPreparationStatusOption.id,
         );
         await this.patchConsoleTab(issue);
-        await this.createCommentWithDedup(issue, repetition.comment);
+        await this.createCommentWithDedup(
+          issue,
+          `${repetition.comment}${apiErrorTokenLine}`,
+        );
         await this.sendWorkflowBlockerNotification(
           params.issueUrl,
           params.workflowBlockerResolvedWebhookUrl,
@@ -705,7 +731,10 @@ export class NotifyFinishedIssuePreparationUseCase {
           failedPreparationStatusOption.id,
         );
         await this.patchConsoleTab(issue);
-        await this.createCommentWithDedup(issue, repetition.comment);
+        await this.createCommentWithDedup(
+          issue,
+          `${repetition.comment}${apiErrorTokenLine}`,
+        );
         return true;
       }
       if (repetition.type === 'escalateDispatchLoop') {
@@ -717,7 +746,10 @@ export class NotifyFinishedIssuePreparationUseCase {
           failedPreparationStatusOption.id,
         );
         await this.patchConsoleTab(issue);
-        await this.createCommentWithDedup(issue, repetition.comment);
+        await this.createCommentWithDedup(
+          issue,
+          `${repetition.comment}${apiErrorTokenLine}`,
+        );
         await this.sendWorkflowBlockerNotification(
           params.issueUrl,
           params.workflowBlockerResolvedWebhookUrl,
@@ -740,7 +772,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       );
       if (interruptedFailure.count >= params.thresholdForAutoReject) {
         await movesToFailedPreparation(
-          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
+          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.${apiErrorTokenLine}`,
           false,
         );
         return;
@@ -758,7 +790,8 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.patchConsoleTab(issue);
       await this.createCommentWithDedup(
         issue,
-        SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}${apiErrorTokenLine}`,
+        params.dispatchStartedAt ?? null,
       );
       return;
     }
@@ -783,9 +816,11 @@ export class NotifyFinishedIssuePreparationUseCase {
         ? nextDispatchFailureOf(failureContext, 'rejected')
         : null;
     const rejectionCarryLine =
-      rejectedFailure !== null && rejectedFailure.mergedIntoPrevious
-        ? apiErrorTokenLineOf(lastDispatchEndTokenFingerprintOf(comments))
-        : '';
+      apiErrorTokenLine !== ''
+        ? apiErrorTokenLine
+        : rejectedFailure !== null && rejectedFailure.mergedIntoPrevious
+          ? apiErrorTokenLineOf(lastDispatchEndTokenFingerprintOf(comments))
+          : '';
     if (
       rejectedFailure !== null &&
       rejectedFailure.count >= params.thresholdForAutoReject
@@ -808,7 +843,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       );
       if (interruptedFailure.count >= params.thresholdForAutoReject) {
         await movesToFailedPreparation(
-          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
+          `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.${apiErrorTokenLine}`,
           false,
         );
         return;
@@ -827,7 +862,11 @@ export class NotifyFinishedIssuePreparationUseCase {
         );
         await this.patchConsoleTab(issue);
       }
-      await this.createCommentWithDedup(issue, repetition.comment);
+      await this.createCommentWithDedup(
+        issue,
+        `${repetition.comment}${apiErrorTokenLine}`,
+        params.dispatchStartedAt ?? null,
+      );
       return;
     }
 
@@ -849,6 +888,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         issue,
         `Workflow error: ${workflowError}`,
       );
+      await writeApiErrorEndComment();
       await this.sendWorkflowBlockerNotification(
         params.issueUrl,
         params.workflowBlockerResolvedWebhookUrl,
@@ -867,6 +907,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           lastAgentReport,
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -888,6 +929,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         issue,
         `Invalid closeIssueAs value ${closeIssueAsRequest.receivedValueJson}: allowed values are "completed" and "not_planned". The issue was not closed.`,
       );
+      await writeApiErrorEndComment();
       return;
     }
 
@@ -905,6 +947,12 @@ export class NotifyFinishedIssuePreparationUseCase {
           awaitingWorkspaceStatusOption.id,
         );
         await this.patchConsoleTab(issue);
+        if (apiErrorTokenLine !== '') {
+          await this.createCommentWithDedup(
+            issue,
+            `Auto Status Check: APPROVED${apiErrorTokenLine}`,
+          );
+        }
         return;
       }
       await this.changeTargetPullRequestApprover.approveIfConfined(
@@ -921,6 +969,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           lastAgentReport,
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -967,6 +1016,9 @@ export class NotifyFinishedIssuePreparationUseCase {
     awaitingWorkspaceStatusOption: { id: string },
     isTriggerPending: boolean,
     sessionErrorLine: string | null,
+    apiErrorTokenLine: string,
+    dedupSince: Date | null,
+    resetFailureStreakAfterMove: (() => Promise<void>) | null,
   ): Promise<void> => {
     const targetStatusOption = isTriggerPending
       ? awaitingWorkspaceStatusOption
@@ -980,12 +1032,16 @@ export class NotifyFinishedIssuePreparationUseCase {
       issue,
       targetStatusOption.id,
     );
+    if (resetFailureStreakAfterMove) {
+      await resetFailureStreakAfterMove();
+    }
     await this.patchConsoleTab(issue);
     await this.createCommentWithDedup(
       issue,
       isTriggerPending
-        ? `Preparation reached the consecutive failure threshold; kept in Awaiting Workspace because a reactivation trigger is set.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`
-        : `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`,
+        ? `Preparation reached the consecutive failure threshold; kept in Awaiting Workspace because a reactivation trigger is set.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}${apiErrorTokenLine}`
+        : `Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}${apiErrorTokenLine}`,
+      dedupSince,
     );
   };
 
@@ -998,6 +1054,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     isTriggerPending: boolean,
     isTrustedAuthor: (author: string) => boolean,
     sessionErrorLine: string | null,
+    apiErrorTokenLine: string,
   ): Promise<void> => {
     const comments =
       await this.issueCommentRepository.getCommentsFromIssue(issue);
@@ -1024,6 +1081,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -1047,6 +1105,12 @@ export class NotifyFinishedIssuePreparationUseCase {
       awaitingWorkspaceStatusOption.id,
     );
     await this.patchConsoleTab(issue);
+    if (apiErrorTokenLine !== '') {
+      await this.createCommentWithDedup(
+        issue,
+        `Auto Status Check: DEFERRED_TRANSIENT_FAILURE${apiErrorTokenLine}`,
+      );
+    }
     console.log(
       `Preparation deferred due to transient failure; item reactivates from ${tomorrow.toISOString().split('T')[0]}\nSession stop reason: ${sessionErrorLine ?? '(not captured)'}`,
     );
@@ -1087,6 +1151,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -1116,6 +1181,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     awaitingOwnerStatusOption: { id: string },
     isTriggerPending: boolean,
     isTrustedAuthor: (author: string) => boolean,
+    apiErrorTokenLine: string,
   ): Promise<void> => {
     const comments =
       await this.issueCommentRepository.getCommentsFromIssue(issue);
@@ -1142,6 +1208,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           statusAtRunStart,
           isTrustedAuthor,
           findLastAgentReport<Comment>(comments, isTrustedAuthor, issue.agent),
+          apiErrorTokenLine,
         ))
       ) {
         return;
@@ -1404,6 +1471,7 @@ export class NotifyFinishedIssuePreparationUseCase {
     statusAtRunStart: string | null,
     isTrustedAuthor: TrustedAuthorCheck,
     decisionReport: Comment | null,
+    apiErrorTokenLine: string,
   ): Promise<boolean> => {
     const decision = await resolveAwaitingOwnerWrite({
       issue,
@@ -1427,6 +1495,12 @@ export class NotifyFinishedIssuePreparationUseCase {
     if (decision === 'keepAwaitingWorkspace') {
       if (issue.status === AWAITING_WORKSPACE_STATUS_NAME) {
         await this.patchConsoleTab(issue);
+        if (apiErrorTokenLine !== '') {
+          await this.createCommentWithDedup(
+            issue,
+            `Auto Status Check: AWAITING_WORKSPACE${apiErrorTokenLine}`,
+          );
+        }
         return false;
       }
       issue.status = AWAITING_WORKSPACE_STATUS_NAME;
@@ -1437,6 +1511,12 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingWorkspaceStatusOption.id,
       );
       await this.patchConsoleTab(issue);
+      if (apiErrorTokenLine !== '') {
+        await this.createCommentWithDedup(
+          issue,
+          `Auto Status Check: AWAITING_WORKSPACE${apiErrorTokenLine}`,
+        );
+      }
       return false;
     }
     issue.status = AWAITING_OWNER_STATUS_NAME;
@@ -1446,6 +1526,12 @@ export class NotifyFinishedIssuePreparationUseCase {
       issue,
       awaitingOwnerStatusOption.id,
     );
+    if (apiErrorTokenLine !== '') {
+      await this.createCommentWithDedup(
+        issue,
+        `Auto Status Check: AWAITING_OWNER${apiErrorTokenLine}`,
+      );
+    }
     return true;
   };
 
@@ -1537,19 +1623,37 @@ export class NotifyFinishedIssuePreparationUseCase {
     return `${REACTIVATION_TRIGGER_COMMENT_HEAD}\n- Depended Issue URL: ${dependedIssueUrlValue}\n- Next Action Date: ${nextActionDateValue}\n- Next Action Hour: ${nextActionHourValue}`;
   };
 
+  private failureCycleBoundaryOf = async (
+    issue: Issue,
+    isTrustedAuthor: (author: string) => boolean,
+  ): Promise<Date | null> =>
+    failureCycleBoundaryAt({
+      comments: await this.issueCommentRepository.getCommentsFromIssue(issue),
+      isTrustedAuthor,
+      latestReopenedAt:
+        await this.issueRepository.getLatestReopenedEventAt(issue),
+    });
+
   private createCommentWithDedup = async (
     issue: Issue,
     body: string,
+    dedupSince: Date | null = null,
   ): Promise<void> => {
     await commentCreateWithDedupRetry(
       body,
       async () => {
         const existing =
           await this.issueCommentRepository.getCommentsFromIssue(issue);
-        return existing.map((c) => ({
-          text: c.content,
-          createdAt: c.createdAt,
-        }));
+        return existing
+          .filter(
+            (c) =>
+              dedupSince === null ||
+              c.createdAt.getTime() > dedupSince.getTime(),
+          )
+          .map((c) => ({
+            text: c.content,
+            createdAt: c.createdAt,
+          }));
       },
       async () => {
         await this.issueCommentRepository.createComment(issue, body);

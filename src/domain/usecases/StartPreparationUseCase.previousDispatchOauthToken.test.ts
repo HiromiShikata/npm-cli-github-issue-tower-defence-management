@@ -131,6 +131,7 @@ const createHarness = ({
   previousRecord: {
     tokenFingerprint: string | null;
     lastDispatchEndedAtEpochSeconds: number | null;
+    apiErrorEndedAtEpochSeconds?: number | null;
     diagnostic: string | null;
   };
   previousRecordsBySessionName?: Record<
@@ -138,6 +139,7 @@ const createHarness = ({
     {
       tokenFingerprint: string | null;
       lastDispatchEndedAtEpochSeconds: number | null;
+      apiErrorEndedAtEpochSeconds?: number | null;
       diagnostic: string | null;
     }
   >;
@@ -210,6 +212,7 @@ const createHarness = ({
     reserveTokenLaunchSlot,
   };
   const writeSelectedTokenFingerprint = jest.fn().mockReturnValue(null);
+  const writeApiErrorTokenFingerprint = jest.fn().mockReturnValue(null);
   const previousDispatchOauthTokenRepository: jest.Mocked<PreviousDispatchOauthTokenRepository> =
     {
       fingerprintOfToken: jest.fn(
@@ -220,6 +223,7 @@ const createHarness = ({
           previousRecordsBySessionName[sessionName] ?? previousRecord,
       ),
       writeSelectedTokenFingerprint,
+      writeApiErrorTokenFingerprint,
     };
   const takeOwnershipSpawnRepository: Mocked<TakeOwnershipSpawnRepository> = {
     listSpawns: jest.fn().mockReturnValue([]),
@@ -248,6 +252,7 @@ const createHarness = ({
     issueRepository,
     previousDispatchOauthTokenRepository,
     writeSelectedTokenFingerprint,
+    writeApiErrorTokenFingerprint,
     reserveTokenLaunchSlot,
   };
 };
@@ -417,6 +422,133 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
       expect.objectContaining({ token: TOKEN_A }),
     );
   });
+
+  it.each<{
+    title: string;
+    inFlightCounts: Record<string, number>;
+    usageOverrides: Record<string, Partial<ClaudeTokenUsage>>;
+    reason: string;
+    previousTokenFingerprint?: string;
+  }>([
+    {
+      title: 'running count exceeds the concurrent limit',
+      inFlightCounts: { [TOKEN_B]: 7 },
+      usageOverrides: {},
+      reason: 'concurrent limit exceeded',
+    },
+    {
+      title: 'the previous token is at its weekly limit',
+      inFlightCounts: {},
+      usageOverrides: {
+        [TOKEN_B]: {
+          modelWeeklyLimits: {
+            seven_day: { rejected: true, resetsAt: NOW_EPOCH_SECONDS + 200 },
+          },
+        },
+      },
+      reason: 'weekly limit reached',
+    },
+    {
+      title: 'the previous token is at its five-hour limit',
+      inFlightCounts: {},
+      usageOverrides: { [TOKEN_B]: { fiveHourRejected: true } },
+      reason: '5-hour limit reached',
+    },
+    {
+      title: 'the previous token is blocked',
+      inFlightCounts: {},
+      usageOverrides: { [TOKEN_B]: { blocked: true } },
+      reason: 'token blocked',
+    },
+    {
+      title: 'the previous token is in cooldown',
+      inFlightCounts: {},
+      usageOverrides: {
+        [TOKEN_B]: { blockedUntilEpoch: NOW_EPOCH_SECONDS + 1 },
+      },
+      reason: 'token in cooldown',
+    },
+    {
+      title: 'the previous token reservation is denied',
+      inFlightCounts: {},
+      usageOverrides: {},
+      reason: 'reservation denied',
+    },
+    {
+      title: 'the previous token is no longer registered',
+      inFlightCounts: {},
+      usageOverrides: {},
+      previousTokenFingerprint: 'fp-token-not-current',
+      reason: 'token no longer registered',
+    },
+    {
+      title: 'multiple conditions hold and the first precedence reason applies',
+      inFlightCounts: { [TOKEN_B]: 7 },
+      usageOverrides: {
+        [TOKEN_B]: {
+          blocked: true,
+          blockedUntilEpoch: NOW_EPOCH_SECONDS + 1,
+          fiveHourRejected: true,
+          modelWeeklyLimits: {
+            seven_day: { rejected: true, resetsAt: NOW_EPOCH_SECONDS + 200 },
+          },
+        },
+      },
+      reason: 'token blocked',
+    },
+  ])(
+    'logs the exact not-kept reason when $title',
+    async ({
+      inFlightCounts,
+      usageOverrides,
+      reason,
+      previousTokenFingerprint = FINGERPRINT_BY_TOKEN[TOKEN_B],
+      title,
+    }) => {
+      const harness = createHarness({
+        previousRecord: {
+          tokenFingerprint: previousTokenFingerprint,
+          lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+          diagnostic: null,
+        },
+        inFlightCounts,
+        usageOverrides,
+        reservationResults:
+          title === 'the previous token reservation is denied'
+            ? [false, true]
+            : [true],
+      });
+
+      await runPreparation(harness.useCase);
+
+      expect(
+        harness.reserveTokenLaunchSlot.mock.calls.map(([call]) => ({
+          token: call.token,
+          concurrentLimit: call.concurrentLimit,
+        })),
+      ).toEqual(
+        title === 'the previous token is no longer registered'
+          ? [{ token: TOKEN_A, concurrentLimit: 6 }]
+          : title === 'the previous token reservation is denied'
+            ? [
+                { token: TOKEN_B, concurrentLimit: 6 },
+                { token: TOKEN_A, concurrentLimit: 6 },
+              ]
+            : [{ token: TOKEN_A, concurrentLimit: 6 }],
+      );
+      const notKeptLog = `Did not keep previous dispatch token for ${SESSION_NAME} (${previousTokenFingerprint}): ${reason}.`;
+      expect(consoleLog).toHaveBeenCalledWith(notKeptLog);
+      expect(
+        consoleLog.mock.calls.filter(([line]) => line === notKeptLog),
+      ).toHaveLength(1);
+      expect(consoleError).not.toHaveBeenCalled();
+      expect(
+        consoleLog.mock.calls
+          .flat()
+          .some((value) => String(value).includes(TOKEN_B)),
+      ).toBe(false);
+    },
+  );
 
   it.each<{
     title: string;
@@ -1005,11 +1137,14 @@ describe('StartPreparationUseCase token choice after an API error', () => {
     jest.useRealTimers();
   });
 
-  const apiErrorEndComment = (fingerprint: string) => ({
+  const apiErrorEndComment = (
+    fingerprint: string,
+    endedAtEpochSeconds: number = NOW_EPOCH_SECONDS - 60,
+  ) => ({
     id: 10,
     author: 'testuser',
     body: `Auto Status Check: NO_REPORT_AGAIN 1/3\n\nNo completion comment was posted.\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${fingerprint}`,
-    createdAt: new Date(NOW.getTime() - 60_000),
+    createdAt: new Date(endedAtEpochSeconds * 1000),
   });
 
   it('does not keep the token whose dispatch ended in an API error and uses the other token', async () => {
@@ -1057,6 +1192,41 @@ describe('StartPreparationUseCase token choice after an API error', () => {
     );
   });
 
+  it.each([
+    {
+      name: 'the last dispatch end carries an API error token fingerprint',
+      issueComments: [apiErrorEndComment(FINGERPRINT_BY_TOKEN[TOKEN_B])],
+      expectedFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_B],
+    },
+    {
+      name: 'the last dispatch end carries no API error token fingerprint',
+      issueComments: [],
+      expectedFingerprint: null,
+    },
+  ])(
+    'writes the API error fingerprint of the issue comments into this host record when $name',
+    async ({ issueComments, expectedFingerprint }) => {
+      const harness = createHarness({
+        previousRecord: {
+          tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+          lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
+          diagnostic: null,
+        },
+        reservationResults: [true, true],
+        issueComments,
+      });
+
+      await runPreparation(harness.useCase);
+
+      expect(harness.writeApiErrorTokenFingerprint).toHaveBeenCalledWith(
+        expect.stringContaining('/'),
+        expectedFingerprint,
+        NOW_EPOCH_SECONDS,
+        expectedFingerprint === null ? null : NOW_EPOCH_SECONDS - 60,
+      );
+    },
+  );
+
   it('leaves the task in Awaiting Workspace when the failed token is the only usable one', async () => {
     const harness = createHarness({
       previousRecord: {
@@ -1076,5 +1246,53 @@ describe('StartPreparationUseCase token choice after an API error', () => {
       expect.anything(),
       '2',
     );
+  });
+
+  it('does not write a comment or change status while the only failed token is within its one-hour wait', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
+        apiErrorEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3599,
+        diagnostic: null,
+      },
+      registeredTokens: [TOKEN_A],
+      issueComments: [apiErrorEndComment(FINGERPRINT_BY_TOKEN[TOKEN_A])],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot).not.toHaveBeenCalled();
+    expect(harness.issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+    expect(harness.issueRepository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('launches the only failed token after its one-hour wait', async () => {
+    const harness = createHarness({
+      previousRecord: {
+        tokenFingerprint: FINGERPRINT_BY_TOKEN[TOKEN_A],
+        lastDispatchEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 60,
+        apiErrorEndedAtEpochSeconds: NOW_EPOCH_SECONDS - 3600,
+        diagnostic: null,
+      },
+      registeredTokens: [TOKEN_A],
+      issueComments: [
+        apiErrorEndComment(
+          FINGERPRINT_BY_TOKEN[TOKEN_A],
+          NOW_EPOCH_SECONDS - 3600,
+        ),
+      ],
+    });
+
+    await runPreparation(harness.useCase);
+
+    expect(harness.reserveTokenLaunchSlot).toHaveBeenCalledWith(
+      expect.objectContaining({ token: TOKEN_A }),
+    );
+    expect(
+      harness.localCommandRunner.runCommand.mock.calls[0][2],
+    ).toMatchObject({
+      env: { CLAUDE_CODE_OAUTH_TOKEN: TOKEN_A },
+    });
   });
 });

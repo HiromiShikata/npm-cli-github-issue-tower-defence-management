@@ -221,9 +221,8 @@ import {
   resolveCacheDirectory,
 } from '../handlers/OauthTokenSelectHandler';
 import {
+  dispatchTokenFingerprintFromEnvironment,
   previousDispatchRecordPathOf,
-  markApiErrorTokenFingerprint,
-  readPreviousDispatchRecord,
   recordDispatchEnd,
 } from '../handlers/previousDispatchOauthToken';
 import {
@@ -350,6 +349,10 @@ const notifyFinishedSessionEndFlagsResolve = async (
     token: string;
     isTrustedAuthor: (author: string) => boolean;
   },
+  issueRepository: Pick<
+    IssueRepository,
+    'getIssueByUrl' | 'getLatestReopenedEventAt'
+  >,
 ): Promise<NotifyFinishedSessionEndFlags> => {
   const explicitSessionEndFlags: NotifyFinishedSessionEndFlags = {
     sessionErrorLine: options.sessionErrorLine ?? null,
@@ -363,11 +366,17 @@ const notifyFinishedSessionEndFlagsResolve = async (
   if (options.sessionLogFilePath === undefined) {
     return explicitSessionEndFlags;
   }
+  const issue = await issueRepository.getIssueByUrl(options.issueUrl);
+  const latestReopenedAt =
+    issue === null
+      ? null
+      : await issueRepository.getLatestReopenedEventAt(issue);
   const failureStreakBoundaryAt = failureCycleBoundaryAt({
     comments: await new GitHubIssueCommentRepository(
       boundary.token,
     ).getCommentsFromIssue({ url: options.issueUrl }),
     isTrustedAuthor: boundary.isTrustedAuthor,
+    latestReopenedAt,
   });
   const workerSessionEndClassification =
     await new WorkerSessionEndClassifyUseCase(
@@ -1179,17 +1188,7 @@ program
           .map((s) => s.trim())
           .filter(Boolean)
       : null;
-    const sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(
-      options,
-      {
-        token,
-        isTrustedAuthor: (author: string) =>
-          isAuthorAuthorizedForAutoStatusCheck(
-            author,
-            notifyAllowedIssueAuthors,
-          ),
-      },
-    );
+    let sessionEndFlags: NotifyFinishedSessionEndFlags | null = null;
 
     const notifyFleetConfigFilePath = resolveFleetConfigFilePath(
       options.fleetConfigFilePath ?? null,
@@ -1290,6 +1289,20 @@ program
           readTokenSource,
           createConsoleStatusChangeNotifier(config),
         );
+        if (sessionEndFlags === null) {
+          sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(
+            options,
+            {
+              token,
+              isTrustedAuthor: (author: string) =>
+                isAuthorAuthorizedForAutoStatusCheck(
+                  author,
+                  notifyAllowedIssueAuthors,
+                ),
+            },
+            issueRepository,
+          );
+        }
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
           localStorageCacheRepository,
@@ -1339,19 +1352,26 @@ program
             sessionTerminatedBySignal:
               sessionEndFlags.sessionTerminatedBySignal,
             apiErrorEnded: sessionEndFlags.apiErrorEnded,
-            readDispatchTokenFingerprint: (sessionName: string) =>
-              readPreviousDispatchRecord(
-                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
-                sessionName,
-              ).tokenFingerprint,
-            markDispatchApiErrorToken: (sessionName: string) => {
-              const markDiagnostic = markApiErrorTokenFingerprint(
-                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
-                sessionName,
-                Math.floor(Date.now() / 1000),
+            readDispatchTokenFingerprint: () => {
+              const fingerprint = dispatchTokenFingerprintFromEnvironment(
+                process.env,
               );
-              if (markDiagnostic !== null) {
-                console.warn(markDiagnostic);
+              if (fingerprint === null) {
+                console.warn(
+                  'notifyFinishedIssuePreparation: the token this dispatch ran with is not in the environment, so no API error token fingerprint is recorded.',
+                );
+              }
+              return fingerprint;
+            },
+            resetFailureStreakAfterMove: async () => {
+              try {
+                await new FileSystemWorkerSessionFailureStreakRepository().deleteByIssueUrl(
+                  options.issueUrl,
+                );
+              } catch (e) {
+                console.warn(
+                  `notifyFinishedIssuePreparation: the task was moved but its host failure streak could not be cleared: ${e instanceof Error ? e.message : String(e)}`,
+                );
               }
             },
             tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
