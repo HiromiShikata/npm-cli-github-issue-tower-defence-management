@@ -7,6 +7,7 @@ import {
   startConsoleE2eHarness,
 } from './ui/e2e/consoleTestHarness';
 
+const WEBSOCKET_OPEN_STATE = 1;
 const WEBSOCKET_CLOSED_STATE = 3;
 
 describe('multiplexed operation WebSocket', () => {
@@ -107,13 +108,14 @@ describe('multiplexed operation WebSocket', () => {
   });
   it.each([
     {
-      name: 'rejects operations after token expiry and closes the socket',
+      name: 'answers 401 to operations after token expiry and keeps the socket open',
       expired: true,
     },
     { name: 'executes operations while the token is valid', expired: false },
   ])('$name', async ({ expired }) => {
     const expiresAt = new Date('2099-01-01T00:00:00.000Z');
-    const { harness, socket, waitFor, cleanup } = await setup(expiresAt);
+    const { harness, socket, messages, waitFor, cleanup } =
+      await setup(expiresAt);
     try {
       if (expired) {
         jest.useFakeTimers({
@@ -148,18 +150,25 @@ describe('multiplexed operation WebSocket', () => {
         }),
       );
       if (expired) {
-        for (
-          let index = 0;
-          index < 100 && socket.readyState !== WEBSOCKET_CLOSED_STATE;
-          index += 1
-        )
-          await new Promise((resolve) => setTimeout(resolve, 20));
+        await waitFor(1);
+        expect(messages[0]).toEqual({
+          statusCode: 401,
+          payload: 'Unauthorized',
+          requestId: 'operation',
+        });
+        socket.send(JSON.stringify(envelope('operation-after-refusal')));
+        await waitFor(2);
+        expect(messages[1]).toEqual({
+          statusCode: 401,
+          payload: 'Unauthorized',
+          requestId: 'operation-after-refusal',
+        });
+        expect(socket.readyState).toBe(WEBSOCKET_OPEN_STATE);
         expect(
           harness.githubWriteOrder.filter(
             (write) => write.method === 'updateStatus',
           ),
         ).toHaveLength(0);
-        expect(socket.readyState).toBe(WEBSOCKET_CLOSED_STATE);
       } else {
         await waitFor(1);
         expect(

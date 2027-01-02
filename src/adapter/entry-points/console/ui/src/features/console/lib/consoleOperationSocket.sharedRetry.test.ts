@@ -70,6 +70,19 @@ const reply = (
   );
 };
 
+const reply401 = (socket: TestSocket, requestId: string): void => {
+  socket.emit(
+    'message',
+    new MessageEvent('message', {
+      data: JSON.stringify({
+        statusCode: 401,
+        payload: 'Unauthorized',
+        requestId,
+      }),
+    }),
+  );
+};
+
 const installSerialSocketModel = (): {
   sends: Array<{ actionId: string; at: number }>;
   maxEstablishing: () => number;
@@ -503,6 +516,40 @@ describe('shared operation retry socket', () => {
     await expect(result).resolves.toEqual({
       statusCode: 200,
       payload: 'unanswered',
+    });
+  });
+
+  it('resends an operation refused with 401 over a new connection instead of settling it, and stops sending on the refused socket', async () => {
+    const result = start('refused');
+    const settled = jest.fn();
+    result.then(settled, settled);
+    const refusedSocket = TestSocket.instances[0];
+    refusedSocket.emit('open', new Event('open'));
+    reply401(refusedSocket, envelope(refusedSocket, 0).requestId);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(settled).not.toHaveBeenCalled();
+    const later = start('later');
+    await jest.advanceTimersByTimeAsync(
+      operationSocket.CONSOLE_SOCKET_STAGGER_MS,
+    );
+    const recovered = TestSocket.instances[1];
+    expect(recovered).toBeDefined();
+    recovered.emit('open', new Event('open'));
+    expect(
+      recovered.send.mock.calls.map(
+        (call) => JSON.parse(call[0] as string).body.actionId,
+      ),
+    ).toEqual(['refused', 'later']);
+    expect(refusedSocket.send.mock.calls).toHaveLength(1);
+    reply(recovered, envelope(recovered, 0).requestId, 'accepted refused');
+    reply(recovered, envelope(recovered, 1).requestId, 'accepted later');
+    await expect(result).resolves.toEqual({
+      statusCode: 200,
+      payload: 'accepted refused',
+    });
+    await expect(later).resolves.toEqual({
+      statusCode: 200,
+      payload: 'accepted later',
     });
   });
 
