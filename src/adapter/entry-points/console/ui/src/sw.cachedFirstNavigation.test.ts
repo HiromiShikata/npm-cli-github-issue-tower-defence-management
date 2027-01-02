@@ -268,12 +268,14 @@ describe('sw.js shell replacement ordering', () => {
       ),
     );
     const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME);
-    shellCache.put.mockImplementation(async (key: string, response: unknown) => {
-      if (key === NEW_BUNDLE) {
-        throw new Error('bundle storage failed');
-      }
-      shellCache.store.set(key, response);
-    });
+    shellCache.put.mockImplementation(
+      async (key: string, response: unknown) => {
+        if (key === NEW_BUNDLE) {
+          throw new Error('bundle storage failed');
+        }
+        shellCache.store.set(key, response);
+      },
+    );
 
     await expect(sendRefreshMessage(harness)).resolves.toEqual({
       updated: false,
@@ -293,9 +295,12 @@ describe('sw.js install precache ordering', () => {
   ) => {
     harness.mockFetch.mockImplementation((input: unknown) =>
       Promise.resolve(
-        new UndiciResponse(String(input) === '/' ? shellDocument : String(responseForBundle), {
-          status: 200,
-        }),
+        new UndiciResponse(
+          String(input) === '/' ? shellDocument : String(responseForBundle),
+          {
+            status: 200,
+          },
+        ),
       ),
     );
     const installHandler = harness.listeners.install;
@@ -332,12 +337,14 @@ describe('sw.js install precache ordering', () => {
     const previousShell = new UndiciResponse('previous shell');
     harness.seedCacheEntry(SHELL_CACHE_NAME, '/', previousShell);
     const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME);
-    shellCache.put.mockImplementation(async (key: string, response: unknown) => {
-      if (key === bundlePath) {
-        throw new Error('bundle storage failed');
-      }
-      shellCache.store.set(key, response);
-    });
+    shellCache.put.mockImplementation(
+      async (key: string, response: unknown) => {
+        if (key === bundlePath) {
+          throw new Error('bundle storage failed');
+        }
+        shellCache.store.set(key, response);
+      },
+    );
 
     await expect(runInstall(harness)).rejects.toThrow('bundle storage failed');
     expect(shellCache.store.get('/')).toBe(previousShell);
