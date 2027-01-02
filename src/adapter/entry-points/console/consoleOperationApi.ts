@@ -3234,7 +3234,12 @@ const attachmentChunkValidation = (
 };
 
 const attachmentChunkResultIsSuccessful = (result: unknown): boolean =>
-  isRecord(result) && result.ok === true;
+  isRecord(result) &&
+  result.ok === true &&
+  (!Array.isArray(result.results) ||
+    result.results.every(
+      (entry) => isRecord(entry) && entry.status !== 'failed',
+    ));
 
 const uploadCompletedAttachmentChunk = async (
   context: ConsoleOperationContext,
@@ -3313,32 +3318,8 @@ export const handleAttachmentChunkUpload = async (
   );
   if (appended.mismatch)
     return badRequest('uploadKey does not match the attachment');
-  if (!appended.accepted) {
-    const status = await context.attachmentChunkStore.status(
-      validated.uploadKey,
-    );
-    if (
-      status !== null &&
-      status.result === null &&
-      status.receivedBytes >= validated.totalBytes
-    )
-      return uploadCompletedAttachmentChunk(context, {
-        pjcode: validated.pjcode,
-        url: validated.url,
-        fileName: validated.fileName,
-        uploadKey: validated.uploadKey,
-        receivedBytes: status.receivedBytes,
-      });
-    return attachmentChunkBodyOf(
-      status?.receivedBytes ?? appended.receivedBytes,
-      status?.result ?? null,
-    );
-  }
   if (appended.receivedBytes < validated.totalBytes)
     return attachmentChunkBodyOf(appended.receivedBytes, null);
-  const status = await context.attachmentChunkStore.status(validated.uploadKey);
-  if (status?.result !== null && status !== null)
-    return attachmentChunkBodyOf(status.receivedBytes, status.result);
   return uploadCompletedAttachmentChunk(context, {
     pjcode: validated.pjcode,
     url: validated.url,
