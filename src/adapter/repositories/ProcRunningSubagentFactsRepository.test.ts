@@ -564,6 +564,26 @@ describe('ProcRunningSubagentFactsRepository subagent end rule', () => {
     });
   });
 
+  it('does not end a subagent from a record that is not a tool result but names its tool use id', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        [
+          '{"type":"progress","tool_use_id":"toolu_a","message":{"content":"working"}}',
+        ],
+        [
+          {
+            id: 'a',
+            meta: { requestShape: 'foreground', toolUseId: 'toolu_a' },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(1);
+    });
+  });
+
   it('counts a background subagent that has only its launch result', () => {
     withProcess((procDirectory, configDirectory) => {
       writeAgentSession(

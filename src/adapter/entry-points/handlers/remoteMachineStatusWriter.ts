@@ -384,11 +384,13 @@ const countUnfinishedFromEncodedMetadata = (
 };
 
 const WORKER_ISSUE_URL_FIELD_PATTERN = /^https:\/\/\S+$/;
-const PROCESS_KIND_FIELD_VALUES: readonly string[] = [
+const PROCESS_KIND_FIELD_VALUES: readonly ProcessKind[] = [
   'claude-worker',
   'codex-launcher',
   'other',
 ];
+const isProcessKindField = (value: string | undefined): value is ProcessKind =>
+  PROCESS_KIND_FIELD_VALUES.some((kindValue) => kindValue === value);
 
 type RemoteSubagentRow = {
   sessionId: string;
@@ -542,7 +544,7 @@ export const parseRemoteSubagentFactsOutput = (
         fields.length !== 5 ||
         !/^\d+$/.test(pidText ?? '') ||
         !/^\d+$/.test(ppidText ?? '') ||
-        !PROCESS_KIND_FIELD_VALUES.includes(kind ?? '') ||
+        !isProcessKindField(kind) ||
         issueUrl === undefined ||
         unfinished !== '-'
       )
@@ -556,7 +558,7 @@ export const parseRemoteSubagentFactsOutput = (
       processRows.push({
         pid: Number(pidText),
         ppid: Number(ppidText),
-        kind: kind as ProcessKind,
+        kind,
         workerKey: issueUrl === '-' ? null : issueUrl,
         sessionIds: [],
         unfinishedClaudeSubagentCount: null,
