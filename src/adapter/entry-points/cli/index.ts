@@ -98,6 +98,12 @@ import {
   realSleep,
 } from '../../repositories/issue/githubRateLimitRetry';
 import { LocalCommandIssueAttachmentRepository } from '../../repositories/LocalCommandIssueAttachmentRepository';
+import {
+  GithubUserAssetUploader,
+  sendGithubHttpRequestWithFetch,
+} from '../../repositories/GithubUserAssetUploader';
+import { GithubRepositoryIdStore } from '../../repositories/GithubRepositoryIdStore';
+import { postGithubGraphqlJson } from '../../repositories/githubGraphqlClient';
 import { LocalCommandDispatchHostLoadRepository } from '../../repositories/LocalCommandDispatchHostLoadRepository';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
@@ -2047,6 +2053,34 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
       new NodeLocalCommandRunner(),
       resolveGithubTokenForItemUrl,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new GithubUserAssetUploader({
+        send: sendGithubHttpRequestWithFetch,
+        nowEpochMs: () => Date.now(),
+        repositoryIdStore: new GithubRepositoryIdStore(
+          path.join(consoleActionStoreDir, 'github-repository-ids.json'),
+        ),
+        lookupRepositoryIdWithClient: async (repositoryKey) => {
+          const [owner, repository] = repositoryKey.split('/');
+          try {
+            const response = await postGithubGraphqlJson<{
+              data?: { repository?: { databaseId?: number | null } | null };
+            }>({
+              ghToken: token,
+              query:
+                'query($owner:String!,$repository:String!){repository(owner:$owner,name:$repository){databaseId}}',
+              variables: { owner, repository },
+            });
+            return response.data?.repository?.databaseId ?? null;
+          } catch {
+            return null;
+          }
+        },
+      }),
     ),
     enableConsoleV2IssueOperations:
       options.enableConsoleV2IssueOperations === true,

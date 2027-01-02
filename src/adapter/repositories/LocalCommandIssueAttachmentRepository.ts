@@ -8,6 +8,10 @@ import {
 } from '../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import {
+  GithubUserAssetUploadPort,
+  resolveGithubUserAssetContentType,
+} from './GithubUserAssetUploader';
+import {
   createFfmpegVideoSplitter,
   GITHUB_VIDEO_ATTACHMENT_LIMIT_BYTES,
   isOversizedVideoAttachment,
@@ -104,6 +108,16 @@ export const ATTACHMENT_UPLOAD_BACKSTOP_TIMEOUT_MS =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object';
 
+const redactToken = (text: string, resolve: () => string): string => {
+  let token: string;
+  try {
+    token = resolve();
+  } catch {
+    return text;
+  }
+  return token.length === 0 ? text : text.split(token).join('[redacted]');
+};
+
 const RATE_LIMITED_HTTP_STATUS = 429;
 const RATE_LIMITED_ERROR_MARKER = `HTTP ${RATE_LIMITED_HTTP_STATUS}`;
 export const UPLOAD_RATE_LIMIT_RETRY_AFTER_MARKER =
@@ -195,10 +209,29 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
       console.error(line),
     private readonly nowEpochMs: () => number = () => Date.now(),
     private readonly videoAttachmentLimitBytes: number = GITHUB_VIDEO_ATTACHMENT_LIMIT_BYTES,
-    private readonly splitVideo: VideoSplitter = createFfmpegVideoSplitter(
-      localCommandRunner,
-    ),
-  ) {}
+    splitVideoOrOfficialUploader:
+      | VideoSplitter
+      | GithubUserAssetUploadPort
+      | null = createFfmpegVideoSplitter(localCommandRunner),
+    officialUploader: GithubUserAssetUploadPort | null = null,
+  ) {
+    this.splitVideo =
+      splitVideoOrOfficialUploader !== null &&
+      'upload' in splitVideoOrOfficialUploader
+        ? createFfmpegVideoSplitter(localCommandRunner)
+        : (splitVideoOrOfficialUploader ??
+          createFfmpegVideoSplitter(localCommandRunner));
+    this.officialUploader =
+      officialUploader !== null
+        ? officialUploader
+        : splitVideoOrOfficialUploader !== null &&
+            'upload' in splitVideoOrOfficialUploader
+          ? splitVideoOrOfficialUploader
+          : null;
+  }
+
+  private readonly splitVideo: VideoSplitter;
+  private readonly officialUploader: GithubUserAssetUploadPort | null;
 
   private async uploadPlainFilesAsBatch(
     issueOrPullRequestUrl: string,
@@ -358,7 +391,11 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     errorText: string,
     permanent: boolean = isPermanentAttachmentUploadFailure(errorText),
   ): void {
-    const singleLineErrorText = errorText.trim().replace(/\s*[\r\n]+\s*/g, ' ');
+    const singleLineErrorText = redactToken(errorText, () =>
+      this.resolveGithubToken(issueOrPullRequestUrl),
+    )
+      .trim()
+      .replace(/\s*[\r\n]+\s*/g, ' ');
     this.writeLogLine(
       `${new Date().toISOString()} console attachment upload failed: url=${issueOrPullRequestUrl} file=${fileName} exitCode=${exitCode} failureKind=${permanent ? 'permanent' : 'transient'} error=${singleLineErrorText}`,
     );
@@ -369,10 +406,14 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     fileNames: string[],
     run: () => ReturnType<LocalCommandRunner['runCommand']>,
   ): ReturnType<LocalCommandRunner['runCommand']> {
+    let errorText: string;
     try {
       return await run();
     } catch (error) {
-      const errorText = error instanceof Error ? error.message : String(error);
+      errorText = redactToken(
+        error instanceof Error ? error.message : String(error),
+        () => this.resolveGithubToken(issueOrPullRequestUrl),
+      );
       for (const fileName of fileNames) {
         this.logUploadFailure(
           issueOrPullRequestUrl,
@@ -381,11 +422,106 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
           errorText,
         );
       }
-      throw error;
     }
+    throw new Error(errorText);
   }
 
   async uploadAttachment(
+    request: IssueAttachmentUploadRequest,
+  ): Promise<IssueAttachmentUploadResult[] | string> {
+    if (this.officialUploader === null) {
+      return this.uploadUsingCommand(request);
+    }
+    const isBatchUpload = 'files' in request;
+    const files = isBatchUpload
+      ? request.files
+      : [{ fileName: request.fileName, content: request.content }];
+    const officialResults = new Map<number, IssueAttachmentUploadResult>();
+    const commandFiles: {
+      fileName: string;
+      content: Uint8Array;
+      index: number;
+    }[] = [];
+    for (const [index, file] of files.entries()) {
+      const resolved = resolveGithubUserAssetContentType(
+        file.fileName,
+        file.content.byteLength,
+      );
+      if (resolved === null) {
+        commandFiles.push({ ...file, index });
+        continue;
+      }
+      const sanitizedName = sanitizeAttachmentFileName(file.fileName);
+      const officialRequest = {
+        issueOrPullRequestUrl: request.issueOrPullRequestUrl,
+        token: this.resolveGithubToken(request.issueOrPullRequestUrl),
+        fileName: sanitizedName,
+        contentType: resolved.contentType,
+        content: file.content,
+      };
+      Object.defineProperty(officialRequest, 'issueOrPullRequestUrl', {
+        enumerable: false,
+      });
+      const outcome = await this.officialUploader.upload(officialRequest);
+      if (outcome.status === 'uploaded') {
+        officialResults.set(index, {
+          fileName: file.fileName,
+          status: 'uploaded',
+          markdown:
+            resolved.kind === 'video'
+              ? `[${sanitizedName}](${outcome.assetUrl})`
+              : `![${sanitizedName}](${outcome.assetUrl})`,
+        });
+      } else {
+        this.writeLogLine(
+          `${new Date().toISOString()} official attachment upload unavailable: url=${request.issueOrPullRequestUrl} file=${file.fileName} reason=${redactToken(outcome.reason, () => this.resolveGithubToken(request.issueOrPullRequestUrl))}`,
+        );
+        commandFiles.push({ ...file, index });
+      }
+    }
+    if (commandFiles.length > 0) {
+      const commandRequest: IssueAttachmentUploadRequest = isBatchUpload
+        ? {
+            issueOrPullRequestUrl: request.issueOrPullRequestUrl,
+            files: commandFiles.map(({ fileName, content }) => ({
+              fileName,
+              content,
+            })),
+          }
+        : {
+            issueOrPullRequestUrl: request.issueOrPullRequestUrl,
+            fileName: commandFiles[0].fileName,
+            content: commandFiles[0].content,
+          };
+      const commandResult = await this.uploadUsingCommand(commandRequest);
+      if (!isBatchUpload) return commandResult;
+      const commandResults = Array.isArray(commandResult)
+        ? commandResult
+        : [
+            {
+              fileName: commandFiles[0].fileName,
+              status: 'uploaded' as const,
+              markdown: commandResult,
+            },
+          ];
+      commandResults.forEach((result, position) => {
+        officialResults.set(commandFiles[position].index, result);
+      });
+    }
+    const results = files.map((_, index) => officialResults.get(index));
+    if (isBatchUpload) {
+      return results.filter(
+        (result): result is IssueAttachmentUploadResult => result !== undefined,
+      );
+    }
+    const result = results[0];
+    if (result?.status === 'uploaded') return result.markdown;
+    throw new Error(
+      `${UPLOAD_COMMAND} failed with ${result?.error === undefined ? result?.status : redactToken(result.error, () => this.resolveGithubToken(request.issueOrPullRequestUrl))}`,
+    );
+  }
+
+  private async uploadUsingCommand(
     request: IssueAttachmentUploadRequest,
   ): Promise<IssueAttachmentUploadResult[] | string> {
     const isBatchUpload = 'files' in request;
@@ -414,6 +550,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
       }
       throw new Error(`${UPLOAD_COMMAND} failed: ${result.error}`);
     }
+    const token = this.resolveGithubToken(request.issueOrPullRequestUrl);
     const directory = await mkdtemp(
       join(this.temporaryDirectoryRoot, 'console-attachment-'),
     );
@@ -437,9 +574,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
               [filePaths[0], request.issueOrPullRequestUrl],
               {
                 env: {
-                  GH_TOKEN: this.resolveGithubToken(
-                    request.issueOrPullRequestUrl,
-                  ),
+                  GH_TOKEN: token,
                   [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
                     UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
                 },
@@ -454,7 +589,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
             result.stderr,
           );
           throw new Error(
-            `${UPLOAD_COMMAND} failed with exit code ${result.exitCode}: ${result.stderr.trim()}`,
+            `${UPLOAD_COMMAND} failed with exit code ${result.exitCode}: ${redactToken(result.stderr.trim(), () => token)}`,
           );
         }
         const markdown = result.stdout.trim();
@@ -486,9 +621,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
             ],
             {
               env: {
-                GH_TOKEN: this.resolveGithubToken(
-                  request.issueOrPullRequestUrl,
-                ),
+                GH_TOKEN: token,
                 [UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_NAME]:
                   UPLOAD_SKIP_RECORDED_RATE_LIMIT_WAIT_ENV_VALUE,
               },
@@ -554,7 +687,10 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
               ),
             };
           }
-          const error = record?.error ?? fallbackError;
+          const error = redactToken(
+            record?.error ?? fallbackError,
+            () => token,
+          );
           const permanent =
             record?.error !== undefined &&
             isPermanentAttachmentUploadFailure(record.error);
@@ -592,7 +728,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
         const result = results[0];
         if (result?.status === 'uploaded') return result.markdown;
         throw new Error(
-          `${UPLOAD_COMMAND} failed with exit code ${result?.error ?? result?.status}`,
+          `${UPLOAD_COMMAND} failed with exit code ${result?.error === undefined ? result?.status : redactToken(result.error, () => token)}`,
         );
       }
       return results;
