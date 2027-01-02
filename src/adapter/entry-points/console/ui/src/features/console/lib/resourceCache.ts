@@ -244,19 +244,38 @@ export class ResourceCache<T> {
   };
 
   prefetch = (key: string, url: string): void => {
-    if (
-      this.cache.has(key) ||
-      this.inFlight.has(key) ||
-      this.prefetchInFlight.has(key)
-    ) {
+    if (this.inFlight.has(key) || this.prefetchInFlight.has(key)) {
       return;
     }
     const sequence = ++this.requestSequence;
-    const asOf = this.sourceAsOf?.(url) ?? this.requestAsOf();
-    const pending: Promise<T> = this.fetcher(url).then((value) => {
-      this.commit(key, value, sequence, asOf);
-      return value;
+    const requestAsOf = this.requestAsOf();
+    let networkSourceReported = false;
+    let networkAsOf = requestAsOf;
+    let resolvePending: (value: T) => void = () => {};
+    let rejectPending: (cause: unknown) => void = () => {};
+    const pending = new Promise<T>((resolve, reject) => {
+      resolvePending = resolve;
+      rejectPending = reject;
     });
+    const fetch = (): void => {
+      void this.fetcher(url, undefined, (value, asOf) => {
+        networkSourceReported = true;
+        networkAsOf = asOf ?? this.sourceAsOf?.(url) ?? requestAsOf;
+        this.commit(key, value, sequence, networkAsOf);
+        for (const listener of this.listeners) listener(key);
+      }).then((value) => {
+        this.commit(
+          key,
+          value,
+          sequence,
+          networkSourceReported ? networkAsOf : this.sourceAsOf?.(url),
+        );
+        for (const listener of this.listeners) listener(key);
+        resolvePending(value);
+      }, rejectPending);
+    };
+    if (this.cache.has(key)) queueMicrotask(fetch);
+    else fetch();
     this.prefetchInFlight.set(key, { promise: pending, sequence });
     pending
       .catch(() => {})

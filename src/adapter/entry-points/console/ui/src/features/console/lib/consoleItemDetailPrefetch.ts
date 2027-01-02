@@ -11,6 +11,7 @@ import {
   ConsoleNetworkError,
   ConsoleUpstreamUnavailableError,
   createConsoleApiClient,
+  getConsoleResourceAsOf,
   hasLocalItemDetailCopy,
   hasLocalItemEssentialsCopy,
   readLocalItemDetailCopies,
@@ -192,16 +193,26 @@ const fetchItemEssentials = async (
   signal?: AbortSignal,
   onNetworkFetched?: () => void,
 ): Promise<void> => {
-  const asOf = Date.now();
+  let fetchedAsOf: number | undefined;
+  const onNetworkSource = (_value: unknown, asOf?: number): void => {
+    if (asOf !== undefined) {
+      fetchedAsOf = Math.max(fetchedAsOf ?? asOf, asOf);
+    }
+  };
   const [body, comments] = await Promise.all([
     signal === undefined
-      ? client.fetchItemBody(target.url)
-      : client.fetchItemBody(target.url, signal),
+      ? client.fetchItemBody(target.url, undefined, onNetworkSource)
+      : client.fetchItemBody(target.url, signal, onNetworkSource),
     signal === undefined
-      ? client.fetchComments(target.url)
-      : client.fetchComments(target.url, signal),
+      ? client.fetchComments(target.url, undefined, onNetworkSource)
+      : client.fetchComments(target.url, signal, onNetworkSource),
   ]);
   onNetworkFetched?.();
+  const storedAsOf = Math.max(
+    getConsoleResourceAsOf('/api/itembody', target.url) ?? 0,
+    getConsoleResourceAsOf('/api/comments', target.url) ?? 0,
+  );
+  const asOf = fetchedAsOf ?? (storedAsOf > 0 ? storedAsOf : undefined);
   await storeLocalItemDetailCopies(target.url, body, comments, asOf);
   seedConsoleItemDetailMemory(target.url, body, comments, asOf);
   if (onMarkdownFetched !== undefined) {

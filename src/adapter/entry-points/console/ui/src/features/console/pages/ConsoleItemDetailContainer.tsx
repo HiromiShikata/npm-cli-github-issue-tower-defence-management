@@ -455,8 +455,12 @@ export const ConsoleItemDetailContainer = ({
   createTaskBridge,
   commentFoldSettings,
 }: ConsoleItemDetailContainerProps) => {
-  useEffect(() => {
+  const openedItemUrlRef = useRef<string | null>(null);
+  if (openedItemUrlRef.current !== item.url) {
+    openedItemUrlRef.current = item.url;
     recordConsoleItemOpened(item.url, Date.now());
+  }
+  useEffect(() => {
     void warmStoredConsoleItemVideos(item.url).catch((cause: unknown) => {
       console.warn(`Failed to warm stored videos for ${item.url}:`, cause);
     });

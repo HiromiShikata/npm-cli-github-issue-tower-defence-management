@@ -7,6 +7,7 @@ import {
 } from '../lib/consoleApi';
 import { readStoredConsoleDetail } from '../lib/consoleDeviceStore';
 import {
+  getConsoleItemDetailMemoryAsOf,
   readConsoleItemDetailMemory,
   subscribeToConsoleDetailWrites,
 } from '../lib/consoleItemDetailMemory';
@@ -99,18 +100,19 @@ export const useConsoleItemDetailData = (
   const isPr = item?.isPr ?? false;
   const memoryDetail =
     url === null ? undefined : readConsoleItemDetailMemory(url);
-  if (key !== null && memoryDetail !== undefined) {
-    if (
-      memoryDetail.body !== undefined &&
-      caches.body.peek(key) === undefined
-    ) {
-      caches.body.seed(key, memoryDetail.body);
+  const memoryAsOf =
+    url === null ? undefined : getConsoleItemDetailMemoryAsOf(url);
+  if (
+    key !== null &&
+    memoryDetail !== undefined &&
+    (caches.body.peek(key) !== undefined ||
+      caches.comments.peek(key) !== undefined)
+  ) {
+    if (memoryDetail.body !== undefined) {
+      caches.body.seed(key, memoryDetail.body, false, memoryAsOf);
     }
-    if (
-      memoryDetail.comments !== undefined &&
-      caches.comments.peek(key) === undefined
-    ) {
-      caches.comments.seed(key, memoryDetail.comments);
+    if (memoryDetail.comments !== undefined) {
+      caches.comments.seed(key, memoryDetail.comments, false, memoryAsOf);
     }
   }
   const [storedDetailReady, setStoredDetailReady] = useState(
@@ -203,23 +205,6 @@ export const useConsoleItemDetailData = (
         void readStoredDetail();
       },
     );
-    if (
-      key !== null &&
-      caches.body.peek(key) !== undefined &&
-      caches.comments.peek(key) !== undefined &&
-      caches.state.peek(key) !== undefined &&
-      caches.crossReferences.peek(key) !== undefined &&
-      (!isPr ||
-        (caches.files.peek(key) !== undefined &&
-          caches.commits.peek(key) !== undefined &&
-          caches.prStatus.peek(key) !== undefined))
-    ) {
-      setStoredDetailSettled(true);
-      return () => {
-        active = false;
-        unsubscribeFromDetailWrites();
-      };
-    }
     setStoredDetailReady(false);
     setStoredDetailSettled(false);
     void readLocalItemBodyCopy(item.url)

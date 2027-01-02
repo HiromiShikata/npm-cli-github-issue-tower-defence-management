@@ -117,6 +117,13 @@ export const readConsoleItemDetailMemory = (
   return memory;
 };
 
+export const getConsoleItemDetailMemoryAsOf = (
+  itemUrl: string,
+): number | undefined => {
+  const asOf = detailMemoryAsOf.get(itemUrl);
+  return asOf === null ? undefined : asOf;
+};
+
 type ConsoleDetailWriteListener = (
   pjcode: string,
   projectItemIds: string[],
