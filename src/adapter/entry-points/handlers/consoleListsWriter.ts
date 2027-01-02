@@ -421,12 +421,16 @@ export const applyAcceptedStoryOptionsToStoredLists = (
               return item;
             }
             const storyName = storyNamesById.get(item.storyOptionId);
-            return storyName === undefined ? item : { ...item, story: storyName };
+            return storyName === undefined
+              ? item
+              : { ...item, story: storyName };
           })
         : items;
     const updateTabItems = (list: Record<string, unknown>) => ({
       ...list,
-      ...(Array.isArray(list.items) ? { items: renameStoryItems(list.items) } : {}),
+      ...(Array.isArray(list.items)
+        ? { items: renameStoryItems(list.items) }
+        : {}),
       ...(Array.isArray(list.stories)
         ? {
             stories: list.stories.map((story) =>

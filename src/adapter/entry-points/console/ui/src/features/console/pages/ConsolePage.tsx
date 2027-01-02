@@ -2763,26 +2763,24 @@ export const ConsolePage = () => {
     ],
   );
 
-  const applyStoryListFromServer = useCallback(
-    async (): Promise<ConsoleTabSnapshot | null> => {
-    const fresh = await refreshSingleTab('stories');
-    if (fresh === null) return null;
-    setLocalStoryEntriesOverride((previous) => {
-      if (
-        previous === null ||
-        previous.pjcode !== pjcode ||
-        previous.generatedAt === undefined
-      ) {
-        return previous;
-      }
-      return Date.parse(fresh.generatedAt) >= Date.parse(previous.generatedAt)
-        ? null
-        : previous;
-    });
-    return fresh;
-    },
-    [pjcode, refreshSingleTab],
-  );
+  const applyStoryListFromServer =
+    useCallback(async (): Promise<ConsoleTabSnapshot | null> => {
+      const fresh = await refreshSingleTab('stories');
+      if (fresh === null) return null;
+      setLocalStoryEntriesOverride((previous) => {
+        if (
+          previous === null ||
+          previous.pjcode !== pjcode ||
+          previous.generatedAt === undefined
+        ) {
+          return previous;
+        }
+        return Date.parse(fresh.generatedAt) >= Date.parse(previous.generatedAt)
+          ? null
+          : previous;
+      });
+      return fresh;
+    }, [pjcode, refreshSingleTab]);
 
   const showStoryEntriesAtOnce = useCallback(
     (stories: ConsoleStoryEntry[], generatedAt?: string): void => {
