@@ -9,6 +9,11 @@ export const MAX_BUDGET_BYTES = 1024 * 1024;
 export const QUEUE_DELAY_LIMIT_MS = 200;
 export const PING_TIMEOUT_MS = 10_000;
 export const PING_RETRY_MS = 5;
+// The queue is judged from the smallest of the last RTT_WINDOW_SAMPLES round
+// trips, so one slow sample (a stall in the peer or in this process) does not
+// count as congestion. Only a full window whose smallest sample still exceeds
+// the queue delay limit does.
+export const RTT_WINDOW_SAMPLES = 4;
 const PING_PAYLOAD_BYTES = 8;
 
 type PingCallback = (error: Error | null, duration: number) => void;
@@ -42,6 +47,7 @@ export const createLargeResponsePacer = (
   let budgetBytes = INITIAL_BUDGET_BYTES;
   let unacknowledgedBytes = 0;
   let minimumRoundTripMs = Number.POSITIVE_INFINITY;
+  const recentRoundTripsMs: number[] = [];
   let closed = false;
   const pendingWrites: PendingWrite[] = [];
   const pingTimers = new Set<ReturnType<typeof setTimeout>>();
@@ -76,11 +82,27 @@ export const createLargeResponsePacer = (
   ): void => {
     if (counted) unacknowledgedBytes -= bytes;
     minimumRoundTripMs = Math.min(minimumRoundTripMs, roundTripMs);
-    const queueDelayMs = roundTripMs - minimumRoundTripMs;
-    budgetBytes =
+    recentRoundTripsMs.push(roundTripMs);
+    if (recentRoundTripsMs.length > RTT_WINDOW_SAMPLES)
+      recentRoundTripsMs.shift();
+    const queueDelayMs = Math.min(...recentRoundTripsMs) - minimumRoundTripMs;
+    if (
+      recentRoundTripsMs.length === RTT_WINDOW_SAMPLES &&
       queueDelayMs > QUEUE_DELAY_LIMIT_MS
-        ? Math.max(MIN_BUDGET_BYTES, Math.floor(budgetBytes / 2))
-        : Math.min(MAX_BUDGET_BYTES, budgetBytes + PACED_CHUNK_BYTES);
+    ) {
+      // Restart the window so the next decision uses only samples sent after
+      // this reduction, not the ones that caused it.
+      budgetBytes = Math.max(MIN_BUDGET_BYTES, Math.floor(budgetBytes / 2));
+      recentRoundTripsMs.length = 0;
+    } else {
+      // Congestion avoidance: about one chunk of growth per window of acks
+      // (roughly one per round trip), not one chunk per ack.
+      const growthBytes = Math.max(
+        1,
+        Math.floor((PACED_CHUNK_BYTES * PACED_CHUNK_BYTES) / budgetBytes),
+      );
+      budgetBytes = Math.min(MAX_BUDGET_BYTES, budgetBytes + growthBytes);
+    }
     drain();
   };
 
