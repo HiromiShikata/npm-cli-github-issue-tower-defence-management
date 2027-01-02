@@ -1088,7 +1088,9 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
     .locator('svg')
     .evaluate((svg) => svg.getBoundingClientRect().width);
   const finishLabel = mermaidFrame.getByText('Finish label', { exact: true });
-  await finishLabel.scrollIntoViewIfNeeded();
+  await page.locator('.console-mermaid-diagram').evaluate((diagram) => {
+    diagram.scrollIntoView({ block: 'center' });
+  });
   const finishLabelBox = await finishLabel.boundingBox();
   expect(finishLabelBox).not.toBeNull();
   if (finishLabelBox === null) throw new Error('Mermaid label has no bounds');
@@ -1098,6 +1100,7 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
       return element
         ? {
             tagName: element.tagName,
+            className: element.getAttribute('class'),
             insideDiagram: element.closest('.console-mermaid-diagram') !== null,
           }
         : null;
@@ -1108,7 +1111,7 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
     },
   );
   expect(hitElement).not.toBeNull();
-  expect(hitElement?.insideDiagram).toBe(true);
+  expect(hitElement).toMatchObject({ insideDiagram: true });
   expect(hitElement?.tagName).not.toBe('IFRAME');
   await page.getByRole('button', { name: 'Enlarge diagram' }).click();
   const enlargedFrame = page.frameLocator('iframe.console-mermaid-frame');
