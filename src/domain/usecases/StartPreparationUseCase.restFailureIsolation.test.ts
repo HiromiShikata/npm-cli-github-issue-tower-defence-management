@@ -18,7 +18,7 @@ describe('StartPreparationUseCase.run isolates per-issue REST failures', () => {
   );
   afterEach(() => jest.restoreAllMocks());
 
-  it('keeps dispatching the other issue and surfaces the failure with its URL when posting the author-not-allowed comment hits a rate limit', async () => {
+  it('keeps dispatching the other issue and surfaces the failure with its URL when creating the decision task for an author-not-allowed issue hits a rate limit', async () => {
     const harness = createHarness([0]);
     const project: Project = await harness.projectRepository.getByUrl(
       parameters.projectUrl,
@@ -28,22 +28,26 @@ describe('StartPreparationUseCase.run isolates per-issue REST failures', () => {
     const [strangerIssue, allowedIssue] = Array.from(storyObjectMap.values())[0]
       .issues;
     strangerIssue.author = 'stranger';
-    harness.issueRepository.getIssueOrPullRequestComments.mockImplementation(
-      async (url: string) => {
-        if (url === strangerIssue.url) {
-          throw rateLimitError(url);
-        }
-        return [];
-      },
+    harness.issueRepository.searchIssues.mockResolvedValue([]);
+    harness.issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+      'example-writer',
     );
+    harness.issueRepository.createNewIssue.mockImplementation(async () => {
+      throw rateLimitError(strangerIssue.url);
+    });
     const consoleErrorSpy = jest
       .spyOn(console, 'error')
       .mockImplementation(() => undefined);
 
-    const thrown = await harness.useCase.run(parameters).then(
-      () => null,
-      (error: unknown) => error,
-    );
+    const thrown = await harness.useCase
+      .run({
+        ...parameters,
+        defaultTaskNameWithOwner: 'example-org/example-tasks',
+      })
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
 
     expect(thrown).toBeInstanceOf(AggregateError);
     expect(thrown instanceof AggregateError ? thrown.message : '').toContain(

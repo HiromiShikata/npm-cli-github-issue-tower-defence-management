@@ -8195,6 +8195,7 @@ describe('StartPreparationUseCase', () => {
     const createdTaskUrl = `https://github.com/example-org/example-tasks/issues/${createdTaskNumber}`;
     const notAllowedAuthor = 'not-allowed-user';
     const allowedAuthor = 'testuser';
+    const writerLogin = 'example-writer';
 
     const notAllowedIssue = (overrides: Partial<Issue> = {}): Issue =>
       buildMockIssue({
@@ -8261,6 +8262,40 @@ describe('StartPreparationUseCase', () => {
       mockIssueRepository.addIssueToProject.mockResolvedValue(createdTaskUrl);
       mockIssueRepository.removeIssueFromProject.mockResolvedValue(undefined);
       mockIssueRepository.searchIssues.mockResolvedValue([]);
+      mockIssueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+        writerLogin,
+      );
+      mockIssueRepository.closeIssueByUrl.mockResolvedValue(undefined);
+    });
+
+    it('counts an open task created by the writer account as already handed off, even when that account is not in the allowed list', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.searchIssues.mockResolvedValue([
+        taskSearchResult({ author: writerLogin }),
+      ]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledWith(
+        expect.anything(),
+        sourceIssueUrl,
+      );
+    });
+
+    it('closes the created task and keeps the source issue on the board when adding the task to the board fails', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.addIssueToProject.mockRejectedValueOnce(
+        new Error('add failed'),
+      );
+
+      await expect(runCycle()).rejects.toThrow('add failed');
+
+      expect(mockIssueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        createdTaskUrl,
+        'not_planned',
+      );
+      expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
     });
 
     it('creates one task, adds it to the board, then removes the source issue, and writes nothing to the source issue', async () => {
@@ -11325,6 +11360,8 @@ describe('StartPreparationUseCase.getTokenConcurrentLimit', () => {
         addIssueToProject: jest.fn(),
         removeIssueFromProject: jest.fn(),
         searchIssues: jest.fn(),
+        getAuthenticatedUserLogin: jest.fn(),
+        closeIssueByUrl: jest.fn(),
       },
       { runCommand: jest.fn(), spawnInteractive: jest.fn() },
       mockClaudeTokenUsageRepository,
@@ -11458,6 +11495,8 @@ describe('StartPreparationUseCase.run normalConcurrentLimit', () => {
       addIssueToProject: jest.fn(),
       removeIssueFromProject: jest.fn(),
       searchIssues: jest.fn(),
+      getAuthenticatedUserLogin: jest.fn(),
+      closeIssueByUrl: jest.fn(),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11562,6 +11601,8 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       addIssueToProject: jest.fn(),
       removeIssueFromProject: jest.fn(),
       searchIssues: jest.fn(),
+      getAuthenticatedUserLogin: jest.fn(),
+      closeIssueByUrl: jest.fn(),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11654,6 +11695,8 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       addIssueToProject: jest.fn(),
       removeIssueFromProject: jest.fn(),
       searchIssues: jest.fn(),
+      getAuthenticatedUserLogin: jest.fn(),
+      closeIssueByUrl: jest.fn(),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11749,6 +11792,8 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       addIssueToProject: jest.fn(),
       removeIssueFromProject: jest.fn(),
       searchIssues: jest.fn(),
+      getAuthenticatedUserLogin: jest.fn(),
+      closeIssueByUrl: jest.fn(),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11875,6 +11920,8 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
         addIssueToProject: jest.fn(),
         removeIssueFromProject: jest.fn(),
         searchIssues: jest.fn(),
+        getAuthenticatedUserLogin: jest.fn(),
+        closeIssueByUrl: jest.fn(),
       };
       const mockLocalCommandRunner = {
         runCommand: jest
@@ -11976,6 +12023,8 @@ describe('StartPreparationUseCase.fetchSpawnCandidateBranchSources', () => {
         addIssueToProject: jest.fn(),
         removeIssueFromProject: jest.fn(),
         searchIssues: jest.fn(),
+        getAuthenticatedUserLogin: jest.fn(),
+        closeIssueByUrl: jest.fn(),
         ...issueRepositoryOverrides,
       },
       { runCommand: jest.fn(), spawnInteractive: jest.fn() },

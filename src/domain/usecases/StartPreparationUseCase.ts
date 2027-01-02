@@ -176,6 +176,8 @@ export class StartPreparationUseCase {
       | 'addIssueToProject'
       | 'removeIssueFromProject'
       | 'searchIssues'
+      | 'getAuthenticatedUserLogin'
+      | 'closeIssueByUrl'
     >,
     private readonly localCommandRunner: LocalCommandRunner,
     private readonly claudeTokenUsageRepository: ClaudeTokenUsageRepository,
@@ -621,10 +623,13 @@ export class StartPreparationUseCase {
           [manager],
           [],
         );
-        await this.issueRepository.addIssueToProject(
-          project,
-          `https://github.com/${taskRepository.owner}/${taskRepository.repo}/issues/${taskNumber}`,
-        );
+        const taskUrl = `https://github.com/${taskRepository.owner}/${taskRepository.repo}/issues/${taskNumber}`;
+        try {
+          await this.issueRepository.addIssueToProject(project, taskUrl);
+        } catch (addError) {
+          await this.issueRepository.closeIssueByUrl(taskUrl, 'not_planned');
+          throw addError;
+        }
       }
     }
     await this.issueRepository.removeIssueFromProject(project, issue.url);
@@ -639,15 +644,17 @@ export class StartPreparationUseCase {
     const searchedIssues = await this.issueRepository.searchIssues(
       `repo:${taskRepository.owner}/${taskRepository.repo} is:issue is:open in:body "${issue.url}"`,
     );
+    const writerLogin = await this.issueRepository.getAuthenticatedUserLogin();
     const match = searchedIssues.find(
       (searched) =>
         searched.isPr !== true &&
         searched.state === 'OPEN' &&
         searched.url !== issue.url &&
-        isAuthorAuthorizedForAutoStatusCheck(
-          searched.author,
-          allowedIssueAuthors,
-        ),
+        (searched.author === writerLogin ||
+          isAuthorAuthorizedForAutoStatusCheck(
+            searched.author,
+            allowedIssueAuthors,
+          )),
     );
     return match?.url ?? null;
   };
