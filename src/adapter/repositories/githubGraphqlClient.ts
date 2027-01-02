@@ -6,6 +6,7 @@ import {
   rateLimitResponseResetAt,
 } from './issue/githubRateLimitRetry';
 import ky, { HTTPError } from 'ky';
+import { githubRequestConnectionLossKyOptions } from './githubRequestConnectionLossObserver';
 import {
   extractCallSite,
   CALL_SITE_FRAME_COUNT,
@@ -222,6 +223,7 @@ export const postGithubGraphqlJson = async <T>(
     try {
       response = await ky
         .post(GITHUB_GRAPHQL_ENDPOINT, {
+          ...githubRequestConnectionLossKyOptions(),
           json: {
             query: injectRateLimitSelection(params.query),
             ...(params.variables !== undefined

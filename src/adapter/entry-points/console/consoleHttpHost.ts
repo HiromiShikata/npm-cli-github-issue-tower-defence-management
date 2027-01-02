@@ -1,5 +1,9 @@
 import * as http from 'node:http';
 import {
+  readBoundedRequestBody,
+  type BoundedRequestBody,
+} from '../../http/boundedRequestBody';
+import {
   handleConsoleV2NodeHttpRequest,
   consoleV2WaitMilliseconds,
 } from './v2/server/adapter/http/consoleV2NodeHttpServer';
@@ -377,29 +381,16 @@ export const createConsoleHttpRequestListenerCore =
         handleV1(request, response);
         return;
       }
-      input.storyWriteTurn.runV1StoryRequest((release, disarmAnswerLimit) => {
+      let bodyResult: Promise<BoundedRequestBody | null> | undefined;
+      let admittedSynchronously = false;
+      const run = (
+        release: () => void,
+        handledRequest: http.IncomingMessage,
+      ): void => {
         let responseBody: string | Buffer | Uint8Array | undefined;
         let finished = false;
         const originalEnd = response.end.bind(response);
-        const capturingEnd = (
-          chunk?: unknown,
-          ...args: unknown[]
-        ): http.ServerResponse => {
-          if (
-            typeof chunk === 'string' ||
-            Buffer.isBuffer(chunk) ||
-            chunk instanceof Uint8Array
-          )
-            responseBody = chunk;
-          Reflect.apply(originalEnd, response, [chunk, ...args]);
-          return response;
-        };
-        Object.defineProperty(response, 'end', {
-          value: capturingEnd,
-          configurable: true,
-          writable: true,
-        });
-        response.once('finish', () => {
+        const releaseAfterActionFinished = (): void => {
           if (finished) return;
           finished = true;
           const answer = v1StoryAnswerOf(responseBody);
@@ -407,7 +398,6 @@ export const createConsoleHttpRequestListenerCore =
             release();
             return;
           }
-          disarmAnswerLimit();
           const readUntilFinished = async (): Promise<void> => {
             try {
               while (
@@ -421,14 +411,82 @@ export const createConsoleHttpRequestListenerCore =
             release();
           };
           void readUntilFinished();
+        };
+        const capturingEnd = (
+          chunk?: unknown,
+          ...args: unknown[]
+        ): http.ServerResponse => {
+          if (
+            typeof chunk === 'string' ||
+            Buffer.isBuffer(chunk) ||
+            chunk instanceof Uint8Array
+          )
+            responseBody = chunk;
+          Reflect.apply(originalEnd, response, [chunk, ...args]);
+          releaseAfterActionFinished();
+          return response;
+        };
+        Object.defineProperty(response, 'end', {
+          value: capturingEnd,
+          configurable: true,
+          writable: true,
         });
         try {
-          handleV1(request, response);
+          handleV1(handledRequest, response);
         } catch (error) {
           release();
           throw error;
         }
+      };
+      const admit = (release: () => void): void => {
+        if (bodyResult === undefined) {
+          run(release, request);
+          return;
+        }
+        void bodyResult
+          .then((body) => {
+            if (body === null) {
+              release();
+              return;
+            }
+            if (!body.ok) {
+              if (response.req?.httpVersionMajor !== 2)
+                response.setHeader('Connection', 'close');
+              response.writeHead(413, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store',
+              });
+              response.end(
+                JSON.stringify({ error: 'request body is too large' }),
+              );
+              release();
+              return;
+            }
+            const bufferedRequest = new http.IncomingMessage(request.socket);
+            bufferedRequest.method = request.method;
+            bufferedRequest.url = request.url;
+            bufferedRequest.headers = { ...request.headers };
+            bufferedRequest.httpVersion = request.httpVersion;
+            bufferedRequest.complete = true;
+            bufferedRequest.push(Buffer.from(body.raw));
+            bufferedRequest.push(null);
+            run(release, bufferedRequest);
+          })
+          .catch((error: unknown) => {
+            input.logError(error);
+            release();
+          });
+      };
+      input.storyWriteTurn.runV1StoryRequest((release) => {
+        admittedSynchronously = true;
+        admit(release);
       });
+      if (!admittedSynchronously)
+        bodyResult = readBoundedRequestBody(request)
+          .then((body) =>
+            request.destroyed && !request.complete ? null : body,
+          )
+          .catch(() => null);
     };
     let requestPath: string;
     try {
