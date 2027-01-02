@@ -1,8 +1,28 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Page, test } from '@playwright/test';
 import {
   CONSOLE_E2E_TAB_ITEMS,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
+
+const waitForServiceWorkerControl = (page: Page) =>
+  page.waitForFunction(
+    async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return (
+        registration.active !== null &&
+        navigator.serviceWorker.controller !== null
+      );
+    },
+    { timeout: 10_000 },
+  );
+
+const expandDescription = async (page: Page): Promise<void> => {
+  const description = page
+    .locator('.console-detail-body:visible > .console-panel:first-child')
+    .getByRole('button', { name: 'Description' });
+  await description.click();
+  await expect(description).toHaveAttribute('aria-expanded', 'true');
+};
 
 const ONE_PIXEL_PNG = Buffer.from(
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/q842iQAAAABJRU5ErkJggg==',
@@ -22,8 +42,9 @@ test('saves a never-opened task image after response failures and shows it offli
     mediaFailure: { status: 503, failures: 2 },
   });
   try {
-    await page.clock.install();
     await page.goto(harness.appUrl);
+    await waitForServiceWorkerControl(page);
+    await page.clock.install();
     await expect(page.locator('.console-item-row')).toHaveCount(
       CONSOLE_E2E_TAB_ITEMS.prs.length,
     );
@@ -55,6 +76,7 @@ test('saves a never-opened task image after response failures and shows it offli
         hasText: CONSOLE_E2E_TAB_ITEMS.prs[0].title,
       })
       .click();
+    await expandDescription(page);
     await expect(page.locator('img[alt="shot"]')).toBeVisible();
   } finally {
     await page.context().setOffline(false);
@@ -75,8 +97,9 @@ test('keeps a not-found image loading until five failed attempts, then shows the
     mediaFailure: { status: 404, failures: Number.POSITIVE_INFINITY },
   });
   try {
-    await page.clock.install();
     await page.goto(harness.appUrl);
+    await waitForServiceWorkerControl(page);
+    await page.clock.install();
     await expect(page.locator('.console-item-row')).toHaveCount(
       CONSOLE_E2E_TAB_ITEMS.prs.length,
     );
@@ -85,6 +108,7 @@ test('keeps a not-found image loading until five failed attempts, then shows the
         hasText: CONSOLE_E2E_TAB_ITEMS.prs[0].title,
       })
       .click();
+    await expandDescription(page);
 
     const frame = page.getByTestId('console-markdown-image-frame');
     await expect(frame).toHaveAttribute('data-status', 'loading');
