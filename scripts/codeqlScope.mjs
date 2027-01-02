@@ -33,16 +33,19 @@ const loadTypeScript = (prefix) => {
   return requireFromPrefix('typescript');
 };
 
-const listSourceFiles = (repoRoot) =>
+const listTrackedFiles = (repoRoot) =>
   execFileSync('git', ['-C', repoRoot, 'ls-files', '-z'], {
     encoding: 'utf8',
   })
     .split('\0')
-    .filter(
-      (file) =>
-        SOURCE_FILE_PATTERN.test(file) || PROJECT_FILE_PATTERN.test(file),
-    )
+    .filter((file) => file !== '')
     .sort();
+
+const listSourceFiles = (trackedFiles) =>
+  trackedFiles.filter(
+    (file) =>
+      SOURCE_FILE_PATTERN.test(file) || PROJECT_FILE_PATTERN.test(file),
+  );
 
 const loadCompilerOptions = (ts, repoRoot) => {
   const defaults = {
@@ -128,7 +131,8 @@ const rangeOfRoot = (file) => {
 
 export const computeScopes = (repoRoot, prefix) => {
   const ts = loadTypeScript(prefix);
-  const sourceFiles = listSourceFiles(repoRoot);
+  const trackedFiles = listTrackedFiles(repoRoot);
+  const sourceFiles = listSourceFiles(trackedFiles);
   const importsOf = createImportGraph(ts, repoRoot, sourceFiles);
   const roots = Object.fromEntries(RANGES.map((range) => [range, []]));
   for (const file of sourceFiles) {
@@ -148,6 +152,7 @@ export const computeScopes = (repoRoot, prefix) => {
   return {
     universe: sourceFiles.length,
     universeFiles: sourceFiles,
+    trackedFiles,
     startingFiles: Object.fromEntries(
       RANGES.map((range) => [range, roots[range].length]),
     ),
@@ -167,14 +172,22 @@ const ancestorDirectories = (file) => {
   return directories;
 };
 
-const compressPaths = (selected, universe) => {
-  const universeCounts = new Map();
-  const selectedCounts = new Map();
-  for (const file of universe) {
+const countByDirectory = (files) => {
+  const counts = new Map();
+  for (const file of files) {
     for (const directory of ancestorDirectories(file)) {
-      universeCounts.set(directory, (universeCounts.get(directory) ?? 0) + 1);
+      counts.set(directory, (counts.get(directory) ?? 0) + 1);
     }
   }
+  return counts;
+};
+
+// A directory entry `dir/**` also matches every tracked file under it, so it is
+// used only when that directory holds no tracked file outside the analyzed universe.
+export const compressPaths = (selected, universe, tracked) => {
+  const universeCounts = countByDirectory(universe);
+  const trackedCounts = countByDirectory(tracked);
+  const selectedCounts = new Map();
   for (const file of selected) {
     for (const directory of ancestorDirectories(file)) {
       selectedCounts.set(directory, (selectedCounts.get(directory) ?? 0) + 1);
@@ -184,7 +197,8 @@ const compressPaths = (selected, universe) => {
   for (const file of selected) {
     const fullDirectory = ancestorDirectories(file).find(
       (directory) =>
-        universeCounts.get(directory) === selectedCounts.get(directory),
+        universeCounts.get(directory) === selectedCounts.get(directory) &&
+        trackedCounts.get(directory) === universeCounts.get(directory),
     );
     entries.add(fullDirectory === undefined ? file : `${fullDirectory}/**`);
   }
@@ -236,7 +250,11 @@ const main = () => {
     const entryMismatch = RANGES.filter(
       (range) =>
         !entriesMatchFiles(
-          compressPaths(scopes.closure[range], scopes.universeFiles),
+          compressPaths(
+            scopes.closure[range],
+            scopes.universeFiles,
+            scopes.trackedFiles,
+          ),
           scopes.closure[range],
           scopes.universeFiles,
         ),
@@ -287,7 +305,11 @@ const main = () => {
     process.exit(1);
   }
   const files = scopes.closure[options.range];
-  const entries = compressPaths(files, scopes.universeFiles);
+  const entries = compressPaths(
+    files,
+    scopes.universeFiles,
+    scopes.trackedFiles,
+  );
   if (!entriesMatchFiles(entries, files, scopes.universeFiles)) {
     process.stderr.write(
       `scope config for ${options.range} does not list exactly the analyzed files\n`,

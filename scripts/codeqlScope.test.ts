@@ -252,3 +252,51 @@ describe('entriesMatchFiles', () => {
     });
   }
 });
+
+describe('compressPaths', () => {
+  const universe = ['src/ui/a.tsx', 'src/ui/b.tsx', 'src/core/c.ts'];
+  const cases: {
+    name: string;
+    selected: string[];
+    tracked: string[];
+    entries: string[];
+  }[] = [
+    {
+      name: 'uses a directory entry when every tracked file in it is analyzed',
+      selected: ['src/ui/a.tsx', 'src/ui/b.tsx'],
+      tracked: ['src/ui/a.tsx', 'src/ui/b.tsx', 'src/core/c.ts'],
+      entries: ['src/ui/**'],
+    },
+    {
+      name: 'lists the files when the directory holds a tracked non-analyzed file',
+      selected: ['src/ui/a.tsx', 'src/ui/b.tsx'],
+      tracked: [
+        'src/ui/a.tsx',
+        'src/ui/b.tsx',
+        'src/ui/index.html',
+        'src/core/c.ts',
+      ],
+      entries: ['src/ui/a.tsx', 'src/ui/b.tsx'],
+    },
+  ];
+
+  for (const testCase of cases) {
+    it(testCase.name, () => {
+      const result = spawnSync(
+        'node',
+        [
+          '--input-type=module',
+          '-e',
+          'const m = await import(process.argv[1]); console.log(JSON.stringify(m.compressPaths(JSON.parse(process.argv[2]), JSON.parse(process.argv[3]), JSON.parse(process.argv[4]))));',
+          pathToFileURL(scriptPath).href,
+          JSON.stringify(testCase.selected),
+          JSON.stringify(universe),
+          JSON.stringify(testCase.tracked),
+        ],
+        { encoding: 'utf8' },
+      );
+      expect(result.status).toBe(0);
+      expect(JSON.parse(result.stdout.trim())).toEqual(testCase.entries);
+    });
+  }
+});
