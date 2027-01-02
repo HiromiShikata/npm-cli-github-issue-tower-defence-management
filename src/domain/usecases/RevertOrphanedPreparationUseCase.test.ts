@@ -5419,7 +5419,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
       );
       return useCase.run({
         projectUrl: 'https://github.com/user/repo',
-        preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+        preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"',
         thresholdForAutoReject: 3,
         allowedIssueAuthors: ['bot'],
       });
