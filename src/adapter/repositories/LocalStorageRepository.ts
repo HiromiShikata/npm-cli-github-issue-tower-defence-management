@@ -15,6 +15,103 @@ const readFileUtf8 = (path: string): string => {
 };
 
 export class LocalStorageRepository {
+  readAsync = async (path: string): Promise<string> => {
+    return fs.promises.readFile(path, 'utf8');
+  };
+  readOrNullAsync = async (path: string): Promise<string | null> => {
+    try {
+      return await this.readAsync(path);
+    } catch (err) {
+      if (isErrorWithCode(err, 'ENOENT')) {
+        return null;
+      }
+      console.warn(
+        'LocalStorageRepository.readOrNull: failed to read %s',
+        path,
+        err,
+      );
+      return null;
+    }
+  };
+  writeAsync = async (path: string, value: string): Promise<void> => {
+    const dirPath = path.split('/').slice(0, -1).join('/');
+    await fs.promises.mkdir(dirPath, { recursive: true });
+    await fs.promises.writeFile(path, value, 'utf8');
+  };
+  renameAsync = async (oldPath: string, newPath: string): Promise<void> => {
+    await fs.promises.rename(oldPath, newPath);
+  };
+  listFilesAsync = async (dirPath: string): Promise<string[]> => {
+    try {
+      return await fs.promises.readdir(dirPath);
+    } catch (err) {
+      if (isErrorWithCode(err, 'ENOENT')) return [];
+      throw err;
+    }
+  };
+  mkdirAsync = async (dirPath: string): Promise<void> => {
+    await fs.promises.mkdir(dirPath, { recursive: true });
+  };
+  removeAsync = async (path: string): Promise<void> => {
+    await fs.promises.rm(path, { force: true, recursive: true });
+  };
+  tryCreateExclusiveAsync = async (
+    path: string,
+    content?: string,
+  ): Promise<boolean> => {
+    if (content === undefined) {
+      try {
+        const fileHandle = await fs.promises.open(path, 'wx');
+        await fileHandle.close();
+        return true;
+      } catch (err) {
+        if (isErrorWithCode(err, 'EEXIST')) return false;
+        throw err;
+      }
+    }
+    const tempPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
+    try {
+      await fs.promises.writeFile(tempPath, content, 'utf8');
+      await fs.promises.link(tempPath, path);
+      return true;
+    } catch (err) {
+      if (isErrorWithCode(err, 'EEXIST')) return false;
+      throw err;
+    } finally {
+      await fs.promises.rm(tempPath, { force: true });
+    }
+  };
+  statMtimeMsAsync = async (path: string): Promise<number | null> => {
+    try {
+      return (await fs.promises.stat(path)).mtimeMs;
+    } catch (err) {
+      if (isErrorWithCode(err, 'ENOENT')) {
+        return null;
+      }
+      console.warn(
+        'LocalStorageRepository.statMtimeMs: failed to stat %s',
+        path,
+        err,
+      );
+      return null;
+    }
+  };
+  statFingerprintAsync = async (
+    path: string,
+  ): Promise<ReturnType<LocalStorageRepository['statFingerprint']>> => {
+    try {
+      const stat = await fs.promises.stat(path, { bigint: true });
+      return {
+        inode: Number(stat.ino),
+        size: Number(stat.size),
+        mtimeNs: stat.mtimeNs,
+        ctimeNs: stat.ctimeNs,
+      };
+    } catch (err) {
+      if (isErrorWithCode(err, 'ENOENT')) return null;
+      throw err;
+    }
+  };
   statFingerprint = (
     path: string,
   ): {

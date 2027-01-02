@@ -29,15 +29,16 @@ export class LocalStorageCacheRepository {
     timestamp: Date;
   } | null> => {
     const dirPath = `${this.cachePath}/${key}`;
-    const latestFile = this.localStorageRepository
-      .listFiles(dirPath)
+    const latestFile = (
+      await this.localStorageRepository.listFilesAsync(dirPath)
+    )
       .filter((fileName) => !fileName.endsWith('.tmp'))
       .sort((a, b) => a.localeCompare(b))
       .reverse()[0];
     if (!latestFile) {
       return null;
     }
-    const valueStr = this.localStorageRepository.read(
+    const valueStr = await this.localStorageRepository.readAsync(
       `${dirPath}/${latestFile}`,
     );
     if (!valueStr) {
@@ -60,20 +61,28 @@ export class LocalStorageCacheRepository {
   };
   set = async <T>(key: string, value: T): Promise<void> => {
     const dirPath = `${this.cachePath}/${key}`;
-    this.localStorageRepository.mkdir(dirPath);
     const timestamp = new Date().toISOString();
     const finalPath = `${dirPath}/${timestamp}.json`;
     const tmpPath = `${finalPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    this.localStorageRepository.write(tmpPath, JSON.stringify(value));
-    this.localStorageRepository.rename(tmpPath, finalPath);
+    await this.localStorageRepository.writeAsync(
+      tmpPath,
+      JSON.stringify(value),
+    );
+    await this.localStorageRepository.renameAsync(tmpPath, finalPath);
   };
   getSingle = async (key: string): Promise<unknown> => {
     const dirPath = `${this.cachePath}/${key}`;
     const fileName = 'latest.json';
-    if (!this.localStorageRepository.listFiles(dirPath).includes(fileName)) {
+    if (
+      !(await this.localStorageRepository.listFilesAsync(dirPath)).includes(
+        fileName,
+      )
+    ) {
       return null;
     }
-    const valueStr = this.localStorageRepository.read(`${dirPath}/${fileName}`);
+    const valueStr = await this.localStorageRepository.readAsync(
+      `${dirPath}/${fileName}`,
+    );
     if (!valueStr) {
       return null;
     }
@@ -85,16 +94,18 @@ export class LocalStorageCacheRepository {
   };
   setSingle = async <T>(key: string, value: T): Promise<void> => {
     const dirPath = `${this.cachePath}/${key}`;
-    this.localStorageRepository.mkdir(dirPath);
     const finalPath = `${dirPath}/latest.json`;
     const tmpPath = `${finalPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
-    this.localStorageRepository.write(tmpPath, JSON.stringify(value));
-    this.localStorageRepository.rename(tmpPath, finalPath);
+    await this.localStorageRepository.writeAsync(
+      tmpPath,
+      JSON.stringify(value),
+    );
+    await this.localStorageRepository.renameAsync(tmpPath, finalPath);
   };
   getSingleFingerprint = async (
     key: string,
   ): Promise<ReturnType<LocalStorageRepository['statFingerprint']>> =>
-    this.localStorageRepository.statFingerprint(
+    this.localStorageRepository.statFingerprintAsync(
       `${this.cachePath}/${key}/latest.json`,
     );
   appendPendingPatch = async (
@@ -102,14 +113,16 @@ export class LocalStorageCacheRepository {
     payload: unknown,
   ): Promise<string> => {
     const dirPath = `${this.cachePath}/${key}.pending`;
-    this.localStorageRepository.mkdir(dirPath);
     const timestamp = String(Date.now()).padStart(13, '0');
     const counter = String(this.pendingPatchCounter++).padStart(6, '0');
     const fileName = `${timestamp}-${counter}-${process.pid}-${randomUUID()}.json`;
     const finalPath = `${dirPath}/${fileName}`;
     const tmpPath = `${finalPath}.tmp`;
-    this.localStorageRepository.write(tmpPath, JSON.stringify(payload));
-    this.localStorageRepository.rename(tmpPath, finalPath);
+    await this.localStorageRepository.writeAsync(
+      tmpPath,
+      JSON.stringify(payload),
+    );
+    await this.localStorageRepository.renameAsync(tmpPath, finalPath);
     return fileName;
   };
   listPendingPatchesSync = (
@@ -138,22 +151,45 @@ export class LocalStorageCacheRepository {
   };
   listPendingPatches = async (
     key: string,
-  ): Promise<Array<{ fileName: string; payload: unknown }> | null> =>
-    this.listPendingPatchesSync(key);
+  ): Promise<Array<{ fileName: string; payload: unknown }> | null> => {
+    const dirPath = `${this.cachePath}/${key}.pending`;
+    const fileNames = (
+      await this.localStorageRepository.listFilesAsync(dirPath)
+    )
+      .filter((fileName) => fileName.endsWith('.json'))
+      .sort();
+    if (fileNames.length === 0) return null;
+    const patches: Array<{ fileName: string; payload: unknown }> = [];
+    for (const fileName of fileNames) {
+      try {
+        const content =
+          (await this.localStorageRepository.readAsync(
+            `${dirPath}/${fileName}`,
+          )) ?? '';
+        patches.push({ fileName, payload: JSON.parse(content) });
+      } catch (error) {
+        console.error(
+          `Failed to parse pending patch ${dirPath}/${fileName}`,
+          error,
+        );
+      }
+    }
+    return patches;
+  };
   removePendingPatches = async (
     key: string,
     fileNames: string[],
   ): Promise<void> => {
     const dirPath = `${this.cachePath}/${key}.pending`;
     for (const fileName of fileNames) {
-      this.localStorageRepository.remove(`${dirPath}/${fileName}`);
+      await this.localStorageRepository.removeAsync(`${dirPath}/${fileName}`);
     }
   };
-  private writeExclusiveRecord = (
+  private writeExclusiveRecord = async (
     path: string,
     record: Record<string, unknown>,
-  ): boolean => {
-    return this.localStorageRepository.tryCreateExclusive(
+  ): Promise<boolean> => {
+    return this.localStorageRepository.tryCreateExclusiveAsync(
       path,
       JSON.stringify(record),
     );
@@ -167,9 +203,9 @@ export class LocalStorageCacheRepository {
     commandName: process.argv[1] ?? process.argv[0] ?? 'unknown',
     acquiredAt: new Date().toISOString(),
   });
-  private writeLockRecord = (lockPath: string): string => {
+  private writeLockRecord = async (lockPath: string): Promise<string> => {
     const token = randomUUID();
-    return this.writeExclusiveRecord(lockPath, this.ownerRecord(token))
+    return (await this.writeExclusiveRecord(lockPath, this.ownerRecord(token)))
       ? token
       : '';
   };
@@ -223,34 +259,45 @@ export class LocalStorageCacheRepository {
       record.processStartTime !== currentStart
     );
   };
-  private isStale = (lockPath: string, now: () => number): boolean => {
-    const mtimeMs = this.localStorageRepository.statMtimeMs(lockPath);
+  private isStale = async (
+    lockPath: string,
+    now: () => number,
+  ): Promise<boolean> => {
+    const mtimeMs =
+      await this.localStorageRepository.statMtimeMsAsync(lockPath);
     return (
       mtimeMs !== null && now() - mtimeMs >= PROJECT_CACHE_LOCK_STALE_TIMEOUT_MS
     );
   };
-  private tryTakeover = (
+  private tryTakeover = async (
     lockPath: string,
     observedContent: string,
     now: () => number,
-  ): boolean => {
+  ): Promise<boolean> => {
     const markerPath = `${lockPath}.takeover`;
     const markerRecord = this.ownerRecord(randomUUID());
-    if (!this.writeExclusiveRecord(markerPath, markerRecord)) {
-      const markerContent = this.localStorageRepository.readOrNull(markerPath);
+    if (!(await this.writeExclusiveRecord(markerPath, markerRecord))) {
+      const markerContent =
+        await this.localStorageRepository.readOrNullAsync(markerPath);
       if (markerContent === null) return false;
       const marker = this.parseLockRecord(markerContent);
-      if (!this.isDead(marker) && !this.isStale(markerPath, now)) return false;
-      if (!this.tryTakeover(markerPath, markerContent, now)) return false;
-      if (!this.writeExclusiveRecord(markerPath, markerRecord)) return false;
+      if (!this.isDead(marker) && !(await this.isStale(markerPath, now)))
+        return false;
+      if (!(await this.tryTakeover(markerPath, markerContent, now)))
+        return false;
+      if (!(await this.writeExclusiveRecord(markerPath, markerRecord)))
+        return false;
     }
     try {
-      if (this.localStorageRepository.readOrNull(lockPath) !== observedContent)
+      if (
+        (await this.localStorageRepository.readOrNullAsync(lockPath)) !==
+        observedContent
+      )
         return false;
-      this.localStorageRepository.remove(lockPath);
+      await this.localStorageRepository.removeAsync(lockPath);
       return true;
     } finally {
-      this.localStorageRepository.remove(markerPath);
+      await this.localStorageRepository.removeAsync(markerPath);
     }
   };
   private holderDescription = (content: string | null): string => {
@@ -266,25 +313,27 @@ export class LocalStorageCacheRepository {
   ): Promise<T> => {
     const dirPath = `${this.cachePath}/${key}`;
     const lockPath = `${dirPath}/.write.lock`;
-    this.localStorageRepository.mkdir(dirPath);
+    await this.localStorageRepository.mkdirAsync(dirPath);
     const deadline = now() + acquireTimeoutMs;
     let fencingToken: string;
     for (;;) {
-      const acquiredToken = this.writeLockRecord(lockPath);
+      const acquiredToken = await this.writeLockRecord(lockPath);
       if (acquiredToken) {
         fencingToken = acquiredToken;
         break;
       }
-      const holderContent = this.localStorageRepository.readOrNull(lockPath);
+      const holderContent =
+        await this.localStorageRepository.readOrNullAsync(lockPath);
       const holder = this.parseLockRecord(holderContent);
       if (holderContent !== null && holder !== null && this.isDead(holder)) {
-        if (this.tryTakeover(lockPath, holderContent, now)) continue;
-      } else if (this.isStale(lockPath, now)) {
-        this.localStorageRepository.remove(lockPath);
+        if (await this.tryTakeover(lockPath, holderContent, now)) continue;
+      } else if (await this.isStale(lockPath, now)) {
+        await this.localStorageRepository.removeAsync(lockPath);
         continue;
       }
       if (now() >= deadline) {
-        const mtimeMs = this.localStorageRepository.statMtimeMs(lockPath);
+        const mtimeMs =
+          await this.localStorageRepository.statMtimeMsAsync(lockPath);
         const heldSeconds =
           mtimeMs === null
             ? 0
@@ -299,10 +348,10 @@ export class LocalStorageCacheRepository {
       return await fn();
     } finally {
       const currentLockContent =
-        this.localStorageRepository.readOrNull(lockPath);
+        await this.localStorageRepository.readOrNullAsync(lockPath);
       const currentRecord = this.parseLockRecord(currentLockContent);
       if (currentRecord?.token === fencingToken) {
-        this.localStorageRepository.remove(lockPath);
+        await this.localStorageRepository.removeAsync(lockPath);
       }
     }
   };

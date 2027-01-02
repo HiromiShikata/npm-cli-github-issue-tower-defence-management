@@ -24,6 +24,7 @@ import {
   realSleep,
   Sleep,
 } from './issue/githubRateLimitRetry';
+import { isDeepStrictEqual } from 'node:util';
 
 export const FETCH_COMMENTS_TRANSIENT_ERROR_MAX_RETRIES = 3;
 export const FETCH_COMMENTS_TRANSIENT_ERROR_BASE_BACKOFF_MS = 1000;
@@ -78,6 +79,11 @@ type CommentCacheRepository = Pick<
   LocalStorageCacheRepository,
   'getSingle' | 'setSingle' | 'withLock'
 >;
+
+const commentCacheWriteQueues = new WeakMap<
+  CommentCacheRepository,
+  Map<string, Promise<void>>
+>();
 
 function isRestCommentPayloadArray(
   value: unknown,
@@ -188,6 +194,28 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
       return;
     }
     await fn();
+  }
+
+  private queueCommentCacheWrite(
+    key: string,
+    write: () => Promise<void>,
+  ): Promise<void> {
+    if (!this.commentCacheRepository) return write();
+    let queue = commentCacheWriteQueues.get(this.commentCacheRepository);
+    if (!queue) {
+      queue = new Map();
+      commentCacheWriteQueues.set(this.commentCacheRepository, queue);
+    }
+    const previous = queue.get(key);
+    const run = (
+      previous ? previous.catch(() => undefined) : Promise.resolve()
+    ).then(write);
+    queue.set(key, run);
+    const removeQueueEntry = (): void => {
+      if (queue?.get(key) === run) queue.delete(key);
+    };
+    void run.then(removeQueueEntry, removeQueueEntry);
+    return run;
   }
 
   private async fetchCommentsPage(
@@ -337,20 +365,35 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
     }
 
     if (Object.keys(newlyFetchedPages).length > 0) {
-      await this.withCommentCacheLock(
+      await this.queueCommentCacheWrite(
         this.commentCacheKey(owner, repo, issueNumber),
-        async () => {
-          const freshCache = await this.readCommentPageCache(
-            owner,
-            repo,
-            issueNumber,
-          );
-          const freshPages = freshCache ? freshCache.pages : {};
-          await this.writeCommentPageCache(owner, repo, issueNumber, {
-            ...freshPages,
-            ...newlyFetchedPages,
-          });
-        },
+        () =>
+          this.withCommentCacheLock(
+            this.commentCacheKey(owner, repo, issueNumber),
+            async () => {
+              const freshCache = await this.readCommentPageCache(
+                owner,
+                repo,
+                issueNumber,
+              );
+              const freshPages = freshCache ? freshCache.pages : {};
+              const merged = {
+                ...freshPages,
+                ...newlyFetchedPages,
+              };
+              if (
+                isDeepStrictEqual(freshPages, merged) ||
+                JSON.stringify(freshPages) === JSON.stringify(merged)
+              )
+                return;
+              await this.writeCommentPageCache(
+                owner,
+                repo,
+                issueNumber,
+                merged,
+              );
+            },
+          ),
       );
     }
 

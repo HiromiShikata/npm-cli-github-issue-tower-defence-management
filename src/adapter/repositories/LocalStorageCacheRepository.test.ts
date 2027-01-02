@@ -18,7 +18,7 @@ describe('LocalStorageCacheRepository', () => {
     jest.useFakeTimers();
     jest.setSystemTime(now);
 
-    localStorageRepository = ({
+    localStorageRepository = {
       statFingerprint: jest.fn((_path: string) => null),
       listFiles: jest.fn(),
       read: jest.fn(),
@@ -29,7 +29,9 @@ describe('LocalStorageCacheRepository', () => {
       tryCreateExclusive: jest.fn(),
       statMtimeMs: jest.fn(),
       readOrNull: jest.fn(),
-      readAsync: jest.fn(async (path: string) => localStorageRepository.read(path)),
+      readAsync: jest.fn(async (path: string) =>
+        localStorageRepository.read(path),
+      ),
       readOrNullAsync: jest.fn(async (path: string) =>
         localStorageRepository.readOrNull(path),
       ),
@@ -48,9 +50,8 @@ describe('LocalStorageCacheRepository', () => {
       removeAsync: jest.fn(async (path: string) => {
         localStorageRepository.remove(path);
       }),
-      tryCreateExclusiveAsync: jest.fn(
-        async (path: string, content?: string) =>
-          localStorageRepository.tryCreateExclusive(path, content),
+      tryCreateExclusiveAsync: jest.fn(async (path: string, content?: string) =>
+        localStorageRepository.tryCreateExclusive(path, content),
       ),
       statMtimeMsAsync: jest.fn(async (path: string) =>
         localStorageRepository.statMtimeMs(path),
@@ -60,7 +61,7 @@ describe('LocalStorageCacheRepository', () => {
       ),
       isProcessAlive: jest.fn((_pid: number) => true),
       readProcessStartTime: jest.fn((_pid: number): string | null => null),
-    } as any);
+    } as any;
     repository = new LocalStorageCacheRepository(
       localStorageRepository,
       './tmp/cache',
@@ -313,7 +314,7 @@ describe('LocalStorageCacheRepository', () => {
   describe('pending patches', () => {
     const buildPendingRepository = () => {
       const files = new Map<string, string>();
-      const localStorageRepository: jest.Mocked<LocalStorageRepository> = ({
+      const localStorageRepository: jest.Mocked<LocalStorageRepository> = {
         statFingerprint: jest.fn((_path: string) => null),
         listFiles: jest.fn((path: string) =>
           [...files.keys()]
@@ -377,7 +378,7 @@ describe('LocalStorageCacheRepository', () => {
         statFingerprintAsync: jest.fn(async (path: string) =>
           localStorageRepository.statFingerprint(path),
         ),
-      } as any);
+      } as any;
       const pendingRepository = new LocalStorageCacheRepository(
         localStorageRepository,
         './tmp/cache',

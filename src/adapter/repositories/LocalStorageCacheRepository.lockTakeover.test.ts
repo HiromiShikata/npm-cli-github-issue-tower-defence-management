@@ -29,7 +29,9 @@ const buildRepository = () => {
     ),
     statMtimeMs: jest.fn((path: string) => mtimes.get(path) ?? null),
     statFingerprint: jest.fn(() => null),
-    readAsync: jest.fn(async (path: string) => localStorageRepository.read(path)),
+    readAsync: jest.fn(async (path: string) =>
+      localStorageRepository.read(path),
+    ),
     readOrNullAsync: jest.fn(async (path: string) =>
       localStorageRepository.readOrNull(path),
     ),
@@ -48,9 +50,8 @@ const buildRepository = () => {
     removeAsync: jest.fn(async (path: string) => {
       localStorageRepository.remove(path);
     }),
-    tryCreateExclusiveAsync: jest.fn(
-      async (path: string, content?: string) =>
-        localStorageRepository.tryCreateExclusive(path, content),
+    tryCreateExclusiveAsync: jest.fn(async (path: string, content?: string) =>
+      localStorageRepository.tryCreateExclusive(path, content),
     ),
     statMtimeMsAsync: jest.fn(async (path: string) =>
       localStorageRepository.statMtimeMs(path),
