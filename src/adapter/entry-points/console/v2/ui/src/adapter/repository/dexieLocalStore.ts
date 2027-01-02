@@ -184,6 +184,35 @@ export const dexieOpenLocalStore = async (
       delete: async (pjcode, operationId) => {
         await database.pendingOperations.delete([pjcode, operationId]);
       },
+      claimQueued: async (pjcode, operation) =>
+        database.transaction('rw', database.pendingOperations, async () => {
+          const row = await database.pendingOperations.get([
+            pjcode,
+            operation.operationId,
+          ]);
+          if (
+            row === undefined ||
+            fromPendingOperationRow(row).state !== 'Queued'
+          )
+            return false;
+          await database.pendingOperations.put(
+            toPendingOperationRow(pjcode, operation),
+          );
+          return true;
+        }),
+      deleteIfQueued: async (pjcode, operationId) =>
+        database.transaction('rw', database.pendingOperations, async () => {
+          const row = await database.pendingOperations.get([
+            pjcode,
+            operationId,
+          ]);
+          if (row === undefined) return { kind: 'notFound' as const };
+          const { state } = fromPendingOperationRow(row);
+          if (state !== 'Queued')
+            return { kind: 'refused' as const, from: state };
+          await database.pendingOperations.delete([pjcode, operationId]);
+          return { kind: 'deleted' as const };
+        }),
     },
     syncCursorRepository: {
       load: async (pjcode) => {

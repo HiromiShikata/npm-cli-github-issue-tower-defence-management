@@ -3,6 +3,17 @@ import type { RecentComment } from '../../domain/usecases/RecentlyUpdatedAgentCo
 const commentListingUrlOf = (repository: string): string =>
   `https://api.github.com/repos/${repository}/issues/comments?sort=updated&direction=desc&per_page=100`;
 
+const MAXIMUM_LISTING_PAGES = 50;
+
+const nextPageUrlOf = (linkHeader: string | null): string | null => {
+  if (linkHeader === null) return null;
+  for (const part of linkHeader.split(',')) {
+    const match = /^\s*<([^>]+)>(.*)$/.exec(part);
+    if (match !== null && /;\s*rel="next"/.test(match[2])) return match[1];
+  }
+  return null;
+};
+
 const issueUrlOfCommentUrl = (commentUrl: string): string =>
   commentUrl.split('#')[0];
 
@@ -48,24 +59,35 @@ export class GitHubRecentCommentListingRepository {
     repository: string,
   ): Promise<RecentComment[] | null> => {
     const previousEtag = this.etagByRepository.get(repository);
-    const response = await this.fetchFn(commentListingUrlOf(repository), {
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${this.token}`,
-        'X-GitHub-Api-Version': '2022-11-28',
-        ...(previousEtag === undefined
-          ? {}
-          : { 'If-None-Match': previousEtag }),
-      },
-    });
-    if (response.status === 304) return null;
-    if (!response.ok)
-      throw new Error(
-        `listing comments of ${repository} failed (HTTP ${response.status})`,
-      );
-    const comments = recentCommentsOf(await response.json(), repository);
-    const etag = response.headers.get('etag');
-    if (etag !== null) this.etagByRepository.set(repository, etag);
+    const comments: RecentComment[] = [];
+    let firstPageEtag: string | null = null;
+    let url: string | null = commentListingUrlOf(repository);
+    for (let page = 0; url !== null; page++) {
+      if (page >= MAXIMUM_LISTING_PAGES)
+        throw new Error(
+          `listing comments of ${repository} has more than ${MAXIMUM_LISTING_PAGES} pages`,
+        );
+      const response: Response = await this.fetchFn(url, {
+        headers: {
+          Accept: 'application/vnd.github+json',
+          Authorization: `Bearer ${this.token}`,
+          'X-GitHub-Api-Version': '2022-11-28',
+          ...(page === 0 && previousEtag !== undefined
+            ? { 'If-None-Match': previousEtag }
+            : {}),
+        },
+      });
+      if (page === 0 && response.status === 304) return null;
+      if (!response.ok)
+        throw new Error(
+          `listing comments of ${repository} failed (HTTP ${response.status})`,
+        );
+      comments.push(...recentCommentsOf(await response.json(), repository));
+      if (page === 0) firstPageEtag = response.headers.get('etag');
+      url = nextPageUrlOf(response.headers.get('link'));
+    }
+    if (firstPageEtag !== null)
+      this.etagByRepository.set(repository, firstPageEtag);
     return comments;
   };
 }

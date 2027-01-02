@@ -87,6 +87,20 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
       save: async (pjcode, operation) => {
         projectOperations(pjcode).set(operation.operationId, operation);
       },
+      claimQueued: async (pjcode, operation) => {
+        const stored = projectOperations(pjcode).get(operation.operationId);
+        if (stored?.state !== 'Queued') return false;
+        projectOperations(pjcode).set(operation.operationId, operation);
+        return true;
+      },
+      deleteIfQueued: async (pjcode, id) => {
+        const stored = projectOperations(pjcode).get(id);
+        if (stored === undefined) return { kind: 'notFound' };
+        if (stored.state !== 'Queued')
+          return { kind: 'refused', from: stored.state };
+        projectOperations(pjcode).delete(id);
+        return { kind: 'deleted' };
+      },
       delete: async (pjcode, id) => {
         projectOperations(pjcode).delete(id);
       },

@@ -1,4 +1,5 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type {
   IssueStatusEntry,
@@ -73,10 +74,17 @@ export class NodeFileStatusSyncStateRepository implements StatusTransitionSyncSt
 
   write = async (state: StatusTransitionSyncState): Promise<void> => {
     await mkdir(path.dirname(this.filePath), { recursive: true });
-    await writeFile(
-      this.filePath,
-      `${JSON.stringify(state, null, 2)}\n`,
-      'utf8',
-    );
+    const temporaryPath = `${this.filePath}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(
+        temporaryPath,
+        `${JSON.stringify(state, null, 2)}\n`,
+        'utf8',
+      );
+      await rename(temporaryPath, this.filePath);
+    } catch (error) {
+      await rm(temporaryPath, { force: true });
+      throw error;
+    }
   };
 }

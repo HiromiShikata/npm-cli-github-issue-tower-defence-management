@@ -79,7 +79,11 @@ export const pendingOperationSendQueue = (
       const sending = requireTransitioned(
         transitionPendingOperation(operation, { type: 'Send' }),
       );
-      await localStore.pendingOperationRepository.save(pjcode, sending);
+      const claimed = await localStore.pendingOperationRepository.claimQueued(
+        pjcode,
+        sending,
+      );
+      if (!claimed) continue;
       let result: ServerOperationSubmitResult;
       try {
         result = await serverGateway.submitOperation(pjcode, {

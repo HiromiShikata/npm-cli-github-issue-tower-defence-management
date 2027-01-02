@@ -19,16 +19,11 @@ export const pendingOperationWithdraw =
     pjcode: string;
     operationId: string;
   }): Promise<PendingOperationWithdrawResult> => {
-    const operation = await localStore.pendingOperationRepository.find(
+    const result = await localStore.pendingOperationRepository.deleteIfQueued(
       pjcode,
       operationId,
     );
-    if (!operation) return { kind: 'notFound', operationId };
-    if (operation.state !== 'Queued')
-      return { kind: 'refused', from: operation.state };
-    await localStore.pendingOperationRepository.delete(
-      pjcode,
-      operation.operationId,
-    );
+    if (result.kind === 'notFound') return { kind: 'notFound', operationId };
+    if (result.kind === 'refused') return result;
     return { kind: 'withdrawn' };
   };
