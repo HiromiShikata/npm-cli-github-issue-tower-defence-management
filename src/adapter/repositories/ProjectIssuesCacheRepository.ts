@@ -278,8 +278,6 @@ const foldPendingPatches = (
     Object.entries(raw).filter(([key]) => key !== 'takenInPendingFileNames'),
   );
   if (!isUnknownArray(rawIssues)) return rawWithoutTakenInPendingFileNames;
-  // Shallow copy: only the array is new. Issue objects are shared with the
-  // input and are replaced, never mutated, when a change touches them.
   const issues: unknown[] = [...rawIssues];
   let storyFieldPatched = false;
   const syncedFields: SyncedFields = {};
@@ -1017,8 +1015,6 @@ export class ProjectIssuesCacheRepository {
               takenInPendingFileNames: [...pendingFileNames],
             };
       await this.localStorageCacheRepository.setSingle(key, body);
-      // Callers hold the cache lock, so the file is still the one just written.
-      // Recording its fingerprint keeps the next read from parsing it again.
       const fingerprint =
         await this.localStorageCacheRepository.getSingleFingerprint(key);
       if (fingerprint === null) this.bases.delete(projectId);
