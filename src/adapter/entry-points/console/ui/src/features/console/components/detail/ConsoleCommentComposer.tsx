@@ -29,6 +29,7 @@ export type ConsoleCommentComposerProps = {
     files: File | File[],
     options?: {
       isRetry?: boolean;
+      placeholderOrdinals?: number[];
     },
   ) => Promise<string>;
   onRetryHeldUpload?: (heldId: string) => Promise<string>;
@@ -41,9 +42,18 @@ export type ConsoleCommentComposerProps = {
 type ComposerStatus =
   { kind: 'idle' } | { kind: 'posting' } | { kind: 'error'; message: string };
 
-type UploadEntry = { fileName: string; sequence: number; placed: boolean };
+type UploadEntry = {
+  fileName: string;
+  ordinal: number;
+  sequence: number;
+  placed: boolean;
+};
 type UploadRecord = { postSubmitted: boolean; entries: UploadEntry[] };
-type StashedMarkdown = { sequence: number; markdown: string | null };
+type StashedMarkdown = {
+  ordinal: number;
+  sequence: number;
+  markdown: string | null;
+};
 
 type UploadStatus =
   | { kind: 'idle' }
@@ -67,8 +77,9 @@ export const appendAttachmentMarkdown = (
 export const insertUploadPlaceholder = (
   draft: string,
   fileName: string,
+  ordinal = 1,
 ): string => {
-  const placeholder = uploadingPlaceholderFor(fileName);
+  const placeholder = uploadingPlaceholderFor(fileName, ordinal);
   const prefix = draft.length === 0 ? '' : draft.replace(/\n*$/, '\n');
   return `${prefix}${draft.includes(placeholder) ? '' : '\n\n\n'}${placeholder}\n`;
 };
@@ -77,8 +88,9 @@ export const replacePlaceholderWithMarkdown = (
   draft: string,
   fileName: string,
   markdown: string,
+  ordinal = 1,
 ): string => {
-  const placeholder = uploadingPlaceholderFor(fileName);
+  const placeholder = uploadingPlaceholderFor(fileName, ordinal);
   const index = draft.indexOf(placeholder);
   if (index === -1) {
     return appendAttachmentMarkdown(draft, markdown);
@@ -124,8 +136,9 @@ export const removePlaceholder = (
   draft: string,
   fileName: string,
   occurrence: 'first' | 'last' | number = 'first',
+  ordinal = 1,
 ): string => {
-  const placeholder = uploadingPlaceholderFor(fileName);
+  const placeholder = uploadingPlaceholderFor(fileName, ordinal);
   const index =
     occurrence === 'last'
       ? draft.lastIndexOf(placeholder)
@@ -502,19 +515,17 @@ export const ConsoleCommentComposer = ({
           ),
         );
         const restoredDraft = restoredText.replace(
-          /!\[uploading ([^\n]+?)\]\(\)/g,
-          (placeholder) => {
-            const fileName = [...remainingStash.keys()].find(
-              (candidate) => uploadingPlaceholderFor(candidate) === placeholder,
-            );
-            if (fileName === undefined) {
+          /!\[uploading ([^\]]+?)(?: \((\d+)\))?\]\(\)/g,
+          (placeholder, encodedFileName: string, ordinalText?: string) => {
+            const fileName = decodeURIComponent(encodedFileName);
+            const ordinal = Number(ordinalText ?? 1);
+            const stash = remainingStash.get(fileName);
+            const stashed = stash?.find((entry) => entry.ordinal === ordinal);
+            if (stashed === undefined) {
               return placeholder;
             }
-            const next = remainingStash.get(fileName)?.shift();
-            if (next === undefined) {
-              return placeholder;
-            }
-            return next.markdown ?? '';
+            stash?.splice(stash.indexOf(stashed), 1);
+            return stashed.markdown ?? '';
           },
         );
         uploadedMarkdownStashRef.current = new Map(
@@ -542,30 +553,45 @@ export const ConsoleCommentComposer = ({
     }
   };
 
-  const earlierPendingSameNameCount = (entry: UploadEntry): number => {
-    let count = 0;
-    for (const record of pendingUploadRecordsRef.current) {
-      if (record.postSubmitted) {
+  const nextPlaceholderOrdinal = (
+    draft: string,
+    fileName: string,
+    reservedOrdinals: Set<number>,
+  ): number => {
+    for (let ordinal = 1; ; ordinal += 1) {
+      if (reservedOrdinals.has(ordinal)) continue;
+      if (draft.includes(uploadingPlaceholderFor(fileName, ordinal))) continue;
+      if (
+        [...pendingUploadRecordsRef.current].some((record) =>
+          record.entries.some(
+            (entry) =>
+              !entry.placed &&
+              entry.fileName === fileName &&
+              entry.ordinal === ordinal,
+          ),
+        )
+      ) {
         continue;
       }
-      for (const other of record.entries) {
-        if (
-          !other.placed &&
-          other.fileName === entry.fileName &&
-          other.sequence < entry.sequence
-        ) {
-          count += 1;
-        }
+      if (
+        uploadedMarkdownStashRef.current
+          .get(fileName)
+          ?.some((entry) => entry.ordinal === ordinal)
+      ) {
+        continue;
       }
+      return ordinal;
     }
-    return count;
   };
 
   const uploadFilesWithoutTracking = async (
     files: File[],
-    heldAttachments: ({ fileName: string; markdown: string } | undefined)[],
+    heldAttachments: (
+      { fileName: string; markdown: string; ordinal: number } | undefined
+    )[],
     isRetry: boolean,
     record: UploadRecord,
+    placeholderOrdinals: number[],
   ): Promise<void> => {
     if (onUploadFile === undefined || files.length === 0) {
       return;
@@ -580,6 +606,7 @@ export const ConsoleCommentComposer = ({
       draftWithPlaceholders = insertUploadPlaceholder(
         draftWithPlaceholders,
         file.name,
+        placeholderOrdinals[index] ?? 1,
       );
     }
     setUploadStatus({
@@ -591,11 +618,16 @@ export const ConsoleCommentComposer = ({
         settleIdleUploadStatus();
         return;
       }
+      const uploadOptions = placeholderOrdinals.some((ordinal) => ordinal > 1)
+        ? { ...(isRetry ? { isRetry: true } : {}), placeholderOrdinals }
+        : isRetry
+          ? { isRetry: true }
+          : undefined;
       const uploadPromise = isRetry
-        ? onUploadFile(files.length === 1 ? files[0] : files, { isRetry: true })
+        ? onUploadFile(files.length === 1 ? files[0] : files, uploadOptions)
         : files.length === 1
-          ? onUploadFile(files[0])
-          : onUploadFile(files);
+          ? onUploadFile(files[0], uploadOptions)
+          : onUploadFile(files, uploadOptions);
       updateDraft(draftWithPlaceholders);
       const rawResult = await Promise.race([
         uploadPromise,
@@ -631,17 +663,17 @@ export const ConsoleCommentComposer = ({
         retryNotBeforeEpochMs: number;
       }[] = [];
       const nextHeldAttachments: (
-        { fileName: string; markdown: string } | undefined
+        { fileName: string; markdown: string; ordinal: number } | undefined
       )[] = [];
       files.forEach((file, index) => {
         const result = results[index];
         const heldAttachment = heldAttachments[index];
-        const currentMarkdown =
-          heldAttachment?.markdown ?? uploadingPlaceholderFor(file.name);
-        const isStillInDraft = draftRef.current.includes(currentMarkdown);
         const entry = record.entries[index];
-        const occurrence =
-          heldAttachment === undefined ? earlierPendingSameNameCount(entry) : 0;
+        const ordinal = entry?.ordinal ?? placeholderOrdinals[index] ?? 1;
+        const currentMarkdown =
+          heldAttachment?.markdown ??
+          uploadingPlaceholderFor(file.name, ordinal);
+        const isStillInDraft = draftRef.current.includes(currentMarkdown);
         entry.placed = true;
         if (
           (record.postSubmitted ||
@@ -655,9 +687,10 @@ export const ConsoleCommentComposer = ({
               uploadedMarkdownStashRef.current.get(file.name) ?? [];
             uploadedMarkdownStashRef.current.set(
               file.name,
-              [...stashed, { sequence: entry.sequence, markdown: null }].sort(
-                (left, right) => left.sequence - right.sequence,
-              ),
+              [
+                ...stashed,
+                { ordinal, sequence: entry.sequence, markdown: null },
+              ].sort((left, right) => left.sequence - right.sequence),
             );
           }
           return;
@@ -673,7 +706,11 @@ export const ConsoleCommentComposer = ({
               file.name,
               [
                 ...stashed,
-                { sequence: entry.sequence, markdown: result.markdown },
+                {
+                  ordinal,
+                  sequence: entry.sequence,
+                  markdown: result.markdown,
+                },
               ].sort((left, right) => left.sequence - right.sequence),
             );
             return;
@@ -683,7 +720,7 @@ export const ConsoleCommentComposer = ({
             draftRef.current,
             currentMarkdown,
             result.markdown,
-            occurrence,
+            0,
           );
           const normalizedNextDraft =
             result.status === 'held'
@@ -697,6 +734,7 @@ export const ConsoleCommentComposer = ({
             nextHeldAttachments[index] = {
               fileName: file.name,
               markdown: result.markdown,
+              ordinal,
             };
             rateLimitedUploads.push({
               index,
@@ -725,7 +763,8 @@ export const ConsoleCommentComposer = ({
               const nextDraft = removePlaceholder(
                 draftRef.current,
                 file.name,
-                occurrence,
+                'first',
+                ordinal,
               );
               const normalizedNextDraft = nextDraft.replace(/^\n+/, '');
               updateDraft(normalizedNextDraft);
@@ -740,7 +779,8 @@ export const ConsoleCommentComposer = ({
           const nextDraft = removePlaceholder(
             draftRef.current,
             file.name,
-            occurrence,
+            'first',
+            ordinal,
           );
           updateDraft(nextDraft);
         }
@@ -774,7 +814,12 @@ export const ConsoleCommentComposer = ({
                 if (draftGenerationRef.current !== uploadGeneration) {
                   return;
                 }
-                void uploadFiles(retryFiles, retryHeldAttachments, true);
+                void uploadFiles(
+                  retryFiles,
+                  retryHeldAttachments,
+                  true,
+                  indexes.map((index) => placeholderOrdinals[index] ?? 1),
+                );
               },
               Math.max(0, retryAtEpochMs - Date.now()),
             );
@@ -819,7 +864,12 @@ export const ConsoleCommentComposer = ({
               if (draftGenerationRef.current !== uploadGeneration) {
                 return;
               }
-              void uploadFiles(files, heldAttachments, true);
+              void uploadFiles(
+                files,
+                heldAttachments,
+                true,
+                placeholderOrdinals,
+              );
             },
             failedSubmitAutoRetryDelayMs(Math.max(0, retryAttempts - 2)),
           );
@@ -830,12 +880,13 @@ export const ConsoleCommentComposer = ({
       files.forEach((file, index) => {
         const entry = record.entries[index];
         if (entry === undefined) return;
-        const occurrence = earlierPendingSameNameCount(entry);
+        const ordinal = entry.ordinal;
         entry.placed = true;
         draftRef.current = removePlaceholder(
           draftRef.current,
           file.name,
-          occurrence,
+          'first',
+          ordinal,
         );
       });
       updateDraft(draftRef.current);
@@ -854,17 +905,34 @@ export const ConsoleCommentComposer = ({
   const uploadFiles = async (
     files: File[],
     heldAttachments: (
-      { fileName: string; markdown: string } | undefined
+      { fileName: string; markdown: string; ordinal: number } | undefined
     )[] = [],
     isRetry = false,
+    retryPlaceholderOrdinals?: number[],
   ): Promise<void> => {
     inFlightUploadCountRef.current += 1;
+    let draftForOrdinalAllocation = draftRef.current;
+    const placeholderOrdinals = files.map((file, index) => {
+      const ordinal =
+        retryPlaceholderOrdinals?.[index] ??
+        heldAttachments[index]?.ordinal ??
+        nextPlaceholderOrdinal(draftForOrdinalAllocation, file.name, new Set());
+      if (heldAttachments[index] === undefined) {
+        draftForOrdinalAllocation = insertUploadPlaceholder(
+          draftForOrdinalAllocation,
+          file.name,
+          ordinal,
+        );
+      }
+      return ordinal;
+    });
     const record: UploadRecord = {
       postSubmitted: false,
-      entries: files.map((file) => {
+      entries: files.map((file, index) => {
         uploadSequenceRef.current += 1;
         return {
           fileName: file.name,
+          ordinal: placeholderOrdinals[index] ?? 1,
           sequence: uploadSequenceRef.current,
           placed: false,
         };
@@ -872,7 +940,13 @@ export const ConsoleCommentComposer = ({
     };
     pendingUploadRecordsRef.current.add(record);
     try {
-      await uploadFilesWithoutTracking(files, heldAttachments, isRetry, record);
+      await uploadFilesWithoutTracking(
+        files,
+        heldAttachments,
+        isRetry,
+        record,
+        placeholderOrdinals,
+      );
     } finally {
       pendingUploadRecordsRef.current.delete(record);
       inFlightUploadCountRef.current -= 1;
