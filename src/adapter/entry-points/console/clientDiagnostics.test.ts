@@ -322,16 +322,6 @@ describe('the client writer and the server reader share one contract', () => {
           failedCount: 0,
           legacyCount: 0,
           presentInQueue: true,
-          ...(type === 'page_display_timing'
-            ? {
-                surface: 'list' as const,
-                origin: 'page_open',
-                outcome: 'shown' as const,
-                elapsedMs: 42,
-                hiddenMs: 0,
-                online: true,
-              }
-            : {}),
         },
         context,
       );

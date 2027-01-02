@@ -181,6 +181,169 @@ describe('sw.js cached-first navigation contract', () => {
   });
 });
 
+describe('sw.js shell replacement ordering', () => {
+  const OLD_BUNDLE = '/assets/old.js';
+  const NEW_BUNDLE = '/assets/new.js';
+  const shellDocumentHtml = (bundlePath: string): string =>
+    `<!doctype html><script src="${bundlePath}"></script>`;
+
+  const sendRefreshMessage = async (harness: SwHarness) => {
+    const messageHandler = harness.listeners.message;
+    if (messageHandler === undefined) {
+      throw new Error('sw.js did not register a message listener');
+    }
+    const channel = new MessageChannel();
+    const reply = new Promise<unknown>((resolve) => {
+      channel.port2.once('message', resolve);
+    });
+    channel.port2.start();
+    const waitUntilPromises: Promise<unknown>[] = [];
+    messageHandler({
+      data: { type: 'refresh-console-shell' },
+      ports: [channel.port1],
+      waitUntil: jest.fn((promise: Promise<unknown>) => {
+        waitUntilPromises.push(promise);
+      }),
+    });
+    await Promise.all(waitUntilPromises);
+    const result = await reply;
+    channel.port1.close();
+    channel.port2.close();
+    return result;
+  };
+
+  it('stores the refreshed shell only after every refreshed bundle is stored', async () => {
+    const harness = createSwHarness({ consoleCachedFirstNavigation: true });
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      '/',
+      new UndiciResponse(shellDocumentHtml(OLD_BUNDLE)),
+    );
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      OLD_BUNDLE,
+      new UndiciResponse('old bundle'),
+    );
+    harness.mockFetch.mockImplementation((input: unknown) =>
+      Promise.resolve(
+        new UndiciResponse(
+          String(input).endsWith('/')
+            ? shellDocumentHtml(NEW_BUNDLE)
+            : 'new bundle',
+          { status: 200 },
+        ),
+      ),
+    );
+    const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME);
+    const putOrder: string[] = [];
+    shellCache.put.mockImplementation(
+      async (key: string, response: unknown) => {
+        putOrder.push(key);
+        shellCache.store.set(key, response);
+      },
+    );
+
+    await sendRefreshMessage(harness);
+
+    expect(putOrder).toEqual([NEW_BUNDLE, '/']);
+  });
+
+  it('keeps the previous shell when storing a refreshed bundle rejects', async () => {
+    const harness = createSwHarness({ consoleCachedFirstNavigation: true });
+    const previousShell = new UndiciResponse(shellDocumentHtml(OLD_BUNDLE));
+    harness.seedCacheEntry(SHELL_CACHE_NAME, '/', previousShell);
+    harness.seedCacheEntry(
+      SHELL_CACHE_NAME,
+      OLD_BUNDLE,
+      new UndiciResponse('old bundle'),
+    );
+    harness.mockFetch.mockImplementation((input: unknown) =>
+      Promise.resolve(
+        new UndiciResponse(
+          String(input).endsWith('/')
+            ? shellDocumentHtml(NEW_BUNDLE)
+            : 'new bundle',
+          { status: 200 },
+        ),
+      ),
+    );
+    const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME);
+    shellCache.put.mockImplementation(async (key: string, response: unknown) => {
+      if (key === NEW_BUNDLE) {
+        throw new Error('bundle storage failed');
+      }
+      shellCache.store.set(key, response);
+    });
+
+    await expect(sendRefreshMessage(harness)).resolves.toEqual({
+      updated: false,
+      current: false,
+    });
+    expect(shellCache.store.get('/')).toBe(previousShell);
+  });
+});
+
+describe('sw.js install precache ordering', () => {
+  const bundlePath = '/assets/precache-new.js';
+  const shellDocument = `<!doctype html><script src="${bundlePath}"></script>`;
+
+  const runInstall = async (
+    harness: SwHarness,
+    responseForBundle: unknown = 'precache bundle',
+  ) => {
+    harness.mockFetch.mockImplementation((input: unknown) =>
+      Promise.resolve(
+        new UndiciResponse(String(input) === '/' ? shellDocument : String(responseForBundle), {
+          status: 200,
+        }),
+      ),
+    );
+    const installHandler = harness.listeners.install;
+    if (installHandler === undefined) {
+      throw new Error('sw.js did not register an install listener');
+    }
+    const waitUntilPromises: Promise<unknown>[] = [];
+    installHandler({
+      waitUntil: jest.fn((promise: Promise<unknown>) => {
+        waitUntilPromises.push(promise);
+      }),
+    });
+    return Promise.all(waitUntilPromises);
+  };
+
+  it('stores every precached bundle before storing the shell document', async () => {
+    const harness = createSwHarness({ consoleCachedFirstNavigation: true });
+    const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME);
+    const putOrder: string[] = [];
+    shellCache.put.mockImplementation(
+      async (key: string, response: unknown) => {
+        putOrder.push(key);
+        shellCache.store.set(key, response);
+      },
+    );
+
+    await runInstall(harness);
+
+    expect(putOrder).toEqual([bundlePath, '/']);
+  });
+
+  it('keeps the previous shell when storing a precached bundle rejects', async () => {
+    const harness = createSwHarness({ consoleCachedFirstNavigation: true });
+    const previousShell = new UndiciResponse('previous shell');
+    harness.seedCacheEntry(SHELL_CACHE_NAME, '/', previousShell);
+    const shellCache = harness.getCacheEntry(SHELL_CACHE_NAME);
+    shellCache.put.mockImplementation(async (key: string, response: unknown) => {
+      if (key === bundlePath) {
+        throw new Error('bundle storage failed');
+      }
+      shellCache.store.set(key, response);
+    });
+
+    await expect(runInstall(harness)).rejects.toThrow('bundle storage failed');
+    expect(shellCache.store.get('/')).toBe(previousShell);
+  });
+});
+
 describe('sw.js consoleCachedFirstNavigation feature flag', () => {
   const navigationCases: { name: string; path: string }[] = [
     { name: 'the root route', path: '/' },
