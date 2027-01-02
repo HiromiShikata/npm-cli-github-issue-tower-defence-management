@@ -179,7 +179,11 @@ export class ProcRunningSubagentFactsRepository {
     const cacheKey = path.join(projectDirectory, session);
     const cached = cache.get(cacheKey);
     if (cached !== undefined) return cached;
-    const subagentsDirectory = path.join(projectDirectory, session, 'subagents');
+    const subagentsDirectory = path.join(
+      projectDirectory,
+      session,
+      'subagents',
+    );
     const subagents: SubagentRecord[] = [];
     const unfinishedAgentIds: string[] = [];
     for (const file of this.listEntriesOrEmpty(subagentsDirectory)) {
@@ -314,11 +318,13 @@ export class ProcRunningSubagentFactsRepository {
               projectName,
             );
             const sessions: WorkerSubagentSession[] = [];
-            for (const session of this.listEntriesOrEmpty(projectDirectory)) {
+            for (const file of this.listEntriesOrEmpty(projectDirectory)) {
+              if (!file.endsWith('.jsonl')) continue;
+              const session = file.slice(0, -'.jsonl'.length);
               let transcriptModifiedMs: number;
               try {
                 transcriptModifiedMs = this.modifiedTimeMs(
-                  path.join(projectDirectory, `${session}.jsonl`),
+                  path.join(projectDirectory, file),
                 );
               } catch {
                 continue;
