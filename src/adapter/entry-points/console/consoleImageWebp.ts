@@ -119,6 +119,12 @@ export const createImageWebpCache = (options: {
   const pending = new Map<string, Promise<ImageConversionOutcome>>();
   const originalOutcomes = new Map<string, string>();
   const originalOutcomeKeys: string[] = [];
+  const cacheReadFailures = new Set<string>();
+  const isMissingFileError = (error: unknown): boolean =>
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'ENOENT';
   const rememberOriginalOutcome = (key: string, reason: string): void => {
     if (originalOutcomes.has(key)) return;
     originalOutcomes.set(key, reason);
@@ -152,29 +158,46 @@ export const createImageWebpCache = (options: {
       ? null
       : path.join(options.cacheDir, `${key}.webp`);
 
-  const readStored = async (key: string): Promise<Buffer | null> => {
+  const readStored = async (
+    key: string,
+    sourceUrl: string,
+  ): Promise<Buffer | null> => {
     const filePath = cachePathOf(key);
     if (filePath === null) return null;
     try {
       return await readFile(filePath);
-    } catch {
+    } catch (error: unknown) {
+      if (isMissingFileError(error)) return null;
+      cacheReadFailures.add(key);
+      log(`image webp cache read failed: ${sourceUrl}: ${String(error)}`);
       return null;
     }
   };
 
   const evictOverLimit = async (dir: string): Promise<void> => {
     const names = (await readdir(dir)).filter((name) => name.endsWith('.webp'));
-    const entries = await Promise.all(
-      names.map(async (name) => {
-        const info = await stat(path.join(dir, name));
-        return { name, size: info.size, mtimeMs: info.mtimeMs };
-      }),
-    );
+    const entries = (
+      await Promise.all(
+        names.map(async (name) => {
+          try {
+            const info = await stat(path.join(dir, name));
+            return { name, size: info.size, mtimeMs: info.mtimeMs };
+          } catch (error: unknown) {
+            if (isMissingFileError(error)) return null;
+            throw error;
+          }
+        }),
+      )
+    ).filter((entry) => entry !== null);
     let total = entries.reduce((sum, entry) => sum + entry.size, 0);
     entries.sort((a, b) => a.mtimeMs - b.mtimeMs);
     for (const entry of entries) {
       if (total <= options.maxCacheBytes) break;
-      await unlink(path.join(dir, entry.name));
+      try {
+        await unlink(path.join(dir, entry.name));
+      } catch (error: unknown) {
+        if (!isMissingFileError(error)) throw error;
+      }
       total -= entry.size;
     }
   };
@@ -199,13 +222,20 @@ export const createImageWebpCache = (options: {
     const conversion = (async (): Promise<ImageConversionOutcome> => {
       await acquire();
       try {
-        const knownReason = originalOutcomes.get(key);
-        if (knownReason !== undefined) {
-          return { kind: 'original', reason: knownReason };
-        }
         const outcome = await convert(original.body, original.contentType);
-        if (outcome.kind === 'webp') await store(key, outcome.body);
-        else rememberOriginalOutcome(key, outcome.reason);
+        if (outcome.kind === 'webp') {
+          try {
+            await store(key, outcome.body);
+          } catch (error: unknown) {
+            if (!cacheReadFailures.has(key)) {
+              log(
+                `image webp cache write failed: ${sourceUrl}: ${String(error)}`,
+              );
+            }
+          }
+        } else {
+          rememberOriginalOutcome(key, outcome.reason);
+        }
         return outcome;
       } catch (error: unknown) {
         const reason = `conversion failed: ${String(error)}`;
@@ -231,7 +261,7 @@ export const createImageWebpCache = (options: {
       );
       if (skipReason !== null) return original;
       const key = createHash('sha256').update(original.body).digest('hex');
-      const stored = await readStored(key);
+      const stored = await readStored(key, sourceUrl);
       if (stored !== null) {
         return { ok: true, contentType: 'image/webp', body: stored };
       }
