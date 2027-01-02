@@ -111,7 +111,9 @@ test('shows stored list, detail, comments, image, and settings during a stalled 
   await expect(page.getByText('Stored comment', { exact: true })).toBeVisible({
     timeout: 3000,
   });
-  await page.getByRole('button', { name: '▸ Description', exact: true }).click();
+  await page
+    .getByRole('button', { name: '▸ Description', exact: true })
+    .click();
   await expect(page.locator('img[alt="Stored image"]')).toBeVisible({
     timeout: 3000,
   });
@@ -383,9 +385,7 @@ test.describe('stalled connection with stored lists and queued operations', () =
       expect(fakeServer.appliedStatuses).toEqual([]);
 
       await context.unroute(apiRoutePattern, stall);
-      await expect
-        .poll(() => readPendingOperations(page))
-        .toHaveLength(0);
+      await expect.poll(() => readPendingOperations(page)).toHaveLength(0);
       const changes: {
         entries: Array<{ change: { projectItem: { status: string } } }>;
       } = await page.evaluate(async (seededProjectCode) => {
