@@ -47,7 +47,10 @@ import type {
   InboundMessageOutcome,
   InboundOutcomeBatch,
 } from './ProcessInboundMessagesUseCase';
-import type { InboundServeState } from './adapter-interfaces/InboundServeStateRepository';
+import type {
+  InboundServeState,
+  NewTaskCapWaitingInboundMessage,
+} from './adapter-interfaces/InboundServeStateRepository';
 import type { InboundServeConfig } from '../services/inboundMessage/inboundServeConfigParse';
 import type { InboundPushDelivery } from './adapter-interfaces/InboundPushSubscription';
 import type { InboundGmailApi } from './adapter-interfaces/InboundGmailApi';
@@ -89,6 +92,7 @@ type ServeInboundMessagesDependencies = {
     beginCycle?: () => void;
     endCycle?: () => void;
     isProcessed: (messageKey: string) => Promise<boolean>;
+    finishRateLimitedMessage?: ProcessInboundMessagesUseCase['finishRateLimitedMessage'];
   };
   project: InboundIngestProjectConfig;
   triageModel: string;
@@ -140,6 +144,11 @@ const isServeInboundMessagesDependencies = (
   typeof value.dryRun === 'boolean' &&
   typeof value.recordIngestResult === 'function' &&
   isRecord(value.pendingIngestRecordRepository);
+const NEW_TASK_CAP_WAITING_RETRY_MILLISECONDS = 60000;
+
+const capWaitingKeyOf = (waiting: NewTaskCapWaitingInboundMessage): string =>
+  `${waiting.source}:${waiting.message.messageId}`;
+
 export class ServeInboundMessagesUseCase {
   private readonly namedState: InboundServeStateRepository;
   private readonly namedStall: InboundStallIssueRepository;
@@ -478,15 +487,15 @@ export class ServeInboundMessagesUseCase {
     };
   }
   private pumpCycleGate(source: 'gmail' | 'chat'): void {
-    const waiter = this.cycleGateWaiters[source][0];
-    if (waiter === undefined) return;
-    const sweep = this.activeSweeps[source];
-    const deliveryLimitReached = this.activeDeliveryCycles[source] >= 2;
-    if (sweep || deliveryLimitReached) return;
-    const isSweep = this.cycleGateWaiterSweeps[source][0];
-    if (isSweep && this.activeDeliveryCycles[source] > 0) return;
-    this.cycleGateWaiters[source].shift();
-    this.cycleGateWaiterSweeps[source].shift();
+    const waiterIndex = this.cycleGateWaiterSweeps[source].findIndex(
+      (isSweep) =>
+        isSweep
+          ? !this.activeSweeps[source]
+          : this.activeDeliveryCycles[source] < 2,
+    );
+    if (waiterIndex < 0) return;
+    const [waiter] = this.cycleGateWaiters[source].splice(waiterIndex, 1);
+    const [isSweep] = this.cycleGateWaiterSweeps[source].splice(waiterIndex, 1);
     if (isSweep) this.activeSweeps[source] = true;
     else this.activeDeliveryCycles[source] += 1;
     waiter();
@@ -756,6 +765,9 @@ export class ServeInboundMessagesUseCase {
         const excludedMessageIds = new Set([
           ...rechecked.excludedMessageIds,
           ...pendingRetries.map((retry) => retry.messageId),
+          ...(s.newTaskCapWaiting ?? [])
+            .filter((waiting) => waiting.source === 'gmail')
+            .map((waiting) => waiting.message.messageId),
         ]);
         const cycle = await this.gmailCycle(
           s,
@@ -1027,10 +1039,16 @@ export class ServeInboundMessagesUseCase {
               }),
             );
         }
+        const waitingMessageIds = new Set(
+          (this.namedState.load().newTaskCapWaiting ?? [])
+            .filter((waiting) => waiting.source === source)
+            .map((waiting) => waiting.message.messageId),
+        );
         const candidates = unit.messages.filter(
           (m) =>
-            !isSkippedInboundMessage(m, this.d.project.skipLabelIds) ||
-            this.isOwnerAnswer(m),
+            !waitingMessageIds.has(m.messageId) &&
+            (!isSkippedInboundMessage(m, this.d.project.skipLabelIds) ||
+              this.isOwnerAnswer(m)),
         );
         if (candidates.length === 0) {
           for (const message of unit.messages) {
@@ -1105,6 +1123,7 @@ export class ServeInboundMessagesUseCase {
           continue;
         }
         let unitOk = true;
+        const handedOverMessageKeys = new Set<string>();
         const appliedOutcomes = new Set<InboundMessageOutcome>();
         const stageTimingByMessageKey = new Map<
           string,
@@ -1166,7 +1185,8 @@ export class ServeInboundMessagesUseCase {
               unitOutcomes
                 .filter(
                   (outcome) =>
-                    outcome.outcome === 'rateLimited' ||
+                    (outcome.outcome === 'rateLimited' &&
+                      !handedOverMessageKeys.has(outcome.messageKey)) ||
                     outcome.outcome === 'searchRateLimited' ||
                     outcome.outcome === 'failed' ||
                     outcome.outcome === 'unjudged',
@@ -1202,8 +1222,10 @@ export class ServeInboundMessagesUseCase {
             )
               cycleProcessedSuccessfully = true;
             if (o.outcome === 'rateLimited') {
-              all = false;
-              unitOk = false;
+              if (!handedOverMessageKeys.has(o.messageKey)) {
+                all = false;
+                unitOk = false;
+              }
               rateLimited = true;
             } else if (o.outcome === 'searchRateLimited') {
               all = false;
@@ -1247,7 +1269,8 @@ export class ServeInboundMessagesUseCase {
                   };
                 }
                 if (
-                  o.outcome === 'rateLimited' ||
+                  (o.outcome === 'rateLimited' &&
+                    !handedOverMessageKeys.has(o.messageKey)) ||
                   o.outcome === 'searchRateLimited'
                 )
                   return {};
@@ -1255,7 +1278,8 @@ export class ServeInboundMessagesUseCase {
                   unitOutcomes.some(
                     (unitOutcome) =>
                       unitOutcome.messageKey === o.messageKey &&
-                      (unitOutcome.outcome === 'rateLimited' ||
+                      ((unitOutcome.outcome === 'rateLimited' &&
+                        !handedOverMessageKeys.has(unitOutcome.messageKey)) ||
                         unitOutcome.outcome === 'searchRateLimited' ||
                         unitOutcome.outcome === 'failed' ||
                         unitOutcome.outcome === 'unjudged'),
@@ -1272,37 +1296,15 @@ export class ServeInboundMessagesUseCase {
             const name =
               source === 'gmail' ? this.gmailLabelNameOf(o.outcome) : null;
             if (name && !this.d.dryRun) {
-              let attemptedLabelId: string | null = null;
-              try {
-                const labelIds = await withInboundOperation(
-                  'Gmail label ensure',
-                  msg.messageId,
-                  () =>
-                    gmailLabelIds === null || gmailLabelIds[name] === undefined
-                      ? this.d.gmailApi.ensureLabelIds([name])
-                      : Promise.resolve(gmailLabelIds),
-                );
-                const appliedLabelId: string | undefined = labelIds[name];
-                if (appliedLabelId) {
-                  attemptedLabelId = appliedLabelId;
-                  await withInboundOperation(
-                    'Gmail label modify',
-                    msg.messageId,
-                    () =>
-                      this.d.gmailApi.addLabel(msg.messageId, appliedLabelId),
-                  );
-                  this.clearGmailPendingLabel(msg.messageId, name);
-                }
-              } catch (error: unknown) {
+              const failure = await this.applyGmailReceivedLabel(
+                msg.messageId,
+                name,
+                gmailLabelIds,
+              );
+              if (failure !== null) {
                 unitOk = false;
                 markCycleFailed();
-                const failure = this.logGmailLabelFailure(error, {
-                  messageId: msg.messageId,
-                  labelName: name,
-                  labelId: attemptedLabelId,
-                });
                 labelFailures.push(failure);
-                this.markGmailLabelPending(failure);
               }
             }
             this.d.logWriter.write(
@@ -1328,7 +1330,11 @@ export class ServeInboundMessagesUseCase {
                 `${message.channel}:${message.messageId}` === o.messageKey,
             );
             const timing = stageTimingByMessageKey.get(o.messageKey);
-            if (timingMessage !== undefined && timing !== undefined)
+            if (
+              timingMessage !== undefined &&
+              timing !== undefined &&
+              !handedOverMessageKeys.has(o.messageKey)
+            )
               this.writeStageTiming({
                 source,
                 messageId: timingMessage.messageId,
@@ -1496,6 +1502,55 @@ export class ServeInboundMessagesUseCase {
                 if (timing !== undefined)
                   timing.githubWrittenAtIso = this.d.clock.nowIso();
               },
+              ...(this.d.dryRun ||
+              this.d.processMessages.finishRateLimitedMessage === undefined
+                ? {}
+                : {
+                    onRateLimited: async (
+                      message,
+                      judgement,
+                      sentRecordTasks,
+                    ) => {
+                      const messageKey = `${message.channel}:${message.messageId}`;
+                      const timing = stageTimingByMessageKey.get(messageKey);
+                      this.namedState.update((current) => ({
+                        newTaskCapWaiting: [
+                          ...(current.newTaskCapWaiting ?? []).filter(
+                            (waiting) =>
+                              capWaitingKeyOf(waiting) !==
+                              `${source}:${message.messageId}`,
+                          ),
+                          {
+                            message,
+                            judgement,
+                            sentRecordTasks: sentRecordTasks.map((task) => ({
+                              issueUrl: task.issueUrl,
+                              title: task.title,
+                            })),
+                            writtenIssueUrls: null,
+                            source,
+                            publishTimeIso: unit.publishTimeIso,
+                            receivedAtIso,
+                            historyFetchedAtIso,
+                            pullStartedAtIso:
+                              pullTiming?.pullStartedAtIso ?? null,
+                            pullEndedAtIso: pullTiming?.pullEndedAtIso ?? null,
+                            lockAcquiredAtIso:
+                              timing?.lockAcquiredAtIso ?? null,
+                            candidateSearchStartedAtIso:
+                              timing?.candidateSearchStartedAtIso ?? null,
+                            candidateSearchEndedAtIso:
+                              timing?.candidateSearchEndedAtIso ?? null,
+                            triageStartedAtIso:
+                              timing?.triageStartedAtIso ?? null,
+                            triageEndedAtIso: timing?.triageEndedAtIso ?? null,
+                            waitStartedAtIso: this.d.clock.nowIso(),
+                          },
+                        ],
+                      }));
+                      handedOverMessageKeys.add(messageKey);
+                    },
+                  }),
               onBatchOutcomes: applyBatchOutcomes,
             }).catch((error: unknown) => {
               if (!cyclePersistedIngestFailure.value)
@@ -1592,6 +1647,7 @@ export class ServeInboundMessagesUseCase {
       ) {
         const n =
           !cycleFailed &&
+          (cycleProcessedSuccessfully || !rateLimited) &&
           !(deliveries.length === 0 && !sweep && heldDeliveriesPending)
             ? this.d.clock.nowIso()
             : null;
@@ -1685,6 +1741,41 @@ export class ServeInboundMessagesUseCase {
       releaseCycleGate();
     }
   }
+  private async applyGmailReceivedLabel(
+    messageId: string,
+    name: string,
+    knownLabelIds: Record<string, string> | null,
+  ) {
+    let attemptedLabelId: string | null = null;
+    try {
+      const labelIds = await withInboundOperation(
+        'Gmail label ensure',
+        messageId,
+        () =>
+          knownLabelIds === null || knownLabelIds[name] === undefined
+            ? this.d.gmailApi.ensureLabelIds([name])
+            : Promise.resolve(knownLabelIds),
+      );
+      const appliedLabelId: string | undefined = labelIds[name];
+      if (appliedLabelId) {
+        attemptedLabelId = appliedLabelId;
+        await withInboundOperation('Gmail label modify', messageId, () =>
+          this.d.gmailApi.addLabel(messageId, appliedLabelId),
+        );
+        this.clearGmailPendingLabel(messageId, name);
+      }
+      return null;
+    } catch (error: unknown) {
+      const failure = this.logGmailLabelFailure(error, {
+        messageId,
+        labelName: name,
+        labelId: attemptedLabelId,
+      });
+      this.markGmailLabelPending(failure);
+      return failure;
+    }
+  }
+
   private logGmailLabelFailure(
     error: unknown,
     target: { messageId: string; labelName: string; labelId: string | null },
@@ -2075,6 +2166,143 @@ export class ServeInboundMessagesUseCase {
         nowMilliseconds,
       });
   }
+  async drainNewTaskCapWaiting(): Promise<number> {
+    const finish = this.d.processMessages.finishRateLimitedMessage;
+    if (this.d.dryRun || finish === undefined) return 0;
+    const attempted = new Set<string>();
+    for (;;) {
+      const entry = (this.namedState.load().newTaskCapWaiting ?? []).find(
+        (waiting) => !attempted.has(capWaitingKeyOf(waiting)),
+      );
+      if (entry === undefined) break;
+      const nowIso = this.d.clock.nowIso();
+      let reserved = false;
+      this.namedState.update((current) => {
+        const result = reserveNewTaskSlot(
+          current.recentNewTaskCreatedAtIso,
+          nowIso,
+          this.d.project.maxNewTasksPer10Minutes ?? 5,
+        );
+        reserved = result.reserved;
+        return result.reserved
+          ? { recentNewTaskCreatedAtIso: result.reservations }
+          : {};
+      });
+      if (!reserved) return this.newTaskCapWaitMilliseconds();
+      attempted.add(capWaitingKeyOf(entry));
+      let created = false;
+      try {
+        const result = await finish({
+          message: entry.message,
+          judgement: entry.judgement,
+          project: this.d.project,
+          sentRecordTasks: entry.sentRecordTasks,
+          writtenIssueUrls: entry.writtenIssueUrls,
+          reserveNewTask: () => true,
+        });
+        created = result.outcomes[0]?.outcome === 'taskCreated';
+        await this.recordNewTaskCapWaitingResult(entry, result);
+      } catch (error: unknown) {
+        this.d.logWriter.write(
+          `new-task cap waiting message failed: ${redactInboundReason(error instanceof Error ? error.message : String(error))}`,
+        );
+      } finally {
+        if (!created)
+          this.namedState.update((current) => ({
+            recentNewTaskCreatedAtIso: releaseNewTaskSlot(
+              current.recentNewTaskCreatedAtIso,
+              nowIso,
+            ),
+          }));
+      }
+    }
+    return (this.namedState.load().newTaskCapWaiting ?? []).length > 0
+      ? NEW_TASK_CAP_WAITING_RETRY_MILLISECONDS
+      : 0;
+  }
+
+  private async recordNewTaskCapWaitingResult(
+    entry: NewTaskCapWaitingInboundMessage,
+    result: {
+      outcomes: InboundMessageOutcome[];
+      writtenIssueUrls: string[] | null;
+    },
+  ): Promise<void> {
+    const nowIso = this.d.clock.nowIso();
+    const record = {
+      outcomes: result.outcomes,
+      messages: [entry.message],
+      nowIso,
+    };
+    try {
+      if (result.writtenIssueUrls !== null)
+        await this.persistIngestRecord(record);
+    } catch (error: unknown) {
+      this.d.logWriter.write(
+        `new-task cap waiting ingest record failed: ${redactInboundReason(error instanceof Error ? error.message : String(error))}`,
+      );
+      this.pendingIngestRecords.push(record);
+      await this.savePendingIngestRecords();
+    }
+    const done =
+      result.writtenIssueUrls !== null &&
+      !result.outcomes.some(
+        (outcome) =>
+          outcome.outcome === 'failed' ||
+          outcome.outcome === 'searchRateLimited',
+      );
+    this.namedState.update((current) => ({
+      newTaskCapWaiting: (current.newTaskCapWaiting ?? []).flatMap((waiting) =>
+        capWaitingKeyOf(waiting) !== capWaitingKeyOf(entry)
+          ? [waiting]
+          : done
+            ? []
+            : [{ ...waiting, writtenIssueUrls: result.writtenIssueUrls }],
+      ),
+    }));
+    for (const outcome of result.outcomes) {
+      const name =
+        entry.source === 'gmail'
+          ? this.gmailLabelNameOf(outcome.outcome)
+          : null;
+      if (name !== null)
+        await this.applyGmailReceivedLabel(entry.message.messageId, name, null);
+      this.d.logWriter.write(
+        inboundServeLogLine({
+          source: entry.source,
+          messageId: entry.message.messageId,
+          receivedAtIso: entry.message.sentAtIso,
+          publishTimeIso: entry.publishTimeIso,
+          processedAtIso: this.d.clock.nowIso(),
+          outcome: outcome.outcome,
+          ...(outcome.outcome === 'failed' ||
+          outcome.outcome === 'searchRateLimited'
+            ? { reason: outcome.reason }
+            : {}),
+          triageInputTokens: 0,
+          triageOutputTokens: 0,
+          dryRun: false,
+        }),
+      );
+    }
+    const [firstOutcome] = result.outcomes;
+    if (!done || firstOutcome === undefined) return;
+    const endedAtIso = this.d.clock.nowIso();
+    this.writeStageTiming({
+      source: entry.source,
+      messageId: entry.message.messageId,
+      line: inboundStageTimingLine({
+        ...entry,
+        messageId: entry.message.messageId,
+        githubWrittenAtIso: nowIso,
+        newTaskCapWaitStartedAtIso: entry.waitStartedAtIso,
+        newTaskCapWaitEndedAtIso: endedAtIso,
+        outcome: firstOutcome.outcome,
+        dryRun: false,
+      }),
+    });
+  }
+
   newTaskCapWaitMilliseconds(): number {
     if (this.d.dryRun) return 0;
     return newTaskCapWaitMilliseconds(
