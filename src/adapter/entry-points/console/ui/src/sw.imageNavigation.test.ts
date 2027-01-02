@@ -4,6 +4,7 @@ import vm from 'node:vm';
 import { MessageChannel, MessagePort } from 'node:worker_threads';
 
 Object.assign(globalThis, { MessageChannel, MessagePort });
+
 import { Response as UndiciResponse } from 'undici';
 
 const source = fs.readFileSync(path.join(__dirname, '../public/sw.js'), 'utf8');

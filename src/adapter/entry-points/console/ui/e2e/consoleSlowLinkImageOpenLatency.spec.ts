@@ -2,8 +2,8 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import * as net from 'node:net';
 import * as os from 'node:os';
 import * as path from 'node:path';
+import { expect, type Page, test } from '@playwright/test';
 import sharp from 'sharp';
-import { expect, test, type Page } from '@playwright/test';
 import {
   createImageWebpCache,
   type ImageWebpCache,

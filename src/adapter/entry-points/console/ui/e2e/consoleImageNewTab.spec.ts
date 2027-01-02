@@ -1,5 +1,5 @@
-import sharp from 'sharp';
 import { expect, test } from '@playwright/test';
+import sharp from 'sharp';
 import { startConsoleE2eHarness } from './consoleTestHarness';
 
 const IMAGE_URL = 'https://github.com/user-attachments/assets/new-tab-image';
