@@ -62,10 +62,11 @@ const createRepository = async (
   runner: LocalCommandRunner,
   port: GithubUserAssetUploadPort | null = null,
   writeLogLine: (line: string) => void = jest.fn(),
+  resolveToken: () => string = () => token,
 ) =>
   new LocalCommandIssueAttachmentRepository(
     runner,
-    () => token,
+    resolveToken,
     await mkdtemp(join(tmpdir(), 'official-attachment-test-')),
     writeLogLine,
     () => 1_000,
@@ -343,6 +344,43 @@ describe('LocalCommandIssueAttachmentRepository official upload', () => {
       repositoryWithoutPort.uploadAttachment(request('note.pdf', bytes(1))),
     ).rejects.toThrow();
     expect(lines.join('\n')).not.toContain(token);
+  });
+
+  it('keeps the original runner error when token redaction fails', async () => {
+    let tokenResolutionCount = 0;
+    const runner: LocalCommandRunner = {
+      runCommand: async () => {
+        throw new Error('spawn failed');
+      },
+      spawnInteractive: jest.fn(),
+    };
+    const repository = await createRepository(runner, null, jest.fn(), () => {
+      tokenResolutionCount += 1;
+      if (tokenResolutionCount > 1) throw new Error('no token configured');
+      return token;
+    });
+
+    const upload = repository.uploadAttachment(request('note.pdf', bytes(1)));
+    await expect(upload).rejects.toThrow('spawn failed');
+    await expect(upload).rejects.not.toThrow('no token configured');
+  });
+
+  it('does not insert redaction markers when the resolved token is empty', async () => {
+    const command = createRunner({
+      stdout: '',
+      stderr: 'command failure',
+      exitCode: 1,
+    });
+    const repository = await createRepository(
+      command.runner,
+      null,
+      jest.fn(),
+      () => '',
+    );
+
+    const upload = repository.uploadAttachment(request('note.pdf', bytes(1)));
+    await expect(upload).rejects.toThrow(new Error('command failure'));
+    await expect(upload).rejects.not.toThrow('[redacted]');
   });
 
   it('keeps command-only behavior with the default null port', async () => {
