@@ -192,6 +192,34 @@ describe('useConsoleProjectSettings offline acceptance', () => {
     expect(result.current.settings.isOpen).toBe(false);
   });
 
+  it('keeps a save that failed on the network out of the failure display', async () => {
+    fetchMock.mockResolvedValue({ maximumPreparingIssuesCount: 3 });
+    const fetchDeliveryMock = jest
+      .spyOn(global, 'fetch')
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    const { result } = renderHook(() => ({
+      settings: useConsoleProjectSettings(['acme']),
+      actionQueue: useConsoleActionQueue(),
+    }));
+
+    await waitFor(() =>
+      expect(result.current.actionQueue.consoleActionQueueHydrated).toBe(true),
+    );
+    act(() => result.current.settings.open());
+    await waitFor(() => expect(result.current.settings.isLoading).toBe(false));
+    act(() => result.current.settings.changeInput('acme', '4'));
+    await act(async () => result.current.settings.save());
+
+    await waitFor(() =>
+      expect(fetchDeliveryMock).toHaveBeenCalledWith(
+        '/api/projectsettings',
+        expect.objectContaining({ method: 'POST' }),
+      ),
+    );
+    expect(result.current.actionQueue.error).toEqual([]);
+    expect(result.current.settings.isOpen).toBe(false);
+  });
+
   it('stores server values for the next open and uses them before a later server answer', async () => {
     fetchMock.mockResolvedValueOnce({ maximumPreparingIssuesCount: 6 });
     const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
