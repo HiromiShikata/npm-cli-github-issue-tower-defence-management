@@ -330,8 +330,6 @@ export class LocalStorageCacheRepository {
       const holder = this.parseLockRecord(holderContent);
       if (holderContent !== null && holder !== null && this.isDead(holder)) {
         if (await this.tryTakeover(lockPath, holderContent, now)) continue;
-      } else if (holderContent === null) {
-        continue;
       } else if (await this.isStale(lockPath, now)) {
         await this.localStorageRepository.removeAsync(lockPath);
         continue;
