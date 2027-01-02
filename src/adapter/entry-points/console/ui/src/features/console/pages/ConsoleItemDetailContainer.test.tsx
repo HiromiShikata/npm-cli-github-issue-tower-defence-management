@@ -78,7 +78,6 @@ const unsentCommentSendStorage = jest.requireMock(
   recordUnsentCommentSend: jest.Mock;
   restoreUnsentCommentSend: jest.Mock;
   settleUnsentCommentSend: jest.Mock;
-  updateUnsentCommentSendBody: jest.Mock;
 };
 
 const prItem = consoleListItemsFixture[0];
@@ -4160,88 +4159,6 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     } finally {
       releasePendingUpload();
     }
-  });
-
-  it('sends a Comment whose received image placeholder is still in the body, with no failure shown', async () => {
-    const upload = Promise.resolve(
-      '![screenshot.png](https://example.com/screenshot.png)',
-    );
-    const releasePendingUpload = registerPendingUploadBatch(
-      issueItem.projectItemId,
-      ['screenshot.png'],
-      upload,
-    );
-    const operations = buildOperations();
-    const { getByPlaceholderText, getByText, queryByRole } =
-      renderIssueDetailForCommentDelivery({ operations });
-
-    fireEvent.change(getByPlaceholderText('Leave a comment…'), {
-      target: { value: 'Keep this text\n\n![uploading screenshot.png]()' },
-    });
-    fireEvent.click(getByText('Comment'));
-
-    await waitFor(() =>
-      expect(
-        unsentCommentSendStorage.settleUnsentCommentSend,
-      ).toHaveBeenCalledWith('unsent-send-id'),
-    );
-    expect(
-      unsentCommentSendStorage.updateUnsentCommentSendBody,
-    ).toHaveBeenCalledWith(
-      'unsent-send-id',
-      expect.stringContaining(
-        '![screenshot.png](https://example.com/screenshot.png)',
-      ),
-    );
-    expect(
-      unsentCommentSendStorage.updateUnsentCommentSendBody.mock.calls.map(
-        (call: unknown[]) => call[1],
-      ),
-    ).not.toContainEqual(
-      expect.stringContaining('![uploading screenshot.png]()'),
-    );
-    expect(queryByRole('alert')).toBeNull();
-    releasePendingUpload();
-  });
-
-  it('uses a numbered display name for the second attached file with the same name', async () => {
-    let resolveUpload!: (result: string) => void;
-    const upload = new Promise<string>((resolve) => {
-      resolveUpload = resolve;
-    });
-    const operations = buildOperations();
-    operations.uploadAttachment = jest.fn(() => upload);
-    const { getByLabelText, getByPlaceholderText } =
-      renderIssueDetailForCommentDelivery({ operations });
-    const firstFile = new File(['first'], 'batch-image.png', {
-      type: 'image/png',
-    });
-    const secondFile = new File(['second'], 'batch-image.png', {
-      type: 'image/png',
-    });
-
-    fireEvent.change(getByLabelText('Attach files'), {
-      target: { files: [firstFile, secondFile] },
-    });
-
-    await waitFor(() => {
-      expect(getByPlaceholderText('Leave a comment…')).toHaveValue(
-        '\n\n\n![uploading batch-image.png]()\n![uploading batch-image.png (2)]()\n',
-      );
-    });
-
-    resolveUpload(
-      JSON.stringify([
-        {
-          status: 'uploaded',
-          markdown: '![first](https://example.test/first.png)',
-        },
-        {
-          status: 'uploaded',
-          markdown: '![second](https://example.test/second.png)',
-        },
-      ]),
-    );
   });
 
   it('shows a host rejection from operations.addComment as a composer failure and keeps the draft', async () => {

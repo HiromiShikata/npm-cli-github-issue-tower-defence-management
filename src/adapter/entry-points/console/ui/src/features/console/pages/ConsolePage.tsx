@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { consoleTimerLandedTabAdvanceDecide } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import {
+  insertUploadPlaceholder,
   removePlaceholder,
   replacePlaceholderWithMarkdown,
 } from '../components/detail/ConsoleCommentComposer';
@@ -1171,14 +1172,26 @@ export const ConsolePage = () => {
   selectedItemKeyRef.current = selectedItemKey;
 
   const handleUploadFile = useCallback(
-    async (
-      item: ConsoleListItem,
-      files: File | File[],
-      options?: { displayNames?: string[] },
-    ): Promise<string> => {
+    async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
-      const displayNames =
-        options?.displayNames ?? selectedFiles.map((file) => file.name);
+      let draftWithPlaceholders =
+        commentDrafts.current.get(item.projectItemId) ?? '';
+      for (const file of selectedFiles) {
+        const hadDraft = draftWithPlaceholders.length > 0;
+        const hadTrailingNewline = draftWithPlaceholders.endsWith('\n');
+        draftWithPlaceholders = insertUploadPlaceholder(
+          draftWithPlaceholders,
+          file.name,
+        );
+        if (hadDraft && !hadTrailingNewline) {
+          draftWithPlaceholders = draftWithPlaceholders.replace(
+            `\n\n\n\n![uploading ${file.name}]()`,
+            `\n\n\n![uploading ${file.name}]()`,
+          );
+        }
+      }
+      commentDrafts.current.set(item.projectItemId, draftWithPlaceholders);
+      saveCommentDrafts(commentDrafts.current);
       const uploadResult = uploadOrHoldAttachments({
         files,
         online: actionQueue.consoleOnline,
@@ -1188,7 +1201,7 @@ export const ConsolePage = () => {
       });
       const releasePendingUploads = registerPendingUploadBatch(
         item.projectItemId,
-        displayNames,
+        selectedFiles.map((file) => file.name),
         uploadResult,
       );
       void uploadResult.then(releasePendingUploads, releasePendingUploads);
@@ -1197,8 +1210,8 @@ export const ConsolePage = () => {
         rawResult = await uploadResult;
       } catch (error) {
         let draft = commentDrafts.current.get(item.projectItemId) ?? '';
-        for (const displayName of displayNames) {
-          draft = removePlaceholder(draft, displayName);
+        for (const file of selectedFiles) {
+          draft = removePlaceholder(draft, file.name);
         }
         if (draft) commentDrafts.current.set(item.projectItemId, draft);
         else commentDrafts.current.delete(item.projectItemId);
@@ -1216,7 +1229,6 @@ export const ConsolePage = () => {
         if (Array.isArray(results)) {
           let draft = commentDrafts.current.get(item.projectItemId) ?? '';
           selectedFiles.forEach((file, index) => {
-            const displayName = displayNames[index] as string;
             const result = results[index] as
               | { status?: string; markdown?: string; error?: string }
               | undefined;
@@ -1226,7 +1238,7 @@ export const ConsolePage = () => {
                 result?.error ?? 'failed to upload file',
               );
             }
-            if (!draft.includes(uploadingPlaceholderFor(displayName))) {
+            if (!draft.includes(uploadingPlaceholderFor(file.name))) {
               return;
             }
             draft =
@@ -1234,10 +1246,10 @@ export const ConsolePage = () => {
               typeof result.markdown === 'string'
                 ? replacePlaceholderWithMarkdown(
                     draft,
-                    displayName,
+                    file.name,
                     result.markdown,
                   )
-                : removePlaceholder(draft, displayName);
+                : removePlaceholder(draft, file.name);
           });
           if (draft) commentDrafts.current.set(item.projectItemId, draft);
           else commentDrafts.current.delete(item.projectItemId);
@@ -1248,13 +1260,11 @@ export const ConsolePage = () => {
           commentDrafts.current.get(item.projectItemId) ?? '';
         if (
           selectedFiles.length === 1 &&
-          currentDraft.includes(
-            uploadingPlaceholderFor(displayNames[0] as string),
-          )
+          currentDraft.includes(uploadingPlaceholderFor(selectedFiles[0].name))
         ) {
           const draft = replacePlaceholderWithMarkdown(
             currentDraft,
-            displayNames[0] as string,
+            selectedFiles[0].name,
             rawResult,
           );
           commentDrafts.current.set(item.projectItemId, draft);
@@ -3971,9 +3981,7 @@ export const ConsolePage = () => {
             commentDraftRevision={commentDraftRevision}
             onCommentDraftRestored={commentDraftRestored}
             onCommentDraftChange={handleCommentDraftChange}
-            onUploadFile={(files, options) =>
-              handleUploadFile(selectedItem, files, options)
-            }
+            onUploadFile={(files) => handleUploadFile(selectedItem, files)}
             onRetryHeldUpload={async (heldId) => {
               const storedRetryNotBeforeEpochMs =
                 loadHeldAttachmentRetryTime(heldId);

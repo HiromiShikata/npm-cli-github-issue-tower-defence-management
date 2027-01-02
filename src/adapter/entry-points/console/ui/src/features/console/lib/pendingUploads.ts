@@ -1,15 +1,10 @@
 const UPLOAD_PLACEHOLDER_PATTERN = /!\[uploading ([^\]]+)\]\(\)/g;
 
-const placeholderIdentifierFor = (displayName: string): string =>
-  encodeURIComponent(displayName);
+const placeholderIdentifierFor = (fileName: string): string =>
+  encodeURIComponent(fileName);
 
 const fileNameFromPlaceholderIdentifier = (identifier: string): string =>
   decodeURIComponent(identifier);
-
-export const uploadDisplayNameFor = (
-  fileName: string,
-  ordinal: number,
-): string => (ordinal === 1 ? fileName : `${fileName} (${ordinal})`);
 
 export class PendingUploadFailedError extends Error {
   readonly fileName: string;
@@ -24,8 +19,8 @@ export class PendingUploadFailedError extends Error {
   }
 }
 
-export const uploadingPlaceholderFor = (displayName: string): string =>
-  `![uploading ${placeholderIdentifierFor(displayName)}]()`;
+export const uploadingPlaceholderFor = (fileName: string): string =>
+  `![uploading ${placeholderIdentifierFor(fileName)}]()`;
 
 export const assertNoUnfinishedUploadPlaceholder = (body: string): void => {
   if (body.includes('![uploading ')) {
@@ -35,54 +30,12 @@ export const assertNoUnfinishedUploadPlaceholder = (body: string): void => {
   }
 };
 
-type PendingUpload = {
-  readonly markdown: Promise<string>;
-  readonly order: number;
-};
+type PendingUpload = { readonly markdown: Promise<string> };
 
 const pendingUploads = new Map<string, PendingUpload[]>();
-const receivedUploads = new Map<string, PendingUpload[]>();
-let nextUploadOrder = 0;
 
-const pendingUploadKey = (scope: string, displayName: string): string =>
-  JSON.stringify([scope, displayName]);
-
-const entriesFor = (
-  uploads: Map<string, PendingUpload[]>,
-  scope: string,
-  displayName: string,
-): PendingUpload[] => uploads.get(pendingUploadKey(scope, displayName)) ?? [];
-
-const hasEntryWithDisplayName = (
-  uploads: Map<string, PendingUpload[]>,
-  displayName: string,
-): boolean => {
-  for (const [key, entries] of uploads) {
-    if (
-      entries.length > 0 &&
-      (JSON.parse(key) as [string, string])[1] === displayName
-    ) {
-      return true;
-    }
-  }
-  return false;
-};
-
-export const allocateUploadDisplayName = (
-  fileName: string,
-  draftBody: string,
-): string => {
-  for (let ordinal = 1; ; ordinal += 1) {
-    const displayName = uploadDisplayNameFor(fileName, ordinal);
-    if (
-      !draftBody.includes(uploadingPlaceholderFor(displayName)) &&
-      !hasEntryWithDisplayName(pendingUploads, displayName) &&
-      !hasEntryWithDisplayName(receivedUploads, displayName)
-    ) {
-      return displayName;
-    }
-  }
-};
+const pendingUploadKey = (scope: string, fileName: string): string =>
+  JSON.stringify([scope, fileName]);
 
 export const assertNoUnfinishedUploadPlaceholderInRequest = (
   requestBody: Record<string, unknown>,
@@ -96,158 +49,118 @@ export const assertNoUnfinishedUploadPlaceholderInRequest = (
 
 const registerPendingUpload = (
   scope: string,
-  displayName: string,
+  fileName: string,
   markdown: Promise<string>,
 ): PendingUpload => {
   markdown.catch(() => undefined);
-  const entry: PendingUpload = { markdown, order: nextUploadOrder };
-  nextUploadOrder += 1;
-  const key = pendingUploadKey(scope, displayName);
+  const entry: PendingUpload = { markdown };
+  const key = pendingUploadKey(scope, fileName);
   pendingUploads.set(key, [...(pendingUploads.get(key) ?? []), entry]);
   return entry;
 };
 
 const releasePendingUpload = (
   scope: string,
-  displayName: string,
+  fileName: string,
   entry: PendingUpload,
 ): void => {
-  const key = pendingUploadKey(scope, displayName);
+  const key = pendingUploadKey(scope, fileName);
   const remaining = (pendingUploads.get(key) ?? []).filter(
     (candidate) => candidate !== entry,
   );
-  if (remaining.length === 0) pendingUploads.delete(key);
-  else pendingUploads.set(key, remaining);
-};
-
-const recordReceivedUpload = (
-  scope: string,
-  displayName: string,
-  entry: PendingUpload,
-): void => {
-  const key = pendingUploadKey(scope, displayName);
-  const received = [...(receivedUploads.get(key) ?? [])];
-  const insertAt = received.findIndex(
-    (receivedEntry) => receivedEntry.order > entry.order,
-  );
-  if (insertAt === -1) received.push(entry);
-  else received.splice(insertAt, 0, entry);
-  receivedUploads.set(key, received);
+  if (remaining.length === 0) {
+    pendingUploads.delete(key);
+  } else {
+    pendingUploads.set(key, remaining);
+  }
 };
 
 export const registerPendingUploadBatch = (
   scope: string,
-  displayNames: string[],
+  fileNames: string[],
   upload: Promise<string>,
 ): (() => void) => {
-  const entries = displayNames.map((displayName, index) => {
-    receivedUploads.delete(pendingUploadKey(scope, displayName));
-    const markdown = upload.then((rawResult) =>
-      markdownFromUploadResult(
-        rawResult,
-        index,
-        displayNames.length,
-        displayName,
+  const entries = fileNames.map((fileName, index) => ({
+    fileName,
+    entry: registerPendingUpload(
+      scope,
+      fileName,
+      upload.then((rawResult) =>
+        markdownFromUploadResult(rawResult, index, fileNames.length, fileName),
       ),
-    );
-    const entry = registerPendingUpload(scope, displayName, markdown);
-    markdown.then(
-      () => {
-        recordReceivedUpload(scope, displayName, entry);
-      },
-      () => undefined,
-    );
-    return { displayName, entry };
-  });
+    ),
+  }));
   return () => {
-    for (const { displayName, entry } of entries) {
-      releasePendingUpload(scope, displayName, entry);
+    for (const { fileName, entry } of entries) {
+      releasePendingUpload(scope, fileName, entry);
     }
   };
 };
 
-export type ClaimedPendingUploads = { resolve: () => Promise<string> };
+export type ClaimedPendingUploads = {
+  resolve: () => Promise<string>;
+};
 
 export const claimPendingUploads = (
   scope: string,
   body: string,
 ): ClaimedPendingUploads => {
-  const identities = [...body.matchAll(UPLOAD_PLACEHOLDER_PATTERN)].map(
+  const fileNamesInBody = [...body.matchAll(UPLOAD_PLACEHOLDER_PATTERN)].map(
     (match) => fileNameFromPlaceholderIdentifier(match[1] ?? ''),
   );
-  const occurrenceByIdentity = new Map<string, number>();
-  const totalOccurrencesByIdentity = new Map<string, number>();
-  for (const identity of identities) {
-    totalOccurrencesByIdentity.set(
-      identity,
-      (totalOccurrencesByIdentity.get(identity) ?? 0) + 1,
-    );
-  }
-  const claimed: { displayName: string; entry: PendingUpload }[] = [];
-  for (const identity of identities) {
-    const occurrence = (occurrenceByIdentity.get(identity) ?? 0) + 1;
-    occurrenceByIdentity.set(identity, occurrence);
-    const hasExplicitEntry =
-      entriesFor(pendingUploads, scope, identity).length > 0 ||
-      entriesFor(receivedUploads, scope, identity).length > 0;
-    const displayName = hasExplicitEntry
-      ? identity
-      : uploadDisplayNameFor(identity, occurrence);
-    const registered = entriesFor(pendingUploads, scope, displayName);
-    const received = entriesFor(receivedUploads, scope, displayName);
-    if (registered.length === 0 && received.length === 0) {
+  const claimed: { fileName: string; entry: PendingUpload }[] = [];
+  const nextIndexByName = new Map<string, number>();
+  for (const fileName of fileNamesInBody) {
+    const registered =
+      pendingUploads.get(pendingUploadKey(scope, fileName)) ?? [];
+    const occurrences = fileNamesInBody.filter(
+      (name) => name === fileName,
+    ).length;
+    if (registered.length === 0) {
       throw new PendingUploadFailedError(
-        displayName,
+        fileName,
         new Error(
           'the upload is no longer pending: remove its placeholder line and attach the image again',
         ),
       );
     }
-    const candidates = registered.length > 0 ? registered : received;
-    if (registered.length > (totalOccurrencesByIdentity.get(identity) ?? 0)) {
+    if (registered.length !== occurrences) {
       throw new PendingUploadFailedError(
-        displayName,
+        fileName,
         new Error(
           'an earlier upload with this file name is still in progress or its placeholder was removed: wait for the uploads to finish, then send again',
         ),
       );
     }
-    const claimedCount = claimed.filter(
-      (item) => item.displayName === displayName,
-    ).length;
-    if (claimedCount >= candidates.length) {
-      throw new PendingUploadFailedError(
-        displayName,
-        new Error(
-          'an earlier upload with this file name is still in progress or its placeholder was removed: wait for the uploads to finish, then send again',
-        ),
-      );
-    }
-    claimed.push({
-      displayName,
-      entry: candidates[claimedCount] as PendingUpload,
-    });
+    const index = nextIndexByName.get(fileName) ?? 0;
+    nextIndexByName.set(fileName, index + 1);
+    claimed.push({ fileName, entry: registered[index] });
   }
   return {
     resolve: async () => {
       const markdowns: string[] = [];
-      for (const { displayName, entry } of claimed) {
+      for (const { fileName, entry } of claimed) {
         try {
           markdowns.push(await entry.markdown);
         } catch (cause) {
-          throw new PendingUploadFailedError(displayName, cause);
+          throw new PendingUploadFailedError(fileName, cause);
         }
       }
       let occurrence = 0;
-      return body.replace(
-        UPLOAD_PLACEHOLDER_PATTERN,
-        () => markdowns[occurrence++],
-      );
+      return body.replace(UPLOAD_PLACEHOLDER_PATTERN, () => {
+        const markdown = markdowns[occurrence];
+        occurrence += 1;
+        return markdown;
+      });
     },
   };
 };
 
-type UploadResultItem = { status?: string; markdown?: string; error?: string };
+type UploadResultItem = {
+  status?: string;
+  markdown?: string;
+  error?: string;
+};
 
 export const markdownFromUploadResult = (
   rawResult: string,
@@ -259,11 +172,15 @@ export const markdownFromUploadResult = (
   try {
     parsed = JSON.parse(rawResult);
   } catch {
-    if (fileCount === 1) return rawResult;
+    if (fileCount === 1) {
+      return rawResult;
+    }
     throw new Error(`Upload failed: ${fileName}`);
   }
   if (!Array.isArray(parsed)) {
-    if (fileCount === 1) return rawResult;
+    if (fileCount === 1) {
+      return rawResult;
+    }
     throw new Error(`Upload failed: ${fileName}`);
   }
   const result = parsed[fileIndex] as UploadResultItem | undefined;
