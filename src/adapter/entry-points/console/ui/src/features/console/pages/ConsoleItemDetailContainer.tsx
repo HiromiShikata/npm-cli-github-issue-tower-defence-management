@@ -381,6 +381,7 @@ export type ConsoleItemDetailContainerProps = {
     files: File | File[],
     options?: {
       isRetry?: boolean;
+      placeholderOrdinals?: number[];
     },
   ) => Promise<string>;
   onRetryHeldUpload?: (heldId: string) => Promise<string>;
@@ -1808,7 +1809,7 @@ export const ConsoleItemDetailContainer = ({
             }
             onUploadFile={
               onUploadFile ??
-              ((files) => {
+              ((files, options) => {
                 const upload = operations.uploadAttachment(item, files);
                 const releasePendingUploads = registerPendingUploadBatch(
                   item.projectItemId,
@@ -1816,8 +1817,9 @@ export const ConsoleItemDetailContainer = ({
                     (file) => file.name,
                   ),
                   upload,
+                  options?.placeholderOrdinals,
                 );
-                void upload.then(releasePendingUploads, releasePendingUploads);
+                void upload.catch(releasePendingUploads);
                 return upload;
               })
             }

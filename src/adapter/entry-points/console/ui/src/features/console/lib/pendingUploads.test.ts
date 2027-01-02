@@ -43,6 +43,77 @@ describe('claimPendingUploads', () => {
     );
   });
 
+  it('keeps a received upload claimable after the production registration promise settles', async () => {
+    const upload = Promise.resolve(
+      uploadedResult('![received](https://example.test/received.png)'),
+    );
+    registerPendingUploadBatch('scope-received', ['received.png'], upload);
+    await upload;
+
+    await expect(
+      claimPendingUploads(
+        'scope-received',
+        `Typed text\n\n${uploadingPlaceholderFor('received.png')}`,
+      ).resolve(),
+    ).resolves.toBe(
+      'Typed text\n\n![received](https://example.test/received.png)',
+    );
+  });
+
+  it('uses a numbered placeholder for the second same-name image and preserves each image slot', async () => {
+    const upload = Promise.resolve(
+      JSON.stringify([
+        {
+          status: 'uploaded',
+          markdown: '![first](https://example.test/first.png)',
+        },
+        {
+          status: 'uploaded',
+          markdown: '![second](https://example.test/second.png)',
+        },
+      ]),
+    );
+    registerPendingUploadBatch(
+      'scope-numbered',
+      ['image.png', 'image.png'],
+      upload,
+      [1, 2],
+    );
+
+    await expect(
+      claimPendingUploads(
+        'scope-numbered',
+        `${uploadingPlaceholderFor('image.png')}\n${uploadingPlaceholderFor('image.png', 2)}`,
+      ).resolve(),
+    ).resolves.toBe(
+      '![first](https://example.test/first.png)\n![second](https://example.test/second.png)',
+    );
+  });
+
+  it('rejects the failed same-name slot without substituting the other image', async () => {
+    const upload = Promise.resolve(
+      JSON.stringify([
+        {
+          status: 'uploaded',
+          markdown: '![first](https://example.test/first.png)',
+        },
+        { status: 'failed', error: 'second image failed' },
+      ]),
+    );
+    registerPendingUploadBatch(
+      'scope-numbered-failure',
+      ['image.png', 'image.png'],
+      upload,
+      [1, 2],
+    );
+
+    const claim = claimPendingUploads(
+      'scope-numbered-failure',
+      `${uploadingPlaceholderFor('image.png')}\n${uploadingPlaceholderFor('image.png', 2)}`,
+    ).resolve();
+    await expect(claim).rejects.toThrow('second image failed');
+  });
+
   it('rejects with the file name when the upload fails, so nothing is posted', async () => {
     registerPendingUploadBatch(
       'scope-fail',
