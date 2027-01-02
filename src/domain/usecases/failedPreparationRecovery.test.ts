@@ -25,8 +25,7 @@ const RECOVERY_COMMENT = `${FAILED_PREPARATION_RECOVERY_COMMENT_PREFIX}\n\nRetur
 const HUMAN_COMMENT = 'Please look at the logs before retrying.';
 const PROMPT_LENGTH_SESSION_END_MESSAGE =
   'Session ended because the resumed conversation exceeded the model prompt length limit; returning to Awaiting Workspace without incrementing the consecutive-no-report counter.';
-const WAKE_COMMENT =
-  `${AGENT_COMMENT_WAKE_COMMENT_HEAD}\n\n- https://github.com/user/repo/issues/1#issuecomment-1\n\nThe item is set to Awaiting Workspace so that its assigned agent re-evaluates it and routes it again.`;
+const WAKE_COMMENT = `${AGENT_COMMENT_WAKE_COMMENT_HEAD}\n\n- https://github.com/user/repo/issues/1#issuecomment-1\n\nThe item is set to Awaiting Workspace so that its assigned agent re-evaluates it and routes it again.`;
 
 const comment = (
   author: string,
