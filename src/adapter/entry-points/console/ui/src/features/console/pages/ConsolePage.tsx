@@ -30,6 +30,7 @@ import {
 import { ConsoleUnwrittenOperationsBar } from '../components/operations/ConsoleUnwrittenOperationsBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
+  discardHeldAttachmentsUnlessReferenced,
   loadUnsettledConsoleActions,
   setAttachmentTaskDeliverer,
   subscribeConsoleActionDelivered,
@@ -225,7 +226,6 @@ import {
   overlayKeyForItem,
   overlayStatusSinceSnapshot,
 } from '../logic/overlay';
-import { storyEntriesMatchWrittenFields } from '../logic/storyEntriesMatch';
 import type { ConsoleSwipeDirection } from '../logic/swipe';
 import { findNextNonEmptyTabToRight } from '../logic/tabAdvance';
 import { findNextPjcodeWithMinutes } from '../logic/timerSettings';
@@ -1586,34 +1586,7 @@ export const ConsolePage = () => {
     pjcode: string | null;
     generatedAt: string | undefined;
     stories: ConsoleStoryEntry[];
-  } | null>(() => {
-    if (pjcode === null) return null;
-    const stored = sessionStorage.getItem(`console-story-override:${pjcode}`);
-    if (stored === null) return null;
-    try {
-      const parsed: unknown = JSON.parse(stored);
-      if (typeof parsed !== 'object' || parsed === null) return null;
-      if (!('pjcode' in parsed) || !('stories' in parsed)) return null;
-      if (parsed.pjcode !== pjcode || !Array.isArray(parsed.stories))
-        return null;
-      return parsed as {
-        pjcode: string | null;
-        generatedAt: string | undefined;
-        stories: ConsoleStoryEntry[];
-      };
-    } catch {
-      return null;
-    }
-  });
-  useEffect(() => {
-    if (pjcode === null) return;
-    const key = `console-story-override:${pjcode}`;
-    if (localStoryEntriesOverride === null) {
-      sessionStorage.removeItem(key);
-    } else {
-      sessionStorage.setItem(key, JSON.stringify(localStoryEntriesOverride));
-    }
-  }, [localStoryEntriesOverride, pjcode]);
+  } | null>(null);
   const [pendingStoryWrites, setPendingStoryWrites] = useState<
     {
       id: string;
@@ -2235,7 +2208,11 @@ export const ConsolePage = () => {
   );
   const storyEntriesBeforeWrites =
     localStoryEntriesOverride !== null &&
-    localStoryEntriesOverride.pjcode === pjcode
+    localStoryEntriesOverride.pjcode === pjcode &&
+    storiesSnapshot?.generatedAt !== undefined &&
+    localStoryEntriesOverride.generatedAt !== undefined &&
+    Date.parse(storiesSnapshot.generatedAt) <=
+      Date.parse(localStoryEntriesOverride.generatedAt)
       ? localStoryEntriesOverride.stories
       : pendingAppliedStoryEntries;
   const storyEntries = useMemo(
@@ -2790,18 +2767,24 @@ export const ConsolePage = () => {
     const fresh = await refreshSingleTab('stories');
     if (fresh === null) return;
     setLocalStoryEntriesOverride((previous) => {
-      if (previous === null || previous.pjcode !== pjcode) return previous;
-      return storyEntriesMatchWrittenFields(previous.stories, fresh.stories)
+      if (
+        previous === null ||
+        previous.pjcode !== pjcode ||
+        previous.generatedAt === undefined
+      ) {
+        return previous;
+      }
+      return Date.parse(fresh.generatedAt) >= Date.parse(previous.generatedAt)
         ? null
         : previous;
     });
   }, [pjcode, refreshSingleTab]);
 
   const showStoryEntriesAtOnce = useCallback(
-    (stories: ConsoleStoryEntry[]): void => {
+    (stories: ConsoleStoryEntry[], generatedAt?: string): void => {
       setLocalStoryEntriesOverride({
         pjcode,
-        generatedAt: latestStoriesGeneratedAtRef.current,
+        generatedAt: generatedAt ?? latestStoriesGeneratedAtRef.current,
         stories,
       });
     },
@@ -2955,6 +2938,13 @@ export const ConsolePage = () => {
                   Array.isArray(response.stories)
                     ? response.stories
                     : null;
+                const returnedGeneratedAt =
+                  typeof response === 'object' &&
+                  response !== null &&
+                  'generatedAt' in response &&
+                  typeof response.generatedAt === 'string'
+                    ? response.generatedAt
+                    : undefined;
                 const deliveredPendingWrite =
                   pendingStoryWritesRef.current.find(
                     (pendingWrite) => pendingWrite.actionId === actionId,
@@ -2977,14 +2967,22 @@ export const ConsolePage = () => {
                       lastShownStoryWriteSequenceRef.current =
                         deliveredPendingWrite?.sequence ??
                         lastShownStoryWriteSequenceRef.current;
-                      showStoryEntriesAtOnce(returnedStories);
+                      showStoryEntriesAtOnce(
+                        returnedStories,
+                        returnedGeneratedAt,
+                      );
+                      await Promise.resolve();
+                      await applyStoryListFromServer();
                     } else if (write?.type === 'update_description') {
                       showStoryEntriesAtOnce(
                         applyConsoleStoryWrite(
                           latestConfirmedStoryEntriesRef.current,
                           write,
                         ),
+                        returnedGeneratedAt,
                       );
+                      await Promise.resolve();
+                      await applyStoryListFromServer();
                     } else {
                       await applyStoryListFromServer();
                     }
@@ -3250,7 +3248,9 @@ export const ConsolePage = () => {
       setLocalStoryEntriesOverride((previous) => {
         const latest = latestStorySnapshotRef.current;
         const baseEntries =
-          previous !== null && previous.pjcode === pjcode
+          previous !== null &&
+          previous.pjcode === pjcode &&
+          previous.generatedAt === latest.generatedAt
             ? previous.stories
             : latest.pendingAppliedStoryEntries;
         return {
@@ -3324,7 +3324,9 @@ export const ConsolePage = () => {
       setLocalStoryEntriesOverride((previous) => {
         const latest = latestStorySnapshotRef.current;
         const baseEntries =
-          previous !== null && previous.pjcode === pjcode
+          previous !== null &&
+          previous.pjcode === pjcode &&
+          previous.generatedAt === latest.generatedAt
             ? previous.stories
             : latest.pendingAppliedStoryEntries;
         return {
@@ -4065,7 +4067,7 @@ export const ConsolePage = () => {
                     console.error(error);
                   }
                   try {
-                    await attachmentBlobStore.deleteAttachments(heldId);
+                    await discardHeldAttachmentsUnlessReferenced([heldId]);
                   } catch (error: unknown) {
                     console.error(error);
                   }

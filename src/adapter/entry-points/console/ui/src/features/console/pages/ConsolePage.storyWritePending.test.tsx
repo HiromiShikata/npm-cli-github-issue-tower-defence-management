@@ -139,13 +139,6 @@ const setup = (): {
                 serverStoryNames[storyIndex] = String(requestBody.newName);
               }
             }
-            if (url === '/api/deletestory') {
-              const storyIndex = serverStoryNames.findIndex(
-                (name) =>
-                  storyIdForName(name) === String(requestBody.storyOptionId),
-              );
-              if (storyIndex >= 0) serverStoryNames.splice(storyIndex, 1);
-            }
           },
         });
       });
@@ -256,24 +249,6 @@ const rename = (container: HTMLElement, from: string, to: string): void => {
   fireEvent.click(within(dialog).getByRole('button', { name: 'Rename' }));
 };
 
-const deleteStory = (container: HTMLElement, name: string): void => {
-  fireEvent.click(
-    within(storyRow(container, name)).getByRole('button', {
-      name: 'More options',
-    }),
-  );
-  fireEvent.click(
-    within(container.ownerDocument.body).getByRole('menuitem', {
-      name: 'Delete story',
-    }),
-  );
-  fireEvent.click(
-    within(container.ownerDocument.body).getByRole('button', {
-      name: 'Keep child tasks',
-    }),
-  );
-};
-
 const postExecutionBodies = (
   fetchMock: jest.Mock,
 ): Record<string, unknown>[] => {
@@ -331,6 +306,7 @@ const advanceNextQueuedWriteWindow = async (): Promise<void> => {
 const resolveSuccess = async (
   response: DeferredResponse,
   names: string[] | null,
+  generatedAt = '2026-06-20T00:00:00.000Z',
 ): Promise<void> => {
   response.applySuccess();
   response.resolve({
@@ -340,6 +316,7 @@ const resolveSuccess = async (
       names === null
         ? {}
         : {
+            generatedAt,
             stories: names.map((name) => ({
               id: storyIdForName(name),
               name,
@@ -610,61 +587,35 @@ describe('ConsolePage pending story write responses', () => {
     ]);
   });
 
-  it('keeps the accepted move when a newer refresh still returns the old order', async () => {
+  it('shows a newer story list with an unrelated story immediately after a write', async () => {
     const { fetchMock, postResponses, renderStories, setListSnapshot } =
       setup();
     const view = await renderStories();
     moveDown(view.container, 'Story Alpha');
     await startQueuedWrites(fetchMock);
-    setListSnapshot(storyNames, '2026-06-20T00:00:00.000Z');
-    await resolveSuccess(postResponses[0], [
+    setListSnapshot(
+      ['Story Beta', 'Story Alpha', 'Story Gamma', 'Story Delta'],
+      '2026-06-21T00:00:00.000Z',
+    );
+    await resolveSuccess(
+      postResponses[0],
+      ['Story Beta', 'Story Alpha', 'Story Gamma'],
+      '2026-06-20T00:00:00.000Z',
+    );
+    expect(visibleStoryNames(view.container)).toEqual([
       'Story Beta',
       'Story Alpha',
       'Story Gamma',
-    ]);
-    view.unmount();
-    const refreshedView = await renderStories();
-    expect(visibleStoryNames(refreshedView.container)).toEqual([
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
+      'Story Delta',
     ]);
   });
 
-  it('keeps the accepted rename when a newer refresh still returns the old story', async () => {
-    const { fetchMock, postResponses, renderStories, setListSnapshot } =
-      setup();
+  it('restores the old story state after a failed write', async () => {
+    const { fetchMock, postResponses, renderStories } = setup();
     const view = await renderStories();
-    rename(view.container, 'Story Alpha', 'Story Renamed');
+    moveDown(view.container, 'Story Alpha');
     await startQueuedWrites(fetchMock);
-    setListSnapshot(storyNames, '2026-06-20T00:00:00.000Z');
-    await resolveSuccess(postResponses[0], [
-      'Story Renamed',
-      'Story Beta',
-      'Story Gamma',
-    ]);
-    view.unmount();
-    const refreshedView = await renderStories();
-    expect(visibleStoryNames(refreshedView.container)).toEqual([
-      'Story Renamed',
-      'Story Beta',
-      'Story Gamma',
-    ]);
-  });
-
-  it('keeps the accepted deletion when a newer refresh still returns the old story', async () => {
-    const { fetchMock, postResponses, renderStories, setListSnapshot } =
-      setup();
-    const view = await renderStories();
-    deleteStory(view.container, 'Story Alpha');
-    await startQueuedWrites(fetchMock);
-    setListSnapshot(storyNames, '2026-06-20T00:00:00.000Z');
-    await resolveSuccess(postResponses[0], ['Story Beta', 'Story Gamma']);
-    view.unmount();
-    const refreshedView = await renderStories();
-    expect(visibleStoryNames(refreshedView.container)).toEqual([
-      'Story Beta',
-      'Story Gamma',
-    ]);
+    await resolveFailure(postResponses[0]);
+    expect(visibleStoryNames(view.container)).toEqual(storyNames);
   });
 });
