@@ -89,6 +89,7 @@ describe('projectItemDetailSync', () => {
       kind: 'found',
       detail: {
         ...detail,
+        url: 'https://github.com/example/repo/issues/item-a',
         body: `![Detail image](${detailImageUrl})`,
       },
       comments: [
@@ -109,7 +110,10 @@ describe('projectItemDetailSync', () => {
       });
     })('project-a', 'item-a');
 
-    expect(requested).toEqual([detailImageUrl, commentImageUrl]);
+    expect(requested).toEqual([
+      `/v2/api/img?url=${encodeURIComponent(detailImageUrl)}&itemUrl=${encodeURIComponent(result.detail.url as string)}`,
+      `/v2/api/img?url=${encodeURIComponent(commentImageUrl)}&itemUrl=${encodeURIComponent(result.detail.url as string)}`,
+    ]);
     await expect(
       localStore.projectItemDetailRepository.find('item-a'),
     ).resolves.toMatchObject({
