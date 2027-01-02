@@ -2107,22 +2107,17 @@ const operationContextOf = (
   options: WebServerOptions,
 ): ConsoleOperationContext | null => {
   const issueRepository = options.issueRepository ?? null;
-  const resolveProject = options.resolveProject ?? (async () => null);
-  const isPjcodeConfigured = options.isPjcodeConfigured ?? (() => true);
+  const resolveProject = options.resolveProject ?? null;
+  const isPjcodeConfigured = options.isPjcodeConfigured ?? null;
   if (
-    (issueRepository === null && options.issueAttachmentRepository === null) ||
-    (issueRepository === null &&
-      options.issueAttachmentRepository === undefined)
+    issueRepository === null ||
+    resolveProject === null ||
+    isPjcodeConfigured === null
   ) {
     return null;
   }
   const resolveRawIssueRepository =
-    options.resolveIssueRepository ??
-    (issueRepository === null
-      ? (): IssueRepository => {
-          throw new Error('Issue repository is unavailable');
-        }
-      : (): IssueRepository => issueRepository);
+    options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
   const resolveIssueRepository = (url: string): IssueRepository =>
     withConsoleOperationMarkers(resolveRawIssueRepository(url));
   const resolveRawIssueRepositoryForProjectUrl =
@@ -2158,11 +2153,7 @@ const operationContextOf = (
     resolveProject,
     isPjcodeConfigured,
     resolveGithubTokenCandidates: options.resolveGithubTokenCandidates,
-    isRepositoryConfigured:
-      options.isRepositoryConfigured ??
-      (options.issueRepository === null || options.issueRepository === undefined
-        ? () => true
-        : null),
+    isRepositoryConfigured: options.isRepositoryConfigured ?? null,
     consoleDataOutputDir,
     operationQueueNamespace: operationQueueNamespaceOf(options),
     consoleActionStoreDir: options.consoleActionStoreDir ?? null,
