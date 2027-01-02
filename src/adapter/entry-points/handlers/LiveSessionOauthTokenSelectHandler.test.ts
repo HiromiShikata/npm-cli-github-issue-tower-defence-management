@@ -1047,6 +1047,25 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
     );
   });
 
+  it('does not select the only token that ended the previous dispatch with an API error within one hour', () => {
+    const token = 'fake-previous';
+    writeTokenList([{ name: 'previous', token }]);
+    writeCache(token, eligibleHeaders(NOW + 6 * DAY));
+    writeRecord({
+      session: {
+        tokenFingerprint: tokenFingerprintOf(token),
+        selectedAtEpochSeconds: NOW - DAY,
+        lastDispatchEndedAtEpochSeconds: NOW - 30,
+        apiErrorTokenFingerprint: tokenFingerprintOf(token),
+        apiErrorEndedAtEpochSeconds: NOW - 30,
+      },
+    });
+
+    const output = runSelection('session');
+
+    expect(output.selectedToken).toBeNull();
+  });
+
   it('reuses the only token that ended the previous dispatch with an API error after one hour', () => {
     const token = 'fake-previous';
     writeTokenList([{ name: 'previous', token }]);
