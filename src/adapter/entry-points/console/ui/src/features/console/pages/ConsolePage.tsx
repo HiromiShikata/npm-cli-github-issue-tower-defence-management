@@ -2763,9 +2763,10 @@ export const ConsolePage = () => {
     ],
   );
 
-  const applyStoryListFromServer = useCallback(async (): Promise<void> => {
+  const applyStoryListFromServer = useCallback(
+    async (): Promise<ConsoleTabSnapshot | null> => {
     const fresh = await refreshSingleTab('stories');
-    if (fresh === null) return;
+    if (fresh === null) return null;
     setLocalStoryEntriesOverride((previous) => {
       if (
         previous === null ||
@@ -2778,7 +2779,10 @@ export const ConsolePage = () => {
         ? null
         : previous;
     });
-  }, [pjcode, refreshSingleTab]);
+    return fresh;
+    },
+    [pjcode, refreshSingleTab],
+  );
 
   const showStoryEntriesAtOnce = useCallback(
     (stories: ConsoleStoryEntry[], generatedAt?: string): void => {
@@ -2955,8 +2959,9 @@ export const ConsolePage = () => {
                     lastShownStoryWriteSequenceRef.current;
                 let shouldRemoveEarlierReorders = false;
                 try {
+                  let fresh: ConsoleTabSnapshot | null = null;
                   if (result === null) {
-                    await applyStoryListFromServer();
+                    fresh = await applyStoryListFromServer();
                   } else {
                     const returnedStories = consoleStoryEntriesFromWriteResult(
                       result,
@@ -2972,7 +2977,7 @@ export const ConsolePage = () => {
                         returnedGeneratedAt,
                       );
                       await Promise.resolve();
-                      await applyStoryListFromServer();
+                      fresh = await applyStoryListFromServer();
                     } else if (write?.type === 'update_description') {
                       showStoryEntriesAtOnce(
                         applyConsoleStoryWrite(
@@ -2982,10 +2987,18 @@ export const ConsolePage = () => {
                         returnedGeneratedAt,
                       );
                       await Promise.resolve();
-                      await applyStoryListFromServer();
+                      fresh = await applyStoryListFromServer();
                     } else {
-                      await applyStoryListFromServer();
+                      fresh = await applyStoryListFromServer();
                     }
+                  }
+                  const serverReachedWrite =
+                    returnedGeneratedAt === undefined ||
+                    (fresh !== null &&
+                      Date.parse(fresh.generatedAt) >=
+                        Date.parse(returnedGeneratedAt));
+                  if (!serverReachedWrite) {
+                    return;
                   }
                 } catch (refreshError: unknown) {
                   console.error(

@@ -448,6 +448,7 @@ export const applyAcceptedStoryOptionsToStoredLists = (
         {
           ...updateTabItems(list),
           generatedAt,
+          acceptedStoryWriteAtMs: nowMs,
           ...(tabName === 'stories'
             ? {
                 storyOrder: storyOptions.map((option) => option.id),
@@ -487,6 +488,27 @@ const newestGeneratedAtMsOnDisk = (
       (newest === null || generatedAtMs > newest)
     ) {
       newest = generatedAtMs;
+    }
+  }
+  return newest;
+};
+
+const acceptedStoryWriteAtMsOnDisk = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+): number | null => {
+  let newest: number | null = null;
+  for (const tab of CONSOLE_LIST_TAB_NAMES) {
+    const list = readTabListJson(
+      path.join(consoleDataOutputDir, pjcode, tab, 'list.json'),
+    );
+    const acceptedAtMs = list?.acceptedStoryWriteAtMs;
+    if (
+      typeof acceptedAtMs === 'number' &&
+      Number.isFinite(acceptedAtMs) &&
+      (newest === null || acceptedAtMs > newest)
+    ) {
+      newest = acceptedAtMs;
     }
   }
   return newest;
@@ -586,10 +608,15 @@ export const writeConsoleLists = (
       consoleDataOutputDir,
       pjcode,
     );
+    const acceptedWriteAtMs = acceptedStoryWriteAtMsOnDisk(
+      consoleDataOutputDir,
+      pjcode,
+    );
+    const newestRelevantStateAtMs = acceptedWriteAtMs ?? newestGeneratedAtMs;
     if (
       params.projectReadStartedAtMs !== undefined &&
-      newestGeneratedAtMs !== null &&
-      params.projectReadStartedAtMs < newestGeneratedAtMs
+      newestRelevantStateAtMs !== null &&
+      params.projectReadStartedAtMs < newestRelevantStateAtMs
     ) {
       return false;
     }
@@ -611,9 +638,10 @@ export const writeConsoleLists = (
       defaultTaskNameWithOwner: params.defaultTaskNameWithOwner ?? null,
       summarizeLastComments: summarizeLastCommentBodies,
     });
+    const newestAcceptedStateAtMs = acceptedWriteAtMs ?? newestGeneratedAtMs;
     if (
-      newestGeneratedAtMs !== null &&
-      generatedAtMsOf(generatedAt) < newestGeneratedAtMs
+      newestAcceptedStateAtMs !== null &&
+      generatedAtMsOf(generatedAt) < newestAcceptedStateAtMs
     ) {
       return false;
     }
