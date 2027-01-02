@@ -2045,6 +2045,24 @@ const dispatchOperation = (
 };
 
 const duplicateSweepersByStoreDir = new Map<string, DuplicateSweeper>();
+const attachmentChunkStoresByOptions = new WeakMap<
+  WebServerOptions,
+  ConsoleAttachmentChunkStore
+>();
+
+const attachmentChunkStoreOf = (
+  options: WebServerOptions,
+): ConsoleAttachmentChunkStore | undefined => {
+  if (options.attachmentChunkDirectory === undefined) return undefined;
+  const existing = attachmentChunkStoresByOptions.get(options);
+  if (existing !== undefined) return existing;
+  const store = new ConsoleAttachmentChunkStore({
+    directory: options.attachmentChunkDirectory,
+    now: options.attachmentChunkNow,
+  });
+  attachmentChunkStoresByOptions.set(options, store);
+  return store;
+};
 
 export const resolveDuplicateSweeper = (
   options: WebServerOptions,
@@ -2149,13 +2167,7 @@ const operationContextOf = (
     operationQueueNamespace: operationQueueNamespaceOf(options),
     consoleActionStoreDir: options.consoleActionStoreDir ?? null,
     attachmentOutbox: options.attachmentOutbox,
-    attachmentChunkStore:
-      options.attachmentChunkDirectory === undefined
-        ? undefined
-        : new ConsoleAttachmentChunkStore({
-            directory: options.attachmentChunkDirectory,
-            now: options.attachmentChunkNow,
-          }),
+    attachmentChunkStore: attachmentChunkStoreOf(options),
     createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
     duplicateSweeper: resolveDuplicateSweeper(options),
     issueAttachmentRepository: options.issueAttachmentRepository ?? null,
