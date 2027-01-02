@@ -240,12 +240,30 @@ describe('LocalStorageCacheRepository', () => {
 
   describe('getSingle', () => {
     test('returns null when latest.json does not exist', async () => {
-      localStorageRepository.listFiles.mockReturnValue([]);
+      const error = Object.assign(new Error('latest.json is missing'), {
+        code: 'ENOENT',
+      });
+      localStorageRepository.read.mockImplementation(() => {
+        throw error;
+      });
 
       const result = await repository.getSingle('test-key');
 
       expect(result).toBeNull();
-      expect(localStorageRepository.read).not.toHaveBeenCalled();
+      expect(localStorageRepository.read).toHaveBeenCalledWith(
+        './tmp/cache/test-key/latest.json',
+      );
+    });
+
+    test('rethrows a read error other than a missing file', async () => {
+      const error = Object.assign(new Error('permission denied'), {
+        code: 'EACCES',
+      });
+      localStorageRepository.read.mockImplementation(() => {
+        throw error;
+      });
+
+      await expect(repository.getSingle('test-key')).rejects.toBe(error);
     });
 
     test('returns null when the file content is empty', async () => {

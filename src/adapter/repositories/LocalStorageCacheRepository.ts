@@ -74,16 +74,22 @@ export class LocalStorageCacheRepository {
   getSingle = async (key: string): Promise<unknown> => {
     const dirPath = `${this.cachePath}/${key}`;
     const fileName = 'latest.json';
-    if (
-      !(await this.localStorageRepository.listFilesAsync(dirPath)).includes(
-        fileName,
-      )
-    ) {
-      return null;
+    let valueStr: string;
+    try {
+      valueStr = await this.localStorageRepository.readAsync(
+        `${dirPath}/${fileName}`,
+      );
+    } catch (error) {
+      if (
+        error &&
+        typeof error === 'object' &&
+        'code' in error &&
+        error.code === 'ENOENT'
+      ) {
+        return null;
+      }
+      throw error;
     }
-    const valueStr = await this.localStorageRepository.readAsync(
-      `${dirPath}/${fileName}`,
-    );
     if (!valueStr) {
       return null;
     }
