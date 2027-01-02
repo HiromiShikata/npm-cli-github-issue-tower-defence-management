@@ -422,7 +422,6 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     're-reads a story list write after V1 changes the list during the first read for $name',
     async ({ requested, applyV1Change }) => {
       const turn = createConsoleV2StoryWriteTurn({
-        v1AnswerLimitMilliseconds: 60_000,
         v2WaitLimitMilliseconds: 15_000,
         logError: jest.fn(),
       });
@@ -476,7 +475,6 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
 
   it('re-reads a StoryColor write after V1 changes the list during the first read', async () => {
     const turn = createConsoleV2StoryWriteTurn({
-      v1AnswerLimitMilliseconds: 60_000,
       v2WaitLimitMilliseconds: 15_000,
       logError: jest.fn(),
     });
@@ -534,7 +532,6 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     dependencies: TestDependencies,
   ): void => {
     const turn = createConsoleV2StoryWriteTurn({
-      v1AnswerLimitMilliseconds: 60_000,
       v2WaitLimitMilliseconds: 15_000,
       logError: jest.fn(),
     });
@@ -617,12 +614,10 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
     expect(issueRepository.closeIssueByUrl).toHaveBeenCalled();
   });
 
-  it('returns retryable after 15 seconds while holding the send and blocks queued writes', async () => {
+  it('keeps a V1 request waiting while a story send remains pending beyond ten seconds', async () => {
     jest.useFakeTimers();
     try {
       const turn = createConsoleV2StoryWriteTurn({
-        v1AnswerLimitMilliseconds: 60_000,
-        v1WaitForSendLimitMilliseconds: 10_000,
         v2WaitLimitMilliseconds: 15_000,
         logError: jest.fn(),
       });
@@ -649,17 +644,17 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       });
       const first = applier.apply('acme', operationRequest);
       await flushMicrotasks();
-      await jest.advanceTimersByTimeAsync(10_000);
-      const second = applier.apply('acme', operationRequest);
-      await jest.advanceTimersByTimeAsync(5_000);
-      await expect(first).resolves.toEqual({
-        kind: 'retryable',
-        reason: 'githubRequestFailed',
+      const v1Started = jest.fn();
+      turn.runV1StoryRequest((release) => {
+        v1Started();
+        release();
       });
+      await jest.advanceTimersByTimeAsync(10_001);
+      expect(v1Started).not.toHaveBeenCalled();
       expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(1);
       settleStoryWrite(stories);
-      await expect(second).resolves.toEqual({ kind: 'applied' });
-      expect(projectRepository.updateStoryList).toHaveBeenCalledTimes(2);
+      await expect(first).resolves.toEqual({ kind: 'applied' });
+      expect(v1Started).toHaveBeenCalledTimes(1);
     } finally {
       jest.useRealTimers();
     }
@@ -1644,7 +1639,6 @@ describe('createGithubConsoleProjectOperationApplier apply', () => {
       const dependencies = makeDependencies();
       const repository = dependencies.resolveProjectRepository('project-url');
       const turn = createConsoleV2StoryWriteTurn({
-        v1AnswerLimitMilliseconds: 60_000,
         v2WaitLimitMilliseconds: 15_000,
         logError: jest.fn(),
       });

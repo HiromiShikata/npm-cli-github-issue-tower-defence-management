@@ -32,6 +32,7 @@ import {
   logGithubGraphqlCost,
   postGithubGraphqlJson,
 } from './githubGraphqlClient';
+import { observeGithubRequestConnectionLoss } from './githubRequestConnectionLossObserver';
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null;
@@ -385,6 +386,29 @@ describe('githubGraphqlClient', () => {
   });
 
   describe('postGithubGraphqlJson', () => {
+    it('passes the connection-loss fetch wrapper to every GraphQL attempt', async () => {
+      const attemptFetch = jest.fn().mockResolvedValue(new Response(null));
+      mockPost.mockImplementation((_url: string, options: { fetch?: typeof fetch }) => {
+        expect(options.fetch).toEqual(expect.any(Function));
+        return {
+          json: jest.fn().mockResolvedValue({ data: { node: { id: 'x' } } }),
+        };
+      });
+      const originalFetch = global.fetch;
+      global.fetch = attemptFetch;
+      try {
+        await observeGithubRequestConnectionLoss(jest.fn(), async () =>
+          postGithubGraphqlJson({
+            ghToken: 'token-a',
+            query: 'query GetItem { node { id } }',
+          }),
+        );
+      } finally {
+        global.fetch = originalFetch;
+      }
+      expect(mockPost).toHaveBeenCalledTimes(1);
+    });
+
     it('sends the query with the injected rateLimit selection and logs the cost', async () => {
       mockPost.mockReturnValue({
         json: jest.fn().mockResolvedValue({
