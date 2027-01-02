@@ -3,24 +3,20 @@ import { dirname } from 'path';
 
 import type { GithubRepositoryIdStore as GithubRepositoryIdStorePort } from './GithubUserAssetUploader';
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === 'object' && value !== null;
+
 export class GithubRepositoryIdStore implements GithubRepositoryIdStorePort {
   constructor(private readonly filePath: string) {}
 
   async load(repositoryKey: string): Promise<number | null> {
     try {
       const value: unknown = JSON.parse(await readFile(this.filePath, 'utf8'));
-      const values =
-        typeof value === 'object' && value !== null
-          ? (value as Record<string, unknown>)
-          : null;
-      if (
-        values === null ||
-        !(repositoryKey in values) ||
-        typeof values[repositoryKey] !== 'number'
-      ) {
+      if (!isRecord(value)) {
         return null;
       }
-      return values[repositoryKey];
+      const repositoryId = value[repositoryKey];
+      return typeof repositoryId === 'number' ? repositoryId : null;
     } catch {
       return null;
     }

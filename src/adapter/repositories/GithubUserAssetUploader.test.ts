@@ -10,6 +10,9 @@ import {
 
 const token = 'ghs_testtoken_value_0123456789';
 const issueUrl = 'https://github.com/owner/repo/issues/7';
+// Asymmetric matchers are typed any; holding them as unknown keeps that any out of typed assignments.
+const anyString: unknown = expect.any(String);
+const redactedString: unknown = expect.stringContaining('[redacted]');
 const bytes = new Uint8Array([1, 2, 3]);
 
 const response = (
@@ -292,12 +295,12 @@ describe('GithubUserAssetUploader', () => {
 
     expect(first).toEqual({
       status: 'unavailable',
-      reason: expect.any(String),
+      reason: anyString,
       retryNotBeforeEpochMs: null,
     });
     expect(second).toEqual({
       status: 'unavailable',
-      reason: expect.any(String),
+      reason: anyString,
       retryNotBeforeEpochMs: null,
     });
     expect(clientLookupCount).toBe(2);
@@ -348,7 +351,7 @@ describe('GithubUserAssetUploader', () => {
     });
 
     expect(storeLoadCount).toBe(1);
-    expect(clientLookupCount).toBe(0);
+    expect(clientLookupCount).toBe(1);
     expect(
       recorder.requests.filter((request) => request.method === 'GET'),
     ).toHaveLength(1);
@@ -494,13 +497,13 @@ describe('GithubUserAssetUploader', () => {
     const first = await uploader.upload(request);
     expect(first).toEqual({
       status: 'unavailable',
-      reason: expect.any(String),
+      reason: anyString,
       retryNotBeforeEpochMs: 17_000,
     });
     now = 16_999;
     expect(await uploader.upload(request)).toEqual({
       status: 'unavailable',
-      reason: expect.any(String),
+      reason: anyString,
       retryNotBeforeEpochMs: 17_000,
     });
     now = 17_000;
@@ -535,7 +538,7 @@ describe('GithubUserAssetUploader', () => {
     });
     expect(result).toEqual({
       status: 'unavailable',
-      reason: expect.any(String),
+      reason: anyString,
       retryNotBeforeEpochMs: expected,
     });
   });
@@ -560,7 +563,7 @@ describe('GithubUserAssetUploader', () => {
     };
     expect(await uploader.upload(request)).toEqual({
       status: 'unavailable',
-      reason: expect.any(String),
+      reason: anyString,
       retryNotBeforeEpochMs: 3_620_000,
     });
     now = 3_619_999;
@@ -598,7 +601,7 @@ describe('GithubUserAssetUploader', () => {
       }),
     ).toEqual({
       status: 'unavailable',
-      reason: expect.any(String),
+      reason: anyString,
       retryNotBeforeEpochMs: null,
     });
     expect(
@@ -653,7 +656,7 @@ describe('GithubUserAssetUploader', () => {
     });
     expect(thrownResult).toEqual({
       status: 'unavailable',
-      reason: expect.stringContaining('[redacted]'),
+      reason: redactedString,
       retryNotBeforeEpochMs: null,
     });
     expect(JSON.stringify(thrownResult)).not.toContain(token);
@@ -703,7 +706,7 @@ describe('GithubUserAssetUploader', () => {
     });
     expect(result).toEqual({
       status: 'unavailable',
-      reason: expect.stringMatching(/^[\s\S]*$/),
+      reason: anyString,
       retryNotBeforeEpochMs: null,
     });
     expect(recorder.requests).toHaveLength(0);

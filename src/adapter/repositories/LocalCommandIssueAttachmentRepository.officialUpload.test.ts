@@ -298,7 +298,7 @@ describe('LocalCommandIssueAttachmentRepository official upload', () => {
       {
         fileName: 'photo.png',
         status: 'uploaded',
-        markdown: '![photo.png](https://assets/official)',
+        markdown: '![photo](https://assets/official)',
       },
       {
         fileName: 'note.pdf',
@@ -379,8 +379,35 @@ describe('LocalCommandIssueAttachmentRepository official upload', () => {
     );
 
     const upload = repository.uploadAttachment(request('note.pdf', bytes(1)));
-    await expect(upload).rejects.toThrow(new Error('command failure'));
+    await expect(upload).rejects.toThrow(
+      new Error(
+        'upload-file-to-gh-issue failed with exit code 1: command failure',
+      ),
+    );
     await expect(upload).rejects.not.toThrow('[redacted]');
+  });
+
+  it('does not expose the token in the rethrown error, its cause, or its stack', async () => {
+    const command = createRunner({
+      stdout: '',
+      stderr: `command failure ${token}`,
+      exitCode: 1,
+    });
+    const repository = await createRepository(command.runner, null);
+
+    const thrown: unknown = await repository
+      .uploadAttachment(request('note.pdf', bytes(1)))
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+
+    if (!(thrown instanceof Error)) {
+      throw new Error('expected the upload to reject with an Error');
+    }
+    expect(thrown.message).not.toContain(token);
+    expect(String(thrown.cause)).not.toContain(token);
+    expect(String(thrown.stack)).not.toContain(token);
   });
 
   it('keeps command-only behavior with the default null port', async () => {

@@ -421,7 +421,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
           errorText,
         );
       }
-      throw new Error(errorText);
+      throw new Error(errorText, { cause: new Error(errorText) });
     }
   }
 
