@@ -86,7 +86,10 @@ export class ResourceCache<T> {
   }
 
   private requestAsOf = (): number => {
-    this.lastRequestAsOf = Math.max(Date.now(), this.lastRequestAsOf + 1);
+    this.lastRequestAsOf = Math.max(
+      performance.timeOrigin + performance.now(),
+      this.lastRequestAsOf + 1,
+    );
     return this.lastRequestAsOf;
   };
 
@@ -268,7 +271,9 @@ export class ResourceCache<T> {
           key,
           value,
           sequence,
-          networkSourceReported ? networkAsOf : this.sourceAsOf?.(url),
+          networkSourceReported
+            ? networkAsOf
+            : (this.sourceAsOf?.(url) ?? requestAsOf),
         );
         for (const listener of this.listeners) listener(key);
         resolvePending(value);

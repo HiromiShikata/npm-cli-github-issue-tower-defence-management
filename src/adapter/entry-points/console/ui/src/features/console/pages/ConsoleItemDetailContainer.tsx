@@ -281,13 +281,15 @@ export const okAndAwaitingWorkspaceOfflinePayloadsBuild = (
 
 const COMMENT_HELD_OFFLINE_TOAST_COLOR = 'blue';
 
+const consoleItemDetailOpenRecordUrls = new Set<string>();
+
 const commentHeldOfflineToastMessage = (item: ConsoleListItem): string =>
   `Commented — ${itemToastLabel(item)}`;
 
 const generateCommentActionId = (): string =>
   typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
     ? crypto.randomUUID()
-    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+    : Math.random().toString(36).slice(2);
 
 const CONFIRMED_AND_CLOSE_COMMENT_BODY = 'confirmed';
 
@@ -456,9 +458,14 @@ export const ConsoleItemDetailContainer = ({
   commentFoldSettings,
 }: ConsoleItemDetailContainerProps) => {
   const openedItemUrlRef = useRef<string | null>(null);
-  if (openedItemUrlRef.current !== item.url) {
+  if (
+    openedItemUrlRef.current !== item.url &&
+    !consoleItemDetailOpenRecordUrls.has(item.url)
+  ) {
     openedItemUrlRef.current = item.url;
+    consoleItemDetailOpenRecordUrls.add(item.url);
     recordConsoleItemOpened(item.url, Date.now());
+    queueMicrotask(() => consoleItemDetailOpenRecordUrls.delete(item.url));
   }
   useEffect(() => {
     void warmStoredConsoleItemVideos(item.url).catch((cause: unknown) => {

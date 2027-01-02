@@ -11,7 +11,6 @@ import {
   ConsoleNetworkError,
   ConsoleUpstreamUnavailableError,
   createConsoleApiClient,
-  getConsoleResourceAsOf,
   hasLocalItemDetailCopy,
   hasLocalItemEssentialsCopy,
   readLocalItemDetailCopies,
@@ -208,11 +207,7 @@ const fetchItemEssentials = async (
       : client.fetchComments(target.url, signal, onNetworkSource),
   ]);
   onNetworkFetched?.();
-  const storedAsOf = Math.max(
-    getConsoleResourceAsOf('/api/itembody', target.url) ?? 0,
-    getConsoleResourceAsOf('/api/comments', target.url) ?? 0,
-  );
-  const asOf = fetchedAsOf ?? (storedAsOf > 0 ? storedAsOf : undefined);
+  const asOf = fetchedAsOf;
   await storeLocalItemDetailCopies(target.url, body, comments, asOf);
   seedConsoleItemDetailMemory(target.url, body, comments, asOf);
   if (onMarkdownFetched !== undefined) {

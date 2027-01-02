@@ -102,12 +102,7 @@ export const useConsoleItemDetailData = (
     url === null ? undefined : readConsoleItemDetailMemory(url);
   const memoryAsOf =
     url === null ? undefined : getConsoleItemDetailMemoryAsOf(url);
-  if (
-    key !== null &&
-    memoryDetail !== undefined &&
-    (caches.body.peek(key) !== undefined ||
-      caches.comments.peek(key) !== undefined)
-  ) {
+  if (key !== null && url !== null && memoryDetail !== undefined) {
     if (memoryDetail.body !== undefined) {
       caches.body.seed(key, memoryDetail.body, false, memoryAsOf);
     }
@@ -205,6 +200,23 @@ export const useConsoleItemDetailData = (
         void readStoredDetail();
       },
     );
+    if (
+      key !== null &&
+      caches.body.peek(key) !== undefined &&
+      caches.comments.peek(key) !== undefined &&
+      caches.state.peek(key) !== undefined &&
+      caches.crossReferences.peek(key) !== undefined &&
+      (!isPr ||
+        (caches.files.peek(key) !== undefined &&
+          caches.commits.peek(key) !== undefined &&
+          caches.prStatus.peek(key) !== undefined))
+    ) {
+      setStoredDetailSettled(true);
+      return () => {
+        active = false;
+        unsubscribeFromDetailWrites();
+      };
+    }
     setStoredDetailReady(false);
     setStoredDetailSettled(false);
     void readLocalItemBodyCopy(item.url)
@@ -229,7 +241,7 @@ export const useConsoleItemDetailData = (
       active = false;
       unsubscribeFromDetailWrites();
     };
-  }, [caches, item, key, pjcode]);
+  }, [caches, isPr, item, key, pjcode]);
 
   const body = useConsoleResource(
     caches.body,
