@@ -435,7 +435,9 @@ export const isConsoleServerSideFailure = (cause: unknown): boolean =>
 
 type LocalCopy = { payload: unknown; asOf: number | null };
 
-const matchCachedResponse = async (url: string): Promise<Response | undefined> => {
+const matchCachedResponse = async (
+  url: string,
+): Promise<Response | undefined> => {
   if (!('caches' in globalThis)) return undefined;
   const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
   return cache.match(url);

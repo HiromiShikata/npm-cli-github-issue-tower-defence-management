@@ -7,7 +7,9 @@ const CACHE_OPEN_FAILURES: { name: string; open: () => Promise<never> }[] = [
   {
     name: 'throws synchronously',
     open: () => {
-      throw new TypeError("Cannot read properties of undefined (reading 'open')");
+      throw new TypeError(
+        "Cannot read properties of undefined (reading 'open')",
+      );
     },
   },
   {
@@ -30,7 +32,9 @@ describe('readLocalItemBodyCopy when the cache cannot be opened', () => {
         configurable: true,
         writable: true,
       });
-      const warn = jest.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const warn = jest
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
 
       await expect(readLocalItemBodyCopy(ITEM_URL)).resolves.toBeNull();
 
