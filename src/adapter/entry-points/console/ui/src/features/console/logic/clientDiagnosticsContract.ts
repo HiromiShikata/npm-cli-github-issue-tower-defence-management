@@ -12,6 +12,7 @@ export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
   'connectivity_changed',
   'media_shown',
   'list_hydration_progress',
+  'submit_first_send_started',
   'page_display_timing',
 ] as const;
 export type ClientDiagnosticType =
@@ -47,6 +48,7 @@ export const CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH = {
   errorName: 100,
   errorMessage: 300,
   activeTab: 32,
+  firstSendStartedAt: 40,
   surface: 32,
   outcome: 32,
 } as const;
@@ -98,6 +100,7 @@ export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'phase',
   'storedRevisionPresent',
   'activeTab',
+  'firstSendStartedAt',
   'surface',
   'outcome',
   'hiddenMs',

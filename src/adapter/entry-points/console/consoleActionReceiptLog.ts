@@ -1,6 +1,14 @@
 import type { EventEmitter } from 'node:events';
 
 export const CONSOLE_ACTION_RECEIPT_LOG_TAG = '[console-action-receipt]';
+export const CONSOLE_ACTION_TRANSPORT_LOG_TAG = '[console-action-transport]';
+
+export const formatConsoleActionTransportLine = (input: {
+  receivedAt: string;
+  actionId: string;
+  route: string;
+  transport: 'http' | 'websocket';
+}): string => `${CONSOLE_ACTION_TRANSPORT_LOG_TAG} ${JSON.stringify(input)}`;
 
 export type ConsoleActionReceiptOutcome =
   | 'received'

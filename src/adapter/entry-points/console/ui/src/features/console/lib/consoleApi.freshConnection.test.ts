@@ -54,6 +54,15 @@ describe('operation delivery on fresh connections', () => {
     ) as unknown as typeof fetch;
   });
   afterEach(() => {
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'hidden',
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      value: 'visible',
+    });
     globalThis.fetch = originalFetch;
     globalThis.WebSocket = originalSocket;
     jest.useRealTimers();

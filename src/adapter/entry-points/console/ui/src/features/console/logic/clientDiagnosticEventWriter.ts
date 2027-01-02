@@ -40,6 +40,7 @@ export type ClientDiagnosticFields = {
   phase?: ClientDiagnosticListHydrationPhase;
   storedRevisionPresent?: boolean;
   activeTab?: string;
+  firstSendStartedAt?: string;
   surface?: ConsoleDisplaySurface;
   outcome?: ConsoleDisplayTimingOutcome;
   hiddenMs?: number;

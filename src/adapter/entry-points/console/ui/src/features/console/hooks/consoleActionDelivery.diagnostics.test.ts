@@ -12,6 +12,7 @@ import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import { CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX } from '../logic/clientDiagnosticsRecorder';
 import {
   awaitPersistedConsoleAction,
+  deliverConsoleAction,
   diagnoseOfflinePayloadsHeld,
   hydrateConsoleActionQueue,
   markPersistedSubmitFailed,
@@ -83,6 +84,35 @@ const makeAction = (
   }) as ConsoleOfflineQueuedAction & { itemTitle: string | null };
 
 describe('console action queue diagnostics on the IndexedDB queue', () => {
+  test('records the start of the first send of an action with its identifier and time', async () => {
+    const originalFetch = global.fetch;
+    global.fetch = jest.fn(async () => ({
+      ok: true,
+      status: 200,
+      text: async () => '{"ok":true}',
+      json: async () => ({ ok: true }),
+    })) as unknown as typeof fetch;
+    try {
+      const start = bufferedEvents().length;
+      await deliverConsoleAction(makeAction('first-send'));
+      await whenPersistedWritesSettled();
+      const started = bufferedEvents()
+        .slice(start)
+        .filter((event) => event.type === 'submit_first_send_started');
+      expect(started).toEqual([
+        expect.objectContaining({
+          actionId: 'first-send',
+          firstSendStartedAt: expect.any(String),
+        }),
+      ]);
+      expect(
+        Number.isNaN(Date.parse(String(started[0].firstSendStartedAt))),
+      ).toBe(false);
+    } finally {
+      global.fetch = originalFetch;
+    }
+  });
+
   test('records a durable write once it commits, with its source and counts', async () => {
     const start = bufferedEvents().length;
     persistConsoleAction(makeAction('d1'), 'direct_comment');
