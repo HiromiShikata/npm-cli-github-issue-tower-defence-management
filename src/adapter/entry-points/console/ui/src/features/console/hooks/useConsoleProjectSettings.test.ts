@@ -1,8 +1,8 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import * as consoleApi from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
-import { useConsoleProjectSettings } from './useConsoleProjectSettings';
 import * as consoleActionDelivery from './consoleActionDelivery';
+import { useConsoleProjectSettings } from './useConsoleProjectSettings';
 
 jest.mock('../lib/consoleApi', () => ({
   fetchProjectReadmeConfig: jest.fn(),

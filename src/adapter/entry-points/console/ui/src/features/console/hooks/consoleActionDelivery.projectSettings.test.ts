@@ -1,8 +1,10 @@
 import 'fake-indexeddb/auto';
 
+import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import {
   flushPersistedConsoleActions,
   persistConsoleActionAndWait,
+  savePersistedConsoleActions,
   whenPersistedWritesSettled,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
@@ -106,5 +108,70 @@ describe('project settings action delivery', () => {
     await Promise.resolve();
     expect(requests).toContainEqual(second.requestBody);
     jest.useRealTimers();
+  });
+
+  test('keeps the older save queued and delivers it when the newer durable write fails', async () => {
+    const older = action('settings-failed-newer-older', 4);
+    const newer = action('settings-failed-newer-newer', 5);
+    const requests: Record<string, unknown>[] = [];
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }) as unknown as typeof fetch;
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: false,
+    });
+    let releaseOlderWrite!: () => void;
+    const olderWrite = new Promise<void>((resolve) => {
+      releaseOlderWrite = resolve;
+    });
+    const realPutAction = durableSubmitQueueStore.putAction.bind(
+      durableSubmitQueueStore,
+    );
+    jest.spyOn(durableSubmitQueueStore, 'putAction').mockImplementation(
+      async (queuedAction) => {
+        if (queuedAction.id === older.id) {
+          await olderWrite;
+        }
+        if (queuedAction.id === newer.id) {
+          throw new Error('IndexedDB unavailable');
+        }
+        await realPutAction(queuedAction);
+      },
+    );
+    const olderPersistence = persistConsoleActionAndWait(older);
+    await Promise.resolve();
+    await expect(persistConsoleActionAndWait(newer)).rejects.toThrow(
+      'IndexedDB unavailable',
+    );
+    const queuedIdsBeforeOlderWriteSettles = (
+      await durableSubmitQueueStore.listActions()
+    ).map((queuedAction) => queuedAction.id);
+    releaseOlderWrite();
+    await olderPersistence;
+    expect(queuedIdsBeforeOlderWriteSettles).toContain(older.id);
+    await flushPersistedConsoleActions();
+    expect(requests).toEqual([older.requestBody]);
+  });
+
+  test('flush refreshes actions stored by another writer after the persisted list was loaded', async () => {
+    const loaded = action('settings-flush-loaded', 4);
+    const writtenByAnotherWriter = action('settings-flush-another-writer', 5);
+    const requests: Record<string, unknown>[] = [];
+    global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+      requests.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+      return { ok: true, status: 200, json: async () => ({ ok: true }) };
+    }) as unknown as typeof fetch;
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
+    await persistConsoleActionAndWait(loaded);
+    savePersistedConsoleActions([loaded]);
+    await durableSubmitQueueStore.putAction(writtenByAnotherWriter);
+    savePersistedConsoleActions([loaded]);
+    await flushPersistedConsoleActions();
+    expect(requests).toContainEqual(writtenByAnotherWriter.requestBody);
   });
 });
