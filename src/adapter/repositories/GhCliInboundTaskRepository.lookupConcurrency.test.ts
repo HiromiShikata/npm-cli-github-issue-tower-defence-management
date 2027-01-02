@@ -692,4 +692,111 @@ describe('GhCliInboundTaskRepository candidate lookups', () => {
     expect(searchCalls).toHaveLength(3);
     warn.mockRestore();
   });
+
+  it('does not send a search already waiting in the pacer when another search is rate limited', async () => {
+    const warn = jest
+      .spyOn(console, 'warn')
+      .mockImplementation(() => undefined);
+    let currentTime = 0;
+    const pendingSleeps: (() => void)[] = [];
+    const searchStarts: number[] = [];
+    let answerFirstSearch: () => void = () => undefined;
+    const firstSearchAnswered = new Promise<void>((resolve) => {
+      answerFirstSearch = resolve;
+    });
+    const emptySearchResult = {
+      stdout: JSON.stringify({ total_count: 0, items: [] }),
+      stderr: '',
+      exitCode: 0,
+    };
+    const runner: LocalCommandRunner = {
+      spawnInteractive: () => undefined,
+      runCommand: async (_program: string, args: string[]) => {
+        if (args.includes('graphql')) return boardEmptyResult;
+        if (!args.includes('search/issues'))
+          return { stdout: '[]', stderr: '', exitCode: 0 };
+        searchStarts.push(currentTime);
+        if (searchStarts.length > 1) return emptySearchResult;
+        await firstSearchAnswered;
+        return {
+          stdout: '',
+          stderr:
+            'API rate limit exceeded; refusing until 1970-01-01T00:01:00Z',
+          exitCode: 1,
+        };
+      },
+    };
+    const pacer = new GitHubSearchPacer({
+      now: () => currentTime,
+      sleep: (milliseconds) =>
+        new Promise<void>((resolve) => {
+          const wakeAt = currentTime + milliseconds;
+          pendingSleeps.push(() => {
+            currentTime = Math.max(currentTime, wakeAt);
+            resolve();
+          });
+        }),
+    });
+    const repository = repositoryWith(runner, pacer);
+    const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+    const searches = Promise.all([
+      repository.searchOpenTasksMentioning(searchScope, 'thread-1'),
+      repository.searchOpenTasksMentioning(searchScope, 'thread-2'),
+    ]);
+    await flush();
+    currentTime = 500;
+    answerFirstSearch();
+    await flush();
+    while (pendingSleeps.length > 0) {
+      pendingSleeps.shift()?.();
+      await flush();
+    }
+    await searches;
+
+    expect(searchStarts.filter((start) => start > 0)).toHaveLength(2);
+    expect(searchStarts.filter((start) => start > 0 && start < 60000)).toEqual(
+      [],
+    );
+    warn.mockRestore();
+  });
+
+  it('reads a full body edit history once for searches that see the same edit count', async () => {
+    const issueLookup = (totalCount: number) => ({
+      issue: {
+        comments: {
+          totalCount: 0,
+          pageInfo: { hasNextPage: false, endCursor: null },
+          nodes: [],
+        },
+        userContentEdits: {
+          totalCount,
+          nodes: [{ createdAt: '2026-12-25T00:00:00Z', diff: 'diff' }],
+        },
+      },
+    });
+    const paginated = paginatedBatchRunner({
+      stdout: JSON.stringify({
+        data: { i0: issueLookup(1), i1: issueLookup(1001) },
+      }),
+      stderr: '',
+      exitCode: 0,
+    });
+    const repository = repositoryWith(paginated.runner);
+
+    await repository.searchOpenTasksMentioningSentMessages(
+      searchScope,
+      sentMessages.slice(0, 2),
+    );
+    await repository.searchOpenTasksMentioningSentMessages(
+      searchScope,
+      sentMessages.slice(0, 2),
+    );
+
+    expect(
+      paginated.calls.filter((args) =>
+        args.some((arg) => arg.includes('userContentEdits(first:100')),
+      ),
+    ).toHaveLength(1);
+  });
 });
