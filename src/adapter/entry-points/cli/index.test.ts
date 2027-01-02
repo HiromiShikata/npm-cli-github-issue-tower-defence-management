@@ -2620,6 +2620,69 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       }
     });
 
+    it.each([
+      { name: 'unset', token: undefined },
+      { name: 'empty', token: '' },
+    ])(
+      'returns null and warns when CLAUDE_CODE_OAUTH_TOKEN is $name',
+      async ({ token }) => {
+        const previousToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+        let readDispatchTokenFingerprint: (() => string | null) | undefined;
+        const mockRun = jest
+          .fn()
+          .mockImplementation(
+            (options: {
+              readDispatchTokenFingerprint?: () => string | null;
+            }) => {
+              readDispatchTokenFingerprint =
+                options.readDispatchTokenFingerprint;
+              return Promise.resolve({ rotationOrder: null });
+            },
+          );
+        const MockedNotifyFinishedUseCase = jest.mocked(
+          NotifyFinishedIssuePreparationUseCase,
+        );
+        const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+
+        try {
+          if (token === undefined) {
+            delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+          } else {
+            process.env.CLAUDE_CODE_OAUTH_TOKEN = token;
+          }
+          MockedNotifyFinishedUseCase.mockImplementation(function (
+            this: NotifyFinishedIssuePreparationUseCase,
+          ) {
+            this.run = mockRun;
+            return this;
+          });
+
+          await program.parseAsync([
+            'node',
+            'test',
+            'notifyFinishedIssuePreparation',
+            '--configFilePath',
+            configFilePath,
+            '--issueUrl',
+            'https://github.com/test/repo/issues/1',
+          ]);
+
+          expect(readDispatchTokenFingerprint).toBeDefined();
+          expect(readDispatchTokenFingerprint?.()).toBeNull();
+          expect(warn).toHaveBeenCalledWith(
+            'notifyFinishedIssuePreparation: the token this dispatch ran with is not in the environment, so no API error token fingerprint is recorded.',
+          );
+        } finally {
+          warn.mockRestore();
+          if (previousToken === undefined) {
+            delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+          } else {
+            process.env.CLAUDE_CODE_OAUTH_TOKEN = previousToken;
+          }
+        }
+      },
+    );
+
     it('should clear the host failure streak of the issue through the move callback, and warn instead of failing when the clear fails', async () => {
       let capturedResetFailureStreakAfterMove:
         (() => Promise<void>) | undefined;

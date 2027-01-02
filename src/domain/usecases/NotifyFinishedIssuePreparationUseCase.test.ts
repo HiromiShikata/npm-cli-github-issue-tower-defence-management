@@ -1358,6 +1358,237 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
     );
   });
 
+  it.each([
+    {
+      name: 'Done',
+      status: 'Done',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Awaiting Workspace',
+      status: 'Awaiting Workspace',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Todo by human',
+      status: 'Todo by human',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Icebox',
+      status: 'Icebox',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Awaiting Owner without an owner answer',
+      status: 'Awaiting Owner',
+      comments: [
+        createMockComment({
+          content:
+            'From: :robot: developer (model)\n```json\n{"needOwnerConfirmationOrApproval": true}\n```',
+        }),
+      ],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Awaiting Owner with an owner answer',
+      status: 'Awaiting Owner',
+      issueOverrides: { author: 'test-user' },
+      comments: [
+        createMockComment({
+          content:
+            'From: :robot: developer (model)\n```json\n{"needOwnerConfirmationOrApproval": true}\n```',
+        }),
+        createMockComment({ author: 'test-user', content: 'Please continue.' }),
+      ],
+      expectedStatusId: 'awaiting-workspace-id',
+    },
+    {
+      name: 'Disabled',
+      status: 'Disabled',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'In Tmux by human',
+      status: 'In Tmux by human',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'Failed Preparation',
+      status: 'Failed Preparation',
+      comments: [],
+      expectedStatusId: null,
+    },
+    {
+      name: 'pending reactivation trigger',
+      status: 'Preparation',
+      issueOverrides: {
+        dependedIssueUrls: ['https://github.com/user/repo/issues/2'],
+      },
+      comments: [],
+      expectedStatusId: 'awaiting-workspace-id',
+    },
+  ])(
+    'writes one API error end comment with the token fingerprint for $name',
+    async ({ status, issueOverrides, comments, expectedStatusId }) => {
+      const fingerprintOfUsedToken = 'a'.repeat(16);
+      const expectedComment = `Auto Status Check: API_ERROR_END\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`;
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status,
+        ...issueOverrides,
+      });
+
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+        comments,
+      );
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        apiErrorEnded: true,
+        readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+      });
+
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledTimes(1);
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+        expect.objectContaining({
+          url: 'https://github.com/user/repo/issues/1',
+        }),
+        expectedComment,
+      );
+      if (expectedStatusId === null) {
+        expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+      } else {
+        expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+          mockProject,
+          expect.objectContaining({ status: 'Awaiting Workspace' }),
+          expectedStatusId,
+        );
+      }
+    },
+  );
+
+  it('writes a new API error end comment even when the same comment already exists', async () => {
+    const fingerprintOfUsedToken = 'b'.repeat(16);
+    const expectedComment = `Auto Status Check: API_ERROR_END\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`;
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Done',
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      createMockComment({ content: expectedComment }),
+    ]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledTimes(1);
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://github.com/user/repo/issues/1' }),
+      expectedComment,
+    );
+  });
+
+  it('keeps the reactivation trigger comment and adds exactly one API error end comment when the trigger already posts a message', async () => {
+    const fingerprintOfUsedToken = 'c'.repeat(16);
+    const expectedComment = `Auto Status Check: API_ERROR_END\n\nAPI_ERROR_TOKEN_FINGERPRINT: ${fingerprintOfUsedToken}`;
+    const issue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/1',
+      status: 'Preparation',
+      dependedIssueUrls: ['not-a-github-issue-url'],
+    });
+
+    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+    mockIssueRepository.get.mockResolvedValue(issue);
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([]);
+
+    await useCase.run({
+      projectUrl: 'https://github.com/users/user/projects/1',
+      issueUrl: 'https://github.com/user/repo/issues/1',
+      thresholdForAutoReject: 3,
+      workflowBlockerResolvedWebhookUrl: null,
+      allowedIssueAuthors: ['test-user'],
+      apiErrorEnded: true,
+      readDispatchTokenFingerprint: () => fingerprintOfUsedToken,
+    });
+
+    expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+      mockProject,
+      expect.objectContaining({ status: 'Awaiting Workspace' }),
+      'awaiting-workspace-id',
+    );
+    expect(
+      mockIssueCommentRepository.createComment.mock.calls.filter(
+        ([, body]) => body === expectedComment,
+      ),
+    ).toHaveLength(1);
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+      expect.objectContaining({ url: 'https://github.com/user/repo/issues/1' }),
+      expect.stringContaining(REACTIVATION_TRIGGER_COMMENT_HEAD),
+    );
+  });
+
+  it.each([
+    {
+      name: 'without an API error',
+      apiErrorEnded: false,
+      fingerprint: 'd'.repeat(16),
+    },
+    {
+      name: 'without a token fingerprint',
+      apiErrorEnded: true,
+      fingerprint: null,
+    },
+  ])(
+    'does not write an API error end comment when the dispatch ended $name',
+    async ({ apiErrorEnded, fingerprint }) => {
+      const issue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/1',
+        status: 'Done',
+      });
+
+      mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+      mockIssueRepository.get.mockResolvedValue(issue);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/users/user/projects/1',
+        issueUrl: 'https://github.com/user/repo/issues/1',
+        thresholdForAutoReject: 3,
+        workflowBlockerResolvedWebhookUrl: null,
+        allowedIssueAuthors: ['test-user'],
+        apiErrorEnded,
+        readDispatchTokenFingerprint: () => fingerprint,
+      });
+
+      expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
+        expect.anything(),
+        expect.stringContaining('API_ERROR_TOKEN_FINGERPRINT'),
+      );
+    },
+  );
+
   it('writes no token fingerprint line on the dispatch loop escalation when the dispatch did not end with an API error', async () => {
     const issue = createMockIssue({
       url: 'https://github.com/user/repo/issues/1',
