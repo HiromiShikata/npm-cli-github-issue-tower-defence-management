@@ -80,7 +80,11 @@ const fakesWith = (
   };
 };
 
-const execute = (fakes: Fakes, message: InboundMessage = callNotice) => {
+const execute = (
+  fakes: Fakes,
+  message: InboundMessage = callNotice,
+  errorSink?: (error: unknown) => void,
+) => {
   const taskRepository: InboundTaskRepository = {
     searchOpenTasksMentioning: fakes.search,
     searchOpenTasksMentioningAny: fakes.anySearch,
@@ -100,6 +104,7 @@ const execute = (fakes: Fakes, message: InboundMessage = callNotice) => {
     triageRepository: { runTriage: fakes.triage },
     threadIdOfRfcMessageId: jest.fn(async () => null),
     skippedMessageLog: { append: jest.fn(async () => undefined) },
+    errorSink,
   }).execute({
     project,
     triageModel: 'triage-model',
@@ -191,25 +196,32 @@ describe('ProcessInboundMessagesUseCase call notice distinctive names', () => {
     },
     { name: 'invalid JSON', rawText: 'not json', errorText: 'invalid JSON' },
   ])(
-    'continues the batch and logs a distinctive-name extraction error for $name',
+    'continues the batch and reports a distinctive-name extraction error through the error sink for $name',
     async ({ rawText, errorText }) => {
       const fakes = fakesWith(rawText ?? '{"names":[]}');
       if (rawText === null)
         fakes.triage.mockImplementationOnce(async () => {
           throw new Error('name extraction failed');
         });
+      const errorSink = jest.fn<void, [unknown]>();
       const consoleError = jest
         .spyOn(console, 'error')
         .mockImplementation(() => undefined);
 
       try {
-        const result = await execute(fakes);
+        const result = await execute(fakes, callNotice, errorSink);
 
         expect(result.outcomes).not.toContainEqual(
           expect.objectContaining({ outcome: 'failed' }),
         );
-        expect(consoleError).toHaveBeenCalled();
-        expect(consoleError.mock.calls.flat().join(' ')).toContain(errorText);
+        expect(errorSink).toHaveBeenCalledTimes(1);
+        const reported = errorSink.mock.calls[0][0];
+        expect(reported).toBeInstanceOf(Error);
+        expect((reported as Error).message).toContain(
+          'Distinctive name extraction failed for call notice m1',
+        );
+        expect((reported as Error).message).toContain(errorText);
+        expect(consoleError).not.toHaveBeenCalled();
       } finally {
         consoleError.mockRestore();
       }

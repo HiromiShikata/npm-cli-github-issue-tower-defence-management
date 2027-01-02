@@ -2237,7 +2237,10 @@ describe('GhCliInboundTaskRepository', () => {
       url: string;
       title: string;
       body: string | null;
-      comments: { totalCount: number; nodes: { body: string }[] };
+      comments: {
+        totalCount: number;
+        nodes: { body: string; createdAt: string }[];
+      };
     }) => ({
       content: {
         __typename: 'Issue',
@@ -2263,7 +2266,12 @@ describe('GhCliInboundTaskRepository', () => {
                   body: 'body two',
                   comments: {
                     totalCount: 1,
-                    nodes: [{ body: 'ordinary comment' }],
+                    nodes: [
+                      {
+                        body: 'ordinary comment',
+                        createdAt: '2026-12-19T00:00:00Z',
+                      },
+                    ],
                   },
                 }),
               ])
@@ -2276,9 +2284,13 @@ describe('GhCliInboundTaskRepository', () => {
                     comments: {
                       totalCount: 3,
                       nodes: [
-                        { body: 'ordinary comment' },
+                        {
+                          body: 'ordinary comment',
+                          createdAt: '2026-12-19T00:00:00Z',
+                        },
                         {
                           body: `${inboundHeader}\n\nInbound message body`,
+                          createdAt: '2026-12-19T00:01:00Z',
                         },
                       ],
                     },
@@ -2319,16 +2331,161 @@ describe('GhCliInboundTaskRepository', () => {
           title: 'First board task',
           body: 'body one',
           commentBodies: ['ordinary comment', 'overflow comment'],
+          commentRecords: [
+            {
+              createdAtIso: '2026-12-19T00:00:00Z',
+              body: 'ordinary comment',
+            },
+            {
+              createdAtIso: '2026-12-19T00:01:00Z',
+              body: `${inboundHeader}\n\nInbound message body`,
+            },
+            {
+              createdAtIso: '2026-12-19T00:02:00Z',
+              body: 'overflow comment',
+            },
+          ],
         },
         {
           issueUrl: 'https://github.com/example-org/other-repo/issues/52',
           title: 'Second board task',
           body: 'body two',
           commentBodies: ['ordinary comment'],
+          commentRecords: [
+            {
+              createdAtIso: '2026-12-19T00:00:00Z',
+              body: 'ordinary comment',
+            },
+          ],
         },
       ]);
       expect(boardCalls).toHaveLength(2);
       expect(boardCalls[1]).toContain('after=cursor-1');
+    });
+
+    it('gives each board task its comment creation times from the listing when every comment is listed', async () => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args))
+          return openBoardPageResult([
+            openBoardIssueNode({
+              url: 'https://github.com/example-org/other-repo/issues/61',
+              title: 'Board task with dated comments',
+              body: 'body sixty-one',
+              comments: {
+                totalCount: 2,
+                nodes: [
+                  {
+                    body: 'first dated comment',
+                    createdAt: '2026-12-20T09:00:00Z',
+                  },
+                  {
+                    body: 'second dated comment',
+                    createdAt: '2026-12-22T10:00:00Z',
+                  },
+                ],
+              },
+            }),
+          ]);
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+          undefined,
+          noWaitGitHubSearchPacer,
+        ).listOpenBoardTasks({
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        }),
+      ).resolves.toEqual([
+        {
+          issueUrl: 'https://github.com/example-org/other-repo/issues/61',
+          title: 'Board task with dated comments',
+          body: 'body sixty-one',
+          commentBodies: ['first dated comment', 'second dated comment'],
+          commentRecords: [
+            {
+              createdAtIso: '2026-12-20T09:00:00Z',
+              body: 'first dated comment',
+            },
+            {
+              createdAtIso: '2026-12-22T10:00:00Z',
+              body: 'second dated comment',
+            },
+          ],
+        },
+      ]);
+      expect(
+        runCommand.mock.calls.some(([, args]) =>
+          args.some((arg) => arg.endsWith('/comments')),
+        ),
+      ).toBe(false);
+    });
+
+    it('reuses the listed comment times when a whitespace-insensitive search returns a board-only match', async () => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args))
+          return openBoardPageResult([
+            openBoardIssueNode({
+              url: 'https://github.com/example-org/other-repo/issues/62',
+              title: 'Unrelated title',
+              body: 'Unrelated body',
+              comments: {
+                totalCount: 1,
+                nodes: [
+                  {
+                    body: 'Sample Cleaning Store North asked for a callback.',
+                    createdAt: '2026-12-22T10:00:00Z',
+                  },
+                ],
+              },
+            }),
+          ]);
+        if (isBoardRecentItemsCall(args))
+          return { stdout: emptyBoardPageStdout, stderr: '', exitCode: 0 };
+        if (args.includes('search/issues'))
+          return {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          };
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      const tasks = await new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        { taskRepository: 'o/r', projectUrl: 'https://github.com/users/o/projects/7' },
+        'SampleCleaningStoreNorth',
+        {
+          includeTitle: true,
+          includeComments: true,
+          includeCommentBodies: true,
+          ignoreWhitespace: true,
+        },
+      );
+
+      expect(tasks).toEqual([
+        expect.objectContaining({
+          issueUrl: 'https://github.com/example-org/other-repo/issues/62',
+          commentRecords: [
+            {
+              createdAtIso: '2026-12-22T10:00:00Z',
+              body: 'Sample Cleaning Store North asked for a callback.',
+            },
+          ],
+        }),
+      ]);
+      expect(
+        runCommand.mock.calls.some(([, args]) =>
+          args.some((arg) => arg.endsWith('/comments')),
+        ),
+      ).toBe(false);
     });
 
     it('fails instead of truncating when the open board has too many pages', async () => {
