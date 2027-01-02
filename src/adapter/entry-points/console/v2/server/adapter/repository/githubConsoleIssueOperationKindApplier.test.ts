@@ -2168,8 +2168,10 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     repository.getIssueOrPullRequestComments.mockResolvedValue([
       {
         id: 1,
+        author: 'author',
         body: '- [ ] comment task\nServer addition',
-      } as IssueComment,
+        createdAt: now,
+      },
     ]);
     const operation = createOperation('IssueCommentBodyUpdate', {
       kind: 'IssueCommentBodyUpdate',
