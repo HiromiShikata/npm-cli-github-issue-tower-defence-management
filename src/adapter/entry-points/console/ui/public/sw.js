@@ -455,8 +455,42 @@ const readLiveClientIds = async (senderClientId) => {
   return liveClientIds;
 };
 
-const readImagePins = async (pins) =>
-  (await pins.keys()).map(parseImagePinRequest).filter((pin) => pin !== null);
+// A board group's pins are written as one batch entry, a JSON array of image
+// keys, per board message. Entries written per image before this batch format
+// are still read, so both forms are merged here.
+const IMAGE_PIN_BATCH_PATH = '/console-image-pin-batch/';
+
+const buildImagePinBatchUrl = (pinGroupId) =>
+  new URL(
+    `${IMAGE_PIN_BATCH_PATH}${encodeURIComponent(pinGroupId)}`,
+    self.location.origin,
+  ).href;
+
+const isImagePinBatchUrl = (url) =>
+  new URL(url, self.location.origin).pathname.startsWith(IMAGE_PIN_BATCH_PATH);
+
+const readImagePins = async (pins) => {
+  const requests = await pins.keys();
+  const perImagePins = requests
+    .filter((request) => !isImagePinBatchUrl(request.url))
+    .map(parseImagePinRequest)
+    .filter((pin) => pin !== null);
+  const batchPins = await Promise.all(
+    requests
+      .filter((request) => isImagePinBatchUrl(request.url))
+      .map(async (request) => {
+        const response = await pins.match(request);
+        const imageKeys = response === undefined ? [] : await response.json();
+        const clientId = decodeURIComponent(
+          new URL(request.url, self.location.origin).pathname.slice(
+            IMAGE_PIN_BATCH_PATH.length,
+          ),
+        );
+        return imageKeys.map((imageKey) => ({ request, clientId, imageKey }));
+      }),
+  );
+  return [...perImagePins, ...batchPins.flat()];
+};
 
 const dropPinsOfNonLiveClients = async (pins, liveClientIds) => {
   const allPins = await readImagePins(pins);
@@ -576,45 +610,36 @@ const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
   const pins = await openImagePinsCache();
   const index = await loadBoardImagePinsIndex(pins);
   const groupImageKeys = index.get(pinGroupId) ?? new Set();
-  const keysToDelete = [...groupImageKeys].filter((key) =>
+  const keysToRelease = [...groupImageKeys].filter((key) =>
     releaseKeys.has(key),
   );
-  const keysToPut = [...addKeys].filter((key) => !groupImageKeys.has(key));
-  const operations = [
-    ...keysToDelete.map((key) => ({
-      key,
-      type: 'delete',
-      promise: Promise.resolve().then(() =>
-        pins.delete(buildImagePinUrl(pinGroupId, key)),
-      ),
-    })),
-    ...keysToPut.map((key) => ({
-      key,
-      type: 'put',
-      promise: Promise.resolve().then(() =>
-        pins.put(buildImagePinUrl(pinGroupId, key), new Response(null)),
-      ),
-    })),
-  ];
-  const results = await Promise.allSettled(
-    operations.map((operation) => operation.promise),
-  );
-  operations.forEach((operation, position) => {
-    if (results[position].status !== 'fulfilled') {
-      return;
-    }
-    if (operation.type === 'delete') {
-      groupImageKeys.delete(operation.key);
-    } else {
-      groupImageKeys.add(operation.key);
-    }
-  });
-  const firstFailure = results.find((result) => result.status === 'rejected');
-  if (firstFailure !== undefined) {
-    boardImagePinsIndex = null;
-    throw firstFailure.reason;
+  const keysToAdd = [...addKeys].filter((key) => !groupImageKeys.has(key));
+  if (keysToRelease.length === 0 && keysToAdd.length === 0) {
+    return;
   }
-  index.set(pinGroupId, groupImageKeys);
+  const nextImageKeys = new Set(groupImageKeys);
+  for (const key of keysToRelease) nextImageKeys.delete(key);
+  for (const key of keysToAdd) nextImageKeys.add(key);
+  // One write for the whole group. The images were already stored before this
+  // runs, so if the tab closes before it lands, the next board message pins
+  // them again.
+  try {
+    await pins.put(
+      buildImagePinBatchUrl(pinGroupId),
+      new Response(JSON.stringify([...nextImageKeys])),
+    );
+  } catch (error) {
+    boardImagePinsIndex = null;
+    throw error;
+  }
+  index.set(pinGroupId, nextImageKeys);
+  // Entries written per image before the batch format are removed once the
+  // batch no longer holds their key.
+  await Promise.allSettled(
+    keysToRelease.map((key) =>
+      pins.delete(buildImagePinUrl(pinGroupId, key)),
+    ),
+  );
 };
 
 let protectedImageKeysWriteChain = Promise.resolve();
