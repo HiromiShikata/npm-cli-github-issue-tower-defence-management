@@ -255,6 +255,75 @@ describe('console attachment outbox', () => {
     }
   });
 
+  test('posts the comment when the attachment upload never settles', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-attachment-outbox-'),
+    );
+    let settleUpload: (value: string) => void = () => undefined;
+    try {
+      const outbox = new ConsoleAttachmentOutbox({
+        directory,
+        inlineUploadWaitMs: 10,
+      });
+      const uploadPending = new Promise<string>((resolve) => {
+        settleUpload = resolve;
+      });
+      const uploadAttachment = uploadMock().mockImplementation(
+        () => uploadPending,
+      );
+      const issueRepository = mock<IssueRepository>();
+      const context = makeContext(outbox, uploadAttachment, issueRepository);
+
+      const uploadResponse = await handleAttachmentUpload(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        files: [{ fileName: 'image.png', contentBase64: 'AQI=' }],
+      });
+      expect(uploadResponse).toMatchObject({
+        statusCode: 200,
+        body: {
+          ok: true,
+          results: [
+            {
+              fileName: 'image.png',
+              status: 'uploaded',
+            },
+          ],
+        },
+      });
+
+      const markdown = markdownFromUploadResponse(uploadResponse);
+      await waitForPersistedAttachmentRecord(
+        directory,
+        (record) => record.fileName === 'image.png',
+      );
+      const commentResponse = await handleComment(context, {
+        pjcode: 'acme',
+        url: issueUrl,
+        body: `See ${markdown}`,
+      });
+      expect(commentResponse.body).toMatchObject({ ok: true });
+      expect(commentResponse.body).not.toHaveProperty('deferred');
+      expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+      const postedBody = issueRepository.createCommentByUrl.mock.calls[0]?.[1];
+      const attachmentId = placeholderIdOf(markdown);
+      expect(postedBody).toBe(
+        `See (attachment upload pending: image.png; image will be attached later)<!-- server-attachment:${attachmentId} -->`,
+      );
+      expect(uploadAttachment).toHaveBeenCalledTimes(1);
+      settleUpload('![image.png](https://github.com/user-attachments/image)');
+      await waitForPersistedAttachmentRecord(
+        directory,
+        (record) =>
+          record.markdown ===
+          '![image.png](https://github.com/user-attachments/image)',
+      );
+    } finally {
+      settleUpload('');
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
   test.each([
     '(attachment upload pending: image.png; image will be attached later)<!-- server-attachment:{id} -->',
     '(attachment upload pending: image.png; image will be attached later; server-attachment:{id})',
