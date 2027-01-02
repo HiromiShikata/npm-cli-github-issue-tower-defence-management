@@ -424,6 +424,68 @@ describe('dexieLocalStoreMapping', () => {
     for (const row of rows) expectUtcIsoDates(row);
   });
 
+  it('round-trips rejectedAt as an ISO string only for Rejected operations', () => {
+    const rejectedAt = new Date('2026-12-24T01:02:03.456Z');
+    const cases = [
+      {
+        operation: {
+          ...pendingOperationForKind('Status'),
+          state: 'Rejected' as const,
+          rejectionReason: 'invalid status',
+          rejectedAt,
+        },
+        expectedRow: rejectedAt.toISOString(),
+      },
+      {
+        operation: {
+          ...pendingOperationForKind('Status'),
+          state: 'Queued' as const,
+          rejectedAt: null,
+        },
+        expectedRow: null,
+      },
+    ];
+    for (const testCase of cases) {
+      const row = toPendingOperationRow(
+        'project-a',
+        testCase.operation as PendingOperationValueOperation,
+      ) as Parameters<typeof fromPendingOperationRow>[0] & {
+        rejectedAt: string | null;
+      };
+      expect(row.rejectedAt).toBe(testCase.expectedRow);
+      expect(fromPendingOperationRow(row)).toEqual(testCase.operation);
+    }
+  });
+
+  it('round-trips optional project and item members including absent members', () => {
+    const extendedProject: Project = {
+      ...project,
+      assigneeLogin: 'owner',
+      visibleAssigneeLogins: ['owner', 'reviewer'],
+      workflowBlockerStoryName: 'Blocked',
+      statusOptions: [{ name: 'Awaiting Workspace', color: 'GREEN' }],
+      agentOptions: [{ name: 'agent-a', color: 'BLUE' }],
+    };
+    const extendedItem: ProjectItem = {
+      ...item,
+      repositoryNameWithOwner: 'example/project-a',
+      createdAt: date,
+      executiveSummary: 'Summary',
+      boardPosition: 3,
+    };
+
+    expect(fromProjectRow(toProjectRow(extendedProject))).toEqual(
+      extendedProject,
+    );
+    expect(
+      fromProjectItemRow(toProjectItemRow('project-a', extendedItem)),
+    ).toEqual(extendedItem);
+    expect(fromProjectRow(toProjectRow(project)).assigneeLogin).toBeUndefined();
+    expect(
+      fromProjectItemRow(toProjectItemRow('project-a', item)).createdAt,
+    ).toBeUndefined();
+  });
+
   it('throws when any from mapping receives an unmappable row', () => {
     const malformedRows = [
       () => fromProjectRow({} as Parameters<typeof fromProjectRow>[0]),

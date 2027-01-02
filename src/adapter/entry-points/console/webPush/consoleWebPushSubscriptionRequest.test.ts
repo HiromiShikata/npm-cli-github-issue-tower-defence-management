@@ -1,10 +1,11 @@
 import * as http from 'node:http';
-import { Socket } from 'node:net';
+import { Socket, createConnection } from 'node:net';
 import {
   ConsoleWebPushRequestBodyTooLargeError,
   handleConsoleWebPushSubscriptionRequest,
   readConsoleWebPushSubscriptionBody,
 } from './consoleWebPushSubscriptionRequest';
+import { readConsoleWebPushFingerprints } from './consoleWebPushFingerprint';
 import type {
   ConsoleWebPushSubscriptionRecord,
   ConsoleWebPushSubscriptionStore,
@@ -90,7 +91,8 @@ describe('handleConsoleWebPushSubscriptionRequest', () => {
     const records = Array.from({ length: 100 }, (_, index) => ({
       endpoint: `https://fcm.googleapis.com/fcm/send/stored-${index}`,
       keys: subscriptionKeys,
-      lastSentRevision: 1,
+      lastSentOwnerActedFingerprint: 'owner-1',
+      lastSentOtherFingerprint: 'other-1',
       lastSentAt: null,
     }));
     const { input, statuses, store } = requestInput(
@@ -113,13 +115,15 @@ describe('handleConsoleWebPushSubscriptionRequest', () => {
       {
         endpoint,
         keys: subscriptionKeys,
-        lastSentRevision: 1,
+        lastSentOwnerActedFingerprint: 'owner-1',
+        lastSentOtherFingerprint: 'other-1',
         lastSentAt: null,
       },
       ...Array.from({ length: 99 }, (_, index) => ({
         endpoint: `https://fcm.googleapis.com/fcm/send/stored-${index + 1}`,
         keys: subscriptionKeys,
-        lastSentRevision: 1,
+        lastSentOwnerActedFingerprint: 'owner-1',
+        lastSentOtherFingerprint: 'other-1',
         lastSentAt: null,
       })),
     ];
@@ -132,6 +136,51 @@ describe('handleConsoleWebPushSubscriptionRequest', () => {
 
     expect(statuses).toEqual([200]);
     expect(store.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('stores a new subscription with the current fingerprints, so it is not pushed at once', async () => {
+    const readLists = jest.fn(() => ({
+      kind: 'ok',
+      body: {
+        revision: 3,
+        tabs: {
+          prs: {
+            document: {},
+            order: ['1'],
+            upserts: [
+              {
+                id: '1',
+                row: { url: 'https://github.com/example/repo/pull/1' },
+              },
+            ],
+          },
+        },
+      },
+    }));
+    const { input, statuses, store } = requestInput({
+      endpoint: 'https://fcm.googleapis.com/fcm/send/new',
+      keys: subscriptionKeys,
+    });
+
+    await handleConsoleWebPushSubscriptionRequest({ ...input, readLists });
+
+    expect(statuses).toEqual([200]);
+    expect(store.save).toHaveBeenCalledWith({
+      endpoint: 'https://fcm.googleapis.com/fcm/send/new',
+      keys: subscriptionKeys,
+      ...(() => {
+        const fingerprints = readConsoleWebPushFingerprints({
+          reader: { readLists },
+          dataDirectory: '/data',
+          projectCodes: ['project'],
+        });
+        return {
+          lastSentOwnerActedFingerprint: fingerprints.ownerActed,
+          lastSentOtherFingerprint: fingerprints.other,
+        };
+      })(),
+      lastSentAt: null,
+    });
   });
 
   it.each([
@@ -216,6 +265,22 @@ describe('readConsoleWebPushSubscriptionBody', () => {
     expect(source.request.isPaused()).toBe(true);
     expect(source.bytesProduced()).toBeLessThan(131_072);
   });
+
+  it('rejects when the client cuts the body mid-stream, instead of waiting forever', async () => {
+    const request = new http.IncomingMessage(new Socket());
+    const settled = readConsoleWebPushSubscriptionBody(request).then(
+      () => 'resolved',
+      (error: unknown) =>
+        typeof error === 'object' && error !== null && 'code' in error
+          ? error.code
+          : undefined,
+    );
+
+    request.push('{"endpoint":');
+    request.destroy();
+
+    await expect(settled).resolves.toBe('ERR_STREAM_PREMATURE_CLOSE');
+  });
 });
 
 describe('handleConsoleWebPushSubscriptionRequest with a streamed body', () => {
@@ -235,5 +300,66 @@ describe('handleConsoleWebPushSubscriptionRequest with a streamed body', () => {
     });
     expect(store.list).not.toHaveBeenCalled();
     expect(source.bytesProduced()).toBeLessThan(131_072);
+  });
+});
+
+describe('handleConsoleWebPushSubscriptionRequest with a body cut by the client', () => {
+  it('logs a client disconnect and writes no 400 response', async () => {
+    const infoSpy = jest
+      .spyOn(console, 'info')
+      .mockImplementation(() => undefined);
+    const sendJson = jest.fn();
+    const { store } = requestInput({});
+    const handled = new Promise<void>((resolve, reject) => {
+      const server = http.createServer((request, response) => {
+        handleConsoleWebPushSubscriptionRequest({
+          request,
+          response,
+          readBody: readConsoleWebPushSubscriptionBody,
+          sendJson,
+          store,
+          dataDirectory: '/data',
+          projectCodes: ['project'],
+          readLists: jest.fn(() => ({ kind: 'ok', body: { revision: 1 } })),
+        }).then(() => {
+          response.destroy();
+          server.close();
+          resolve();
+        }, reject);
+      });
+      server.listen(0, '127.0.0.1', () => {
+        const address = server.address();
+        if (address === null || typeof address === 'string') {
+          reject(new Error('unexpected server address'));
+          return;
+        }
+        const socket = createConnection(address.port, '127.0.0.1', () => {
+          socket.write(
+            [
+              'POST /subscription HTTP/1.1',
+              'Host: 127.0.0.1',
+              'Content-Type: application/json',
+              'Content-Length: 1000',
+              '',
+              '{"endpoint":',
+            ].join('\r\n'),
+          );
+          setTimeout(() => socket.destroy(), 150);
+        });
+        socket.on('error', () => undefined);
+      });
+    });
+
+    try {
+      await handled;
+
+      expect(sendJson).not.toHaveBeenCalled();
+      expect(infoSpy).toHaveBeenCalledWith(
+        expect.stringContaining('client disconnected'),
+        '/subscription',
+      );
+    } finally {
+      infoSpy.mockRestore();
+    }
   });
 });

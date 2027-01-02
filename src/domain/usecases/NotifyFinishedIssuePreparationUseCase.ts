@@ -381,6 +381,7 @@ export class NotifyFinishedIssuePreparationUseCase {
             stripConsoleElapsedTimeLine(comment.content).trim().length > 0,
         );
       if (
+        isTrustedAuthorForOwnerCheck(issue.author) &&
         lastOwnerCheckComment &&
         isTrustedAuthorForOwnerCheck(lastOwnerCheckComment.author) &&
         isOwnerAnswerComment(

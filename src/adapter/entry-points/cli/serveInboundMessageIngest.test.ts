@@ -13,6 +13,7 @@ import type { InboundCounterpartyKeyRules } from '../../../domain/entities/inbou
 import { InboundSearchRateLimitError } from '../../../domain/services/inboundMessage/inboundSearchRateLimit';
 import type { InboundMessageOutcome } from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import type { SentMessage } from '../../../domain/services/inboundMessage/inboundSentMessageOwner';
+import type { CounterpartyRecordTask } from '../../../domain/services/inboundMessage/inboundCounterpartyKey';
 import {
   serveInboundMessageIngest,
   type ServeInboundMessageAdapterFactory,
@@ -21,6 +22,7 @@ import { withDistinctiveNameExtraction } from '../../../domain/usecases/inboundT
 import * as githubAppTokenMinter from './githubAppTokenMinter';
 import * as inboundOperations from './inboundOperations';
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
+import { NodeFileInboundThreadAnswerRepository } from '../../repositories/NodeFileInboundThreadAnswerRepository';
 
 const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'serve-inbound-'));
 const originalTokenPath = process.env.CLAUDE_CODE_OAUTH_TOKEN_LIST_JSON_PATH;
@@ -96,6 +98,7 @@ const writeConfig = (
             newTaskLabelNames: [],
           },
         ],
+        ownerSenderIds: ['users/1'],
         serve: {
           stateFilePath: path.join(directory, 'serve.json'),
           sweepIntervalMinutes: 15,
@@ -183,10 +186,42 @@ const fakes = (
     _keys: readonly CounterpartyKey[],
     _ownDomains: readonly string[],
     _rules: InboundCounterpartyKeyRules,
-  ) => Promise<CandidateTask[]> = async () => [],
+  ) => Promise<CounterpartyRecordTask[]> = async () => [],
   messageOverrides: Partial<typeof gmailMessage> = {},
+  processedKeys: Set<string> = new Set<string>(),
+  chatSpaceLookup?: (spaceName: string) => Promise<boolean>,
+  messageIds: string[] = ['m1'],
+  messageBodies: Record<string, string> = { m1: 'body' },
+  markProcessed: (keys: string[]) => Promise<void> = async (keys) => {
+    keys.forEach((key) => processedKeys.add(key));
+  },
+  searchOpenTasksRecordingSender: (
+    _project: { taskRepository: string; projectUrl: string },
+    _senderAddress: string,
+  ) => Promise<CandidateTask[]> = async () => [],
 ) => {
   const message = { ...gmailMessage, ...messageOverrides };
+  const messages = new Map(
+    messageIds.map((messageId) => {
+      return [
+        messageId,
+        {
+          ...gmailMessage,
+          ...messageOverrides,
+          id: messageId,
+          payload: {
+            ...gmailMessage.payload,
+            ...messageOverrides.payload,
+            body: {
+              data: Buffer.from(messageBodies[messageId] ?? 'body').toString(
+                'base64url',
+              ),
+            },
+          },
+        },
+      ];
+    }),
+  );
   const logs: string[] = [];
   const acked: Array<{ name: string; ids: string[] }> = [];
   const labels: string[] = [];
@@ -214,8 +249,8 @@ const fakes = (
     recentNewTaskCreatedAtIso,
   };
   const sleepCalls: number[] = [];
-  const processedKeys = new Set<string>();
   const recordIngestResult = jest.fn().mockResolvedValue(undefined);
+  const commentOnTask = jest.fn(async () => undefined);
   const createTask = jest.fn(async (task: { title: string }) => ({
     issueUrl: 'https://github.com/example/tasks/issues/9',
     title: task.title,
@@ -247,12 +282,15 @@ const fakes = (
         listHistoryMessageIds: async () => ({
           kind: 'ok',
           historyId: 'h2',
-          messageIds: ['m1'],
+          messageIds,
         }),
         listMessageIdsSince: async () => [],
         findThreadIdByRfcMessageId: async () => null,
         currentHistoryId: async () => 'h1',
-        getMessage: async () => message,
+        getMessage: async (messageId) =>
+          messageIds.length === 1
+            ? message
+            : (messages.get(messageId) ?? message),
         ensureLabelIds: async (names) =>
           Object.fromEntries(names.map((n) => [n, `id-${n}`])),
         addLabel: async (_id, labelId) => {
@@ -267,6 +305,9 @@ const fakes = (
           expireTimeIso: '2099-01-01T00:00:00Z',
         }),
       },
+      ...(chatSpaceLookup === undefined
+        ? {}
+        : { chatSpaceRepository: { isDirectMessageSpace: chatSpaceLookup } }),
       stateRepository: {
         load: () => {
           beforeLoad();
@@ -285,17 +326,16 @@ const fakes = (
       taskRepository: {
         searchOpenTasksMentioning,
         searchOpenTasksRecordingConversation,
+        searchOpenTasksRecordingSender,
         searchOpenTasksMentioningSentMessages,
         searchOpenTasksRecordingCounterpartyKeys,
         findTaskByExactTitleUpdatedSince: jest.fn().mockResolvedValue(null),
-        commentOnTask: async () => undefined,
+        commentOnTask,
         createTask,
       },
       processedStateRepository: {
         isProcessed: async (key) => processedKeys.has(key),
-        markProcessed: async (keys) => {
-          keys.forEach((key) => processedKeys.add(key));
-        },
+        markProcessed,
       },
       triageRepository: {
         runTriage: withDistinctiveNameExtraction(triageRun),
@@ -303,7 +343,12 @@ const fakes = (
       clock: { nowIso: () => '2026-12-13T00:01:00Z' },
       logWriter: { write: (line) => logs.push(line) },
       recordIngestResult,
+      commentOnTask,
       pendingIngestRecordRepository,
+      ownerSenderIds: ['users/1'],
+      threadAnswerRepository: new NodeFileInboundThreadAnswerRepository(
+        path.join(directory, 'thread-answers.json'),
+      ),
       sleep: async (milliseconds) => {
         sleepCalls.push(milliseconds);
         await nextTurn();
@@ -317,6 +362,7 @@ const fakes = (
     labels,
     triageRun,
     recordIngestResult,
+    commentOnTask,
     createTask,
     sleepCalls,
     state: () => serveState,
@@ -460,25 +506,279 @@ describe('serveInboundMessageIngest', () => {
     expect(gmailPulls).toBeLessThanOrEqual(7);
   });
 
+  it('does not post the same trusted-counterparty delivery again after the serve loop restarts', async () => {
+    const persistedProcessedKeys = new Set<string>();
+    const tokenListJsonPath = path.join(directory, 'thread-answer-tokens.json');
+    fs.writeFileSync(tokenListJsonPath, '[]');
+    const gmailDelivery = notification('h-trusted');
+    const trustedTask: CounterpartyRecordTask = {
+      issueUrl: 'https://github.com/example/tasks/issues/7',
+      title: 'Example counterparty task',
+      recordedCounterpartyKeys: [
+        {
+          key: { kind: 'emailAddress', value: 'person@company.example' },
+          recordedAtIso: '2026-12-12T00:00:00Z',
+        },
+      ],
+      replies: [],
+    };
+    let firstGmailPulls = 0;
+    const first = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (firstGmailPulls++ === 0) return [gmailDelivery];
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => [trustedTask],
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [{ name: 'From', value: 'person@company.example' }],
+        },
+      },
+      persistedProcessedKeys,
+    );
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(
+            tokenListJsonPath,
+            undefined,
+            undefined,
+            true,
+          ),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        first.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(first.triageRun).not.toHaveBeenCalled();
+    expect(first.commentOnTask).toHaveBeenCalledTimes(1);
+
+    let secondGmailPulls = 0;
+    const second = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (secondGmailPulls++ === 0) return [gmailDelivery];
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => [trustedTask],
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [{ name: 'From', value: 'person@company.example' }],
+        },
+      },
+      persistedProcessedKeys,
+    );
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(
+            tokenListJsonPath,
+            undefined,
+            undefined,
+            true,
+          ),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        second.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+    expect(second.triageRun).not.toHaveBeenCalled();
+    expect(second.commentOnTask).not.toHaveBeenCalled();
+  }, 120000);
+
+  it('does not repost a trusted-counterparty message saved before a later batch cutoff', async () => {
+    const processedKeys = new Set<string>();
+    let firstPull = true;
+    const first = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (firstPull) {
+          firstPull = false;
+          return [notification('h-cutoff')];
+        }
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/7',
+          title: 'Example counterparty task',
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailAddress', value: 'person@company.example' },
+              recordedAtIso: '2026-12-12T00:00:00Z',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [{ name: 'From', value: 'person@company.example' }],
+        },
+      },
+      processedKeys,
+      undefined,
+      ['m1', 'm2'],
+      { m1: 'first body', m2: 'second body' },
+      async (keys) => {
+        if (keys.includes('gmail:m2'))
+          throw new Error('simulated later cutoff');
+        keys.forEach((key) => processedKeys.add(key));
+      },
+    );
+    first.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'action' },
+          { messageId: 'm2', category: 'action' },
+        ],
+      }),
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        first.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+
+    expect(first.commentOnTask).toHaveBeenCalledTimes(2);
+    expect(processedKeys).toContain('gmail:m1');
+
+    let secondPull = true;
+    const second = fakes(
+      async (name) => {
+        if (!name.endsWith('/gmail')) return [];
+        if (secondPull) {
+          secondPull = false;
+          return [notification('h-cutoff')];
+        }
+        throw Object.assign(new Error('invalid_grant: token revoked'), {
+          code: 400,
+        });
+      },
+      [],
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      async () => [
+        {
+          issueUrl: 'https://github.com/example/tasks/issues/7',
+          title: 'Example counterparty task',
+          recordedCounterpartyKeys: [
+            {
+              key: { kind: 'emailAddress', value: 'person@company.example' },
+              recordedAtIso: '2026-12-12T00:00:00Z',
+            },
+          ],
+          replies: [],
+        },
+      ],
+      {
+        payload: {
+          ...gmailMessage.payload,
+          headers: [{ name: 'From', value: 'person@company.example' }],
+        },
+      },
+      processedKeys,
+      undefined,
+      ['m1', 'm2'],
+      { m1: 'first body', m2: 'second body' },
+    );
+    second.triageRun.mockResolvedValue({
+      rawText: JSON.stringify({
+        judgements: [
+          { messageId: 'm1', category: 'action' },
+          { messageId: 'm2', category: 'action' },
+        ],
+      }),
+      inputTokens: 3,
+      outputTokens: 1,
+    });
+
+    await expect(
+      serveInboundMessageIngest(
+        {
+          configFilePath: writeConfig(),
+          projectCode: 'example',
+          dryRun: false,
+        },
+        runner,
+        second.factory,
+      ),
+    ).rejects.toThrow(/consecutive authentication failures/);
+
+    expect(second.commentOnTask).not.toHaveBeenCalled();
+    expect(processedKeys).toContain('gmail:m2');
+  }, 120000);
+
   it('waits for the rate-limit window when Gmail batch handling is rate limited', async () => {
     let gmailPulls = 0;
+    let resolveRecordIngestResultCalled: () => void = () => undefined;
+    const recordIngestResultCalled = new Promise<void>((resolve) => {
+      resolveRecordIngestResultCalled = resolve;
+    });
     const f = fakes(async (name) => {
       if (!name.endsWith('/gmail')) return [];
       gmailPulls += 1;
       if (gmailPulls === 1) return [notification('h1')];
+      await recordIngestResultCalled;
+      await nextTurn();
       throw Object.assign(new Error('invalid_grant: token revoked'), {
         code: 400,
       });
     });
-    f.recordIngestResult.mockRejectedValue(
-      Object.assign(new Error('Quota exceeded: rate limit exceeded'), {
+    f.recordIngestResult.mockImplementation(async () => {
+      resolveRecordIngestResultCalled();
+      throw Object.assign(new Error('Quota exceeded: rate limit exceeded'), {
         code: 403,
         response: {
           status: 403,
           data: { error: { errors: [{ reason: 'rateLimitExceeded' }] } },
         },
-      }),
-    );
+      });
+    });
 
     await expect(
       serveInboundMessageIngest(

@@ -41,6 +41,7 @@ import {
 } from './ingestInboundMessages';
 import { inboundAssigneeLoginOf } from './inboundAssigneeLogin';
 import {
+  inboundOutcomeRecorderOfFiles,
   persistInboundIngestRecords,
   askWrittenByPersonFnOf,
   inboundStatusWakeUseCaseOf,
@@ -111,8 +112,6 @@ import { NodeLocalCommandRunner } from '../../repositories/NodeLocalCommandRunne
 import { SlackWebApiInboundSourceRepository } from '../../repositories/SlackWebApiInboundSourceRepository';
 import { SlackWebApiInboundUserSourceRepository } from '../../repositories/SlackWebApiInboundUserSourceRepository';
 import { GhCliInboundTaskRepository } from '../../repositories/GhCliInboundTaskRepository';
-import { NodeFileInboundProcessedStateRepository } from '../../repositories/NodeFileInboundProcessedStateRepository';
-import { DeferredInboundProcessedStateRepository } from '../../repositories/DeferredInboundProcessedStateRepository';
 import {
   clearWorkerHostCredentialAlert,
   writeWorkerHostCredentialAlert,
@@ -135,13 +134,13 @@ import { FileSystemWorkerSessionLogRepository } from '../../repositories/FileSys
 import {
   createConsoleGithubTokenResolver,
   createConsoleGithubTokenCandidatesResolver,
-  extractProjectOwner,
   extractRepositoryReference,
   withConsoleGithubTokenFallback,
   createConsoleGithubTokenResolverByProjectUrl,
   createConsoleGithubTokenResolverByRepository,
   createConsoleGithubTokenResolverByItemUrl,
   createConsoleRepositoryProjectNameResolver,
+  createConsoleProjectRepositoryByUrlResolver,
   createConsoleProjectRepositoryResolver,
 } from '../console/consoleGithubTokenResolver';
 import {
@@ -180,10 +179,15 @@ import {
   buildPjcodeToProjectUrl,
   createConsoleProjectLoader,
   createConsoleProjectResolver,
+  createConsoleCacheKeyResolverByProjectUrl,
   createConsoleProjectUrlToPjcodeResolver,
   createPjcodeConfigChecker,
   createProjectIssuesCacheRepositoryResolver,
 } from '../console/consoleProjectResolver';
+import {
+  createProjectCacheRepositoryByCacheKeyResolver,
+  createRepositoryByTokenAndCacheKeyBuilder,
+} from '../console/consoleProjectCacheByKey';
 import {
   IssueTitleStateCache,
   PullRequestStatusCache,
@@ -246,6 +250,10 @@ import {
 import { sanitizeErrorForLogging } from '../../repositories/errorSanitizer';
 import { redactSecrets } from '../../../domain/services/secretRedaction';
 import { installConsoleLogSanitizer } from '../console/consoleLogSanitizer';
+import {
+  installStandardStreamErrorGuards,
+  writeStderrLineSynchronously,
+} from './standardStreamErrorGuard';
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -1704,6 +1712,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     ...githubRepositoryParams,
     realSleep,
     readTokenSource,
+    undefined,
+    true,
   );
 
   const resolveGithubToken = createConsoleGithubTokenResolver(
@@ -1750,34 +1760,47 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   const rateLimitWriteQueue = createFileRateLimitWriteQueue(
     path.join(consoleActionStoreDir, 'rate-limit-write-queue.json'),
   );
-  const issueRepositoryByToken = new Map<string, IssueRepository>();
-  issueRepositoryByToken.set(token, issueRepository);
+  const resolveLocalStorageCacheRepositoryForCacheKey =
+    createProjectCacheRepositoryByCacheKeyResolver({
+      localStorageRepository,
+      cacheDirectoryOf: projectCacheDirectory,
+      startupCacheKey: projectName,
+      startupCache: localStorageCacheRepository,
+    });
+  const buildIssueRepositoryForTokenAndCacheKey =
+    createRepositoryByTokenAndCacheKeyBuilder<IssueRepository>({
+      startupCacheKey: projectName,
+      startupToken: token,
+      startupRepository: issueRepository,
+      buildRepository: (
+        repositoryToken: string,
+        cacheKey: string,
+      ): IssueRepository => {
+        const repositoryParams = buildGithubRepositoryParams(
+          localStorageRepository,
+          repositoryToken,
+        );
+        const cacheRepository =
+          resolveLocalStorageCacheRepositoryForCacheKey(cacheKey);
+        return new ApiV3CheerioRestIssueRepository(
+          new ApiV3IssueRepository(...repositoryParams),
+          new RestIssueRepository(...repositoryParams),
+          new GraphqlProjectItemRepository(...repositoryParams),
+          cacheRepository,
+          new GraphqlProjectRepository(...repositoryParams, cacheRepository),
+          new SystemDateRepository(),
+          ...repositoryParams,
+          undefined,
+          undefined,
+          undefined,
+          true,
+        );
+      },
+    });
   const buildIssueRepositoryForToken = (
     repositoryToken: string,
-  ): IssueRepository => {
-    const alreadyBuilt = issueRepositoryByToken.get(repositoryToken);
-    if (alreadyBuilt !== undefined) {
-      return alreadyBuilt;
-    }
-    const repositoryParams = buildGithubRepositoryParams(
-      localStorageRepository,
-      repositoryToken,
-    );
-    const built = new ApiV3CheerioRestIssueRepository(
-      new ApiV3IssueRepository(...repositoryParams),
-      new RestIssueRepository(...repositoryParams),
-      new GraphqlProjectItemRepository(...repositoryParams),
-      localStorageCacheRepository,
-      new GraphqlProjectRepository(
-        ...repositoryParams,
-        localStorageCacheRepository,
-      ),
-      new SystemDateRepository(),
-      ...repositoryParams,
-    );
-    issueRepositoryByToken.set(repositoryToken, built);
-    return built;
-  };
+  ): IssueRepository =>
+    buildIssueRepositoryForTokenAndCacheKey(repositoryToken, projectName);
   const resolveTokenCandidates = createConsoleGithubTokenCandidatesResolver(
     token,
     config.consoleProjects ?? null,
@@ -1836,36 +1859,54 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubToken,
       resolveGithubTokenByRepository,
     );
-  const projectRepositoryByToken = new Map<string, GraphqlProjectRepository>();
-  projectRepositoryByToken.set(token, projectRepository);
-  const buildProjectRepositoryForToken = (
-    repositoryToken: string,
-  ): GraphqlProjectRepository => {
-    const alreadyBuilt = projectRepositoryByToken.get(repositoryToken);
-    if (alreadyBuilt !== undefined) {
-      return alreadyBuilt;
-    }
-    const built = new GraphqlProjectRepository(
-      ...buildGithubRepositoryParams(localStorageRepository, repositoryToken),
-      localStorageCacheRepository,
-    );
-    projectRepositoryByToken.set(repositoryToken, built);
-    return built;
-  };
-  const resolvePrimaryProjectRepository =
-    createConsoleProjectRepositoryResolver<GraphqlProjectRepository>(
+  const buildProjectRepositoryForTokenAndCacheKey =
+    createRepositoryByTokenAndCacheKeyBuilder<GraphqlProjectRepository>({
+      startupCacheKey: projectName,
+      startupToken: token,
+      startupRepository: projectRepository,
+      buildRepository: (
+        repositoryToken: string,
+        cacheKey: string,
+      ): GraphqlProjectRepository =>
+        new GraphqlProjectRepository(
+          ...buildGithubRepositoryParams(
+            localStorageRepository,
+            repositoryToken,
+          ),
+          resolveLocalStorageCacheRepositoryForCacheKey(cacheKey),
+        ),
+    });
+  const resolveCacheKeyForProjectUrl =
+    createConsoleCacheKeyResolverByProjectUrl(projectName, pjcodeToProjectUrl);
+  const resolvePrimaryProjectRepository = (
+    url: string,
+  ): GraphqlProjectRepository =>
+    createConsoleProjectRepositoryResolver(
       resolveGithubToken,
-      buildProjectRepositoryForToken,
+      (repositoryToken: string) =>
+        buildProjectRepositoryForTokenAndCacheKey(
+          repositoryToken,
+          resolveCacheKeyForProjectUrl(url),
+        ),
       resolveGithubTokenByProjectUrl,
-    );
-  const rawResolveProjectRepository = (url: string): GraphqlProjectRepository =>
-    withConsoleGithubTokenFallback(
-      resolvePrimaryProjectRepository(url),
-      () => resolveGithubTokenByProjectUrl(url),
-      extractProjectOwner(url),
+    )(url);
+  const rawResolveProjectRepository =
+    createConsoleProjectRepositoryByUrlResolver<GraphqlProjectRepository>({
+      resolveCacheKeyForProjectUrl,
+      resolveGithubToken,
+      resolveGithubTokenByProjectUrl,
       resolveTokenCandidates,
-      buildProjectRepositoryForToken,
-    );
+      buildProjectRepositoryForTokenAndCacheKey,
+    });
+  const resolveIssueRepositoryForProjectUrl =
+    createConsoleProjectRepositoryByUrlResolver<IssueRepository>({
+      resolveCacheKeyForProjectUrl,
+      resolveGithubToken,
+      resolveGithubTokenByProjectUrl,
+      resolveTokenCandidates,
+      buildProjectRepositoryForTokenAndCacheKey:
+        buildIssueRepositoryForTokenAndCacheKey,
+    });
   const resolveProjectRepository = (
     projectUrl: string,
   ): GraphqlProjectRepository =>
@@ -1981,6 +2022,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     liveSessionCloser: liveSessionSidebandInstance,
     liveSessionSideband: liveSessionSidebandInstance,
     resolveIssueRepository,
+    resolveIssueRepositoryForProjectUrl,
     resolveUnqueuedIssueRepository: resolveReadRotatingIssueRepository,
     resolveProject,
     isPjcodeConfigured,
@@ -2982,11 +3024,6 @@ program
     const operationsConfig = readInboundOperationsConfig(
       options.configFilePath,
     );
-    const ingestConfig = operationsConfig.ingest;
-    const deferredProcessedStateRepository =
-      new DeferredInboundProcessedStateRepository(
-        new NodeFileInboundProcessedStateRepository(ingestConfig.stateFilePath),
-      );
     const commandRunner = new NodeLocalCommandRunner();
     const inboundStatusWake = inboundStatusWakeUseCaseOf({
       projectUrl: projectOf(operationsConfig, options.projectCode).operations
@@ -3001,6 +3038,13 @@ program
         tokenListJsonPath: inboundTriageTokenListJsonPathOf(options),
       }),
     });
+    const nowIso = new Date().toISOString();
+    const recorder = inboundOutcomeRecorderOfFiles({
+      configFilePath: options.configFilePath,
+      projectCode: options.projectCode,
+      messagesFilePath: options.messagesFilePath,
+      nowIso,
+    });
     const result = await ingestInboundMessages(
       {
         configFilePath: options.configFilePath,
@@ -3009,9 +3053,10 @@ program
         tokenConfigFilePath: options.tokenConfigFilePath,
       },
       new NodeLocalCommandRunner(),
-      deferredProcessedStateRepository,
+      undefined,
       undefined,
       inboundStatusWake,
+      recorder.recordBeforeMark,
     );
     process.stdout.write(
       `${JSON.stringify({ outcomes: result.outcomes, triageUsages: result.triageUsages }, null, 2)}\n`,
@@ -3020,10 +3065,9 @@ program
       configFilePath: options.configFilePath,
       projectCode: options.projectCode,
       messagesFilePath: options.messagesFilePath,
-      outcomes: result.outcomes,
-      nowIso: new Date().toISOString(),
+      outcomes: recorder.unrecordedOutcomesOf(result.outcomes),
+      nowIso,
     });
-    await deferredProcessedStateRepository.flush();
     process.exitCode = ingestExitCodeOf(result.outcomes);
   });
 
@@ -3294,6 +3338,17 @@ export const runCliProgram = async (
     });
   };
 
+  installStandardStreamErrorGuards({
+    stdout: process.stdout,
+    stderr: process.stderr,
+    exit: (code: number) => process.exit(code),
+    writeStderrLine: writeStderrLineSynchronously,
+    onUnexpectedStreamError: (error: unknown) => {
+      void safeReport(error).then(() => {
+        reportFatalErrorAndExit(error);
+      });
+    },
+  });
   process.on('uncaughtException', (error: Error) => {
     void safeReport(error).then(() => {
       reportFatalErrorAndExit(error);

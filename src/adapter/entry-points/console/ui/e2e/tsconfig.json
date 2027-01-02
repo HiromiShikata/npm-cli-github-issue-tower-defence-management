@@ -14,5 +14,5 @@
     "noUnusedParameters": true,
     "types": ["node"]
   },
-  "include": ["."]
+  "include": [".", "../../../../../declarations/ws.d.ts"]
 }

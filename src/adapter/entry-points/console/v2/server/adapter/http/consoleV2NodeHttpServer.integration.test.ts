@@ -187,6 +187,31 @@ describe('createConsoleV2NodeHttpServer', () => {
     expect(logError).toHaveBeenCalledWith(error);
   });
 
+  it('writes every chunk of a stream response body in order', async () => {
+    const encoder = new TextEncoder();
+    server = createConsoleV2NodeHttpServer({
+      handle: jest.fn().mockResolvedValue({
+        kind: 'stream',
+        statusCode: 200,
+        headers: { 'content-type': 'application/octet-stream' },
+        body: new ReadableStream<Uint8Array>({
+          start(controller) {
+            controller.enqueue(encoder.encode('first '));
+            controller.enqueue(encoder.encode('second'));
+            controller.close();
+          },
+        }),
+      }),
+      logError: jest.fn(),
+      accessToken: 'secret-token',
+    });
+    const port = await listen(server);
+    await expect(request(port, '/stream-body')).resolves.toMatchObject({
+      statusCode: 200,
+      body: 'first second',
+    });
+  });
+
   it('aborts the stream signal when the client closes the connection', async () => {
     let streamSignal: AbortSignal | undefined;
     server = createConsoleV2NodeHttpServer({

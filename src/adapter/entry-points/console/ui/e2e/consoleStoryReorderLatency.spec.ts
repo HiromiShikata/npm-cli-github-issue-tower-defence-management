@@ -1,5 +1,6 @@
 import { test } from '@playwright/test';
 import {
+  runBlockedSyncWriteClickScenario,
   runHeldWritePressScenario,
   runPlainPressScenario,
   runPostReloadPressScenario,
@@ -53,6 +54,12 @@ test('untimed presses keep moving the story one row up in the bare browser', asy
   page,
 }) => {
   await runUntimedPressScenario({ page });
+});
+
+test('a move-up click resolves while its synchronous write is still blocked', async ({
+  page,
+}) => {
+  await runBlockedSyncWriteClickScenario({ page });
 });
 
 test('keeps the story document height stable while skipping off-screen rows', async ({

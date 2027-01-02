@@ -1,6 +1,19 @@
 import type * as http from 'node:http';
+import { finished, type Readable } from 'node:stream';
 import type { ConsoleWebPushSubscriptionStore } from './consoleWebPushSubscriptionStore';
-import { readConsoleWebPushCurrentRevision } from './consoleWebPushRevision';
+import {
+  readConsoleWebPushFingerprints,
+  type ConsoleWebPushFingerprints,
+} from './consoleWebPushFingerprint';
+import {
+  isClientDisconnect,
+  logClientDisconnect,
+} from '../../../http/clientDisconnect';
+
+const sentFingerprintsOf = (fingerprints: ConsoleWebPushFingerprints) => ({
+  lastSentOwnerActedFingerprint: fingerprints.ownerActed,
+  lastSentOtherFingerprint: fingerprints.other,
+});
 
 const maximumSubscriptionBodyBytes = 16_384;
 const maximumP256dhCharacters = 128;
@@ -15,7 +28,7 @@ export class ConsoleWebPushRequestBodyTooLargeError extends Error {
 }
 
 export const readConsoleWebPushSubscriptionBody = (
-  request: http.IncomingMessage,
+  request: Readable,
 ): Promise<string> =>
   new Promise((resolve, reject) => {
     const chunks: Buffer[] = [];
@@ -38,7 +51,11 @@ export const readConsoleWebPushSubscriptionBody = (
     };
     request.on('data', onData);
     request.on('end', onEnd);
-    request.on('error', reject);
+    finished(request, (error) => {
+      if (error != null) {
+        reject(error);
+      }
+    });
   });
 
 const allowedPushServiceHostnames = new Set([
@@ -97,6 +114,10 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
       input.sendJson(input.response, 413, { error: 'request body too large' });
       return;
     }
+    if (isClientDisconnect(error, input.request)) {
+      logClientDisconnect(error, input.request.url);
+      return;
+    }
     input.sendJson(input.response, 400, { error: 'invalid JSON body' });
     return;
   }
@@ -144,11 +165,13 @@ export const handleConsoleWebPushSubscriptionRequest = async (input: {
     await input.store.save({
       endpoint: parsed.endpoint,
       keys: { p256dh: parsed.keys.p256dh, auth: parsed.keys.auth },
-      lastSentRevision: readConsoleWebPushCurrentRevision({
-        reader: { readLists: input.readLists },
-        dataDirectory: input.dataDirectory,
-        projectCodes: input.projectCodes,
-      }),
+      ...sentFingerprintsOf(
+        readConsoleWebPushFingerprints({
+          reader: { readLists: input.readLists },
+          dataDirectory: input.dataDirectory,
+          projectCodes: input.projectCodes,
+        }),
+      ),
       lastSentAt: null,
     });
   } else {

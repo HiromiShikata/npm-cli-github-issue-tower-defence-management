@@ -2,6 +2,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import * as os from 'os';
 import type { ComposeDashboardRunqueue } from '../../domain/usecases/dashboard/ComposeDashboardUseCase';
+import { parseCgroupUserUsec } from './workerCpuUsage';
 
 export type CpuSample = {
   total: number;
@@ -226,6 +227,14 @@ export class ProcHostMetricsRepository {
       'cpu-runqueue.state',
     ),
     private readonly readHostnameFn: () => string = os.hostname,
+    private readonly workerCgroupCpuStatPath: string = path.join(
+      '/sys/fs/cgroup/user.slice',
+      `user-${process.getuid ? process.getuid() : 0}.slice`,
+      `user@${process.getuid ? process.getuid() : 0}.service`,
+      'aiagents.slice/cpu.stat',
+    ),
+    private readonly readLogicalCpuCountFn: () => number = () =>
+      os.cpus().length,
   ) {}
 
   readMemoryUsedPercent = (): number =>
@@ -295,4 +304,28 @@ export class ProcHostMetricsRepository {
       return null;
     }
   };
+
+  readWorkerCpuUserUsec = (): number | null => {
+    try {
+      return parseCgroupUserUsec(
+        fs.readFileSync(this.workerCgroupCpuStatPath, 'utf8'),
+      );
+    } catch (error) {
+      if (!(
+        typeof error === 'object' &&
+        error !== null &&
+        'code' in error &&
+        error.code === 'ENOENT'
+      )) {
+        console.error(
+          `Could not read worker cgroup CPU stat ${this.workerCgroupCpuStatPath}: ${
+            error instanceof Error ? error.message : String(error)
+          }`,
+        );
+      }
+      return null;
+    }
+  };
+
+  readLogicalCpuCount = (): number => this.readLogicalCpuCountFn();
 }

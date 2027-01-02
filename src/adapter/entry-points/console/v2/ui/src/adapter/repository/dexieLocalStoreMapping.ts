@@ -34,11 +34,12 @@ export type ProjectRow = Project;
 export type StoryRow = { pjcode: string; [key: string]: unknown };
 export type ProjectItemRow = Omit<
   ProjectItem,
-  'nextActionDate' | 'updatedAt'
+  'nextActionDate' | 'updatedAt' | 'createdAt'
 > & {
   pjcode: string;
   nextActionDate: string | null;
   updatedAt: string;
+  createdAt?: string;
 };
 type IsoDate<T> = T extends Date
   ? string
@@ -233,13 +234,18 @@ export const fromStoryRow = (row: StoryRow): Story => {
 export const toProjectItemRow = (
   pjcode: string,
   item: ProjectItem,
-): ProjectItemRow => ({
-  pjcode,
-  ...item,
-  nextActionDate:
-    item.nextActionDate === null ? null : dateToIso(item.nextActionDate),
-  updatedAt: dateToIso(item.updatedAt),
-});
+): ProjectItemRow => {
+  const { createdAt, ...itemWithoutCreatedAt } = item;
+  const row: ProjectItemRow = {
+    pjcode,
+    ...itemWithoutCreatedAt,
+    nextActionDate:
+      item.nextActionDate === null ? null : dateToIso(item.nextActionDate),
+    updatedAt: dateToIso(item.updatedAt),
+  };
+  if (createdAt) row.createdAt = dateToIso(createdAt);
+  return row;
+};
 export const fromProjectItemRow = (row: ProjectItemRow): ProjectItem => {
   const value = record(row);
   return {
@@ -454,6 +460,14 @@ export const toPendingOperationRow = (
   state: operation.state,
   attemptCount: operation.attemptCount,
   rejectionReason: operation.rejectionReason,
+  ...(operation.rejectedAt === undefined
+    ? {}
+    : {
+        rejectedAt:
+          operation.rejectedAt === null
+            ? null
+            : dateToIso(operation.rejectedAt),
+      }),
   createdAt: dateToIso(operation.createdAt),
 });
 export const fromPendingOperationRow = (
@@ -497,6 +511,9 @@ export const fromPendingOperationRow = (
     state,
     attemptCount: number(value.attemptCount),
     rejectionReason: nullableString(value.rejectionReason),
+    ...(value.rejectedAt === undefined
+      ? {}
+      : { rejectedAt: nullableIsoToDate(value.rejectedAt) }),
     createdAt: isoToDate(value.createdAt),
   } as PendingOperationValueOperation;
 };

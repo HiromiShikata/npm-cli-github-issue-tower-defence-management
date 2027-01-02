@@ -5009,31 +5009,31 @@ describe('GhCliInboundTaskRepository', () => {
     ).rejects.toThrow('issue URL must be');
   });
 
-  it('creates an issue with each label and returns the URL printed by gh', async () => {
+  it('creates an issue through the GitHub API and returns html_url', async () => {
     const body = 'B';
     let bodyFilePath = '';
     const runCommand = jest.fn(async (_program: string, args: string[]) => {
       if (isBoardRecentItemsCall(args)) return boardEmptyResult;
       expect(args).toEqual([
-        'issue',
-        'create',
-        '-R',
-        'o/r',
-        '--title',
-        'T',
-        '--body-file',
-        expect.stringMatching(/^.+$/),
-        '--assignee',
-        assigneeLogin,
-        '--label',
-        'a',
-        '--label',
-        'b',
+        'api',
+        '-X',
+        'POST',
+        'repos/o/r/issues',
+        '-f',
+        'title=T',
+        '-F',
+        expect.stringMatching(/^body=@.+$/),
+        '-f',
+        `assignees[]=${assigneeLogin}`,
+        '-f',
+        'labels[]=a',
+        '-f',
+        'labels[]=b',
       ]);
-      bodyFilePath = args[7];
+      bodyFilePath = args[7].slice('body=@'.length);
       expect(fs.readFileSync(bodyFilePath, 'utf8')).toBe(body);
       return {
-        stdout: 'https://github.com/o/r/issues/9\n',
+        stdout: JSON.stringify({ html_url: 'https://github.com/o/r/issues/9' }),
         stderr: '',
         exitCode: 0,
       };
@@ -5058,6 +5058,80 @@ describe('GhCliInboundTaskRepository', () => {
       title: 'T',
     });
     expect(fs.existsSync(bodyFilePath)).toBe(false);
+  });
+
+  it('maps an issue creation write-rate-limit refusal to InboundSearchRateLimitError', async () => {
+    const runCommand = jest.fn(async (_program: string, args: string[]) => {
+      if (
+        args[0] === 'api' &&
+        args[1] === '-X' &&
+        args[2] === 'POST' &&
+        args[3] === 'repos/o/r/issues'
+      )
+        return {
+          stdout: '',
+          stderr: 'gh: You have exceeded a secondary rate limit. (HTTP 403)',
+          exitCode: 1,
+        };
+      if (args.some((argument) => argument.includes('rate_limit')))
+        return {
+          stdout: JSON.stringify({
+            resources: { core: { reset: 1790000000 } },
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return { stdout: '{}', stderr: '', exitCode: 0 };
+    });
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).createTask({
+        taskRepository: 'o/r',
+        title: 'T',
+        body: 'B',
+        labelNames: [],
+      }),
+    ).rejects.toBeInstanceOf(InboundSearchRateLimitError);
+  });
+
+  it('includes the API response content when issue creation returns an unexpected shape', async () => {
+    const response = '{"message":"created without a URL"}';
+    const runCommand = jest.fn(async () => ({
+      stdout: response,
+      stderr: '',
+      exitCode: 0,
+    }));
+
+    await expect(
+      new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).createTask({
+        taskRepository: 'o/r',
+        title: 'T',
+        body: 'B',
+        labelNames: [],
+      }),
+    ).rejects.toThrow(response);
+  });
+
+  it('includes the received URL when it cannot parse an issue URL', async () => {
+    const received = 'not-an-issue-url';
+    await expect(
+      new GhCliInboundTaskRepository(
+        runnerReturning('{}').runner,
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).commentOnTask(received, 'body'),
+    ).rejects.toThrow(received);
   });
 
   it('posts headered oversized comment parts in order and removes each file', async () => {
@@ -5109,9 +5183,11 @@ describe('GhCliInboundTaskRepository', () => {
         bodyFilePaths.length === 1 ? body.slice(0, 65536) : body.slice(65536),
       );
       return {
-        stdout: args.includes('--body-file')
-          ? 'https://github.com/o/r/issues/9\n'
-          : '{}',
+        stdout:
+          args.some((arg) => arg.endsWith('/issues')) &&
+          !args.some((arg) => arg.endsWith('/comments'))
+            ? JSON.stringify({ html_url: 'https://github.com/o/r/issues/9' })
+            : '{}',
         stderr: '',
         exitCode: 0,
       };

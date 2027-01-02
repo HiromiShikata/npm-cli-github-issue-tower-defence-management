@@ -9,6 +9,7 @@ import { isValidModelId, modelRuntimeOf } from '../entities/ModelRuntime';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import { NO_STORY_STORY_NAME } from '../entities/RequiredProjectField';
 import {
+  AWAITING_OWNER_STATUS_NAME,
   AWAITING_WORKSPACE_STATUS_NAME,
   ICEBOX_STATUS_NAME,
   PREPARATION_STATUS_NAME,
@@ -56,7 +57,10 @@ import {
   windowFreeRatioOfUtilization,
 } from './OauthTokenSelectUseCase';
 import { PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS } from './LiveSessionOauthTokenSelectUseCase';
-import { previousDispatchTokenKeepDecision } from './previousDispatchTokenKeepDecision';
+import {
+  previousDispatchTokenKeepDecision,
+  previousDispatchTokenKeepLimitOf,
+} from './previousDispatchTokenKeepDecision';
 import { lastDispatchEndTokenFingerprintOf } from './countConsecutiveDispatchFailures';
 import {
   AW_EXIT_CODE_WORKER_HOST_CREDENTIAL_REJECTED,
@@ -565,6 +569,37 @@ export class StartPreparationUseCase {
     return [...selectedEntries, ...excluded];
   };
 
+  private moveAuthorNotAllowedIssueToAwaitingOwner = async (
+    issue: Issue,
+    project: Project,
+    awaitingOwnerStatusOption: FieldOption,
+  ): Promise<void> => {
+    const staleness = await issueSnapshotStalenessCheck({
+      issueRepository: this.issueRepository,
+      project,
+      snapshotIssue: issue,
+      checkedFieldNames: ['status', 'isClosed'],
+      skippedWriteDescription: `the ${AWAITING_OWNER_STATUS_NAME} Status write of an author-not-allowed issue`,
+    });
+    if (staleness.type !== 'current') {
+      return;
+    }
+    try {
+      await this.issueRepository.updateStatus(
+        project,
+        staleness.liveIssue,
+        awaitingOwnerStatusOption.id,
+      );
+    } catch (error) {
+      if (!(error instanceof StaleProjectItemError)) throw error;
+      console.warn(
+        `Skipping stale project item while writing ${AWAITING_OWNER_STATUS_NAME} status for an author-not-allowed issue: ${issue.url}`,
+      );
+      return;
+    }
+    issue.status = AWAITING_OWNER_STATUS_NAME;
+  };
+
   private moveDisabledStoryIssueToIcebox = async (
     issue: Issue,
     project: Project,
@@ -753,6 +788,10 @@ export class StartPreparationUseCase {
       (s) => s.name === AWAITING_WORKSPACE_STATUS_NAME,
     );
 
+    const awaitingOwnerStatusOption = project.status.statuses.find(
+      (s) => s.name === AWAITING_OWNER_STATUS_NAME,
+    );
+
     const runningIssueUrls = new Set(
       this.takeOwnershipSpawnRepository.listRunningIssueUrls(),
     );
@@ -921,7 +960,7 @@ export class StartPreparationUseCase {
         );
         if (exclusionReason !== 'authorNotAllowed') continue;
         const commentBody = `This issue's author (${issue.author}) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.`;
-        await this.isolateIssueStep(
+        const notice = await this.isolateIssueStep(
           issue.url,
           'post the author-not-allowed comment',
           () =>
@@ -930,6 +969,20 @@ export class StartPreparationUseCase {
               commentBody,
               () => now,
               null,
+            ),
+          dispatchCycleFailures,
+        );
+        if (!notice.succeeded || awaitingOwnerStatusOption === undefined) {
+          continue;
+        }
+        await this.isolateIssueStep(
+          issue.url,
+          `move the author-not-allowed issue to ${AWAITING_OWNER_STATUS_NAME}`,
+          () =>
+            this.moveAuthorNotAllowedIssueToAwaitingOwner(
+              issue,
+              project,
+              awaitingOwnerStatusOption,
             ),
           dispatchCycleFailures,
         );
@@ -1372,7 +1425,13 @@ export class StartPreparationUseCase {
       const previousTokenDecision = previousTokenWithinWindow
         ? previousDispatchTokenKeepDecision(
             previousTokenUsage,
-            previousTokenCandidate?.limit ?? null,
+            previousTokenUsage !== null && previousTokenCandidate !== null
+              ? previousDispatchTokenKeepLimitOf(
+                  previousTokenUsage.sevenDayUtilization,
+                  previousTokenCandidate.limit,
+                  normalConcurrentLimit,
+                )
+              : null,
             previousTokenRunningCount,
             nowEpochSeconds,
           )

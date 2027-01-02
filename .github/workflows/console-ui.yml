@@ -70,9 +70,13 @@ jobs:
           - shard: 1
             files: >-
               consoleScenario.spec.ts
+              consoleFreshConnectionOnBlackhole.spec.ts
+              consoleOfflineProjectSettings.spec.ts
+              consoleSettingsDirectUrlStoredLimits.spec.ts
           - shard: 2
             files: >-
               consoleStoryReorderLatency.spec.ts
+              consoleTestHarnessProcess.spec.ts
               consoleSavedCopyOffline.spec.ts
               consoleOfflineRelatedPullRequestBodyImage.spec.ts
               consoleSubmitAfterFailedConnectivityCheck.spec.ts
@@ -86,6 +90,7 @@ jobs:
               consoleUncontrolledItemDetailPrefetch.spec.ts
               consoleStoryWrites.spec.ts
               consoleOfflineFirstListPaintLatency.spec.ts
+              consoleV2ItemTabParity.spec.ts
               consoleMarkdownWideTable.spec.ts
           - shard: 4
             files: >-
@@ -120,6 +125,7 @@ jobs:
               consoleDevEnvironment.spec.ts
               consoleConditionalListRefresh.spec.ts
               consoleAttachmentUpload.spec.ts
+              consoleHeldAttachmentSharedMarker.spec.ts
               consoleQueuedSubmitAuditReload.spec.ts
               consoleActionPersistence.spec.ts
           - shard: 7
@@ -180,11 +186,8 @@ jobs:
             awk -v f="$f" '$1 == f { found = 1 } END { exit !found }' .github/workflows/console-ui.yml || { echo "::error::$f is not assigned to a console UI E2E shard"; exit 1; }
           done
 
-      - name: Ensure Ubuntu apt archive source (console UI E2E)
-        run: bash scripts/ensureUbuntuAptArchiveSource.sh
-
       - name: Install Playwright browsers (console UI E2E)
-        run: npx playwright install --with-deps chromium
+        run: npx playwright install chromium
 
       - name: Run console UI browser E2E (Playwright, shard ${{ matrix.shard }}/8)
         run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts ${{ matrix.files }}

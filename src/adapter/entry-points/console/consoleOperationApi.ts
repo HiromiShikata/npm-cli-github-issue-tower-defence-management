@@ -67,6 +67,7 @@ import {
   type ConsoleListTabName,
 } from './consoleOwnerMoveStore';
 import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
+import { moveFieldOption } from '../../../domain/entities/FieldOptionMove';
 
 const isConsoleListTabName = (tab: string): tab is ConsoleListTabName =>
   CONSOLE_LIST_TAB_NAMES.some((knownTab) => knownTab === tab) ||
@@ -96,6 +97,7 @@ import {
   ACTION_RESULT_LIMIT,
   createdIssueListingNotBeforeMsOf,
   deleteConsoleActionRecord,
+  readConsoleActionRecordById,
   readConsoleActionRecords,
   writeConsoleActionRecord,
 } from './consoleActionResultStore';
@@ -138,6 +140,8 @@ export type ConsoleProjectRepositoryResolver = (
 
 export type ConsoleOperationContext = {
   resolveIssueRepository: ConsoleIssueRepositoryResolver;
+  resolveIssueRepositoryForProjectUrl?:
+    ((projectUrl: string) => IssueRepository) | null;
   resolveProject: ConsoleProjectResolver;
   isPjcodeConfigured: ConsolePjcodeValidator;
   isRepositoryConfigured:
@@ -378,10 +382,14 @@ export const readStoredActionRecordFor = (
   context: ConsoleOperationContext,
   actionId: string,
 ): ConsoleActionRecord | null => {
-  const records =
+  const record =
     context.consoleDataOutputDir === null
       ? null
-      : readConsoleActionRecords(context.consoleDataOutputDir, Date.now());
+      : readConsoleActionRecordById(
+          context.consoleDataOutputDir,
+          actionId,
+          Date.now(),
+        );
   const memoryRecord = inMemoryActionRecords.get(actionId) ?? null;
   const currentMemoryRecord =
     memoryRecord !== null && memoryRecord.recordedAtMs <= Date.now()
@@ -389,7 +397,7 @@ export const readStoredActionRecordFor = (
       : null;
   return context.consoleDataOutputDir === null
     ? currentMemoryRecord
-    : (records?.[actionId] ?? currentMemoryRecord);
+    : (record ?? currentMemoryRecord);
 };
 
 const elapsedCommentRetryTimers = new Map<
@@ -755,20 +763,29 @@ const resolveBinding = async (
   return binding;
 };
 
-const rejectWhenPullRequestIsNotLinkedToProjectItem = async (
+type LinkedProjectItemResult =
+  | { kind: 'linked'; itemUrl: string }
+  | { kind: 'rejected'; response: ConsoleOperationResponse };
+
+const findLinkedProjectItem = async (
   issueRepository: IssueRepository,
   project: Project,
   prUrl: string,
   projectItemId: string,
   includeClosedPullRequests: boolean,
-): Promise<ConsoleOperationResponse | null> => {
+): Promise<LinkedProjectItemResult> => {
   const item = await findProjectItemWithRefresh(
     issueRepository,
     project,
     projectItemId,
   );
   if (item === undefined) {
-    return badRequest(`project item "${projectItemId}" not found in project`);
+    return {
+      kind: 'rejected',
+      response: badRequest(
+        `project item "${projectItemId}" not found in project`,
+      ),
+    };
   }
   const associatedPullRequestUrls = item.isPr
     ? [item.url]
@@ -779,11 +796,31 @@ const rejectWhenPullRequestIsNotLinkedToProjectItem = async (
         })
       ).map((pullRequest) => pullRequest.url);
   if (!associatedPullRequestUrls.includes(prUrl)) {
-    return forbidden(
-      `pull request "${prUrl}" is not linked to project item "${projectItemId}"`,
-    );
+    return {
+      kind: 'rejected',
+      response: forbidden(
+        `pull request "${prUrl}" is not linked to project item "${projectItemId}"`,
+      ),
+    };
   }
-  return null;
+  return { kind: 'linked', itemUrl: item.url };
+};
+
+const rejectWhenPullRequestIsNotLinkedToProjectItem = async (
+  issueRepository: IssueRepository,
+  project: Project,
+  prUrl: string,
+  projectItemId: string,
+  includeClosedPullRequests: boolean,
+): Promise<ConsoleOperationResponse | null> => {
+  const linked = await findLinkedProjectItem(
+    issueRepository,
+    project,
+    prUrl,
+    projectItemId,
+    includeClosedPullRequests,
+  );
+  return linked.kind === 'rejected' ? linked.response : null;
 };
 
 const rejectWhenUrlIsNotProjectItemUrl = async (
@@ -973,18 +1010,18 @@ const statusChangedSinceQueuedResponse = (
 
 const rejectWhenStatusChangedBeforePullRequestWrite = async (
   issueRepository: IssueRepository,
-  prUrl: string,
+  taskItemUrl: string,
   expectedStatusAtActionTime: ExpectedStatusAtActionTime,
   targetStatusName?: string,
 ): Promise<ConsoleOperationResponse | null> => {
   if (!expectedStatusAtActionTime.present) {
     return null;
   }
-  const liveIssue = await issueRepository.getIssueByUrl(prUrl, {
+  const liveIssue = await issueRepository.getIssueByUrl(taskItemUrl, {
     bypassCache: true,
   });
   if (liveIssue === null) {
-    return badGateway(`issue "${prUrl}" could not be loaded`);
+    return badGateway(`issue "${taskItemUrl}" could not be loaded`);
   }
   const liveStatusName = liveIssue.status;
   if (
@@ -1552,16 +1589,17 @@ const handleReviewImpl = async (
 
   if (action === 'approve_and_merge') {
     const issueRepository = context.resolveIssueRepository(prUrl);
-    const linkFailure = await rejectWhenPullRequestIsNotLinkedToProjectItem(
+    const linked = await findLinkedProjectItem(
       issueRepository,
       project,
       prUrl,
       projectItemId,
       false,
     );
-    if (linkFailure !== null) {
-      return linkFailure;
+    if (linked.kind === 'rejected') {
+      return linked.response;
     }
+    const taskItemUrl = linked.itemUrl;
     const prStatus = await issueRepository.getOpenPullRequest(prUrl);
     if (prStatus === null) {
       return badRequest(
@@ -1584,7 +1622,7 @@ const handleReviewImpl = async (
             updateStatusByName(
               issueRepository,
               project,
-              prUrl,
+              taskItemUrl,
               projectItemId,
               AWAITING_WORKSPACE_STATUS_NAME,
               expectedStatusAtActionTime,
@@ -1610,7 +1648,7 @@ const handleReviewImpl = async (
     const statusChangedFailure =
       await rejectWhenStatusChangedBeforePullRequestWrite(
         issueRepository,
-        prUrl,
+        taskItemUrl,
         expectedStatusAtActionTime,
       );
     if (statusChangedFailure !== null) {
@@ -1680,7 +1718,7 @@ const handleReviewImpl = async (
           updateStatusByName(
             issueRepository,
             project,
-            prUrl,
+            taskItemUrl,
             projectItemId,
             AWAITING_WORKSPACE_STATUS_NAME,
             expectedStatusAtActionTime,
@@ -1723,16 +1761,17 @@ const handleReviewImpl = async (
     if (!isNonEmptyString(commentBody)) {
       return badRequest('commentBody is required for request_changes');
     }
-    const linkFailure = await rejectWhenPullRequestIsNotLinkedToProjectItem(
+    const linked = await findLinkedProjectItem(
       context.resolveIssueRepository(prUrl),
       project,
       prUrl,
       projectItemId,
       false,
     );
-    if (linkFailure !== null) {
-      return linkFailure;
+    if (linked.kind === 'rejected') {
+      return linked.response;
     }
+    const taskItemUrl = linked.itemUrl;
     const changedFilePath = isNonEmptyString(body.changedFilePath)
       ? body.changedFilePath
       : null;
@@ -1756,7 +1795,7 @@ const handleReviewImpl = async (
         updateStatusByName(
           context.resolveIssueRepository(prUrl),
           project,
-          prUrl,
+          taskItemUrl,
           projectItemId,
           AWAITING_WORKSPACE_STATUS_NAME,
           expectedStatusAtActionTime,
@@ -4560,13 +4599,14 @@ const handleStoryColorUnlocked = async (
   const { freshStories, projectWithFreshStoryFieldId } = resolved;
 
   const proxyUrl = `https://github.com/${nameWithOwner}/issues/0`;
-  await context
-    .resolveIssueRepository(proxyUrl)
-    .updateStoryOptionColor(
-      projectWithFreshStoryFieldId,
-      storyOptionId,
-      newColor,
-    );
+  const issueRepositoryForColor = context.resolveIssueRepositoryForProjectUrl
+    ? context.resolveIssueRepositoryForProjectUrl(project.url)
+    : context.resolveIssueRepository(proxyUrl);
+  await issueRepositoryForColor.updateStoryOptionColor(
+    projectWithFreshStoryFieldId,
+    storyOptionId,
+    newColor,
+  );
 
   const updatedStories = freshStories.map((s) =>
     s.id === storyOptionId ? { ...s, color: newColor } : s,
@@ -4681,28 +4721,23 @@ const applyStoryMove = (
   stories: FieldOption[],
   move: StoryMove,
 ): { stories: FieldOption[]; error?: string } => {
-  const index = stories.findIndex((story) => story.id === move.storyOptionId);
-  if (index < 0) return { stories, error: 'story option not found' };
-  const targetIndex =
-    move.targetStoryOptionId === undefined
-      ? index + (move.direction === 'up' ? -1 : 1)
-      : stories.findIndex((story) => story.id === move.targetStoryOptionId);
-  if (move.targetStoryOptionId !== undefined && targetIndex < 0) {
-    return { stories, error: 'target story option not found' };
+  const reordered = moveFieldOption(
+    stories,
+    move.storyOptionId,
+    move.direction,
+    move.targetStoryOptionId,
+  );
+  if (reordered === null) {
+    return {
+      stories,
+      error: stories.some((story) => story.id === move.storyOptionId)
+        ? move.targetStoryOptionId !== undefined &&
+          !stories.some((story) => story.id === move.targetStoryOptionId)
+          ? 'target story option not found'
+          : 'cannot move in that direction'
+        : 'story option not found',
+    };
   }
-  if (targetIndex < 0 || targetIndex >= stories.length) {
-    return { stories, error: 'cannot move in that direction' };
-  }
-  const reordered = [...stories];
-  const [storyToMove] = reordered.splice(index, 1);
-  const adjustedTargetIndex = targetIndex - (targetIndex > index ? 1 : 0);
-  const insertionIndex =
-    move.targetStoryOptionId === undefined
-      ? targetIndex
-      : move.direction === 'up'
-        ? adjustedTargetIndex
-        : adjustedTargetIndex + 1;
-  reordered.splice(insertionIndex, 0, storyToMove);
   return { stories: reordered };
 };
 
@@ -4919,6 +4954,10 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
     let response: ConsoleOperationResponse | null = null;
     let writeFailure: Error | null = null;
     let deleteStoryObjectMap: StoryObjectMap | null = null;
+    const deleteFollowUps = new Map<
+      StoryChangeEntry,
+      { body: Record<string, unknown>; cleanup: Promise<void> }
+    >();
     const deletedEntry = [...results.entries()].find(
       ([entry, result]) =>
         entry.kind === 'delete' && result.ok && result.deleted?.id !== null,
@@ -4995,7 +5034,7 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
           const deletedStory = result.deleted;
           const project = binding.project;
           const storyFieldId = fresh.story.fieldId;
-          void (async () => {
+          const cleanup = (async () => {
             const issueMap =
               deleteStoryObjectMap ??
               (await issueRepository.getStoryObjectMap(project)) ??
@@ -5009,12 +5048,33 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
               issueRepository,
               issueMap,
             );
-          })().catch((error) =>
+          })();
+          cleanup.catch((error) =>
             console.error('Background story cleanup failed:', error),
           );
+          const deletedStoryObject = deleteStoryObjectMap?.get(deletedStory.id);
+          deleteFollowUps.set(entry, {
+            cleanup,
+            body: {
+              __deleteStoryFollowUp: {
+                fieldId: storyFieldId,
+                storyIssue:
+                  deletedStoryObject?.storyIssue === null ||
+                  deletedStoryObject?.storyIssue === undefined
+                    ? null
+                    : {
+                        url: deletedStoryObject.storyIssue.url,
+                        state: deletedStoryObject.storyIssue.state,
+                      },
+                tasks: (deletedStoryObject?.issues ?? [])
+                  .filter((task) => !task.isClosed && !task.isPr)
+                  .map((task) => ({ url: task.url, story: task.story })),
+              },
+            },
+          });
         }
       }
-      entry.resolve(
+      const entryResponse =
         entry.kind === 'add'
           ? {
               statusCode: 200,
@@ -5027,9 +5087,21 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
               },
             }
           : (response ??
-              (entry.kind === 'sort'
-                ? ok()
-                : { statusCode: 200, body: { ok: true, stories } })),
+            (entry.kind === 'sort'
+              ? ok()
+              : { statusCode: 200, body: { ok: true, stories } }));
+      const followUp = deleteFollowUps.get(entry);
+      entry.resolve(
+        followUp === undefined
+          ? entryResponse
+          : {
+              ...entryResponse,
+              replayBody: followUp.body,
+              backgroundTask: Promise.all([
+                entryResponse.backgroundTask,
+                followUp.cleanup,
+              ]).then(() => undefined),
+            },
       );
     }
   } catch (error) {
@@ -5079,6 +5151,11 @@ const enqueueStoryChange = (
   body: Record<string, unknown>,
   kind: StoryChangeKind,
 ): Promise<ConsoleOperationResponse> => {
+  if (body.__deleteStoryFollowUp !== undefined) {
+    return runStoryWriteExclusively(() =>
+      replayDeletedStoryItemsInBackground(context, body),
+    );
+  }
   if (
     kind !== 'move' &&
     !(kind === 'delete' && body.acceptsInProgress === true) &&
@@ -5455,12 +5532,14 @@ const handleDeletedStoryItemsInBackground = async (
   storyFieldId: string,
   issueRepository: IssueRepository,
   storyObjectMap: StoryObjectMap,
+  onCompleted?: (method: string, target: string) => void,
 ): Promise<void> => {
   const errors: unknown[] = [];
   const storyIssue = storyObjectMap.get(storyOption.id)?.storyIssue ?? null;
   if (storyIssue !== null) {
     try {
       await issueRepository.closeIssueByUrl(storyIssue.url, 'completed');
+      onCompleted?.('closeIssueByUrl', storyIssue.url);
     } catch (e) {
       rethrowPressedRateLimit(e);
       console.error('Failed to close story issue after story deletion:', e);
@@ -5476,6 +5555,7 @@ const handleDeletedStoryItemsInBackground = async (
     if (!task.isClosed && !task.isPr) {
       try {
         await issueRepository.clearProjectField(project, storyFieldId, task);
+        onCompleted?.('clearProjectField', task.url);
       } catch (e) {
         rethrowPressedRateLimit(e);
         console.error(
@@ -5496,6 +5576,103 @@ const handleDeletedStoryItemsInBackground = async (
       'Failed to remove deleted story items from console lists',
     );
   }
+};
+
+const replayDeletedStoryItemsInBackground = async (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> => {
+  const followUp = body.__deleteStoryFollowUp;
+  if (!isRecord(followUp))
+    return badRequest('delete story follow-up is invalid');
+  const binding = await resolveBinding(context, body);
+  if (isOperationResponse(binding)) return binding;
+  const projectOwner = extractProjectOwner(binding.project.url);
+  if (projectOwner === null) {
+    return badGateway('cannot determine project owner from project URL');
+  }
+  const issueRepository = context.resolveIssueRepository(
+    `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
+  );
+  const completedWrites = Array.isArray(body.__completedWrites)
+    ? body.__completedWrites.filter(isRecord)
+    : [];
+  const completedWriteMatches = (method: string, target: string): boolean =>
+    completedWrites.some((write) => {
+      if (write.method !== method || typeof write.argsJson !== 'string') {
+        return false;
+      }
+      try {
+        const args: unknown = JSON.parse(write.argsJson);
+        return (
+          Array.isArray(args) &&
+          args.some(
+            (argument) =>
+              argument === target ||
+              (isRecord(argument) && argument.url === target),
+          )
+        );
+      } catch {
+        return false;
+      }
+    });
+  const storyIssue = followUp.storyIssue;
+  const recordChanged = async (
+    target: string,
+    field: string,
+    seen: unknown,
+    live: unknown,
+  ): Promise<ConsoleOperationResponse> => {
+    await issueRepository.createCommentByUrl(
+      target,
+      `The operation queued because of the GitHub rate limit was not sent because the item had changed. Route: /api/deletestory; changed field: ${field}; value seen: ${JSON.stringify(seen)}; live value: ${JSON.stringify(live)}; press time: ${typeof body.acceptedAt === 'string' ? body.acceptedAt : ''}.`,
+    );
+    return ok();
+  };
+  if (
+    isRecord(storyIssue) &&
+    typeof storyIssue.url === 'string' &&
+    !completedWriteMatches('closeIssueByUrl', storyIssue.url)
+  ) {
+    const issue = await issueRepository.getIssueByUrl(storyIssue.url, {
+      bypassCache: true,
+    });
+    if (issue !== null && issue.state !== storyIssue.state) {
+      return recordChanged(
+        storyIssue.url,
+        'deleteStoryFollowUpState',
+        storyIssue.state,
+        issue.state,
+      );
+    }
+    await issueRepository.closeIssueByUrl(storyIssue.url, 'completed');
+  }
+  const fieldId = followUp.fieldId;
+  const tasks = followUp.tasks;
+  if (typeof fieldId !== 'string' || !Array.isArray(tasks)) return ok();
+  for (const task of tasks) {
+    if (
+      !isRecord(task) ||
+      typeof task.url !== 'string' ||
+      completedWriteMatches('clearProjectField', task.url)
+    )
+      continue;
+    const issue = await issueRepository.getIssueByUrl(task.url, {
+      bypassCache: true,
+    });
+    if (issue !== null) {
+      if (issue.story !== task.story) {
+        return recordChanged(
+          task.url,
+          `deleteStoryFollowUpTask:${task.url}`,
+          task.story,
+          issue.story,
+        );
+      }
+      await issueRepository.clearProjectField(binding.project, fieldId, issue);
+    }
+  }
+  return ok();
 };
 
 // Background story cleanup changes issues after the response has been sent, so
@@ -5544,6 +5721,9 @@ const handleDeleteStoryUnlocked = async (
   context: ConsoleOperationContext,
   body: Record<string, unknown>,
 ): Promise<ConsoleOperationResponse> => {
+  if (body.__deleteStoryFollowUp !== undefined) {
+    return replayDeletedStoryItemsInBackground(context, body);
+  }
   if (context.resolveProjectRepository === null) {
     return badGateway('project repository is not configured');
   }
@@ -5593,9 +5773,19 @@ const handleDeleteStoryUnlocked = async (
   const storyObjectMap: StoryObjectMap = new Map(freshStoryObjectMap);
   const freshStoryObject = freshStoryObjectMap.get(storyOption.id);
   if (freshStoryObject !== undefined) {
+    const cachedStoryObject = cachedStoryObjectMap.get(storyOption.id);
+    const freshIssueUrls = new Set(
+      (freshIssuesResult.issues ?? [])
+        .filter((issue) => typeof issue.storyOptionId === 'string')
+        .map((issue) => issue.url),
+    );
+    const cachedIssues = (cachedStoryObject?.issues ?? []).filter(
+      (issue) => !freshIssueUrls.has(issue.url),
+    );
     storyObjectMap.set(storyOption.id, {
       ...freshStoryObject,
-      storyIssue: cachedStoryObjectMap.get(storyOption.id)?.storyIssue ?? null,
+      issues: [...(freshStoryObject.issues ?? []), ...cachedIssues],
+      storyIssue: cachedStoryObject?.storyIssue ?? null,
     });
   }
   const filteredStories = freshStories.filter((s) => s.id !== storyOptionId);
@@ -5604,6 +5794,24 @@ const handleDeleteStoryUnlocked = async (
     filteredStories,
   );
   context.invalidateProject?.(pjcode);
+  const completedWrites: Record<string, unknown>[] = [];
+  const savedStoryIssue =
+    storyObjectMap.get(storyOption.id)?.storyIssue ?? null;
+  const followUp = {
+    __deleteStoryFollowUp: {
+      fieldId: projectWithFreshStoryFieldId.story.fieldId,
+      storyIssue:
+        savedStoryIssue === null
+          ? null
+          : { url: savedStoryIssue.url, state: savedStoryIssue.state },
+      tasks: (storyObjectMap.get(storyOption.id)?.issues ?? [])
+        .filter((task) => !task.isClosed && !task.isPr)
+        .map((task) => ({ url: task.url, story: task.story })),
+    },
+    __completedWrites: completedWrites,
+  };
+  body.__deleteStoryFollowUp = followUp.__deleteStoryFollowUp;
+  body.__completedWrites = completedWrites;
   const backgroundTask = handleDeletedStoryItemsInBackground(
     context,
     pjcode,
@@ -5612,6 +5820,12 @@ const handleDeleteStoryUnlocked = async (
     projectWithFreshStoryFieldId.story.fieldId,
     issueRepository,
     storyObjectMap,
+    (method, target) =>
+      completedWrites.push({
+        method,
+        argsJson: JSON.stringify([target]),
+        result: null,
+      }),
   );
   backgroundTask.catch((e) =>
     console.error('Background delete story cleanup failed:', e),
@@ -5631,7 +5845,12 @@ const handleDeleteStoryUnlocked = async (
   if (finished.statusCode !== 200) {
     return finished;
   }
-  return { statusCode: 200, body: finished.body, backgroundTask };
+  return {
+    statusCode: 200,
+    body: finished.body,
+    backgroundTask,
+    replayBody: followUp,
+  };
 };
 
 export const handleDeleteStory = (
@@ -5669,7 +5888,9 @@ export const handleIssueRename = async (
   if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  const updateResult = await runWithOwnerSeen({ title: issue.title }, () =>
+  const seenTitle =
+    typeof body.seenTitle === 'string' ? body.seenTitle : issue.title;
+  const updateResult = await runWithOwnerSeen({ title: seenTitle }, () =>
     issueRepository.updateIssueTitle(issue, newTitle),
   );
   return isQueuedRateLimitWriteResult(updateResult)

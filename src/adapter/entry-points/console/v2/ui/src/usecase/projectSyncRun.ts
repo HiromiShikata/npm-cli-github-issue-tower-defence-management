@@ -51,6 +51,7 @@ export const projectSyncRun =
       pendingOperationSendQueue({
         localStore,
         serverGateway,
+        clock,
       })(pjcode),
     );
     const patch = await projectSyncRunOutcome(() =>

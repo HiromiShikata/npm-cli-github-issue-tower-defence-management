@@ -1,5 +1,6 @@
 import fs from 'fs';
 import path from 'path';
+import { randomUUID } from 'crypto';
 import type { InboundProcessedStateRepository } from '../../domain/usecases/adapter-interfaces/InboundProcessedStateRepository';
 
 type StateFile = { processedMessageKeys: string[] };
@@ -12,28 +13,38 @@ const isStateFile = (value: unknown): value is StateFile =>
   value.processedMessageKeys.every((key) => typeof key === 'string');
 
 export class NodeFileInboundProcessedStateRepository implements InboundProcessedStateRepository {
-  private processedKeys: Set<string> | null = null;
+  private static readonly writeQueues = new Map<string, Promise<void>>();
 
   constructor(private readonly stateFilePath: string) {}
 
   async isProcessed(messageKey: string): Promise<boolean> {
-    return (await this.loadKeys()).has(messageKey);
+    return (await this.readKeys()).has(messageKey);
   }
 
   async markProcessed(messageKeys: string[]): Promise<void> {
-    const keys = await this.loadKeys();
-    for (const key of messageKeys) keys.add(key);
-    const temporaryPath = `${this.stateFilePath}.${process.pid}.tmp`;
-    const content: StateFile = { processedMessageKeys: [...keys] };
-    await fs.promises.mkdir(path.dirname(this.stateFilePath), {
-      recursive: true,
+    const previousWrite =
+      NodeFileInboundProcessedStateRepository.writeQueues.get(
+        this.stateFilePath,
+      ) ?? Promise.resolve();
+    const currentWrite = previousWrite.then(async () => {
+      const keys = await this.readKeys();
+      for (const key of messageKeys) keys.add(key);
+      const temporaryPath = `${this.stateFilePath}.${process.pid}.${randomUUID()}.tmp`;
+      const content: StateFile = { processedMessageKeys: [...keys] };
+      await fs.promises.mkdir(path.dirname(this.stateFilePath), {
+        recursive: true,
+      });
+      await fs.promises.writeFile(temporaryPath, JSON.stringify(content));
+      await fs.promises.rename(temporaryPath, this.stateFilePath);
     });
-    await fs.promises.writeFile(temporaryPath, JSON.stringify(content));
-    await fs.promises.rename(temporaryPath, this.stateFilePath);
+    NodeFileInboundProcessedStateRepository.writeQueues.set(
+      this.stateFilePath,
+      currentWrite.catch(() => undefined),
+    );
+    await currentWrite;
   }
 
-  private async loadKeys(): Promise<Set<string>> {
-    if (this.processedKeys !== null) return this.processedKeys;
+  private async readKeys(): Promise<Set<string>> {
     let keys: Set<string>;
     try {
       const parsed: unknown = JSON.parse(
@@ -57,7 +68,6 @@ export class NodeFileInboundProcessedStateRepository implements InboundProcessed
         throw error;
       }
     }
-    this.processedKeys = keys;
     return keys;
   }
 }

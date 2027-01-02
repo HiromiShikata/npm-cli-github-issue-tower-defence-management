@@ -101,7 +101,11 @@ export class IssueAgentCommentWakeUseCase {
         issue.status !== null &&
         targetStatusNames.includes(issue.status) &&
         !issue.isPr &&
-        !issue.isClosed,
+        !issue.isClosed &&
+        !(
+          issue.status === AWAITING_OWNER_STATUS_NAME &&
+          !isTrustedAuthor(issue.author)
+        ),
     );
 
     const failures: { issueUrl: string; error: unknown }[] = [];

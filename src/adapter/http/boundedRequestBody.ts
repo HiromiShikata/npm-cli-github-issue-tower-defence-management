@@ -1,5 +1,5 @@
 import { constants } from 'node:buffer';
-import type { Readable } from 'node:stream';
+import { finished, type Readable } from 'node:stream';
 
 export const CONSOLE_REQUEST_BODY_MAX_BYTES = constants.MAX_STRING_LENGTH;
 
@@ -34,5 +34,9 @@ export const readBoundedRequestBody = (
       }
       resolve({ ok: true, raw: Buffer.concat(chunks).toString('utf-8') });
     });
-    request.on('error', reject);
+    finished(request, (error) => {
+      if (error != null) {
+        reject(error);
+      }
+    });
   });

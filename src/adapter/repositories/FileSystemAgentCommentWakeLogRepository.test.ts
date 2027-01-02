@@ -102,3 +102,90 @@ describe('FileSystemAgentCommentWakeLogRepository', () => {
     expect(fs.readFileSync(filePath, 'utf-8')).toBe(content);
   });
 });
+
+describe('FileSystemAgentCommentWakeLogRepository.hasWake', () => {
+  let directory: string;
+  let filePath: string;
+
+  beforeEach(() => {
+    directory = fs.mkdtempSync(path.join(os.tmpdir(), 'wake-log-has-test-'));
+    filePath = path.join(directory, 'agent-comment-wake-log.json');
+  });
+
+  afterEach(() => {
+    fs.rmSync(directory, { recursive: true, force: true });
+  });
+
+  it('reports a claimed wake to a later process and only for the same issue and comment', async () => {
+    await new FileSystemAgentCommentWakeLogRepository(filePath).claimWake({
+      issueUrl: ISSUE_URL,
+      commentKey: 'message:msg-1',
+      atMs: NOW,
+    });
+    const later = new FileSystemAgentCommentWakeLogRepository(filePath);
+
+    expect(
+      await later.hasWake({ issueUrl: ISSUE_URL, commentKey: 'message:msg-1' }),
+    ).toBe(true);
+    expect(
+      await later.hasWake({ issueUrl: ISSUE_URL, commentKey: 'message:msg-2' }),
+    ).toBe(false);
+    expect(
+      await later.hasWake({
+        issueUrl: OTHER_ISSUE_URL,
+        commentKey: 'message:msg-1',
+      }),
+    ).toBe(false);
+  });
+
+  it('keeps a message claim past the wake window, so a reservation due later still sees it', async () => {
+    const repository = new FileSystemAgentCommentWakeLogRepository(filePath);
+    await repository.claimWake({
+      issueUrl: ISSUE_URL,
+      commentKey: 'message:msg-1',
+      atMs: NOW,
+    });
+    await repository.claimWake({
+      issueUrl: OTHER_ISSUE_URL,
+      commentKey: 'message:msg-9',
+      atMs: NOW + 61 * MINUTE,
+    });
+
+    expect(
+      await new FileSystemAgentCommentWakeLogRepository(filePath).hasWake({
+        issueUrl: ISSUE_URL,
+        commentKey: 'message:msg-1',
+      }),
+    ).toBe(true);
+  });
+
+  it('keeps a message claim for as long as a reservation may still be pending, so it is still seen after 30 days', async () => {
+    const repository = new FileSystemAgentCommentWakeLogRepository(filePath);
+    await repository.claimWake({
+      issueUrl: ISSUE_URL,
+      commentKey: 'message:msg-1',
+      atMs: NOW,
+    });
+    await repository.claimWake({
+      issueUrl: OTHER_ISSUE_URL,
+      commentKey: 'message:msg-9',
+      atMs: NOW + 30 * 24 * 60 * MINUTE,
+    });
+
+    expect(
+      await new FileSystemAgentCommentWakeLogRepository(filePath).hasWake({
+        issueUrl: ISSUE_URL,
+        commentKey: 'message:msg-1',
+      }),
+    ).toBe(true);
+  });
+
+  it('reports false when no wake log file exists yet', async () => {
+    expect(
+      await new FileSystemAgentCommentWakeLogRepository(filePath).hasWake({
+        issueUrl: ISSUE_URL,
+        commentKey: 'message:msg-1',
+      }),
+    ).toBe(false);
+  });
+});

@@ -32,6 +32,26 @@ const draft = {
   value: { statusName: 'new', commentBody: null },
 };
 describe('pendingOperationCreate', () => {
+  it('creates an operation with a null rejection time and queued state', async () => {
+    const localStore = createInMemoryLocalStore();
+    const clock = createInMemoryClock();
+    await localStore.projectRepository.save(project);
+    await localStore.projectItemRepository.replaceAll('p', [item]);
+
+    await pendingOperationCreate({ localStore, clock })({
+      pjcode: 'p',
+      screenUrl: '/p',
+      draft,
+    });
+
+    expect(
+      await localStore.pendingOperationRepository.find('p', draft.operationId),
+    ).toMatchObject({
+      rejectedAt: null,
+      state: 'Queued',
+    });
+  });
+
   it('saves a queued operation and returns an overlaid advanced screen', async () => {
     const localStore = createInMemoryLocalStore();
     const clock = createInMemoryClock();

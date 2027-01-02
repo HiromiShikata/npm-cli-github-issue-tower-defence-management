@@ -1,13 +1,41 @@
 import http from 'node:http';
+import { once } from 'node:events';
 import { readBoundedRequestBody } from '../../../../../../http/boundedRequestBody';
-import type {
-  ConsoleV2HttpRequest,
-  ConsoleV2HttpResponse,
-} from './consoleV2HttpRequest';
+import {
+  isClientDisconnect,
+  logClientDisconnect,
+} from '../../../../../../http/clientDisconnect';
 import {
   consoleV2AccessTokenMatches,
   consoleV2AccessTokenPresented,
 } from './consoleV2AccessToken';
+import type {
+  ConsoleV2HttpRequest,
+  ConsoleV2HttpResponse,
+} from './consoleV2HttpRequest';
+
+const writeStreamToResponse = async (
+  body: ReadableStream<Uint8Array>,
+  response: http.ServerResponse,
+): Promise<void> => {
+  const reader = body.getReader();
+  const cancelOnClose = (): void => {
+    void reader.cancel();
+  };
+  response.once('close', cancelOnClose);
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done || response.destroyed) break;
+      if (!response.write(chunk.value)) {
+        await Promise.race([once(response, 'drain'), once(response, 'close')]);
+      }
+    }
+    response.end();
+  } finally {
+    response.off('close', cancelOnClose);
+  }
+};
 
 export const consoleV2WaitMilliseconds = (
   milliseconds: number,
@@ -100,6 +128,16 @@ export const handleConsoleV2NodeHttpRequest = async (
       response.end(result.body);
       return;
     }
+    if (result.kind === 'bytes') {
+      response.writeHead(result.statusCode, result.headers);
+      response.end(Buffer.from(result.body));
+      return;
+    }
+    if (result.kind === 'stream') {
+      response.writeHead(result.statusCode, result.headers);
+      await writeStreamToResponse(result.body, response);
+      return;
+    }
     const streamController = new AbortController();
     response.once('close', () => streamController.abort());
     response.writeHead(result.statusCode, {
@@ -113,6 +151,10 @@ export const handleConsoleV2NodeHttpRequest = async (
     }, streamController.signal);
     if (!response.destroyed) response.end();
   } catch (error) {
+    if (isClientDisconnect(error, request)) {
+      logClientDisconnect(error, request.url);
+      return;
+    }
     input.logError(error);
     if (!response.headersSent) {
       response.writeHead(500, {

@@ -38,9 +38,9 @@ import type {
   ConsoleFieldOption,
   ConsoleListItem,
 } from '../logic/types';
+import { discardHeldAttachmentsUnlessReferenced } from './consoleActionDelivery';
 import {
   assertHeldUploadsDue,
-  discardHeldAttachments,
   uploadConsoleAttachmentFile,
   uploadHeldAttachmentsInText,
 } from './heldAttachments';
@@ -332,9 +332,11 @@ export const commentRequestBuild = (
 export const deleteAllCommentsRequestBuild = (
   item: ConsoleListItem,
   actionId?: string,
+  seenCommentIds?: number[],
 ): ConsoleDeleteAllCommentsRequest => ({
   issueUrl: item.url,
   ...(actionId === undefined ? {} : { actionId }),
+  ...(seenCommentIds === undefined ? {} : { seenCommentIds }),
 });
 
 export const generateActionId = (): string =>
@@ -721,7 +723,7 @@ export const useConsoleOperations = (
             : '';
         throw new Error(`${result.error}.${resetInfo}`);
       }
-      await discardHeldAttachments(attached.heldIds, attachmentBlobStore);
+      await discardHeldAttachmentsUnlessReferenced(attached.heldIds);
       invalidateItemContent(item);
       return result.comment;
     },
@@ -850,7 +852,7 @@ export const useConsoleOperations = (
         openedToActionMs,
         actionRecord,
       );
-      await discardHeldAttachments(attached.heldIds, attachmentBlobStore);
+      await discardHeldAttachmentsUnlessReferenced(attached.heldIds);
       return comment;
     },
     [pjcode, addCommentAndMoveToAwaitingWorkspaceWithText],
@@ -907,6 +909,7 @@ export const useConsoleOperations = (
       await postConsoleIssueRename({
         issueUrl: item.url,
         newTitle,
+        seenTitle: item.title,
         ...(actionId === undefined ? {} : { actionId }),
       });
     },
@@ -915,38 +918,50 @@ export const useConsoleOperations = (
 
   const issueBodyUpdate = useCallback(
     async (item: ConsoleListItem, newBody: string) => {
+      const seenBody = caches?.body.peek(`${item.repo}#${item.number}`);
       try {
-        await postConsoleIssueBodyUpdate({ issueUrl: item.url, body: newBody });
-      } finally {
-        invalidateItemContent(item);
-      }
-    },
-    [invalidateItemContent],
-  );
-
-  const issueCommentBodyUpdate = useCallback(
-    async (item: ConsoleListItem, commentId: number, newBody: string) => {
-      try {
-        await postConsoleIssueCommentBodyUpdate({
+        await postConsoleIssueBodyUpdate({
           issueUrl: item.url,
-          commentId,
           body: newBody,
+          ...(seenBody === undefined ? {} : { seenBody }),
         });
       } finally {
         invalidateItemContent(item);
       }
     },
-    [invalidateItemContent],
+    [invalidateItemContent, caches],
+  );
+
+  const issueCommentBodyUpdate = useCallback(
+    async (item: ConsoleListItem, commentId: number, newBody: string) => {
+      const seenCommentBody = caches?.comments
+        .peek(`${item.repo}#${item.number}`)
+        ?.find((comment) => comment.id === commentId)?.body;
+      try {
+        await postConsoleIssueCommentBodyUpdate({
+          issueUrl: item.url,
+          commentId,
+          body: newBody,
+          ...(seenCommentBody === undefined ? {} : { seenCommentBody }),
+        });
+      } finally {
+        invalidateItemContent(item);
+      }
+    },
+    [invalidateItemContent, caches],
   );
 
   const deleteAllComments = useCallback(
     async (item: ConsoleListItem, actionId?: string) => {
+      const seenCommentIds = caches?.comments
+        .peek(`${item.repo}#${item.number}`)
+        ?.map((comment) => comment.id);
       await postConsoleDeleteAllComments(
-        deleteAllCommentsRequestBuild(item, actionId),
+        deleteAllCommentsRequestBuild(item, actionId, seenCommentIds),
       );
       invalidateItemContent(item);
     },
-    [invalidateItemContent],
+    [invalidateItemContent, caches],
   );
 
   const setDependedIssueUrl = useCallback(

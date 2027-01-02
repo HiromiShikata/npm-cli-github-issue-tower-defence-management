@@ -14,6 +14,15 @@ import type {
   ConsoleRelatedPullRequest,
   ConsoleStoryEntry,
 } from '../logic/types';
+import {
+  CONSOLE_SOCKET_HEDGE_DELAY_MS,
+  CONSOLE_STATUS_FETCH_TIMEOUT_MS,
+  createStatusSocketFallback,
+  resolveBeforeDeadline,
+  sendConsoleOperationOverStaggeredSockets,
+  startConsoleActionRetry,
+  stopConsoleActionRetry,
+} from './consoleOperationSocket';
 import { sharedConsoleRequestPriorityGate } from './consoleRequestPriorityGate';
 import { CONSOLE_DETAIL_READ_TIMEOUT_MS } from './consoleTimings';
 import { readConsoleServerVersion } from './consoleVersionSkew';
@@ -27,6 +36,14 @@ export const SUBMIT_HEDGE_DELAY_MS = 2_000;
 type ConsoleActionAcceptedListener = (actionId: string) => void;
 const consoleActionAcceptedListeners = new Set<ConsoleActionAcceptedListener>();
 const acceptedConsoleActionIds = new Set<string>();
+const consoleActionPredecessors = new Map<string, string>();
+
+export const setConsoleActionPredecessor = (
+  actionId: string,
+  predecessorActionId: string,
+): void => {
+  consoleActionPredecessors.set(actionId, predecessorActionId);
+};
 
 export const clearConsoleActionAcceptance = (actionId: string): void => {
   acceptedConsoleActionIds.delete(actionId);
@@ -999,6 +1016,20 @@ const readOperationRawBody = async (response: Response): Promise<string> =>
       ? JSON.stringify(await response.json().catch(() => ({})))
       : '';
 
+const readOperationSuccessRawBody = async (
+  response: Response,
+): Promise<string> => {
+  if (typeof response.text !== 'function')
+    return readOperationRawBody(response);
+  try {
+    return await response.text();
+  } catch {
+    throw new ConsoleNetworkError(
+      'The response body was cut off before it could be read',
+    );
+  }
+};
+
 const parseJsonRecord = (raw: string): Record<string, unknown> | null => {
   try {
     const parsed: unknown = JSON.parse(raw);
@@ -1048,6 +1079,10 @@ const waitForConsoleActionStatus = async (
 ): Promise<ConsoleActionStatusWaitResult> => {
   const startedAt = Date.now();
   let pollAgain = false;
+  const status = createStatusSocketFallback({
+    apiPath: '/api/actionstatus',
+    body: { actionId },
+  });
   for (;;) {
     if (pollAgain) {
       await new Promise<void>((resolve) =>
@@ -1055,12 +1090,33 @@ const waitForConsoleActionStatus = async (
       );
     }
     pollAgain = true;
-    const response = await fetch('/api/actionstatus', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actionId }),
+    const reply = await status.ask(() => {
+      const controller = new AbortController();
+      return resolveBeforeDeadline(
+        (async () => {
+          const response = await fetch('/api/actionstatus', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ actionId }),
+            signal: controller.signal,
+          });
+          let raw: string;
+          try {
+            raw = await readOperationSuccessRawBody(response);
+          } catch {
+            return null;
+          }
+          return {
+            statusCode: response.status,
+            payload: JSON.parse(raw) as unknown,
+          };
+        })(),
+        CONSOLE_STATUS_FETCH_TIMEOUT_MS,
+        controller,
+      );
     });
-    const payload = JSON.parse(await readOperationRawBody(response)) as unknown;
+    if (reply === null) continue;
+    const payload = reply.payload;
     if (!isRecord(payload)) return { state: 'legacy', payload };
     if (payload.state === 'completed' && 'result' in payload) {
       acceptedConsoleActionIds.delete(actionId);
@@ -1101,6 +1157,7 @@ const waitForConsoleActionStatus = async (
 const postConsoleOperationPayload = async (
   apiPath: string,
   requestBody: Record<string, unknown>,
+  predecessorActionId?: string,
 ): Promise<unknown> => {
   if (
     typeof requestBody.actionId === 'string' &&
@@ -1113,30 +1170,66 @@ const postConsoleOperationPayload = async (
     typeof requestBody.actionId === 'string';
   const actionId = hasActionId ? String(requestBody.actionId) : undefined;
   const controller = hasActionId ? new AbortController() : undefined;
+  if (actionId !== undefined) stopConsoleActionRetry(actionId);
   let rejectAtCeiling: ((cause: ConsoleOperationTimeoutError) => void) | null =
     null;
+  const socketAvailable = typeof WebSocket !== 'undefined';
   const timeout = hasActionId
     ? setTimeout(() => {
+        if (actionId !== undefined)
+          startConsoleActionRetry({
+            actionId,
+            apiPath,
+            body: requestBody,
+            predecessorActionId,
+          });
         controller?.abort('timeout');
         rejectAtCeiling?.(new ConsoleOperationTimeoutError());
       }, SUBMIT_REQUEST_TIMEOUT_MS)
     : undefined;
   if (actionId !== undefined && controller !== undefined)
     inFlightConsoleOperationControllers.set(actionId, controller);
-  const sendRequest = async (): Promise<unknown> => {
+  const sendRequest = async (useSocket = false): Promise<unknown> => {
     let responseReceived = false;
     try {
+      const socketResult =
+        useSocket && socketAvailable
+          ? await sendConsoleOperationOverStaggeredSockets({
+              apiPath,
+              body: requestBody,
+              predecessorActionId,
+              signal: controller?.signal,
+            })
+          : null;
       const response =
-        await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
-          fetch(apiPath, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(requestBody),
-            ...(controller === undefined ? {} : { signal: controller.signal }),
-          }),
-        );
+        socketResult !== null
+          ? ({
+              ok:
+                socketResult.statusCode >= 200 && socketResult.statusCode < 300,
+              status: socketResult.statusCode,
+              text: async () => JSON.stringify(socketResult.payload),
+            } as Response)
+          : await sharedConsoleRequestPriorityGate.runForegroundWrite(() =>
+              fetch(apiPath, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  ...(predecessorActionId === undefined
+                    ? {}
+                    : {
+                        'x-console-predecessor-action-id': predecessorActionId,
+                      }),
+                },
+                body: JSON.stringify(requestBody),
+                ...(controller === undefined
+                  ? {}
+                  : { signal: controller.signal }),
+              }),
+            );
       responseReceived = true;
-      const raw = await readOperationRawBody(response);
+      const raw = response.ok
+        ? await readOperationSuccessRawBody(response)
+        : await readOperationRawBody(response);
       const payload = parseJsonRecord(raw);
       if (!response.ok || payload === null || payload.ok === false) {
         if (payload === null && raw.length === 0 && response.ok) {
@@ -1165,6 +1258,7 @@ const postConsoleOperationPayload = async (
       if (timeout !== undefined) clearTimeout(timeout);
     }
   }
+  let socketTimer: ReturnType<typeof setTimeout> | undefined;
   let secondStarted = false;
   let failedRequestCount = 0;
   let firstRequestError: unknown;
@@ -1182,17 +1276,19 @@ const postConsoleOperationPayload = async (
     },
     { once: true },
   );
-  const startRequest = (): void => {
-    void sendRequest().then(
+  let finished = false;
+  const startRequest = (useSocket = false): void => {
+    void sendRequest(useSocket).then(
       (payload) => {
         resolveOutcome(payload);
-        controller.abort();
       },
       (cause: unknown) => {
+        if (finished) return;
         if (cause instanceof ConsoleOperationRejectedError) {
           rejectOutcome(cause);
           return;
         }
+        if (useSocket) return;
         failedRequestCount += 1;
         firstRequestError ??= cause;
         if (!secondStarted || failedRequestCount === 2)
@@ -1201,9 +1297,21 @@ const postConsoleOperationPayload = async (
     );
   };
   const hedge = (): void => {
-    if (secondStarted) return;
+    if (
+      finished ||
+      controller.signal.aborted ||
+      secondStarted ||
+      (typeof document !== 'undefined' &&
+        document.visibilityState !== 'visible')
+    )
+      return;
     secondStarted = true;
     startRequest();
+    if (socketAvailable)
+      socketTimer = setTimeout(
+        () => startRequest(true),
+        CONSOLE_SOCKET_HEDGE_DELAY_MS,
+      );
   };
   registerConsoleOperationHedge(actionId, hedge);
   const hedgeTimer = setTimeout(() => {
@@ -1217,7 +1325,10 @@ const postConsoleOperationPayload = async (
     startRequest();
     return await outcome;
   } finally {
+    finished = true;
+    controller.abort();
     clearTimeout(hedgeTimer);
+    clearTimeout(socketTimer);
     if (timeout !== undefined) clearTimeout(timeout);
     unregisterConsoleOperationHedge(actionId, hedge);
     if (
@@ -1234,13 +1345,21 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
   body: T,
   itemUrl: string | null = null,
 ): Promise<unknown> => {
+  const predecessorActionId =
+    typeof body.actionId === 'string'
+      ? consoleActionPredecessors.get(body.actionId)
+      : undefined;
   const requestBody =
     CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS.has(apiPath) &&
     typeof body.actionId === 'string' &&
     body.actionId.length > 0
       ? { ...body, acceptsInProgress: true }
       : body;
-  const payload = await postConsoleOperationPayload(apiPath, requestBody);
+  const payload = await postConsoleOperationPayload(
+    apiPath,
+    requestBody,
+    predecessorActionId,
+  );
   const acceptedActionId =
     isRecord(payload) &&
     payload.state === 'in_progress' &&
@@ -1275,7 +1394,11 @@ export const postConsoleOperation = async <T extends Record<string, unknown>>(
     finalPayload.state === 'completed'
       ? finalPayload.result
       : finalPayload.payload;
-  if (!isRecord(resolvedPayload) || resolvedPayload.ok === false) {
+  if (
+    !isRecord(resolvedPayload) ||
+    resolvedPayload.ok === false ||
+    resolvedPayload.state === 'failed'
+  ) {
     throw new ConsoleOperationRejectedError('Action failed', null, 500, null);
   }
   notifyElapsedCommentFailure(resolvedPayload, itemUrl);
@@ -1715,7 +1838,9 @@ export const postConsoleCreateIssue = async (
           state: 'in_progress',
           actionId: request.actionId,
         })
-      : await readOperationRawBody(response);
+      : response.ok
+        ? await readOperationSuccessRawBody(response)
+        : await readOperationRawBody(response);
   const serverVersion =
     response === null ? null : readConsoleServerVersion(response);
   const serverVersionFields = serverVersion === null ? {} : { serverVersion };
@@ -1807,6 +1932,7 @@ export const DELETE_ALL_COMMENTS_OPERATION_PATH = '/api/deleteallcomments';
 
 export type ConsoleDeleteAllCommentsRequest = {
   issueUrl: string;
+  seenCommentIds?: number[];
   actionId?: string;
 };
 
@@ -2052,6 +2178,8 @@ export const fetchProjectList = async (): Promise<ProjectListResponse> => {
 
 export const PROJECT_README_CONFIG_PATH = '/api/projectreadmeconfig';
 
+const projectSettingsReadCountByPjcode = new Map<string, number>();
+
 export const fetchProjectReadmeConfig = async (
   pjcode: string,
 ): Promise<{ maximumPreparingIssuesCount: number | null }> => {
@@ -2065,6 +2193,11 @@ export const fetchProjectReadmeConfig = async (
     isRecord(payload) && typeof payload.maximumPreparingIssuesCount === 'number'
       ? payload.maximumPreparingIssuesCount
       : null;
+  if (count === null) {
+    projectSettingsReadCountByPjcode.delete(pjcode);
+  } else {
+    projectSettingsReadCountByPjcode.set(pjcode, count);
+  }
   return { maximumPreparingIssuesCount: count };
 };
 
@@ -2074,6 +2207,7 @@ export type ConsoleIssueRenameRequest = {
   actionId?: string;
   issueUrl: string;
   newTitle: string;
+  seenTitle?: string;
 };
 
 export const postConsoleIssueRename = async (
@@ -2098,6 +2232,7 @@ export const ISSUE_BODY_UPDATE_OPERATION_PATH = '/api/issuebody';
 export type ConsoleIssueBodyUpdateRequest = {
   issueUrl: string;
   body: string;
+  seenBody?: string;
 };
 
 export const postConsoleIssueBodyUpdate = async (
@@ -2119,6 +2254,7 @@ export type ConsoleIssueCommentBodyUpdateRequest = {
   issueUrl: string;
   commentId: number;
   body: string;
+  seenCommentBody?: string;
 };
 
 export const postConsoleIssueCommentBodyUpdate = async (
@@ -2167,19 +2303,29 @@ export const PROJECT_SETTINGS_OPERATION_PATH = '/api/projectsettings';
 export type ConsoleProjectSettingsRequest = {
   pjcode: string;
   maximumPreparingIssuesCount: number;
+  seenMaximumPreparingIssuesCount?: number;
 };
 
 export const postProjectMaxPreparingUpdate = async (
   request: ConsoleProjectSettingsRequest,
 ): Promise<void> => {
+  const seenCount = projectSettingsReadCountByPjcode.get(request.pjcode);
   const response = await fetch(PROJECT_SETTINGS_OPERATION_PATH, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(request),
+    body: JSON.stringify(
+      seenCount === undefined
+        ? request
+        : { ...request, seenMaximumPreparingIssuesCount: seenCount },
+    ),
   });
   if (!response.ok) {
     throw new Error(await readOperationErrorReason(response));
   }
+  projectSettingsReadCountByPjcode.set(
+    request.pjcode,
+    request.maximumPreparingIssuesCount,
+  );
 };
 
 export type ConsoleUnwrittenOperation = {

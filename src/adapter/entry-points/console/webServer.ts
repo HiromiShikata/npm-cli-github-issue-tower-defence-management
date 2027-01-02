@@ -4,8 +4,29 @@ import {
   createPressedOperationRuntime,
   withConsoleOperationMarkers,
 } from './consolePressedOperationQueue';
+import {
+  createConsolePressedOperationComparison,
+  type ConsolePressedOperationComparison,
+} from './consolePressedOperationComparison';
+import {
+  fetchProjectReadme,
+  parseProjectReadmeConfig,
+} from '../cli/projectConfig';
+import { extractProjectOwner } from './consoleGithubTokenResolver';
 import { readBoundedRequestBody } from '../../http/boundedRequestBody';
-import { createHash, randomUUID, timingSafeEqual } from 'crypto';
+import {
+  isClientDisconnect,
+  logClientDisconnect,
+} from '../../http/clientDisconnect';
+import {
+  createHash,
+  createPrivateKey,
+  createPublicKey,
+  randomUUID,
+  timingSafeEqual,
+  X509Certificate,
+} from 'crypto';
+import { EventEmitter } from 'events';
 import * as fs from 'fs';
 import * as http from 'http';
 import * as http2 from 'http2';
@@ -14,6 +35,7 @@ import * as https from 'https';
 import * as path from 'path';
 import YAML from 'yaml';
 import * as zlib from 'zlib';
+import { WebSocketServer } from 'ws';
 import { getConsoleWebPushSubscriptionStore } from './webPush/consoleWebPushSubscriptionStore';
 import {
   handleConsoleWebPushSubscriptionRequest,
@@ -31,10 +53,6 @@ import type {
   ConsoleFieldOption,
   ConsoleStoryEntry,
 } from '../../../domain/usecases/console/GenerateConsoleListsUseCase';
-import {
-  ComposeDashboardUseCase,
-  dashboardComposeInputHasProjectData,
-} from '../../../domain/usecases/dashboard/ComposeDashboardUseCase';
 import {
   OWNER_CALL_FILE_DIRECTORY_NAME,
   OWNER_CALL_FILE_EXTENSION,
@@ -194,11 +212,15 @@ import {
 } from './consoleStatusLabelSync';
 import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
+import { readProjectRowWithFreshness } from './dashboardComposeService';
+import { computeDashboardContent } from './dashboardComposeWorker';
 import {
-  buildComposeDashboardInput,
-  readProjectRowWithFreshness,
-} from './dashboardComposeService';
-import { readWorkerHostCredentialAlert } from '../handlers/workerHostCredentialAlertFile';
+  createCoalescedRunner,
+  runDashboardComposeInWorker,
+  terminateDashboardComposeWorkers,
+  type DashboardComposeWorkerRequest,
+} from './dashboardComposeWorkerClient';
+export { resolveDashboardFilePath } from './dashboardComposeWorker';
 import {
   buildLegoChownDockerArgs,
   buildLegoDockerArgs,
@@ -721,6 +743,8 @@ export type WebServerOptions = {
   liveSessionSideband?: LiveSessionSidebandConnector | null;
   liveSessionCloser?: LiveSessionCloser | null;
   resolveIssueRepository?: ConsoleIssueRepositoryResolver | null;
+  resolveIssueRepositoryForProjectUrl?:
+    ((projectUrl: string) => IssueRepository) | null;
   resolveUnqueuedIssueRepository?: ConsoleIssueRepositoryResolver | null;
   resolveProject?: ConsoleProjectResolver | null;
   isPjcodeConfigured?: ConsolePjcodeValidator | null;
@@ -784,24 +808,6 @@ export type AttachmentMediaFetcher = (
   headers: Record<string, string>;
   body: NodeJS.ReadableStream | null;
 }>;
-
-const DASHBOARD_FILE_NAME = 'tdpm.txt';
-
-export const resolveDashboardFilePath = (
-  dashboardDir: string,
-  requestPath: string,
-): string | null => {
-  if (requestPath !== DASHBOARD_REQUEST_PATH) {
-    return null;
-  }
-  const candidate = path.join(dashboardDir, DASHBOARD_FILE_NAME);
-  const resolvedRoot = path.resolve(dashboardDir);
-  const resolvedCandidate = path.resolve(candidate);
-  if (resolvedCandidate !== path.join(resolvedRoot, DASHBOARD_FILE_NAME)) {
-    return null;
-  }
-  return resolvedCandidate;
-};
 
 export const isOwnerCallFileRequestPath = (requestPath: string): boolean =>
   requestPath.startsWith(FLAT_IN_TMUX_PREFIX) &&
@@ -2070,6 +2076,15 @@ const operationContextOf = (
     options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
   const resolveIssueRepository = (url: string): IssueRepository =>
     withConsoleOperationMarkers(resolveRawIssueRepository(url));
+  const resolveRawIssueRepositoryForProjectUrl =
+    options.resolveIssueRepositoryForProjectUrl ?? null;
+  const resolveIssueRepositoryForProjectUrl =
+    resolveRawIssueRepositoryForProjectUrl === null
+      ? null
+      : (projectUrl: string): IssueRepository =>
+          withConsoleOperationMarkers(
+            resolveRawIssueRepositoryForProjectUrl(projectUrl),
+          );
   const consoleDataOutputDir = options.consoleDataOutputDir;
   const nameWithOwnerByPjcode = buildNameWithOwnerByPjcode(options);
   const workflowOwningPjcode = resolveWorkflowOwningPjcode(
@@ -2090,6 +2105,7 @@ const operationContextOf = (
   return {
     rebuildConsoleLists,
     resolveIssueRepository,
+    resolveIssueRepositoryForProjectUrl,
     resolveProject,
     isPjcodeConfigured,
     resolveGithubTokenCandidates: options.resolveGithubTokenCandidates,
@@ -2201,6 +2217,36 @@ const dispatchPressedOperationReplay = async (
   return dispatch;
 };
 
+const pressedOperationComparisonOf = (
+  options: WebServerOptions,
+): ConsolePressedOperationComparison | undefined => {
+  const context = operationContextOf(options);
+  if (context === null) return undefined;
+  return createConsolePressedOperationComparison({
+    resolveIssueRepository: context.resolveIssueRepository,
+    resolveProject: context.resolveProject,
+    readLiveProject: async (project) =>
+      (await context
+        .resolveProjectRepository?.(project.url)
+        .getProject(project.id)) ?? null,
+    readMaxPreparingIssuesCount: async (project) => {
+      const owner = extractProjectOwner(project.url);
+      const readme =
+        owner === null || !options.resolveGithubToken
+          ? null
+          : await fetchProjectReadme(
+              project.url,
+              options.resolveGithubToken(owner),
+            );
+      return readme === null
+        ? null
+        : (parseProjectReadmeConfig(readme, project.url)
+            .maximumPreparingIssuesCount ?? null);
+    },
+    log: console.log,
+  });
+};
+
 const pressedOperationPaths = new Set([
   ...CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   '/api/reviewcomment',
@@ -2287,7 +2333,10 @@ const handleOperationApi = async (
       return null;
     }
     if (requestPath === '/api/actionstatus') {
-      const result = await handleActionStatus(context, body);
+      const result =
+        (pressed?.isDependent(body.actionId)
+          ? pressed.status(body.actionId)
+          : null) ?? (await handleActionStatus(context, body));
       statusCode = result.statusCode;
       return result;
     }
@@ -2806,6 +2855,13 @@ const handleTokenedRequest = async (
         sendJson(response, 400, { error: 'invalid JSON body' });
         return;
       }
+      const predecessorActionId =
+        request.headers['x-console-predecessor-action-id'];
+      if (
+        typeof predecessorActionId === 'string' &&
+        predecessorActionId.length > 0
+      )
+        parsedBody.predecessorActionId = predecessorActionId;
       if (requestPath === CONSOLE_STATUS_CHANGE_PATH) {
         const urls = parseStatusChangeUrls(parsedBody);
         if (urls === null) {
@@ -2954,48 +3010,27 @@ const handleTokenedRequest = async (
   sendNotFound(response);
 };
 
-const readStaticDashboardContent = (
-  dashboardDir: string | null,
+const dashboardComposeRequest = (
+  options: WebServerOptions,
   requestPath: string,
-): Buffer | null => {
-  if (dashboardDir === null) {
-    return null;
-  }
-  const dashboardFilePath = resolveDashboardFilePath(dashboardDir, requestPath);
-  if (dashboardFilePath === null) {
-    return null;
-  }
-  return readStaticFile(dashboardFilePath);
-};
+): DashboardComposeWorkerRequest => ({
+  dashboardDataDir: options.dashboardDataDir,
+  dashboardProjectNames: options.dashboardProjectNames,
+  consoleDataOutputDir: options.consoleDataOutputDir,
+  dashboardDir: options.dashboardDir,
+  requestPath,
+});
 
 export const resolveDashboardContent = (
   options: WebServerOptions,
   requestPath: string,
-): Buffer | null => {
-  if (options.dashboardDataDir !== null) {
-    const composeDashboardInput = {
-      ...buildComposeDashboardInput({
-        dashboardDataDir: options.dashboardDataDir,
-        projectNames: options.dashboardProjectNames,
-        consoleDataOutputDir: options.consoleDataOutputDir,
-      }),
-      workerHostCredentialAlert:
-        options.consoleDataOutputDir === null
-          ? null
-          : readWorkerHostCredentialAlert(options.consoleDataOutputDir),
-    };
-    if (
-      dashboardComposeInputHasProjectData(composeDashboardInput) ||
-      composeDashboardInput.workerHostCredentialAlert !== null
-    ) {
-      const dashboardText = new ComposeDashboardUseCase().run(
-        composeDashboardInput,
-      );
-      return Buffer.from(dashboardText, 'utf-8');
-    }
-  }
-  return readStaticDashboardContent(options.dashboardDir, requestPath);
-};
+): Buffer | null =>
+  computeDashboardContent(dashboardComposeRequest(options, requestPath));
+
+const dashboardComposeRunners = new WeakMap<
+  WebServerOptions,
+  (request: DashboardComposeWorkerRequest) => Promise<Buffer | null>
+>();
 
 export const handleWebRequest = async (
   options: WebServerOptions,
@@ -3003,6 +3038,7 @@ export const handleWebRequest = async (
   response: http.ServerResponse,
   secure = false,
   redirectQueryToken = true,
+  dashboardComposeRunner = runDashboardComposeInWorker,
 ): Promise<void> => {
   try {
     response.setHeader(
@@ -3061,7 +3097,9 @@ export const handleWebRequest = async (
       requestUrl,
       authorization,
     );
-    const dashboardContent = resolveDashboardContent(options, requestPath);
+    const dashboardContent = await dashboardComposeRunner(
+      dashboardComposeRequest(options, requestPath),
+    );
     if (dashboardContent === null) {
       sendNotFound(response);
       return;
@@ -3543,6 +3581,8 @@ const createRequestHandler = (
   secure: boolean,
   redirectQueryToken = true,
 ) => {
+  const dashboardComposeRunner =
+    dashboardComposeRunners.get(options) ?? runDashboardComposeInWorker;
   const projectIssuesCacheRepositoryResolver =
     projectCachesFor(options).resolver;
   const projectIssuesCacheRepository =
@@ -3561,24 +3601,10 @@ const createRequestHandler = (
       response,
       secure,
       redirectQueryToken,
+      dashboardComposeRunner,
     ).catch((error: unknown) => {
-      if (
-        typeof error === 'object' &&
-        error !== null &&
-        'code' in error &&
-        error.code === 'ECONNRESET'
-      ) {
-        console.info(
-          'console request: client disconnected (ECONNRESET)',
-          request.url,
-        );
-        return;
-      }
-      if (error instanceof Error && error.message === 'aborted') {
-        console.info(
-          'console request: client disconnected (aborted)',
-          request.url,
-        );
+      if (isClientDisconnect(error, request)) {
+        logClientDisconnect(error, request.url);
         return;
       }
       console.error('console request failed', error);
@@ -3588,10 +3614,15 @@ const createRequestHandler = (
       sendInternalServerError(response);
     });
   };
+  const attachmentOutbox = options.attachmentOutbox;
   const requestHandler = createConsoleHttpRequestListener({
     handleV1,
     v2: {
       accessToken: options.accessToken,
+      readLocalAttachment:
+        attachmentOutbox === undefined
+          ? undefined
+          : (id: string) => attachmentOutbox.readAttachment(id),
       changeLogBaseDirectory:
         options.consoleDataOutputDir === null
           ? null
@@ -3650,6 +3681,10 @@ type ConsoleWebServer = http.Server & {
 export const createWebServer = (
   options: WebServerOptions,
 ): ConsoleWebServer => {
+  dashboardComposeRunners.set(
+    options,
+    createCoalescedRunner(runDashboardComposeInWorker),
+  );
   const syncStateParent =
     options.consoleActionStoreDir ?? options.consoleDataOutputDir;
   const consoleSyncService = (options.consoleSyncService ??=
@@ -3672,12 +3707,18 @@ export const createWebServer = (
     http.createServer(createRequestHandler(options, false)),
     { consoleSyncService },
   );
+  server.on('upgrade', createOperationUpgradeHandler(options, false, server));
   serverDrainStates.set(server, drainState);
   if (syncStateParent !== null) {
+    const context = operationContextOf(options);
     const pressed = createPressedOperationRuntime(
       syncStateParent,
       (requestPath, body) =>
         dispatchPressedOperationReplay(options, requestPath, body),
+      context === null
+        ? undefined
+        : (actionId) => readStoredActionRecordFor(context, actionId),
+      pressedOperationComparisonOf(options),
     );
     pressedOperationsByServerOptions.set(options, pressed);
     if (options.issueRepository != null) {
@@ -3695,6 +3736,8 @@ export const createWebServer = (
   }
   webServerResources.set(server, {
     httpsServer: null,
+    pendingHttpsServers: new Set(),
+    stopped: false,
     renewalTimer: null,
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
@@ -3726,6 +3769,8 @@ export type StartWebServerOptions = WebServerOptions & {
 type WebServerResources = {
   flushProjectCacheFolds: () => Promise<void>;
   httpsServer: http2.Http2SecureServer | null;
+  pendingHttpsServers: Set<http2.Http2SecureServer>;
+  stopped: boolean;
   renewalTimer: NodeJS.Timeout | null;
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
@@ -3740,6 +3785,168 @@ const secureServerSockets = new WeakMap<
   http2.Http2SecureServer,
   Set<net.Socket>
 >();
+
+const createOperationUpgradeHandler = (
+  options: WebServerOptions,
+  secure: boolean,
+  server: http.Server | http2.Http2SecureServer,
+): ((
+  request: http.IncomingMessage,
+  socket: net.Socket,
+  head: Buffer,
+) => void) => {
+  const operationSockets = new WebSocketServer({
+    noServer: true,
+    maxPayload: options.requestBodyMaxBytes ?? 10 * 1024 * 1024,
+  });
+  return (
+    request: http.IncomingMessage,
+    socket: net.Socket,
+    head: Buffer,
+  ): void => {
+    const rejectUpgrade = (status: number): void => {
+      socket.end(
+        `HTTP/1.1 ${status} ${status === 401 ? 'Unauthorized' : status === 403 ? 'Forbidden' : 'Not Found'}\r\nConnection: close\r\n\r\n`,
+      );
+    };
+    if (
+      request.url !== '/api/operations/ws' ||
+      request.headers.upgrade?.toLowerCase() !== 'websocket'
+    ) {
+      const response = new http.ServerResponse(request);
+      response.shouldKeepAlive = false;
+      response.once('finish', () => socket.end());
+      response.assignSocket(socket);
+      server.emit('request', request, response);
+      return;
+    }
+    if (request.headers.origin !== undefined) {
+      try {
+        if (
+          new URL(request.headers.origin).origin !==
+          `${secure ? 'https' : 'http'}://${request.headers.host}`
+        ) {
+          rejectUpgrade(403);
+          return;
+        }
+      } catch {
+        rejectUpgrade(403);
+        return;
+      }
+    }
+    const authorization = authorizeConsoleRequest({
+      accessToken: options.accessToken,
+      previousAccessToken: options.previousAccessToken ?? null,
+      previousAccessTokens: options.previousAccessTokens,
+      secure,
+      now: new Date(),
+      queryToken: null,
+      headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+      cookieToken: extractCookieToken(request.headers.cookie, secure),
+    });
+    if (authorization.outcome === 'rejected') {
+      rejectUpgrade(401);
+      return;
+    }
+    operationSockets.handleUpgrade(request, socket, head, (ws) => {
+      ws.on('error', () => undefined);
+      ws.once('message', (data, isBinary) => {
+        void (async () => {
+          const envelope = isBinary ? null : parseRequestBody(data.toString());
+          const apiPath = envelope?.apiPath;
+          const body = envelope?.body;
+          if (
+            typeof apiPath !== 'string' ||
+            (!pressedOperationPaths.has(apiPath) &&
+              ![
+                '/api/actionstatus',
+                '/api/timer',
+                '/api/createworkflowissue',
+                '/api/createtaskstatus',
+                CONSOLE_TIMER_SETTINGS_REQUEST_PATH,
+              ].includes(apiPath)) ||
+            !isRecord(body)
+          ) {
+            ws.send(
+              JSON.stringify({
+                statusCode: 400,
+                payload: { error: 'invalid request' },
+              }),
+            );
+            ws.close();
+            return;
+          }
+          const parsedBody = body;
+          if (
+            typeof envelope?.predecessorActionId === 'string' &&
+            envelope.predecessorActionId.length > 0
+          )
+            parsedBody.predecessorActionId = envelope.predecessorActionId;
+          const startedAt = new Date();
+          const response = Object.assign(new EventEmitter(), {
+            writableFinished: false,
+            writableEnded: false,
+            statusCode: 0,
+          });
+          const onClose = (): void => {
+            response.emit('close');
+          };
+          socket.once('close', onClose);
+          const actionId = actionIdOfRequestBody(parsedBody);
+          const receipt =
+            actionId === null
+              ? null
+              : startConsoleActionReceipt({
+                  actionId,
+                  route: apiPath,
+                  response,
+                  write: (line) => console.log(line),
+                  now: () => new Date(),
+                });
+          try {
+            const result = await handleOperationApi(
+              options,
+              apiPath,
+              parsedBody,
+              receipt,
+              pressedOperationsByServerOptions.get(options),
+            );
+            console.info(
+              formatConsoleRequestLogLine({
+                startedAt,
+                method: 'POST',
+                pathname: apiPath,
+                statusCode: result?.statusCode ?? 404,
+                bytesSent: 0,
+                durationMs: Date.now() - startedAt.getTime(),
+                remoteAddress: request.socket.remoteAddress,
+                outcome: 'completed',
+              }),
+            );
+            if (ws.readyState === ws.OPEN) {
+              ws.send(
+                JSON.stringify(
+                  result === null
+                    ? { statusCode: 404, payload: { error: 'Not Found' } }
+                    : { statusCode: result.statusCode, payload: result.body },
+                ),
+              );
+              response.statusCode = result?.statusCode ?? 404;
+              response.writableEnded = true;
+              response.writableFinished = true;
+              ws.close();
+            }
+          } finally {
+            socket.removeListener('close', onClose);
+            receipt?.finish();
+          }
+        })().catch(() => {
+          ws.close(1011);
+        });
+      });
+    });
+  };
+};
 
 const createSecureConsoleServer = (
   credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
@@ -3757,6 +3964,7 @@ const createSecureConsoleServer = (
     Reflect.apply(handler, undefined, [request, response]);
   };
   server.on('request', invokeHttp2CompatibilityHandler);
+  server.on('upgrade', createOperationUpgradeHandler(options, true, server));
   const sockets = new Set<net.Socket>();
   secureServerSockets.set(server, sockets);
   server.on('connection', (socket) => {
@@ -3778,6 +3986,79 @@ const listenHttpsServer = (
       resolve();
     });
   });
+
+const readCertificateCredentials = (paths: {
+  certificatePath: string;
+  keyPath: string;
+}): { key: Buffer; cert: Buffer } => ({
+  key: fs.readFileSync(paths.keyPath),
+  cert: fs.readFileSync(paths.certificatePath),
+});
+
+const readUsableCertificateCredentials = (paths: {
+  certificatePath: string;
+  keyPath: string;
+}): Pick<https.ServerOptions, 'key' | 'cert'> | null => {
+  try {
+    const credentials = readCertificateCredentials(paths);
+    const certificate = new X509Certificate(credentials.cert);
+    if (Date.parse(certificate.validTo) <= Date.now()) {
+      console.error('HTTPS certificate is expired');
+      return null;
+    }
+    const key = createPrivateKey(credentials.key);
+    const certificatePublicKey = certificate.publicKey.export({
+      format: 'der',
+      type: 'spki',
+    });
+    const keyPublicKey = createPublicKey(key).export({
+      format: 'der',
+      type: 'spki',
+    });
+    if (!certificatePublicKey.equals(keyPublicKey)) {
+      console.error('HTTPS certificate and key do not match');
+      return null;
+    }
+    return { key: credentials.key, cert: credentials.cert };
+  } catch (error) {
+    console.error(
+      'Failed to read usable HTTPS certificate credentials:',
+      error,
+    );
+    return null;
+  }
+};
+
+const certificateFilesExist = (paths: {
+  certificatePath: string;
+  keyPath: string;
+}): boolean =>
+  fs.existsSync(paths.certificatePath) && fs.existsSync(paths.keyPath);
+
+const createListeningHttpsServer = async (
+  options: StartWebServerOptions,
+  credentials: Pick<https.ServerOptions, 'key' | 'cert'>,
+  listenHost: string | undefined,
+  registerServer: (server: http2.Http2SecureServer) => void,
+  unregisterServer: (server: http2.Http2SecureServer) => void,
+  isStopped: () => boolean,
+): Promise<http2.Http2SecureServer | null> => {
+  if (options.httpsPort === undefined || isStopped()) return null;
+  const server = createSecureConsoleServer(credentials, options);
+  registerServer(server);
+  try {
+    await listenHttpsServer(server, options.httpsPort, listenHost);
+    if (isStopped()) {
+      server.close();
+      return null;
+    }
+    return server;
+  } catch (error) {
+    unregisterServer(server);
+    server.close();
+    throw error;
+  }
+};
 
 const handBackAcmeDataDirectory = async (
   options: StartWebServerOptions,
@@ -3807,6 +4088,11 @@ const certificateAcquisition = async (
   options: StartWebServerOptions,
   httpsServer: http2.Http2SecureServer | null,
   listenHost?: string,
+  isStopped: () => boolean = () => false,
+  registerPendingServer: (server: http2.Http2SecureServer) => void = () =>
+    undefined,
+  unregisterPendingServer: (server: http2.Http2SecureServer) => void = () =>
+    undefined,
 ): Promise<http2.Http2SecureServer | null> => {
   const acmeIpAddress = options.acmeIpAddress;
   if (
@@ -3816,6 +4102,7 @@ const certificateAcquisition = async (
   ) {
     return httpsServer;
   }
+  if (isStopped()) return httpsServer;
   const paths = certificateFilePaths(options.acmeDataDirectory, acmeIpAddress);
   try {
     fs.mkdirSync(options.acmeDataDirectory, { recursive: true, mode: 0o700 });
@@ -3823,9 +4110,7 @@ const certificateAcquisition = async (
     console.error(error);
     return httpsServer;
   }
-  const mode = selectCertificateAcquisitionMode(
-    fs.existsSync(paths.certificatePath) && fs.existsSync(paths.keyPath),
-  );
+  const mode = selectCertificateAcquisitionMode(certificateFilesExist(paths));
   const command = buildLegoDockerArgs({
     mode,
     acmeDataDirectory: options.acmeDataDirectory,
@@ -3836,41 +4121,46 @@ const certificateAcquisition = async (
   });
   try {
     let result: LegoCommandResult;
+    const runLegoCommand = options.runLegoCommand ?? runDockerLegoCommand;
+    const commandPromise = runLegoCommand(command);
     try {
-      result = await (options.runLegoCommand ?? runDockerLegoCommand)(command);
+      result = await commandPromise;
     } finally {
       await handBackAcmeDataDirectory(options, options.acmeDataDirectory);
     }
     if (result.exitCode !== 0) {
       console.error(result.output);
-      if (
-        httpsServer === null &&
-        fs.existsSync(paths.certificatePath) &&
-        fs.existsSync(paths.keyPath)
-      ) {
-        const credentials = {
-          key: fs.readFileSync(paths.keyPath),
-          cert: fs.readFileSync(paths.certificatePath),
-        };
-        const createdServer = createSecureConsoleServer(credentials, options);
-        if (options.httpsPort === undefined) return httpsServer;
-        await listenHttpsServer(createdServer, options.httpsPort, listenHost);
-        return createdServer;
+      if (httpsServer === null && certificateFilesExist(paths)) {
+        try {
+          return await createListeningHttpsServer(
+            options,
+            readCertificateCredentials(paths),
+            listenHost,
+            registerPendingServer,
+            unregisterPendingServer,
+            isStopped,
+          );
+        } catch (error) {
+          console.error(error);
+        }
       }
       return httpsServer;
     }
-    const credentials = {
-      key: fs.readFileSync(paths.keyPath),
-      cert: fs.readFileSync(paths.certificatePath),
-    };
+    const credentials = readUsableCertificateCredentials(paths);
+    if (credentials === null) return httpsServer;
+    if (isStopped()) return httpsServer;
     if (httpsServer !== null) {
       httpsServer.setSecureContext(credentialsWithHttpsTlsOptions(credentials));
       return httpsServer;
     }
-    const createdServer = createSecureConsoleServer(credentials, options);
-    if (options.httpsPort === undefined) return httpsServer;
-    await listenHttpsServer(createdServer, options.httpsPort, listenHost);
-    return createdServer;
+    return await createListeningHttpsServer(
+      options,
+      credentials,
+      listenHost,
+      registerPendingServer,
+      unregisterPendingServer,
+      isStopped,
+    );
   } catch (error) {
     console.error(error);
     return httpsServer;
@@ -4139,22 +4429,68 @@ export const startWebServer = async (
   const stopConsoleListItemUpdateSync =
     startConsoleListItemUpdateSyncForWebServer(options);
   let httpsServer: http2.Http2SecureServer | null = null;
-  if (shouldScheduleCertificateRenewal(options)) {
-    httpsServer = await certificateAcquisition(
+  const resources = webServerResources.get(server);
+  const isStopped = (): boolean =>
+    webServerResources.get(server)?.stopped === true;
+  const registerPendingServer = (pendingServer: http2.Http2SecureServer) => {
+    webServerResources.get(server)?.pendingHttpsServers.add(pendingServer);
+  };
+  const runCertificateAcquisition = (): Promise<void> => {
+    return certificateAcquisition(
       options,
       httpsServer,
       listenHost,
-    );
+      isStopped,
+      registerPendingServer,
+      (pendingServer) =>
+        webServerResources
+          .get(server)
+          ?.pendingHttpsServers.delete(pendingServer),
+    ).then((updatedServer) => {
+      if (updatedServer === null) return;
+      const currentResources = webServerResources.get(server);
+      currentResources?.pendingHttpsServers.delete(updatedServer);
+      if (isStopped()) {
+        updatedServer.close();
+        return;
+      }
+      httpsServer = updatedServer;
+      if (currentResources !== undefined)
+        currentResources.httpsServer = updatedServer;
+    });
+  };
+  if (shouldScheduleCertificateRenewal(options)) {
+    const acmeDataDirectory = options.acmeDataDirectory;
+    const acmeIpAddress = options.acmeIpAddress;
+    if (acmeDataDirectory !== undefined && acmeIpAddress !== undefined) {
+      const paths = certificateFilePaths(acmeDataDirectory, acmeIpAddress);
+      const currentCredentials = readUsableCertificateCredentials(paths);
+      if (currentCredentials === null) {
+        await runCertificateAcquisition();
+      } else {
+        try {
+          httpsServer = await createListeningHttpsServer(
+            options,
+            currentCredentials,
+            listenHost,
+            registerPendingServer,
+            (pendingServer) =>
+              resources?.pendingHttpsServers.delete(pendingServer),
+            isStopped,
+          );
+          if (httpsServer !== null)
+            resources?.pendingHttpsServers.delete(httpsServer);
+          if (resources !== undefined) resources.httpsServer = httpsServer;
+        } catch (error) {
+          console.error(error);
+        }
+        void runCertificateAcquisition();
+      }
+    }
   }
   const renewalTimer = shouldScheduleCertificateRenewal(options)
     ? setInterval(() => {
-        void certificateAcquisition(options, httpsServer, listenHost).then(
-          (updatedServer) => {
-            httpsServer = updatedServer;
-            const resources = webServerResources.get(server);
-            if (resources !== undefined) resources.httpsServer = updatedServer;
-          },
-        );
+        void runCertificateAcquisition().catch((error) => console.error(error));
       }, CERTIFICATE_RENEWAL_INTERVAL_MS)
     : null;
   const consoleWebPushTimer =
@@ -4179,6 +4515,8 @@ export const startWebServer = async (
   renewalTimer?.unref();
   webServerResources.set(server, {
     httpsServer,
+    pendingHttpsServers: resources?.pendingHttpsServers ?? new Set(),
+    stopped: resources?.stopped ?? false,
     renewalTimer,
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
@@ -4204,6 +4542,7 @@ export const startWebServer = async (
 
 export const stopWebServer = async (server: http.Server): Promise<void> => {
   const resources = webServerResources.get(server);
+  if (resources !== undefined) resources.stopped = true;
   if (resources?.renewalTimer !== null && resources?.renewalTimer !== undefined)
     clearInterval(resources.renewalTimer);
   if (
@@ -4228,7 +4567,11 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
       closeConnections();
     });
   const secureServer = resources?.httpsServer;
+  const pendingSecureServers = [
+    ...(resources?.pendingHttpsServers ?? []),
+  ].filter((pendingServer) => pendingServer !== secureServer);
   await Promise.all([
+    terminateDashboardComposeWorkers(),
     closeServer(server, () => server.closeAllConnections()),
     ...(secureServer == null
       ? []
@@ -4238,6 +4581,12 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
               socket.destroy();
           }),
         ]),
+    ...pendingSecureServers.map((pendingServer) =>
+      closeServer(pendingServer, () => {
+        for (const socket of secureServerSockets.get(pendingServer) ?? [])
+          socket.destroy();
+      }),
+    ),
   ]);
   const flushed = await Promise.allSettled([
     Promise.resolve().then(() => resources?.consoleSyncService.flush()),

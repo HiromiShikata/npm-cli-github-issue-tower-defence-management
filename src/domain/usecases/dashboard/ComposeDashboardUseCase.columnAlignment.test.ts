@@ -131,7 +131,7 @@ describe('ComposeDashboardUseCase token column alignment', () => {
   const bobRow = lines.find((line) => line.includes('3d00h00')) ?? '';
   const aliceRow = lines.find((line) => line.includes('5d00h00')) ?? '';
   const codexRow = lines.find((line) => line.includes('6d12h34')) ?? '';
-  const totalLine = lines[lines.indexOf(bobRow) - 1] ?? '';
+  const totalLine = lines[lines.indexOf(bobRow) - 2] ?? '';
 
   const rowCases: {
     name: string;
@@ -171,7 +171,7 @@ describe('ComposeDashboardUseCase token column alignment', () => {
     expect(row).not.toBe('');
   });
 
-  it('places the total line directly above the first token row', () => {
+  it('places the total line above the token header and first token row', () => {
     expect(totalLine).toContain('63');
     expect(totalLine).toContain('44');
     expect(totalLine).toContain('41');
@@ -208,7 +208,7 @@ describe('ComposeDashboardUseCase token column alignment', () => {
     expect(twoDigits.length).toBe(oneDigit.length + 1);
   });
 
-  it('places the header directly above the totals line when no seven day aggregate exists', () => {
+  it('places the totals line directly above the header when no seven day aggregate exists', () => {
     const output = unwrapTtLines(
       new ComposeDashboardUseCase().run({
         ...alignmentInput,
@@ -217,7 +217,7 @@ describe('ComposeDashboardUseCase token column alignment', () => {
     );
     const headerIndex = output.indexOf(formatTokenSectionHeaderLine());
     expect(headerIndex).toBeGreaterThan(0);
-    expect(output[headerIndex + 1]).toBe(
+    expect(output[headerIndex - 1]).toBe(
       formatTokenSessionTotalLine(
         alignmentInput.tokens,
         alignmentInput.codexRunningWorkerCount ?? null,
@@ -275,7 +275,7 @@ describe('ComposeDashboardUseCase token column alignment with single-digit total
   const bobRow = lines.find((line) => line.includes('3d00h00')) ?? '';
   const aliceRow = lines.find((line) => line.includes('5d00h00')) ?? '';
   const codexRow = lines.find((line) => line.includes('6d12h34')) ?? '';
-  const totalLine = lines[lines.indexOf(bobRow) - 1] ?? '';
+  const totalLine = lines[lines.indexOf(bobRow) - 2] ?? '';
 
   const rowCases: {
     name: string;
