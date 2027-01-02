@@ -5,13 +5,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ProjectItemMermaidDiagram } from './ProjectItemMermaidDiagram';
 
-const mermaid = vi.hoisted(() => ({
-  initialize: vi.fn(),
-  render: vi.fn(),
-}));
-
-vi.mock('mermaid', () => ({ default: mermaid }));
-
 const flush = async (): Promise<void> => {
   await act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
@@ -23,11 +16,6 @@ describe('ProjectItemMermaidDiagram', () => {
   let root: Root;
 
   beforeEach(() => {
-    mermaid.initialize.mockReset();
-    mermaid.render.mockReset();
-    mermaid.render.mockResolvedValue({
-      svg: '<svg width="10"><script>alert(1)</script><g onclick="alert(2)"><rect width="10" height="5"/></g></svg>',
-    });
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -83,11 +71,39 @@ describe('ProjectItemMermaidDiagram', () => {
   });
 
   it('shows the source with an alert when Mermaid rejects it', async () => {
-    mermaid.render.mockRejectedValue(new Error('Parse error'));
+    const postMessage = vi.fn();
     await act(async () => {
       root.render(<ProjectItemMermaidDiagram code="not a diagram" />);
     });
-    await flush();
+    const frame = container.querySelector<HTMLIFrameElement>(
+      'iframe.console-mermaid-frame',
+    );
+    expect(frame).not.toBeNull();
+    Object.defineProperty(frame, 'contentWindow', {
+      configurable: true,
+      value: { postMessage },
+    });
+    await act(async () => {
+      frame?.dispatchEvent(new Event('load'));
+    });
+    const renderRequest = postMessage.mock.calls[0]?.[0];
+    expect(renderRequest).toMatchObject({
+      type: 'render',
+      code: 'not a diagram',
+      fillWidth: false,
+    });
+    await act(async () => {
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: frame?.contentWindow,
+          data: {
+            type: 'failed',
+            requestId: renderRequest.requestId,
+            message: 'Parse error',
+          },
+        }),
+      );
+    });
     expect(container.querySelector('[role="alert"]')?.textContent).toBe(
       'Diagram could not be rendered.',
     );
