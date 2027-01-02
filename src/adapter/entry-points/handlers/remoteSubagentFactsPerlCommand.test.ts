@@ -21,6 +21,7 @@ type SubagentFixture = {
   meta?: Record<string, unknown> | string;
   transcript?: string | null;
   transcriptModifiedAtSeconds?: number;
+  vanished?: boolean;
 };
 
 type SessionFixture = {
@@ -96,10 +97,14 @@ const writeSession = (
       requestShape: 'foreground',
       toolUseId: `tool-${subagent.id}`,
     };
-    fs.writeFileSync(
-      path.join(subagents, `agent-${subagent.id}.meta.json`),
-      typeof meta === 'string' ? meta : JSON.stringify(meta),
-    );
+    const metaPath = path.join(subagents, `agent-${subagent.id}.meta.json`);
+    if (subagent.vanished === true)
+      fs.symlinkSync(path.join(subagents, 'gone.json'), metaPath);
+    else
+      fs.writeFileSync(
+        metaPath,
+        typeof meta === 'string' ? meta : JSON.stringify(meta),
+      );
     if (subagent.transcript === null) continue;
     const transcript = path.join(subagents, `agent-${subagent.id}.jsonl`);
     fs.writeFileSync(
@@ -504,6 +509,22 @@ describe('REMOTE_SUBAGENT_FACTS_COMMAND over fixture process trees', () => {
       expect(parsed.unmeasuredIssueUrls).toEqual([ISSUE_A]);
       expect(claudeOf(parsed, ISSUE_A)).toBeUndefined();
     }
+  });
+
+  it('reports the worker unreadable when its subagent metadata vanished after it was listed', () => {
+    const { lines, parsed } = runFixture({
+      processes: [workerOf(10, 1, ISSUE_A, 1000)],
+      sessions: [
+        {
+          id: SESSION,
+          subagents: [{ id: 'gone', startedAtSeconds: 1002, vanished: true }],
+        },
+      ],
+    });
+    expect(lines).toContain('10\tunreadable');
+    expect(parsed.unreadableWorkerPids).toEqual([10]);
+    expect(parsed.unmeasuredIssueUrls).toEqual([ISSUE_A]);
+    expect(claudeOf(parsed, ISSUE_A)).toBeUndefined();
   });
 
   it('reports the worker unreadable when its environ or cwd cannot be read', () => {
