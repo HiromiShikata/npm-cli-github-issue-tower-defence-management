@@ -15,8 +15,7 @@ const OVERLAP_MILLISECONDS = 60 * 1000;
 const RATE_LIMIT_WITHOUT_RESET_WAIT_MILLISECONDS = 60 * 1000;
 
 export type ReadFailureClassification =
-  | { kind: 'rateLimited'; resetAtMs: number | null }
-  | { kind: 'other' };
+  { kind: 'rateLimited'; resetAtMs: number | null } | { kind: 'other' };
 
 export const waitingRepositoriesOf = (board: WaitingBoard): string[] => {
   const targetStatuses = agentCommentWakeTargetStatusNamesOf(board.project);
@@ -71,10 +70,7 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
     },
   ) {}
 
-  private retryNotBeforeMsOf = (
-    error: unknown,
-    startedMs: number,
-  ): number => {
+  private retryNotBeforeMsOf = (error: unknown, startedMs: number): number => {
     const classification = this.dependencies.classifyReadFailure(error);
     if (classification.kind === 'rateLimited') {
       return (
