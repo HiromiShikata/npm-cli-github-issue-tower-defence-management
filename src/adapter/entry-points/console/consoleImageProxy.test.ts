@@ -121,10 +121,10 @@ describe('fetchProxiedImage', () => {
     });
     expect(fetch).toHaveBeenCalledWith(
       'https://github.com/user-attachments/assets/x?download=1',
-      {
+      expect.objectContaining({
         headers: { Authorization: 'token gh-token-value' },
         redirect: 'follow',
-      },
+      }),
     );
   });
 
@@ -215,7 +215,7 @@ describe('fetchProxiedImage', () => {
     });
   });
 
-  it('returns 502 when the upstream responds with a non-2xx status', async () => {
+  it('passes through the upstream status for a non-2xx response', async () => {
     const failingFetcher: ImageFetcher = async () => ({
       status: 404,
       contentType: null,
@@ -228,7 +228,7 @@ describe('fetchProxiedImage', () => {
     );
     expect(result).toEqual({
       ok: false,
-      statusCode: 502,
+      statusCode: 404,
       error: 'upstream 404',
     });
   });

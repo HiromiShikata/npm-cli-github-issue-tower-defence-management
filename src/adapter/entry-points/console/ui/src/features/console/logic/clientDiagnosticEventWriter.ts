@@ -44,6 +44,10 @@ export type ClientDiagnosticFields = {
   outcome?: ConsoleDisplayTimingOutcome;
   hiddenMs?: number;
   online?: boolean;
+  cause?: string;
+  httpStatus?: number;
+  attempts?: number;
+  failureDurationMs?: number;
 };
 
 type ClientDiagnosticFieldOutsideContract = Exclude<

@@ -5544,8 +5544,8 @@ describe('webServer image proxy', () => {
     const { server, tmpDir } = await startProxyServer(failingFetcher);
     try {
       const requestPath = `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`;
-      expect((await requestImage(server, requestPath)).statusCode).toBe(502);
-      expect((await requestImage(server, requestPath)).statusCode).toBe(502);
+      expect((await requestImage(server, requestPath)).statusCode).toBe(503);
+      expect((await requestImage(server, requestPath)).statusCode).toBe(503);
       expect(fetchCount).toBe(2);
     } finally {
       await closeServer(server);
@@ -5664,7 +5664,7 @@ describe('webServer image proxy', () => {
     }
   });
 
-  it('returns 502 when the upstream image fetch fails', async () => {
+  it('passes through the upstream status when the image fetch fails', async () => {
     const failingFetcher: ImageFetcher = async () => ({
       status: 404,
       contentType: null,
@@ -5676,7 +5676,7 @@ describe('webServer image proxy', () => {
         server,
         `/api/img?url=${encodeURIComponent(allowedUrl)}${itemUrlParam}&k=${testToken}`,
       );
-      expect(response.statusCode).toBe(502);
+      expect(response.statusCode).toBe(404);
       expect(response.body.toString('utf-8')).toContain('upstream 404');
     } finally {
       await closeServer(server);

@@ -11,6 +11,7 @@ export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
   'queue_load_failed',
   'connectivity_changed',
   'media_shown',
+  'media_load_failed',
   'list_hydration_progress',
   'page_display_timing',
 ] as const;
@@ -38,6 +39,19 @@ export const CLIENT_DIAGNOSTIC_SOURCES = [
   'unspecified',
 ] as const;
 export type ClientDiagnosticSource = (typeof CLIENT_DIAGNOSTIC_SOURCES)[number];
+
+export const CLIENT_DIAGNOSTIC_MEDIA_LOAD_FAILURE_CAUSES = [
+  'not_found',
+  'unsupported_format',
+  'forbidden',
+  'authentication',
+  'client_error',
+  'upstream_error',
+  'timeout',
+  'network_unreachable',
+] as const;
+export type ClientDiagnosticMediaLoadFailureCause =
+  (typeof CLIENT_DIAGNOSTIC_MEDIA_LOAD_FAILURE_CAUSES)[number];
 
 export const CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH = {
   actionId: 120,
@@ -69,6 +83,8 @@ export const CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX = {
   legacyCount: 100_000,
   elapsedMs: 600_000,
   hiddenMs: 600_000,
+  httpStatus: 999,
+  attempts: 100_000,
 } as const;
 export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'at',
@@ -102,6 +118,10 @@ export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'outcome',
   'hiddenMs',
   'online',
+  'cause',
+  'httpStatus',
+  'attempts',
+  'failureDurationMs',
 ] as const;
 export type ClientDiagnosticFieldName =
   (typeof CLIENT_DIAGNOSTIC_FIELD_NAMES)[number];

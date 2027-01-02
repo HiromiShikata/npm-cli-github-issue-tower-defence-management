@@ -3,7 +3,9 @@ import {
   CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX,
   CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH,
   CLIENT_DIAGNOSTIC_EVENT_TYPES,
+  CLIENT_DIAGNOSTIC_FIELD_NAMES,
   CLIENT_DIAGNOSTIC_LIST_HYDRATION_PHASES,
+  CLIENT_DIAGNOSTIC_MEDIA_LOAD_FAILURE_CAUSES,
   CLIENT_DIAGNOSTIC_MAX_ACTION_IDS,
   CLIENT_DIAGNOSTIC_MAX_BODY_BYTES,
   CLIENT_DIAGNOSTIC_MAX_EVENTS_PER_REQUEST,
@@ -40,6 +42,7 @@ export type ClientDiagnosticEvent = {
 
 type FieldKind =
   | 'string'
+  | 'mediaLoadFailureCause'
   | 'count'
   | 'source'
   | 'stringList'
@@ -141,6 +144,16 @@ const FIELD_SPECS: Record<
     maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.hiddenMs,
   },
   online: { kind: 'boolean', maxLength: 0 },
+  cause: { kind: 'mediaLoadFailureCause', maxLength: 32 },
+  httpStatus: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.httpStatus,
+  },
+  attempts: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.attempts,
+  },
+  failureDurationMs: { kind: 'count', maxLength: 2_592_000_000 },
 };
 
 export type ClientDiagnosticBatchParseResult =
@@ -149,7 +162,9 @@ export type ClientDiagnosticBatchParseResult =
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-const hasOwnField = (key: string): boolean => Object.hasOwn(FIELD_SPECS, key);
+const hasOwnField = (key: string): boolean =>
+  CLIENT_DIAGNOSTIC_FIELD_NAMES.some((name) => name === key) &&
+  Object.hasOwn(FIELD_SPECS, key);
 
 const isEventType = (value: unknown): value is ClientDiagnosticEventType =>
   CLIENT_DIAGNOSTIC_EVENT_TYPES.some((type) => type === value);
@@ -217,6 +232,10 @@ const validateEvent = (
         return { ok: false, error: `${where}.${key} is required` };
       continue;
     }
+    if (key === 'cause' && value === null) {
+      event[key] = null;
+      continue;
+    }
     if (key === 'storagePersisted' && value === null) continue;
     if (spec.kind === 'string') {
       if (
@@ -239,6 +258,18 @@ const validateEvent = (
     } else if (spec.kind === 'boolean') {
       if (typeof value !== 'boolean') {
         return { ok: false, error: `${where}.${key} must be a boolean` };
+      }
+    } else if (spec.kind === 'mediaLoadFailureCause') {
+      if (
+        typeof value !== 'string' ||
+        !CLIENT_DIAGNOSTIC_MEDIA_LOAD_FAILURE_CAUSES.some(
+          (cause) => cause === value,
+        )
+      ) {
+        return {
+          ok: false,
+          error: `${where}.${key} is not an allowed media load failure cause`,
+        };
       }
     } else if (spec.kind === 'source') {
       if (!isSource(value)) {
@@ -330,6 +361,30 @@ export type ClientDiagnosticsHttpResponse = {
   writeHead: (statusCode: number, headers: Record<string, string>) => unknown;
   end: (body: string) => unknown;
 };
+type ClientMediaFailureReporter = (
+  event: Record<string, unknown>,
+) => Promise<void>;
+const MEDIA_FAILURE_REPORTABLE_CAUSES = new Set([
+  'not_found',
+  'unsupported_format',
+  'forbidden',
+  'authentication',
+]);
+const MEDIA_FAILURE_UNKNOWN_CAUSE = 'unknown';
+const MEDIA_FAILURE_PERSISTENT_CAUSES = new Set([
+  'client_error',
+  'upstream_error',
+  'timeout',
+  MEDIA_FAILURE_UNKNOWN_CAUSE,
+]);
+const MEDIA_FAILURE_PERSISTENCE_THRESHOLD_MILLISECONDS = 10 * 60 * 1000;
+let configuredMediaFailureReporter: ClientMediaFailureReporter | undefined;
+
+export const configureClientDiagnosticsMediaFailureReporter = (
+  reporter: ClientMediaFailureReporter | null,
+): void => {
+  configuredMediaFailureReporter = reporter ?? undefined;
+};
 
 const sendResult = (
   response: ClientDiagnosticsHttpResponse,
@@ -363,6 +418,8 @@ export const handleClientDiagnosticsPost = async (
   response: ClientDiagnosticsHttpResponse,
   writeLogLine: (line: string) => void = (line) => console.log(line),
   now: () => Date = () => new Date(),
+  reportMediaFailure:
+    ClientMediaFailureReporter | undefined = configuredMediaFailureReporter,
 ): Promise<void> => {
   const bodyResult = await readBoundedBody(request);
   if (!bodyResult.ok) {
@@ -387,6 +444,34 @@ export const handleClientDiagnosticsPost = async (
     writeLogLine(
       formatClientDiagnosticLogLine({ receivedAt, userAgent, event }),
     );
+    if (
+      reportMediaFailure !== undefined &&
+      event.type === 'media_load_failed'
+    ) {
+      const cause =
+        typeof event.cause === 'string'
+          ? event.cause
+          : MEDIA_FAILURE_UNKNOWN_CAUSE;
+      const persistentFailure =
+        event.online === true &&
+        MEDIA_FAILURE_PERSISTENT_CAUSES.has(cause) &&
+        typeof event.failureDurationMs === 'number' &&
+        event.failureDurationMs >=
+          MEDIA_FAILURE_PERSISTENCE_THRESHOLD_MILLISECONDS;
+      if (
+        event.online === true &&
+        (MEDIA_FAILURE_REPORTABLE_CAUSES.has(cause) || persistentFailure)
+      ) {
+        try {
+          await reportMediaFailure(event);
+        } catch (error) {
+          console.error(
+            '[console-client-diagnostic] failed to report media failure',
+            error,
+          );
+        }
+      }
+    }
   }
   sendResult(response, 200, { ok: true, accepted: batch.events.length });
 };

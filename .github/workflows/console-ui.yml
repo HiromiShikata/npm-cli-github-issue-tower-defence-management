@@ -81,6 +81,7 @@ jobs:
               consoleSavedCopyOffline.spec.ts
               consoleOfflineRelatedPullRequestBodyImage.spec.ts
               consoleSubmitAfterFailedConnectivityCheck.spec.ts
+              consoleMediaPrefetchRetry.spec.ts
           - shard: 3
             files: >-
               consoleAttachmentVideoBody.spec.ts

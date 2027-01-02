@@ -214,6 +214,7 @@ import {
   resolvePreviousConsoleAccessTokens,
 } from '../console/previousConsoleAccessToken';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
+import { configureClientDiagnosticsMediaFailureReporter } from '../console/clientDiagnostics';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
 import { LiveSessionOauthTokenSelectHandler } from '../handlers/LiveSessionOauthTokenSelectHandler';
 import {
@@ -1990,6 +1991,15 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
   const consoleErrorReporter = buildConsoleErrorReporter(
     workflowImprovementIssueUrl,
     issueRepository,
+  );
+  configureClientDiagnosticsMediaFailureReporter(
+    consoleErrorReporter === null
+      ? null
+      : async (event) => {
+          const error = new Error('console media load failure');
+          error.name = 'MediaLoadFailure';
+          await consoleErrorReporter(error, '/api/client-diagnostics', event);
+        },
   );
 
   startInTmuxByHumanListRefresher({

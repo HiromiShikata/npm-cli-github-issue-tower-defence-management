@@ -1,5 +1,6 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import { sharedConsoleRequestPriorityGate } from '../../lib/consoleRequestPriorityGate';
+import { CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS } from '../../lib/consoleTimings';
 import { ConsoleMarkdownImage } from './ConsoleMarkdownImage';
 
 describe('ConsoleMarkdownImage', () => {
@@ -105,7 +106,8 @@ describe('ConsoleMarkdownImage', () => {
     expect(image).not.toHaveAttribute('hidden');
   });
 
-  it('shows a failed frame after the image errors', () => {
+  it('keeps the loading frame after the first image error', () => {
+    jest.useFakeTimers();
     const { container } = render(
       <ConsoleMarkdownImage
         src="https://example.com/diagram.png"
@@ -118,13 +120,39 @@ describe('ConsoleMarkdownImage', () => {
     expect(image).not.toBeNull();
 
     fireEvent.error(image as HTMLImageElement);
+    act(() => {
+      jest.advanceTimersByTime(CONSOLE_MARKDOWN_IMAGE_PLACEHOLDER_DELAY_MS);
+    });
 
     expect(screen.getByTestId('console-markdown-image-frame')).toHaveAttribute(
       'data-status',
-      'failed',
+      'loading',
     );
-    expect(screen.getByText('読み込み失敗 ・ 開く ↗')).toBeInTheDocument();
+    expect(
+      screen.queryByText('読み込み失敗 ・ 開く ↗'),
+    ).not.toBeInTheDocument();
     expect(image).toHaveAttribute('hidden', '');
+    jest.useRealTimers();
+  });
+
+  it('retries a directly loaded image after the first failure', () => {
+    jest.useFakeTimers();
+    const { container } = render(
+      <ConsoleMarkdownImage
+        src="https://example.com/direct.png"
+        alt="direct"
+        width={null}
+        height={null}
+      />,
+    );
+    const image = container.querySelector('img') as HTMLImageElement;
+
+    fireEvent.error(image);
+    act(() => {
+      jest.advanceTimersByTime(1000);
+    });
+    expect(image.src).toContain('attempt=1');
+    jest.useRealTimers();
   });
 
   it('does not show a frame for an image already complete at mount', () => {

@@ -25,7 +25,9 @@ describe('createImagePrefetcher current behaviour', () => {
     expect(protectImages.mock.calls[0][0]).toEqual([`item-a:${asset('one')}`]);
   });
 
-  it('retries a failing image fetch up to maxAttempts and then reports a warning', async () => {
+  it('keeps retrying a failing image fetch beyond maxAttempts', async () => {
+    jest.useFakeTimers();
+    jest.spyOn(Math, 'random').mockReturnValue(0);
     const warning = jest.spyOn(console, 'warn').mockImplementation(() => {});
     const fetchImage = jest.fn(() => Promise.reject(new Error('offline')));
     const prefetcher = createImagePrefetcher({
@@ -36,12 +38,11 @@ describe('createImagePrefetcher current behaviour', () => {
     });
 
     prefetcher.enqueue('item-a', [`![broken](${asset('broken')})`]);
-    await settle();
-    prefetcher.enqueue('item-a', [`![broken](${asset('broken')})`]);
-    await settle();
+    await jest.advanceTimersByTimeAsync(16_000);
 
-    expect(fetchImage).toHaveBeenCalledTimes(2);
+    expect(fetchImage.mock.calls.length).toBeGreaterThan(2);
     expect(warning).toHaveBeenCalled();
-    warning.mockRestore();
+    jest.useRealTimers();
+    jest.restoreAllMocks();
   });
 });
