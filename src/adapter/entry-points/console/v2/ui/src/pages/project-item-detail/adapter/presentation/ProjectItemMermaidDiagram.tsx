@@ -156,6 +156,8 @@ export const ProjectItemMermaidDiagram = ({
       title="Mermaid diagram"
       sandbox="allow-scripts"
       src={framePath}
+      tabIndex={-1}
+      style={{ pointerEvents: 'none' }}
       width={isEnlarged ? projectItemMermaidZoomCanvasWidth(scale) : '100%'}
       height={renderState.height}
       onLoad={() => {
