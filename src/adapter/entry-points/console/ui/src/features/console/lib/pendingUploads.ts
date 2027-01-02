@@ -30,7 +30,12 @@ export const assertNoUnfinishedUploadPlaceholder = (body: string): void => {
   }
 };
 
-type PendingUpload = { readonly markdown: Promise<string> };
+type PendingUpload = {
+  readonly markdown: Promise<string>;
+  readonly sequence: number;
+};
+
+let nextUploadSequence = 0;
 
 const pendingUploads = new Map<string, PendingUpload[]>();
 
@@ -55,7 +60,8 @@ const registerPendingUpload = (
   markdown: Promise<string>,
 ): PendingUpload => {
   markdown.catch(() => undefined);
-  const entry: PendingUpload = { markdown };
+  const entry: PendingUpload = { markdown, sequence: nextUploadSequence };
+  nextUploadSequence += 1;
   const key = pendingUploadKey(scope, fileName);
   pendingUploads.set(key, [...(pendingUploads.get(key) ?? []), entry]);
   return entry;
@@ -83,11 +89,11 @@ const recordReceivedUpload = (
   entry: PendingUpload,
 ): void => {
   const key = pendingUploadKey(scope, fileName);
-  const pending = pendingUploads.get(key) ?? [];
-  if (pending.length > 0 && pending[pending.length - 1] !== entry) {
-    return;
-  }
-  receivedUploads.set(key, [...(receivedUploads.get(key) ?? []), entry]);
+  const received = [...(receivedUploads.get(key) ?? []), entry];
+  receivedUploads.set(
+    key,
+    received.sort((left, right) => left.sequence - right.sequence),
+  );
 };
 
 export const registerPendingUploadBatch = (
@@ -142,7 +148,10 @@ export const claimPendingUploads = (
         ),
       );
     }
-    if (registered.length > 0 && registered.length !== occurrences) {
+    if (
+      (registered.length > 0 && registered.length !== occurrences) ||
+      (registered.length === 0 && received.length !== occurrences)
+    ) {
       throw new PendingUploadFailedError(
         fileName,
         new Error(
