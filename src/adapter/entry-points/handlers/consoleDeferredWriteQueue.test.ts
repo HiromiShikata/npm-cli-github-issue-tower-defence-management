@@ -169,14 +169,14 @@ describe('deferConsoleWriteUntilLockIsFree', () => {
     '%s lock is handled according to the 30 second expiry',
     (name, ageMs, removed) => {
       const lockPath = createLock(name);
-      const agedAtMs = Date.now() - ageMs;
-      fs.utimesSync(lockPath, new Date(agedAtMs), new Date(agedAtMs));
-      // The check runs 2 ms after the lock was aged, as it does on a slow runner.
-      const checkSpy = jest
-        .spyOn(Date, 'now')
-        .mockReturnValue(agedAtMs + ageMs + 2);
+      // Pin the clock so the lock is aged and checked at the same instant,
+      // whatever the real time between the two calls on a slow runner.
+      const nowMs = Date.now();
+      const clockSpy = jest.spyOn(Date, 'now').mockReturnValue(nowMs);
       let result: 'written' | 'deferred';
       try {
+        const agedAtMs = nowMs - ageMs;
+        fs.utimesSync(lockPath, new Date(agedAtMs), new Date(agedAtMs));
         result = deferConsoleWriteUntilLockIsFree({
           queueKey: name,
           lockPath,
@@ -184,7 +184,7 @@ describe('deferConsoleWriteUntilLockIsFree', () => {
           onError: () => undefined,
         });
       } finally {
-        checkSpy.mockRestore();
+        clockSpy.mockRestore();
       }
       expect(result).toBe(removed ? 'written' : 'deferred');
       expect(fs.existsSync(lockPath)).toBe(!removed);
