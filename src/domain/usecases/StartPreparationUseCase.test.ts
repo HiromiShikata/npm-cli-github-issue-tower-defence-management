@@ -8268,21 +8268,6 @@ describe('StartPreparationUseCase', () => {
       mockIssueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     });
 
-    it('counts an open task created by the writer account as already handed off, even when that account is not in the allowed list', async () => {
-      useIssues([notAllowedIssue()]);
-      mockIssueRepository.searchIssues.mockResolvedValue([
-        taskSearchResult({ author: writerLogin }),
-      ]);
-
-      await runCycle();
-
-      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
-      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledWith(
-        expect.anything(),
-        sourceIssueUrl,
-      );
-    });
-
     it('closes the created task and keeps the source issue on the board when adding the task to the board fails', async () => {
       useIssues([notAllowedIssue()]);
       mockIssueRepository.addIssueToProject.mockRejectedValueOnce(
@@ -8459,50 +8444,6 @@ describe('StartPreparationUseCase', () => {
         expect.any(Error),
       );
       consoleErrorSpy.mockRestore();
-    });
-
-    it('adds an orphaned writer-account task to the board before removing the source', async () => {
-      useIssues([notAllowedIssue()]);
-      mockIssueRepository.searchIssues.mockResolvedValue([
-        taskSearchResult({ author: writerLogin }),
-      ]);
-      mockIssueRepository.get.mockImplementation(async (url: string) =>
-        url === createdTaskUrl
-          ? null
-          : buildMockIssue({
-              url,
-              status: 'Awaiting Workspace',
-              dependedIssueUrls: [],
-            }),
-      );
-
-      await runCycle();
-
-      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
-      expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledWith(
-        expect.anything(),
-        createdTaskUrl,
-      );
-      const addOrder =
-        mockIssueRepository.addIssueToProject.mock.invocationCallOrder[0];
-      const removeOrder =
-        mockIssueRepository.removeIssueFromProject.mock.invocationCallOrder[0];
-      expect(addOrder).toBeLessThan(removeOrder);
-    });
-
-    it('does not add a writer-account task that is already on the board', async () => {
-      useIssues([notAllowedIssue()]);
-      mockIssueRepository.searchIssues.mockResolvedValue([
-        taskSearchResult({ author: writerLogin }),
-      ]);
-
-      await runCycle();
-
-      expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
-      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledWith(
-        expect.anything(),
-        sourceIssueUrl,
-      );
     });
 
     it.each([

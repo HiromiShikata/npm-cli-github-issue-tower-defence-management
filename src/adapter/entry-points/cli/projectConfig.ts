@@ -11,6 +11,7 @@ export type ConfigFile = {
   defaultLlmEffortLevel?: string;
   defaultLlmAutocompactMode?: string;
   defaultLlmAgentName?: string;
+  defaultTaskNameWithOwner?: string;
   maximumPreparingIssuesCount?: number;
   utilizationPercentageThreshold?: number;
   allowedIssueAuthors?: string;
