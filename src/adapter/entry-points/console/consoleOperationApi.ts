@@ -3317,6 +3317,18 @@ export const handleAttachmentChunkUpload = async (
     const status = await context.attachmentChunkStore.status(
       validated.uploadKey,
     );
+    if (
+      status !== null &&
+      status.result === null &&
+      status.receivedBytes >= validated.totalBytes
+    )
+      return uploadCompletedAttachmentChunk(context, {
+        pjcode: validated.pjcode,
+        url: validated.url,
+        fileName: validated.fileName,
+        uploadKey: validated.uploadKey,
+        receivedBytes: status.receivedBytes,
+      });
     return attachmentChunkBodyOf(
       status?.receivedBytes ?? appended.receivedBytes,
       status?.result ?? null,
