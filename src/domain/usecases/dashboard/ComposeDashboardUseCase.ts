@@ -80,6 +80,7 @@ export type ComposeDashboardInput = {
   sevenDayWindowAggregate?: SevenDayWindowAggregate | null;
   codexSevenDayWindows?: CodexSevenDayWindowStatus[] | null;
   codexRunningWorkerCount?: number | null;
+  ownerlessCodexSubagentCount?: number | null;
   nowMs?: number;
   workerHostCredentialAlert?: WorkerHostCredentialRejection | null;
 };
@@ -620,6 +621,7 @@ const sumSubagentCounts = (counts: (number | null)[]): number | null =>
 export const formatTokenSessionTotalLine = (
   tokens: TokenStatus[],
   runningCodexWorkerCount: number | null,
+  ownerlessCodexSubagentCount: number | null = 0,
 ): string | null => {
   const codexWorkerCount = runningCodexWorkerCount ?? 0;
   if (tokens.length === 0 && codexWorkerCount === 0) {
@@ -631,9 +633,10 @@ export const formatTokenSessionTotalLine = (
   const totalClaudeSubagents = sumSubagentCounts(
     tokens.map((token) => token.claudeSubagentCount),
   );
-  const totalCodexSubagents = sumSubagentCounts(
-    tokens.map((token) => token.codexSubagentCount),
-  );
+  const totalCodexSubagents = sumSubagentCounts([
+    ...tokens.map((token) => token.codexSubagentCount),
+    ownerlessCodexSubagentCount,
+  ]);
   return (
     padEnd('', TOKEN_SESSION_COLUMN_START, ' ') +
     padStart(capThreeDigits(totalPrep), PREPARATION_COLUMN_WIDTH) +
@@ -834,6 +837,9 @@ export class ComposeDashboardUseCase {
     const sessionTotalLine = formatTokenSessionTotalLine(
       sortedTokens,
       runningCodexWorkerCount,
+      input.ownerlessCodexSubagentCount === undefined
+        ? 0
+        : input.ownerlessCodexSubagentCount,
     );
     const aggrTotalLines = (() => {
       if (aggregateLine !== null && sessionTotalLine !== null) {

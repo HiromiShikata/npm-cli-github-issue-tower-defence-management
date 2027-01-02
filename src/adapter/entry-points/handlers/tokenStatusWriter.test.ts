@@ -132,6 +132,7 @@ describe('writeTokenStatus', () => {
     const written = readJson(path.join(dir, 'token-status.json'));
     const expected: TokenStatusFile = {
       capturedAt: '2026-06-26T12:00:00.000Z',
+      ownerlessCodexSubagentCount: 0,
       sevenDayWindowAggregate: {
         usedPercent: 50,
         includedTokenCount: 1,
@@ -233,6 +234,7 @@ describe('writeTokenStatus', () => {
     };
     expect(written).toEqual({
       capturedAt: '2026-06-26T12:00:00.000Z',
+      ownerlessCodexSubagentCount: 0,
       sevenDayWindowAggregate: null,
       tokens: [
         expectedAlice,
@@ -284,6 +286,75 @@ const ISSUE_URL_102 = 'https://github.com/example-org/example-repo/issues/102';
 const ISSUE_URL_999 = 'https://github.com/example-org/example-repo/issues/999';
 
 describe('writeTokenStatus subagent counts', () => {
+  it.each([
+    {
+      name: 'adds the local and remote ownerless Codex runs to the token status file',
+      remoteCounts: { ownerlessCodexCount: 2 },
+      expected: 3,
+    },
+    {
+      name: 'writes a null ownerless count when a remote host output predates the field',
+      remoteCounts: {},
+      expected: null,
+    },
+  ])('$name', ({ remoteCounts, expected }) => {
+    const directory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'token-ownerless-'),
+    );
+    try {
+      fs.writeFileSync(
+        path.join(directory, 'tokens.json'),
+        JSON.stringify([{ name: 'alpha', token: 'token-alpha' }]),
+      );
+      fs.writeFileSync(
+        path.join(directory, 'remote-machine-status.json'),
+        JSON.stringify({
+          machines: [
+            {
+              reachable: true,
+              subagentCounts: {
+                claudeByIssueUrl: {},
+                codexByIssueUrl: {},
+                ...remoteCounts,
+              },
+              unmeasuredClaudeIssueUrls: [],
+            },
+          ],
+        }),
+      );
+      writeTokenStatus({
+        dashboardDataDir: directory,
+        tokenListJsonPath: path.join(directory, 'tokens.json'),
+        issues: [],
+        readSnapshot: () => null,
+        interactiveSessionRepository: { listInteractiveSessions: () => [] },
+        spawnRepository: {
+          listSpawns: () => [],
+          listRunningIssueUrls: () => [],
+        },
+        runningSubagentFactsRepository: {
+          listFacts: () => [
+            {
+              pid: 12,
+              ppid: 1,
+              kind: 'codex-launcher',
+              workerKey: null,
+              sessionIds: [],
+              unfinishedClaudeSubagentCount: null,
+            },
+          ],
+        },
+        reportError: jest.fn<void, [string]>(),
+      });
+      const written = readJson(path.join(directory, 'token-status.json'));
+      expect(written).toEqual(
+        expect.objectContaining({ ownerlessCodexSubagentCount: expected }),
+      );
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it('joins remote counts to the token whose local spawn has the same issue URL and ignores unmatched URLs', () => {
     const directory = fs.mkdtempSync(
       path.join(os.tmpdir(), 'token-subagents-'),
@@ -342,6 +413,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 1,
               kind: 'claude-worker',
               workerKey: 'token-alpha',
+              sessionIds: [],
               unfinishedClaudeSubagentCount: 3,
             },
             {
@@ -349,6 +421,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 10,
               kind: 'codex-launcher',
               workerKey: null,
+              sessionIds: [],
               unfinishedClaudeSubagentCount: null,
             },
           ],
@@ -572,6 +645,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 1,
               kind: 'claude-worker',
               workerKey: 'token-alpha',
+              sessionIds: [],
               unfinishedClaudeSubagentCount: null,
             },
             {
@@ -579,6 +653,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 1,
               kind: 'claude-worker',
               workerKey: 'token-beta',
+              sessionIds: [],
               unfinishedClaudeSubagentCount: 2,
             },
             {
@@ -586,6 +661,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 20,
               kind: 'codex-launcher',
               workerKey: null,
+              sessionIds: [],
               unfinishedClaudeSubagentCount: null,
             },
           ],
@@ -645,6 +721,7 @@ describe('writeTokenStatus subagent counts', () => {
               ppid: 1,
               kind: 'claude-worker',
               workerKey: 'token-alpha',
+              sessionIds: [],
               unfinishedClaudeSubagentCount: null,
             },
           ],

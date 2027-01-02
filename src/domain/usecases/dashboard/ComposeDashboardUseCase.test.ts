@@ -1497,6 +1497,31 @@ describe('formatTokenSessionTotalLine', () => {
   });
 });
 
+describe('formatTokenSessionTotalLine ownerless Codex runs', () => {
+  it('adds the ownerless Codex run count to the Codex subagent total', () => {
+    expect(
+      formatTokenSessionTotalLine(
+        [
+          tokenStatus({ claudeSubagentCount: 2, codexSubagentCount: 3 }),
+          tokenStatus({ claudeSubagentCount: 1, codexSubagentCount: 4 }),
+        ],
+        0,
+        5,
+      ),
+    ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + '  0 0   3  12');
+  });
+
+  it('renders a dash in the Codex subagent total when the ownerless count is unavailable', () => {
+    expect(
+      formatTokenSessionTotalLine(
+        [tokenStatus({ claudeSubagentCount: 2, codexSubagentCount: 3 })],
+        0,
+        null,
+      ),
+    ).toBe(' '.repeat(TOKEN_SESSION_COLUMN_START) + '  0 0   2   -');
+  });
+});
+
 describe('per-token subagent dashboard columns', () => {
   useComposedAtClock();
 

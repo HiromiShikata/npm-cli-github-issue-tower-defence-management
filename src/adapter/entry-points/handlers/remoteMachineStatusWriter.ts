@@ -18,6 +18,9 @@ import {
 import {
   countRunningSubagentsByWorkerKey,
   ProcessFact,
+  ProcessKind,
+  SubagentRecord,
+  WorkerSubagentSession,
 } from '../../../domain/usecases/dashboard/CountRunningSubagentsUseCase';
 import {
   readWorkerToolCallCounts,
@@ -74,6 +77,9 @@ export const parseWorkerHostsYaml = (text: string): WorkerHost[] => {
 export const REMOTE_METRICS_SEPARATOR = '#TDPM-SEP';
 export const REMOTE_SUBAGENT_FACTS_PERL_MISSING_MARKER = 'TDPM-PERL-MISSING';
 const REMOTE_SUBAGENT_FACTS_PERL_PROGRAM = String.raw`use strict;
+require Time::HiRes;
+my $json_ok = eval { require JSON::PP; 1 };
+my $json = $json_ok ? JSON::PP->new : undef;
 sub slurp {
   my ($path) = @_;
   open my $fh, q{<}, $path or return;
@@ -90,55 +96,31 @@ sub visible_names {
   closedir $dh;
   return sort @names;
 }
-sub meta_files {
-  my ($dir) = @_;
-  my @files;
-  for my $name (visible_names($dir)) {
-    next unless $name =~ /\.meta\.json\z/;
-    push @files, "$dir/$name" if -f "$dir/$name";
-  }
-  return @files;
-}
-sub word_paths {
-  my ($value) = @_;
-  my @paths;
-  for my $piece (grep { length } split /[ \t\n]+/, $value) {
-    if ($piece =~ /[*?\[]/) {
-      push @paths, glob($piece);
-    } else {
-      push @paths, $piece;
-    }
-  }
-  return @paths;
-}
-sub env_values {
+sub env_value {
   my ($environ, $name) = @_;
   (my $text = $environ) =~ tr/\0/\n/;
-  my @values;
+  my $value;
   for my $line (split /\n/, $text, -1) {
-    push @values, substr($line, length($name) + 1) if index($line, "$name=") == 0;
+    $value = substr($line, length($name) + 1) if index($line, "$name=") == 0;
   }
-  my $value = join "\n", @values;
-  $value =~ s/\n+\z//;
   return $value;
 }
-sub start_seconds {
+sub start_ms {
   my ($stat, $proc) = @_;
   $stat =~ s/\n+\z//;
   $stat =~ s/.*\) //;
   my @fields = split / /, $stat;
   my $ticks = $fields[19];
   my $boot = slurp("$proc/stat");
-  return undef unless defined $ticks && $ticks =~ /\A\d+\z/ && $boot =~ /^btime (\d+)$/m;
-  return $1 + $ticks / 100;
+  return undef unless defined $ticks && $ticks =~ /\A\d+\z/ && defined $boot && $boot =~ /^btime (\d+)$/m;
+  return ($1 + $ticks / 100) * 1000;
 }
 sub ppid_of {
   my ($stat) = @_;
   $stat =~ s/\n+\z//;
   $stat =~ s/.*\) //;
-  $stat =~ s/^[^ ]* //;
-  $stat =~ s/ .*//;
-  return $stat;
+  my @fields = split / /, $stat;
+  return defined $fields[1] ? $fields[1] : 0;
 }
 sub cmdline_lines {
   my ($cmdline) = @_;
@@ -158,6 +140,136 @@ sub base64 {
   $encoded .= q{=} x ((4 - length($encoded) % 4) % 4);
   return $encoded;
 }
+sub decode_text {
+  my ($text) = @_;
+  return undef unless $json_ok && defined $text;
+  return eval { $json->decode($text) };
+}
+sub is_true {
+  my ($value) = @_;
+  return ref($value) eq q{JSON::PP::Boolean} && $value ? 1 : 0;
+}
+sub notification_texts {
+  my ($entry) = @_;
+  my @texts;
+  push @texts, $entry->{content} if ref($entry->{content}) eq q{} && defined $entry->{content};
+  if (ref($entry->{message}) eq q{HASH}) {
+    my $content = $entry->{message}{content};
+    if (ref($content) eq q{} && defined $content) {
+      push @texts, $content;
+    } elsif (ref($content) eq q{ARRAY}) {
+      for my $block (@{$content}) {
+        next unless ref($block) eq q{HASH} && defined $block->{type} && $block->{type} eq q{text};
+        push @texts, $block->{text} if ref($block->{text}) eq q{} && defined $block->{text};
+      }
+    }
+  }
+  return grep { $_ =~ m{\A\s*<task-notification>} } @texts;
+}
+sub subagent_id_of {
+  my ($name) = @_;
+  (my $id = $name) =~ s/\A(?:subagent|agent)-//;
+  $id =~ s/\.meta\.json\z//;
+  return $id;
+}
+sub session_lines {
+  my ($pid, $config, $cwd, $started) = @_;
+  my @out;
+  (my $encoded_cwd = $cwd) =~ s/[^A-Za-z0-9]/-/g;
+  my $project = "$config/projects/$encoded_cwd";
+  for my $name (visible_names($project)) {
+    next unless $name =~ /\.jsonl\z/;
+    (my $session = $name) =~ s/\.jsonl\z//;
+    my $modified = (Time::HiRes::stat("$project/$name"))[9];
+    next unless defined $modified && $modified * 1000 >= $started;
+    push @out, "$pid\tsession\t$session";
+    my $subagents_dir = "$project/$session/subagents";
+    my @records;
+    for my $name (visible_names($subagents_dir)) {
+      next unless $name =~ /\.meta\.json\z/;
+      my $data = slurp("$subagents_dir/$name");
+      my $meta = decode_text($data);
+      die "meta\n" unless ref($meta) eq q{HASH};
+      push @records, {
+        id => subagent_id_of($name),
+        encoded => base64($data),
+        finished => is_true($meta->{finished}),
+        tool => $meta->{toolUseId},
+      };
+    }
+    my %wanted;
+    for my $record (@records) {
+      next if $record->{finished} || !defined $record->{tool} || ref($record->{tool}) ne q{} || $record->{tool} =~ /[\t\n]/;
+      $wanted{$record->{tool}} = 1;
+    }
+    my (%tool_ids, %note_ids);
+    if (%wanted) {
+      my @files = ("$project/$session.jsonl");
+      for my $record (@records) {
+        push @files, "$subagents_dir/agent-$record->{id}.jsonl" unless $record->{finished};
+      }
+      for my $file (@files) {
+        my $text = slurp($file);
+        for my $line (defined $text ? split /\n/, $text : ()) {
+          my $may_tool = index($line, q{"tool_use_id"}) >= 0;
+          my $may_note = index($line, q{<task-notification>}) >= 0;
+          next unless $may_tool || $may_note;
+          my $entry = decode_text($line);
+          next unless ref($entry) eq q{HASH};
+          if ($may_tool && ref($entry->{message}) eq q{HASH} && ref($entry->{message}{content}) eq q{ARRAY}) {
+            for my $block (@{$entry->{message}{content}}) {
+              next unless ref($block) eq q{HASH} && defined $block->{type} && $block->{type} eq q{tool_result};
+              my $id = $block->{tool_use_id};
+              next unless defined $id && ref($id) eq q{} && $wanted{$id};
+              $tool_ids{$id} = 1;
+            }
+          }
+          if ($may_note) {
+            for my $leaf (notification_texts($entry)) {
+              while ($leaf =~ m{<tool-use-id>([^<]+)</tool-use-id>}g) {
+                my $id = $1;
+                $note_ids{$id} = 1 if $wanted{$id};
+              }
+            }
+          }
+        }
+      }
+    }
+    for my $id (sort keys %tool_ids) { push @out, "$pid\tevidence\t$session\ttool\t$id"; }
+    for my $id (sort keys %note_ids) { push @out, "$pid\tevidence\t$session\tnote\t$id"; }
+    for my $record (@records) {
+      if ($record->{finished}) {
+        push @out, "$pid\tsubagent\t$session\t$record->{id}\t$record->{encoded}\t-\t-";
+        next;
+      }
+      my $transcript = slurp("$subagents_dir/agent-$record->{id}.jsonl");
+      if (!defined $transcript) {
+        push @out, "$pid\tsubagent\t$session\t$record->{id}\t$record->{encoded}\t-\t0";
+        next;
+      }
+      my ($first) = split /\n/, $transcript, 2;
+      my $parsed = decode_text(defined $first ? $first : q{});
+      my $timestamp = ref($parsed) eq q{HASH} && defined $parsed->{timestamp} && ref($parsed->{timestamp}) eq q{} ? $parsed->{timestamp} : q{-};
+      $timestamp =~ tr/\t\n/  /;
+      push @out, "$pid\tsubagent\t$session\t$record->{id}\t$record->{encoded}\t$timestamp\t1";
+    }
+  }
+  return @out;
+}
+sub worker_lines {
+  my ($pid, $dir, $proc, $stat) = @_;
+  my $environ = slurp("$dir/environ");
+  die "environ\n" unless defined $environ;
+  my $config = env_value($environ, q{CLAUDE_CONFIG_DIR});
+  if (!defined $config) {
+    my $home = env_value($environ, q{HOME});
+    $config = defined $home ? "$home/.claude" : q{.claude};
+  }
+  my $started = start_ms($stat, $proc);
+  my $cwd = readlink("$dir/cwd");
+  die "start\n" unless defined $started && defined $cwd;
+  return ["$pid\tstarted\t" . sprintf(q{%.0f}, $started), session_lines($pid, $config, $cwd, $started)];
+}
 my $proc = defined $ENV{TDPM_PROC_DIR} && $ENV{TDPM_PROC_DIR} ne q{} ? $ENV{TDPM_PROC_DIR} : q{/proc};
 for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
   my $dir = "$proc/$name";
@@ -170,6 +282,7 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
   my @lines = cmdline_lines($cmdline);
   my $first = @lines ? $lines[0] : q{};
   my ($base) = $first =~ m{([^/]*)\z};
+  $base = q{} unless defined $base;
   my $issue;
   for my $i (1 .. $#lines) {
     if ($lines[$i - 1] eq q{-p} && index($lines[$i], q{Take ownership of }) == 0) {
@@ -179,42 +292,24 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
   }
   if ($base eq q{claude} && defined $issue) {
     print "$name\t$ppid\tclaude-worker\t$issue\t-\n";
-    my $environ = slurp("$dir/environ");
-    if (!defined $environ) {
-      print "$name\tmeta\t!\n";
-      next;
-    }
-    my $config = env_values($environ, q{CLAUDE_CONFIG_DIR});
-    $config = env_values($environ, q{HOME}) . q{/.claude} if $config eq q{};
-    my $started = start_seconds($stat, $proc);
-    my $cwd = readlink("$dir/cwd");
-    if (!defined $started || !defined $cwd) {
-      print "$name\tmeta\t!\n";
-      next;
-    }
-    (my $encoded_cwd = $cwd) =~ s/[^A-Za-z0-9]/-/g;
-    my $project = "$config/projects/$encoded_cwd";
-    for my $session (visible_names($project)) {
-      my $transcript_modified = (stat("$project/$session.jsonl"))[9];
-      next unless defined $transcript_modified && $transcript_modified >= $started;
-      my $session_directory = "$project/$session";
-      next unless -d "$session_directory/subagents";
-      for my $meta (meta_files("$session_directory/subagents")) {
-        my $data = slurp($meta);
-        my $encoded = defined $data ? base64($data) : q{};
-        $encoded = q{!} if $encoded eq q{};
-        print "$name\tmeta\t$encoded\n";
-      }
-    }
+    my $worker_out = eval { worker_lines($name, $dir, $proc, $stat) };
+    if (defined $worker_out) { print "$_\n" for @{$worker_out}; }
+    else { print "$name\tmeta\t!\n"; print "$name\tunreadable\n"; }
     next;
   }
   my $node_codex = $base eq q{node} && defined $lines[1] && $lines[1] =~ m{/codex\z} && defined $lines[2] && $lines[2] eq q{exec};
   my $native_codex = $base eq q{codex} && defined $lines[1] && $lines[1] eq q{exec};
   if ($node_codex || $native_codex) {
+    my $environ = slurp("$dir/environ");
+    next unless defined $environ;
     print "$name\t$ppid\tcodex-launcher\t-\t-\n";
-  } else {
-    print "$name\t$ppid\tother\t-\t-\n";
+    my $started = start_ms($stat, $proc);
+    print "$name\tstarted\t" . sprintf(q{%.0f}, $started) . "\n" if defined $started;
+    my $session_id = env_value($environ, q{CLAUDE_CODE_SESSION_ID});
+    print "$name\tsession\t$session_id\n" if defined $session_id && $session_id ne q{};
+    next;
   }
+  print "$name\t$ppid\tother\t-\t-\n";
 }
 `;
 export const REMOTE_SUBAGENT_FACTS_COMMAND = `if command -v perl >/dev/null 2>&1; then exec perl -e '${REMOTE_SUBAGENT_FACTS_PERL_PROGRAM}'; else echo ${REMOTE_SUBAGENT_FACTS_PERL_MISSING_MARKER}; fi`;
@@ -237,6 +332,7 @@ export type RemoteMachineMetrics = {
 export type RemoteSubagentCounts = {
   claudeByIssueUrl: Record<string, number>;
   codexByIssueUrl: Record<string, number>;
+  ownerlessCodexCount?: number;
 };
 
 const parseRemoteMetricsOutputSections = (stdout: string): string[] => {
@@ -300,6 +396,136 @@ const countUnfinishedFromEncodedMetadata = (
 };
 
 const WORKER_ISSUE_URL_FIELD_PATTERN = /^https:\/\/\S+$/;
+const PROCESS_KIND_FIELD_VALUES: readonly ProcessKind[] = [
+  'claude-worker',
+  'codex-launcher',
+  'other',
+];
+const isProcessKindField = (value: string | undefined): value is ProcessKind =>
+  PROCESS_KIND_FIELD_VALUES.some((kindValue) => kindValue === value);
+
+type RemoteSubagentRow = {
+  sessionId: string;
+  agentId: string;
+  encoded: string;
+  timestampText: string;
+  transcriptPresent: boolean | null;
+};
+
+type RemoteEvidenceRow = {
+  sessionId: string;
+  kind: 'tool' | 'note';
+  id: string;
+};
+
+type RemoteFactsDetails = {
+  startedAtMsByPid: Map<number, number>;
+  sessionIdsByPid: Map<number, string[]>;
+  subagentRowsByPid: Map<number, RemoteSubagentRow[]>;
+  evidenceRowsByPid: Map<number, RemoteEvidenceRow[]>;
+  legacyMetadataByPid: Map<number, string[]>;
+  unreadablePids: Set<number>;
+};
+
+const malformedRemoteFacts = (): Error =>
+  new Error('remote subagent facts are malformed');
+
+const pidOfField = (value: string | undefined): number => {
+  if (value === undefined || !/^\d+$/.test(value)) throw malformedRemoteFacts();
+  return Number(value);
+};
+
+const appendTo = <T>(map: Map<number, T[]>, pid: number, item: T): void => {
+  const list = map.get(pid) ?? [];
+  list.push(item);
+  map.set(pid, list);
+};
+
+const parseEncodedSubagentMetadata = (
+  encoded: string,
+): Pick<
+  SubagentRecord,
+  'finished' | 'requestShape' | 'toolUseId' | 'parentAgentId'
+> | null => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(encoded, 'base64').toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (!isRecord(parsed)) return null;
+  return {
+    finished: parsed.finished === true,
+    requestShape:
+      parsed.requestShape === 'background'
+        ? 'background'
+        : parsed.requestShape === 'foreground'
+          ? 'foreground'
+          : null,
+    toolUseId: typeof parsed.toolUseId === 'string' ? parsed.toolUseId : null,
+    parentAgentId:
+      typeof parsed.parentAgentId === 'string' ? parsed.parentAgentId : null,
+  };
+};
+
+const parseTimestampMs = (text: string): number | null => {
+  if (text === '' || text === '-') return null;
+  const ms = Date.parse(text);
+  return Number.isNaN(ms) ? null : ms;
+};
+
+const workerSessionsOf = (
+  sessionIds: string[],
+  details: RemoteFactsDetails,
+  pid: number,
+): WorkerSubagentSession[] | null => {
+  const subagentRows = details.subagentRowsByPid.get(pid) ?? [];
+  const evidenceRows = details.evidenceRowsByPid.get(pid) ?? [];
+  const sessions: WorkerSubagentSession[] = [];
+  for (const sessionId of sessionIds) {
+    const subagents: SubagentRecord[] = [];
+    for (const row of subagentRows) {
+      if (row.sessionId !== sessionId) continue;
+      const metadata = parseEncodedSubagentMetadata(row.encoded);
+      if (metadata === null) return null;
+      if (metadata.finished) {
+        subagents.push({
+          ...metadata,
+          agentId: row.agentId,
+          startedAtMs: null,
+        });
+        continue;
+      }
+      if (row.transcriptPresent === null) return null;
+      if (!row.transcriptPresent) continue;
+      subagents.push({
+        ...metadata,
+        agentId: row.agentId,
+        startedAtMs: parseTimestampMs(row.timestampText),
+      });
+    }
+    const sessionEvidence = evidenceRows.filter(
+      (row) => row.sessionId === sessionId,
+    );
+    sessions.push({
+      sessionId,
+      subagents,
+      evidence: {
+        toolResultIds: new Set(
+          sessionEvidence
+            .filter((row) => row.kind === 'tool')
+            .map((row) => row.id),
+        ),
+        notificationIds: new Set(
+          sessionEvidence
+            .filter((row) => row.kind === 'note')
+            .map((row) => row.id),
+        ),
+      },
+    });
+  }
+  return sessions;
+};
 
 export const parseRemoteSubagentFactsOutput = (
   stdout: string,
@@ -311,70 +537,154 @@ export const parseRemoteSubagentFactsOutput = (
   if (stdout.trim() === REMOTE_SUBAGENT_FACTS_PERL_MISSING_MARKER)
     throw new Error('perl not found on the worker');
   const processRows: ProcessFact[] = [];
-  const encodedMetadataByPid = new Map<number, string[]>();
+  const details: RemoteFactsDetails = {
+    startedAtMsByPid: new Map(),
+    sessionIdsByPid: new Map(),
+    subagentRowsByPid: new Map(),
+    evidenceRowsByPid: new Map(),
+    legacyMetadataByPid: new Map(),
+    unreadablePids: new Set(),
+  };
   for (const line of stdout.trim().split('\n').filter(Boolean)) {
     const fields = line.split('\t');
-    if (fields.length === 3 && fields[1] === 'meta') {
-      if (!/^\d+$/.test(fields[0] ?? ''))
-        throw new Error('remote subagent facts are malformed');
-      const pid = Number(fields[0]);
-      encodedMetadataByPid.set(pid, [
-        ...(encodedMetadataByPid.get(pid) ?? []),
-        fields[2] ?? '',
-      ]);
+    if (/^\d+$/.test(fields[1] ?? '')) {
+      const [pidText, ppidText, kind, issueUrl, unfinished] = fields;
+      if (
+        fields.length !== 5 ||
+        !/^\d+$/.test(pidText ?? '') ||
+        !/^\d+$/.test(ppidText ?? '') ||
+        !isProcessKindField(kind) ||
+        issueUrl === undefined ||
+        unfinished !== '-'
+      )
+        throw malformedRemoteFacts();
+      if (
+        kind === 'claude-worker'
+          ? !WORKER_ISSUE_URL_FIELD_PATTERN.test(issueUrl)
+          : issueUrl !== '-'
+      )
+        throw malformedRemoteFacts();
+      processRows.push({
+        pid: Number(pidText),
+        ppid: Number(ppidText),
+        kind,
+        workerKey: issueUrl === '-' ? null : issueUrl,
+        sessionIds: [],
+        unfinishedClaudeSubagentCount: null,
+      });
       continue;
     }
-    const [pid, ppid, kind, issueUrl, unfinished] = fields;
-    if (
-      fields.length !== 5 ||
-      !/^\d+$/.test(pid ?? '') ||
-      !/^\d+$/.test(ppid ?? '') ||
-      (kind !== 'claude-worker' &&
-        kind !== 'codex-launcher' &&
-        kind !== 'other') ||
-      issueUrl === undefined ||
-      unfinished !== '-'
-    )
-      throw new Error('remote subagent facts are malformed');
-    if (
-      kind === 'claude-worker' &&
-      !WORKER_ISSUE_URL_FIELD_PATTERN.test(issueUrl)
-    )
-      throw new Error('remote subagent facts are malformed');
-    if (kind !== 'claude-worker' && issueUrl !== '-')
-      throw new Error('remote subagent facts are malformed');
-    processRows.push({
-      pid: Number(pid),
-      ppid: Number(ppid),
-      kind,
-      workerKey: issueUrl === '-' ? null : issueUrl,
+    const pid = pidOfField(fields[0]);
+    const keyword = fields[1];
+    const sessionId = fields[2];
+    if (keyword === 'meta' && fields.length === 3) {
+      appendTo(details.legacyMetadataByPid, pid, fields[2] ?? '');
+    } else if (
+      keyword === 'started' &&
+      fields.length === 3 &&
+      /^\d+$/.test(sessionId ?? '')
+    ) {
+      details.startedAtMsByPid.set(pid, Number(sessionId));
+    } else if (
+      keyword === 'session' &&
+      fields.length === 3 &&
+      (sessionId ?? '') !== ''
+    ) {
+      appendTo(details.sessionIdsByPid, pid, sessionId ?? '');
+    } else if (keyword === 'unreadable' && fields.length === 2) {
+      details.unreadablePids.add(pid);
+    } else if (keyword === 'subagent' && fields.length === 7) {
+      const [, , , agentId, encoded, timestampText, present] = fields;
+      if (
+        !sessionId ||
+        !agentId ||
+        encoded === undefined ||
+        timestampText === undefined ||
+        !['-', '0', '1'].includes(present ?? '')
+      )
+        throw malformedRemoteFacts();
+      appendTo(details.subagentRowsByPid, pid, {
+        sessionId,
+        agentId,
+        encoded,
+        timestampText,
+        transcriptPresent: present === '-' ? null : present === '1',
+      });
+    } else if (keyword === 'evidence' && fields.length === 5) {
+      const kind =
+        fields[3] === 'tool' ? 'tool' : fields[3] === 'note' ? 'note' : null;
+      const id = fields[4];
+      if (kind === null || !sessionId || !id) throw malformedRemoteFacts();
+      appendTo(details.evidenceRowsByPid, pid, { sessionId, kind, id });
+    } else {
+      throw malformedRemoteFacts();
+    }
+  }
+  const kindByPid = new Map(processRows.map((row) => [row.pid, row.kind]));
+  const requireKind = (pid: number, allowed: ProcessKind[]): void => {
+    const kind = kindByPid.get(pid);
+    if (kind === undefined || !allowed.includes(kind))
+      throw malformedRemoteFacts();
+  };
+  for (const pid of [
+    ...details.legacyMetadataByPid.keys(),
+    ...details.unreadablePids,
+    ...details.subagentRowsByPid.keys(),
+    ...details.evidenceRowsByPid.keys(),
+  ])
+    requireKind(pid, ['claude-worker']);
+  for (const pid of [
+    ...details.startedAtMsByPid.keys(),
+    ...details.sessionIdsByPid.keys(),
+  ])
+    requireKind(pid, ['claude-worker', 'codex-launcher']);
+  for (const [pid, rows] of details.subagentRowsByPid) {
+    const sessions = details.sessionIdsByPid.get(pid) ?? [];
+    if (rows.some((row) => !sessions.includes(row.sessionId)))
+      throw malformedRemoteFacts();
+  }
+  const facts: ProcessFact[] = processRows.map((row): ProcessFact => {
+    const startedAtMs = details.startedAtMsByPid.get(row.pid) ?? null;
+    const sessionIds = details.sessionIdsByPid.get(row.pid) ?? [];
+    if (row.kind === 'codex-launcher')
+      return { ...row, startedAtMs, sessionIds };
+    if (row.kind !== 'claude-worker') return row;
+    if (details.unreadablePids.has(row.pid))
+      return {
+        ...row,
+        startedAtMs,
+        sessionIds,
+        unfinishedClaudeSubagentCount: null,
+      };
+    if (!details.startedAtMsByPid.has(row.pid))
+      return {
+        ...row,
+        unfinishedClaudeSubagentCount: countUnfinishedFromEncodedMetadata(
+          details.legacyMetadataByPid.get(row.pid) ?? [],
+        ),
+      };
+    const claudeSessions = workerSessionsOf(sessionIds, details, row.pid);
+    if (claudeSessions === null)
+      return {
+        ...row,
+        startedAtMs,
+        sessionIds,
+        unfinishedClaudeSubagentCount: null,
+      };
+    return {
+      ...row,
+      startedAtMs,
+      sessionIds,
+      claudeSessions,
       unfinishedClaudeSubagentCount: null,
-    });
-  }
-  const facts: ProcessFact[] = processRows.map((fact) =>
-    fact.kind === 'claude-worker'
-      ? {
-          ...fact,
-          unfinishedClaudeSubagentCount: countUnfinishedFromEncodedMetadata(
-            encodedMetadataByPid.get(fact.pid) ?? [],
-          ),
-        }
-      : fact,
-  );
-  const workerPids = new Set(
-    processRows
-      .filter((fact) => fact.kind === 'claude-worker')
-      .map((fact) => fact.pid),
-  );
-  for (const pid of encodedMetadataByPid.keys()) {
-    if (!workerPids.has(pid))
-      throw new Error('remote subagent facts are malformed');
-  }
+    };
+  });
   const counts = countRunningSubagentsByWorkerKey(facts);
   return {
     subagentCounts: {
       claudeByIssueUrl: Object.fromEntries(counts.claudeByWorkerKey),
       codexByIssueUrl: Object.fromEntries(counts.codexByWorkerKey),
+      ownerlessCodexCount: counts.unattributedCodexPids.length,
     },
     unreadableWorkerPids: counts.unreadableWorkerPids,
     unmeasuredIssueUrls: counts.unmeasuredWorkerKeys,
@@ -485,6 +795,7 @@ export type RemoteMachineStatusEntry = {
   subagentCounts?: {
     claudeByIssueUrl: Record<string, number>;
     codexByIssueUrl: Record<string, number>;
+    ownerlessCodexCount?: number;
   } | null;
   unmeasuredClaudeIssueUrls?: string[];
   workerCpuPct?: number | null;

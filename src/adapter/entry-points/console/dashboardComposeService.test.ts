@@ -570,6 +570,28 @@ describe('buildComposeDashboardInput', () => {
     },
   );
 
+  it('reads the ownerless Codex subagent count from token-status.json', () => {
+    const dataDir = makeDataDir();
+    try {
+      fs.writeFileSync(
+        path.join(dataDir, 'token-status.json'),
+        JSON.stringify({
+          tokens: [],
+          sevenDayWindowAggregate: null,
+          ownerlessCodexSubagentCount: 3,
+          capturedAt: 'x',
+        }),
+      );
+      const input = buildComposeDashboardInput({
+        dashboardDataDir: dataDir,
+        projectNames: [],
+      });
+      expect(input.ownerlessCodexSubagentCount).toBe(3);
+    } finally {
+      fs.rmSync(dataDir, { recursive: true, force: true });
+    }
+  });
+
   it('reads the seven day window aggregate from token-status.json', () => {
     const dataDir = makeDataDir();
     try {

@@ -86,8 +86,16 @@ const runFactsCommand = (scenario: Scenario) => {
       );
       fs.mkdirSync(subagents, { recursive: true });
       for (const [name, content] of Object.entries(scenario.metadataFiles)) {
-        if (content !== undefined)
+        if (content !== undefined) {
           fs.writeFileSync(path.join(subagents, name), content);
+          fs.writeFileSync(
+            path.join(
+              subagents,
+              `agent-${name.replace(/\.meta\.json$/, '')}.jsonl`,
+            ),
+            `${JSON.stringify({ timestamp: '1970-01-01T00:16:41.000Z' })}\n`,
+          );
+        }
       }
     }
     const output = execFileSync('sh', ['-c', REMOTE_SUBAGENT_FACTS_COMMAND], {
@@ -140,6 +148,7 @@ describe('REMOTE_SUBAGENT_FACTS_COMMAND', () => {
       `10\t1\tclaude-worker\t${issueUrl}\t-`,
     );
     expect(output.split('\n')).toContain('10\tmeta\t!');
+    expect(output.split('\n')).toContain('10\tunreadable');
     expect(parsed.unmeasuredIssueUrls).toEqual([issueUrl]);
     expect(parsed.subagentCounts.claudeByIssueUrl[issueUrl]).toBeUndefined();
   });

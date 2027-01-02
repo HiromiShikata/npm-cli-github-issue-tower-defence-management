@@ -32,6 +32,7 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 type RemoteSubagentCounts = {
   claudeByIssueUrl: Record<string, number>;
   codexByIssueUrl: Record<string, number>;
+  ownerlessCodexCount: number | null;
 };
 
 type RemoteSubagentMachine = {
@@ -54,6 +55,10 @@ const parseRemoteSubagentMachines = (
           codexByIssueUrl: numericRecord(
             machine.subagentCounts.codexByIssueUrl,
           ),
+          ownerlessCodexCount:
+            typeof machine.subagentCounts.ownerlessCodexCount === 'number'
+              ? machine.subagentCounts.ownerlessCodexCount
+              : null,
         }
       : null;
     const unmeasuredClaudeIssueUrls = Array.isArray(
@@ -101,6 +106,7 @@ export type TokenStatusWriterParams = {
 export type TokenStatusFile = {
   tokens: TokenStatus[];
   sevenDayWindowAggregate: SevenDayWindowAggregate | null;
+  ownerlessCodexSubagentCount: number | null;
   capturedAt: string;
 };
 
@@ -256,11 +262,13 @@ export const writeTokenStatus = (params: TokenStatusWriterParams): void => {
     tokensByIssueUrl.set(spawn.issueUrl, tokens);
   }
   let subagentCountsMeasured = true;
+  let localOwnerlessCodexCount: number | null = null;
   let localCounts;
   try {
     localCounts = countRunningSubagentsByWorkerKey(
       runningSubagentFactsRepository.listFacts(),
     );
+    localOwnerlessCodexCount = localCounts.unattributedCodexPids.length;
   } catch (error) {
     reportError(
       `could not read local subagent facts: ${error instanceof Error ? error.message : String(error)}`,
@@ -271,6 +279,7 @@ export const writeTokenStatus = (params: TokenStatusWriterParams): void => {
       codexByWorkerKey: new Map<string, number>(),
       unreadableWorkerPids: [],
       unmeasuredWorkerKeys: [],
+      unattributedCodexPids: [],
     };
   }
   for (const pid of localCounts.unreadableWorkerPids) {
@@ -282,6 +291,8 @@ export const writeTokenStatus = (params: TokenStatusWriterParams): void => {
   const remoteClaudeByIssueUrl = new Map<string, number>();
   const remoteCodexByIssueUrl = new Map<string, number>();
   const remoteUnmeasuredIssueUrls = new Set<string>();
+  let remoteOwnerlessCodexCount = 0;
+  let remoteOwnerlessCodexCountMeasured = true;
   try {
     const remote: unknown = JSON.parse(
       fs.readFileSync(
@@ -296,7 +307,13 @@ export const writeTokenStatus = (params: TokenStatusWriterParams): void => {
         machine.subagentCounts === undefined
       ) {
         subagentCountsMeasured = false;
+        remoteOwnerlessCodexCountMeasured = false;
         continue;
+      }
+      if (machine.subagentCounts.ownerlessCodexCount === null) {
+        remoteOwnerlessCodexCountMeasured = false;
+      } else {
+        remoteOwnerlessCodexCount += machine.subagentCounts.ownerlessCodexCount;
       }
       for (const issueUrl of machine.unmeasuredClaudeIssueUrls)
         remoteUnmeasuredIssueUrls.add(issueUrl);
@@ -448,6 +465,10 @@ export const writeTokenStatus = (params: TokenStatusWriterParams): void => {
   const file: TokenStatusFile = {
     tokens,
     sevenDayWindowAggregate: computeSevenDayWindowAggregate(tokens),
+    ownerlessCodexSubagentCount:
+      localOwnerlessCodexCount === null || !remoteOwnerlessCodexCountMeasured
+        ? null
+        : localOwnerlessCodexCount + remoteOwnerlessCodexCount,
     capturedAt: now.toISOString(),
   };
 

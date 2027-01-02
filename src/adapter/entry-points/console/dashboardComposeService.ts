@@ -406,6 +406,7 @@ const parseSevenDayWindowAggregate = (
 type TokenStatusFileContent = {
   tokens: TokenStatus[];
   sevenDayWindowAggregate: SevenDayWindowAggregate | null;
+  ownerlessCodexSubagentCount: number | null;
 };
 
 const readTokenStatusFile = (
@@ -413,7 +414,11 @@ const readTokenStatusFile = (
 ): TokenStatusFileContent => {
   const value = readJsonFile(path.join(dashboardDataDir, 'token-status.json'));
   if (!isRecord(value) || !Array.isArray(value.tokens)) {
-    return { tokens: [], sevenDayWindowAggregate: null };
+    return {
+      tokens: [],
+      sevenDayWindowAggregate: null,
+      ownerlessCodexSubagentCount: null,
+    };
   }
   const tokens: TokenStatus[] = [];
   for (const entry of value.tokens) {
@@ -427,6 +432,10 @@ const readTokenStatusFile = (
     sevenDayWindowAggregate: parseSevenDayWindowAggregate(
       value.sevenDayWindowAggregate,
     ),
+    ownerlessCodexSubagentCount:
+      typeof value.ownerlessCodexSubagentCount === 'number'
+        ? value.ownerlessCodexSubagentCount
+        : null,
   };
 };
 
@@ -640,6 +649,7 @@ export const buildComposeDashboardInput = (
     remoteMachines: readRemoteMachineStatus(options.dashboardDataDir),
     tokens: tokenStatusFile.tokens,
     sevenDayWindowAggregate: tokenStatusFile.sevenDayWindowAggregate,
+    ownerlessCodexSubagentCount: tokenStatusFile.ownerlessCodexSubagentCount,
     codexSevenDayWindows:
       codexSevenDayWindowFiles.length === 0
         ? null
