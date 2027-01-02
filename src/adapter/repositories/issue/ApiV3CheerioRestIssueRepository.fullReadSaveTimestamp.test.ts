@@ -289,6 +289,41 @@ describe('ApiV3CheerioRestIssueRepository full-read save', () => {
     },
   );
 
+  it('keeps a newer read time written by another writer during an inconsistent full read', async () => {
+    const newerReadTime = '2027-01-01T00:00:01.000Z';
+    await seedCache(
+      harness,
+      [
+        issueFromItem(harness, {
+          title: 'Previous title',
+          updatedAt: new Date(now),
+        }),
+      ],
+      staleFullFetchAt,
+    );
+    harness.projectItems.fetchProjectItems.mockResolvedValue({
+      issues: [item],
+      inconsistencyMessage: 'item count mismatch',
+    });
+    const writeSpy = jest.spyOn(
+      harness.repository['projectIssuesCacheRepository'],
+      'writeFullBoard',
+    );
+    writeSpy.mockImplementationOnce(async () => {
+      const stored = readStored(harness.cacheHome);
+      await harness.cache.setSingle(storageKey, {
+        ...stored,
+        lastFetchedAt: newerReadTime,
+        lastFullFetchAt: newerReadTime,
+      });
+      throw new Error(conflictMessage);
+    });
+
+    await harness.repository.getAllIssues(project.id);
+
+    expect(readStored(harness.cacheHome).lastFullFetchAt).toBe(newerReadTime);
+  });
+
   it.each([
     {
       name: 'no stored cache',
