@@ -285,6 +285,17 @@ export const ProjectItemDetailView = ({
       type: 'UpdateIssueBody',
       body: nextBody,
       previousBody: body,
+    }).then((accepted) => {
+      if (accepted) return;
+      setBodyOverrides((current) =>
+        current[projectItemId] === nextBody
+          ? Object.fromEntries(
+              Object.entries(current).filter(
+                ([itemId]) => itemId !== projectItemId,
+              ),
+            )
+          : current,
+      );
     });
   };
   const submitCommentToggle = (
@@ -300,6 +311,17 @@ export const ProjectItemDetailView = ({
       commentId,
       body: nextBody,
       previousBody: currentBody,
+    }).then((accepted) => {
+      if (accepted) return;
+      setCommentOverrides((current) =>
+        current[commentId] === nextBody
+          ? Object.fromEntries(
+              Object.entries(current).filter(
+                ([currentCommentId]) => currentCommentId !== commentId,
+              ),
+            )
+          : current,
+      );
     });
   };
   const submitComment = async (action: ProjectItemAction) => {
@@ -324,7 +346,7 @@ export const ProjectItemDetailView = ({
             <ProjectItemTitleEditor
               title={detail.title ?? item.title}
               onRename={(newTitle) =>
-                void announce({
+                announce({
                   type: 'RenameIssue',
                   newTitle,
                   previousTitle: detail.title ?? item.title,

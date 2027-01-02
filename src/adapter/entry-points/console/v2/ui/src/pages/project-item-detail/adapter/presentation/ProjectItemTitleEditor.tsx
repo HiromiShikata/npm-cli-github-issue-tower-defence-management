@@ -1,9 +1,9 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 export type ProjectItemTitleEditorProps = {
   title: string;
-  onRename: (newTitle: string) => void;
+  onRename: (newTitle: string) => unknown;
 };
 
 export const ProjectItemTitleEditor = ({
@@ -14,6 +14,12 @@ export const ProjectItemTitleEditor = ({
   const [editValue, setEditValue] = useState(title);
   const [displayTitle, setDisplayTitle] = useState(title);
   const inputRef = useRef<HTMLInputElement>(null);
+  const renameRequestIdRef = useRef(0);
+  useEffect(() => {
+    renameRequestIdRef.current += 1;
+    setEditValue(title);
+    setDisplayTitle(title);
+  }, [title]);
   const startEditing = () => {
     flushSync(() => {
       setEditValue(displayTitle);
@@ -27,9 +33,25 @@ export const ProjectItemTitleEditor = ({
       setIsEditing(false);
       return;
     }
-    onRename(trimmed);
     setDisplayTitle(trimmed);
     setIsEditing(false);
+    const renameRequestId = ++renameRequestIdRef.current;
+    void Promise.resolve(onRename(trimmed)).then(
+      (accepted) => {
+        if (
+          accepted !== false ||
+          renameRequestId !== renameRequestIdRef.current
+        )
+          return;
+        setEditValue(title);
+        setDisplayTitle(title);
+      },
+      () => {
+        if (renameRequestId !== renameRequestIdRef.current) return;
+        setEditValue(title);
+        setDisplayTitle(title);
+      },
+    );
   };
   if (isEditing)
     return (
