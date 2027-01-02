@@ -32,6 +32,8 @@ jobs:
     # Consider using larger runners or machines with greater resources for possible analysis time improvements.
     runs-on: ${{ (matrix.language == 'swift' && 'macos-latest') || 'ubuntu-latest' }}
     timeout-minutes: 7
+    env:
+      CODEQL_OVERLAY_DATABASE_MODE: none
     permissions:
       # required for all workflows
       security-events: write
