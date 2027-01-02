@@ -430,6 +430,11 @@ export type ProcessInboundMessagesInput = {
   ) => void | Promise<void>;
   onMessageSucceeded?: (messageKey: string) => void;
   onBatchOutcomes?: (batch: InboundOutcomeBatch) => Promise<void>;
+  onRateLimited?: (
+    message: InboundMessage,
+    judgement: InboundTriageJudgement,
+    sentRecordTasks: CandidateTask[],
+  ) => Promise<void>;
   onTriageStarted?: (messageKeys: string[]) => void;
   onTriageEnded?: (messageKeys: string[]) => void;
   onLockAcquired?: (messageKeys: string[]) => void;
@@ -1296,6 +1301,14 @@ export class ProcessInboundMessagesUseCase {
               onGithubWritten,
             );
             outcomes.push({ messageKey, ...body });
+            if (body.outcome === 'rateLimited')
+              await this.handOverRateLimitedMessage(
+                input,
+                message,
+                judgement,
+                [],
+                notifyMessageSucceeded,
+              );
             if (
               body.outcome === 'failed' ||
               body.outcome === 'rateLimited' ||
@@ -1562,6 +1575,91 @@ export class ProcessInboundMessagesUseCase {
           this.withGateAnswer(outcome, triageCategoryBeforeWorkNeedByKey),
         ),
       triageUsages,
+    };
+  }
+
+  async finishRateLimitedMessage(input: {
+    message: InboundMessage;
+    judgement: InboundTriageJudgement;
+    project: InboundIngestProjectConfig;
+    sentRecordTasks: CandidateTask[];
+    writtenIssueUrls: readonly string[] | null;
+    reserveNewTask: () => boolean;
+  }): Promise<{
+    outcomes: InboundMessageOutcome[];
+    writtenIssueUrls: string[] | null;
+  }> {
+    const messageKey = inboundMessageKeyOf(input.message);
+    const outcomes: InboundMessageOutcome[] = [];
+    let writtenIssueUrls = input.writtenIssueUrls;
+    if (writtenIssueUrls === null) {
+      const existingTask =
+        input.message.conversationId.length === 0
+          ? undefined
+          : (
+              await this.dependencies.taskRepository.searchOpenTasksRecordingConversation(
+                input.project,
+                input.message.conversationId,
+              )
+            )[0];
+      const body = await this.act(
+        input.message,
+        existingTask === undefined
+          ? input.judgement
+          : {
+              messageId: input.message.messageId,
+              category: 'record',
+              destination: {
+                kind: 'existingTask',
+                issueUrl: existingTask.issueUrl,
+              },
+            },
+        input.project,
+        new Map(),
+        new Map(),
+        existingTask?.issueUrl ?? null,
+        existingTask !== undefined,
+        false,
+        [],
+        [],
+        new Map(),
+        input.reserveNewTask,
+      );
+      outcomes.push({ messageKey, ...body });
+      const commentedIssueUrls = commentedIssueUrlsOf(body);
+      if (
+        body.outcome === 'rateLimited' ||
+        ((body.outcome === 'failed' || body.outcome === 'searchRateLimited') &&
+          commentedIssueUrls.length === 0)
+      )
+        return { outcomes, writtenIssueUrls: null };
+      writtenIssueUrls = commentedIssueUrls;
+    }
+    const sentRecordResult = await this.postSentRecordComments(
+      input.message,
+      input.sentRecordTasks,
+      new Set(writtenIssueUrls),
+    );
+    outcomes.push(...sentRecordResult.outcomes);
+    if (sentRecordResult.rateLimited)
+      outcomes.push({
+        messageKey,
+        outcome: 'searchRateLimited',
+        reason: sentRecordResult.reason,
+        resetAtEpochSeconds: sentRecordResult.resetAtEpochSeconds,
+      });
+    else if (sentRecordResult.failures.length > 0)
+      outcomes.push({
+        messageKey,
+        outcome: 'failed',
+        reason: sentRecordResult.failures.join('\n'),
+      });
+    return {
+      outcomes,
+      writtenIssueUrls: [
+        ...writtenIssueUrls,
+        ...sentRecordResult.succeededIssueUrls,
+      ],
     };
   }
 
@@ -3026,6 +3124,11 @@ export class ProcessInboundMessagesUseCase {
         outcomes: readonly InboundMessageOutcome[],
       ) => void | Promise<void>;
       onAlreadyProcessed?: (messageKey: string) => void | Promise<void>;
+      onRateLimited?: (
+        message: InboundMessage,
+        judgement: InboundTriageJudgement,
+        sentRecordTasks: CandidateTask[],
+      ) => Promise<void>;
     },
     aiItems: InboundTriageBatchItem[],
     outcomes: InboundMessageOutcome[],
@@ -3609,6 +3712,13 @@ export class ProcessInboundMessagesUseCase {
             });
         }
         if (body.outcome === 'rateLimited') {
+          await this.handOverRateLimitedMessage(
+            input,
+            message,
+            effectiveJudgement,
+            sentRecordTasksByMessageKey.get(messageKey) ?? [],
+            notifyMessageSucceeded,
+          );
           outcomes.push({ messageKey, ...body });
           continue;
         }
@@ -3674,6 +3784,28 @@ export class ProcessInboundMessagesUseCase {
       }
     }
     releaseGithubTurn?.();
+  }
+
+  private async handOverRateLimitedMessage(
+    input: Pick<
+      ProcessInboundMessagesInput,
+      'onRateLimited' | 'onBeforeProcessedMark'
+    >,
+    message: InboundMessage,
+    judgement: InboundTriageJudgement,
+    sentRecordTasks: CandidateTask[],
+    notifyMessageSucceeded: (messageKey: string) => void,
+  ): Promise<void> {
+    if (input.onRateLimited === undefined) return;
+    const messageKey = inboundMessageKeyOf(message);
+    await input.onRateLimited(message, judgement, sentRecordTasks);
+    await input.onBeforeProcessedMark?.(messageKey, [
+      { messageKey, outcome: 'rateLimited' },
+    ]);
+    await this.dependencies.processedStateRepository.markProcessed([
+      messageKey,
+    ]);
+    notifyMessageSucceeded(messageKey);
   }
 
   private pushFailureOutcome(

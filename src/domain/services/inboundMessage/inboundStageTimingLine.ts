@@ -12,6 +12,8 @@ export type InboundStageTimingInput = {
   triageStartedAtIso: string | null;
   triageEndedAtIso: string | null;
   githubWrittenAtIso: string | null;
+  newTaskCapWaitStartedAtIso?: string;
+  newTaskCapWaitEndedAtIso?: string;
   outcome: string;
   dryRun: boolean;
 };

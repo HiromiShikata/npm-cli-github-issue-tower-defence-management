@@ -483,6 +483,11 @@ export const serveInboundMessageIngest = async (
     beginCycle: () => adapters.cycleSnapshot?.beginCycle(),
     endCycle: () => adapters.cycleSnapshot?.endCycle(),
     isProcessed: (messageKey: string) => processUseCase.isProcessed(messageKey),
+    finishRateLimitedMessage: (
+      input: Parameters<
+        ProcessInboundMessagesUseCase['finishRateLimitedMessage']
+      >[0],
+    ) => processUseCase.finishRateLimitedMessage(input),
     execute: (input: Parameters<ProcessInboundMessagesUseCase['execute']>[0]) =>
       processUseCase.execute({
         ...input,
@@ -514,20 +519,38 @@ export const serveInboundMessageIngest = async (
     adapters.sleep ??
     ((milliseconds: number) =>
       new Promise<void>((resolve) => setTimeout(resolve, milliseconds)));
-  let activeNewTaskCapWait: Promise<void> | null = null;
-  const waitForNewTaskCap = async (): Promise<void> => {
-    const wait = Math.min(
-      serve.newTaskCapWaitMilliseconds(),
-      NEW_TASK_CAP_RETRY_MILLISECONDS,
-    );
-    if (wait <= 0) return;
-    const capWait = sleep(wait + CAP_EXPIRY_MARGIN_MILLISECONDS);
-    activeNewTaskCapWait = capWait;
-    try {
-      await capWait;
-    } finally {
-      if (activeNewTaskCapWait === capWait) activeNewTaskCapWait = null;
-    }
+  let drainingNewTaskCap = false;
+  let newTaskCapDrain: Promise<void> = Promise.resolve();
+  let signalStop: () => void = () => undefined;
+  const stopRequested = new Promise<void>((resolve) => {
+    signalStop = resolve;
+  });
+  const drainNewTaskCapWaiting = (): void => {
+    if (options.dryRun || drainingNewTaskCap) return;
+    drainingNewTaskCap = true;
+    newTaskCapDrain = (async () => {
+      for (;;) {
+        const wait = await serve.drainNewTaskCapWaiting();
+        if (wait <= 0) return;
+        await Promise.race([
+          sleep(
+            Math.min(wait, NEW_TASK_CAP_RETRY_MILLISECONDS) +
+              CAP_EXPIRY_MARGIN_MILLISECONDS,
+          ),
+          stopRequested,
+        ]);
+        if (stopped) return;
+        await new Promise<void>((resolve) => setImmediate(resolve));
+      }
+    })()
+      .catch((error: unknown) => {
+        adapters.logWriter.write(
+          `inbound serve new-task cap drain failed: ${error instanceof Error ? error.message : String(error)}`,
+        );
+      })
+      .finally(() => {
+        drainingNewTaskCap = false;
+      });
   };
   const inFlightPulls = new Set<Promise<void>>();
   const inFlightBatches = new Set<Promise<void>>();
@@ -605,8 +628,6 @@ export const serveInboundMessageIngest = async (
           await sleep(pendingWait);
           pendingWait = null;
         }
-        const activeCapWait = activeNewTaskCapWait;
-        if (activeCapWait !== null) await activeCapWait;
         let deliveries: InboundPushDelivery[];
         const pullStartedAtIso = new Date().toISOString();
         try {
@@ -623,7 +644,7 @@ export const serveInboundMessageIngest = async (
         })
           .then(() => {
             guard.success();
-            return waitForNewTaskCap();
+            drainNewTaskCapWaiting();
           })
           .catch((error: unknown) => {
             if (options.dryRun) throw error;
@@ -673,6 +694,7 @@ export const serveInboundMessageIngest = async (
     await serve.sweepGmail();
     return;
   }
+  drainNewTaskCapWaiting();
   await Promise.all([
     serve.checkStalls(),
     serve.renewGmailWatchIfNeeded(),
@@ -708,9 +730,10 @@ export const serveInboundMessageIngest = async (
     (deliveries, pullTiming) =>
       serve.handleChatDeliveries(deliveries, pullTiming),
   );
-  interval('Gmail sweep', config.sweepIntervalMinutes, 'gmail', () =>
-    serve.sweepGmail(),
-  );
+  interval('Gmail sweep', config.sweepIntervalMinutes, 'gmail', async () => {
+    await serve.sweepGmail();
+    drainNewTaskCapWaiting();
+  });
   interval('stall check', 1, null, () => serve.checkStalls());
   interval('Gmail watch renewal', 60, null, () =>
     serve.renewGmailWatchIfNeeded(),
@@ -731,16 +754,18 @@ export const serveInboundMessageIngest = async (
     await fatal;
   } finally {
     stopped = true;
+    signalStop();
     timers.forEach((timer) => clearInterval(timer));
     await Promise.allSettled([...inFlightPulls]);
     await Promise.allSettled([...inFlightBatches]);
+    await newTaskCapDrain;
   }
 };
 const PULL_RETRY_MILLISECONDS = 5000;
+const NEW_TASK_CAP_RETRY_MILLISECONDS = 60000;
 const INBOUND_STATUS_WAKE_RETRY_INTERVAL_MINUTES = 0.5;
 const CAP_EXPIRY_MARGIN_MILLISECONDS = 1000;
 const MAX_IN_FLIGHT_SOURCE_BATCHES = 2;
-const NEW_TASK_CAP_RETRY_MILLISECONDS = 60000;
 const DRY_RUN_PULL_TIMEOUT_MILLISECONDS = 20000;
 const withTimeout = async (
   work: Promise<void>,
