@@ -25,6 +25,7 @@ type SharedSocketState = {
   socket: WebSocket;
   open: boolean;
   closed: boolean;
+  createdAt: number;
   firstRequest?: SharedSocketRequest;
 };
 
@@ -152,6 +153,8 @@ const sendPendingOnSharedChannel = (): void => {
 };
 
 const handleSharedSocketClose = (state: SharedSocketState): void => {
+  for (const request of sharedRequests)
+    if (sharedRequestIsPending(request)) request.sentOn.delete(state.socket);
   if (state.closed) return;
   state.closed = true;
   if (sharedConnecting === state) sharedConnecting = undefined;
@@ -176,7 +179,12 @@ const startSharedConnection = (): void => {
     scheduleSharedConnection();
     return;
   }
-  const state: SharedSocketState = { socket, open: false, closed: false };
+  const state: SharedSocketState = {
+    socket,
+    open: false,
+    closed: false,
+    createdAt: Date.now(),
+  };
   sharedSockets.add(state);
   sharedConnecting = state;
   const openTimer = setTimeout(() => {
@@ -232,8 +240,26 @@ const onSharedVisibilityChange = (): void => {
   }
 };
 
+const onSharedOnline = (): void => {
+  if (sharedSocketIsVisible()) {
+    if (
+      sharedConnecting !== undefined &&
+      Date.now() - sharedConnecting.createdAt >= CONSOLE_SOCKET_HEDGE_DELAY_MS
+    ) {
+      const connecting = sharedConnecting;
+      sharedConnecting = undefined;
+      connecting.closed = true;
+      connecting.socket.close();
+    }
+    sendPendingOnSharedChannel();
+    scheduleSharedConnection();
+  }
+};
+
 if (typeof document !== 'undefined')
   document.addEventListener('visibilitychange', onSharedVisibilityChange);
+if (typeof window !== 'undefined')
+  window.addEventListener('online', onSharedOnline);
 
 export const sendConsoleOperationOverSharedSocket = (input: {
   apiPath: string;
