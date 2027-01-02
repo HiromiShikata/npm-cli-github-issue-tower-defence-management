@@ -25,32 +25,38 @@ const cacheBodyImages = async (
       return new URL(url, applicationOrigin).origin === applicationOrigin;
     });
   let cachedBody = body;
-  for (const imageUrl of imageUrls) {
-    try {
-      const abortController = new AbortController();
-      const timeout = setTimeout(
-        () => abortController.abort(),
-        IMAGE_REQUEST_TIMEOUT_MILLISECONDS,
-      );
-      let dataUrl: string;
+  const cachedImages = await Promise.all(
+    imageUrls.map(async (imageUrl) => {
       try {
-        const response = await fetchRequest(imageUrl, {
-          credentials: 'same-origin',
-          signal: abortController.signal,
-        });
-        if (!response.ok)
-          throw new Error(`Image response status ${response.status}`);
-        const contentType =
-          response.headers.get('content-type') ?? 'application/octet-stream';
-        dataUrl = `data:${contentType};base64,${bytesToBase64(new Uint8Array(await response.arrayBuffer()))}`;
-      } finally {
-        clearTimeout(timeout);
+        const abortController = new AbortController();
+        const timeout = setTimeout(
+          () => abortController.abort(),
+          IMAGE_REQUEST_TIMEOUT_MILLISECONDS,
+        );
+        let dataUrl: string;
+        try {
+          const response = await fetchRequest(imageUrl, {
+            credentials: 'same-origin',
+            signal: abortController.signal,
+          });
+          if (!response.ok)
+            throw new Error(`Image response status ${response.status}`);
+          const contentType =
+            response.headers.get('content-type') ?? 'application/octet-stream';
+          dataUrl = `data:${contentType};base64,${bytesToBase64(new Uint8Array(await response.arrayBuffer()))}`;
+        } finally {
+          clearTimeout(timeout);
+        }
+        return { imageUrl, dataUrl };
+      } catch (error) {
+        console.error(`Unable to cache project item image ${imageUrl}`, error);
+        return { imageUrl, dataUrl: undefined };
       }
+    }),
+  );
+  for (const { imageUrl, dataUrl } of cachedImages)
+    if (dataUrl)
       cachedBody = cachedBody.replaceAll(`](${imageUrl})`, `](${dataUrl})`);
-    } catch (error) {
-      console.error(`Unable to cache project item image ${imageUrl}`, error);
-    }
-  }
   return cachedBody;
 };
 

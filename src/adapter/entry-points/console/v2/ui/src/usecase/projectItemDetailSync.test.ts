@@ -159,6 +159,47 @@ describe('projectItemDetailSync', () => {
     vi.useRealTimers();
   });
 
+  it('saves detail and comments after one timeout when multiple image requests stall', async () => {
+    vi.useFakeTimers();
+    const localStore = createInMemoryLocalStore();
+    const imageUrls = [
+      '/v2/stalled-image-a.png',
+      '/v2/stalled-image-b.png',
+      '/v2/stalled-image-c.png',
+    ];
+    const result = {
+      kind: 'found',
+      detail: {
+        ...detail,
+        body: imageUrls.map((url) => `![Stalled image](${url})`).join('\n'),
+      },
+      comments,
+    } satisfies ServerProjectItemDetailReadResult;
+    const gateway = { readProjectItemDetail: async () => result };
+    const stalledFetch = (_input: RequestInfo | URL, init?: RequestInit) =>
+      new Promise<Response>((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new Error('aborted')),
+        );
+      });
+    const sync = projectItemDetailSync(
+      gateway,
+      localStore,
+      stalledFetch,
+    )('project-a', 'item-a');
+
+    await vi.advanceTimersByTimeAsync(IMAGE_REQUEST_TIMEOUT_MILLISECONDS);
+
+    await expect(sync).resolves.toBe('found');
+    await expect(
+      localStore.projectItemDetailRepository.find('item-a'),
+    ).resolves.toMatchObject({ body: result.detail.body });
+    await expect(
+      localStore.commentRepository.listByProjectItem('item-a'),
+    ).resolves.toEqual(comments);
+    vi.useRealTimers();
+  });
+
   it('removes the local detail and comments when the result is not found', async () => {
     const localStore = createInMemoryLocalStore();
     await localStore.projectItemDetailRepository.save(detail);

@@ -135,6 +135,31 @@ describe('useItemTabScreen', () => {
     root.unmount();
   });
 
+  it('keeps the stored screen when the fresh load has a different title', async () => {
+    const localStore = await prepareLocalStore();
+    const stored = await screenDataReadLatest({
+      localStore,
+      clock: { now: () => new Date('2026-12-24T00:00:00Z') },
+    })({ pjcode: 'project-a', screenUrl: '/projects/project-a/prs' });
+    if (stored.kind !== 'read') throw new Error('Expected stored screen');
+    await localStore.screenSnapshotRepository.save({
+      ...stored.screen,
+      items: stored.screen.items.map((storedItem) => ({
+        ...storedItem,
+        title: 'Stored title',
+      })),
+    });
+    await localStore.projectItemRepository.replaceAll('project-a', [
+      { ...item, title: 'Fresh title' },
+    ]);
+    openStore.mockResolvedValue({ repositories: localStore });
+
+    const { root } = await renderHarness();
+
+    expect(currentState?.screen?.items[0]?.title).toBe('Stored title');
+    root.unmount();
+  });
+
   it('sets saveError when undo rejects through the returned undo function', async () => {
     const localStore = await prepareLocalStore();
     openStore.mockResolvedValue({ repositories: localStore });
