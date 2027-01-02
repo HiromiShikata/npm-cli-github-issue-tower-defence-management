@@ -849,6 +849,48 @@ describe('sw.js cached-first navigation refresh (design N1)', () => {
     },
   );
 
+  it.each([
+    { name: 'absent', consoleCachedFirstNavigation: undefined },
+    { name: 'false', consoleCachedFirstNavigation: false },
+  ])(
+    'replies that the saved shell is current without fetching when the feature flag is $name',
+    async ({ consoleCachedFirstNavigation }) => {
+      const harness = createSwHarness({ consoleCachedFirstNavigation });
+      harness.seedCacheEntry(
+        SHELL_CACHE_NAME,
+        '/',
+        new UndiciResponse('cached-shell'),
+      );
+      const messageHandler = harness.listeners.message;
+      if (messageHandler === undefined) {
+        throw new Error('sw.js did not register a message listener');
+      }
+      const channel = new MessageChannel();
+      const reply = new Promise<unknown>((resolve) => {
+        channel.port2.once('message', resolve);
+      });
+      channel.port2.start();
+      const timeoutMarker = Symbol('reply-timeout');
+
+      messageHandler({
+        data: { type: 'refresh-console-shell' },
+        ports: [channel.port1],
+        waitUntil: jest.fn(),
+      });
+
+      const result = await Promise.race([
+        reply,
+        new Promise<symbol>((resolve) =>
+          setTimeout(() => resolve(timeoutMarker), 100),
+        ),
+      ]);
+      expect(result).toEqual({ updated: false, current: true });
+      expect(harness.mockFetch).not.toHaveBeenCalled();
+      channel.port1.close();
+      channel.port2.close();
+    },
+  );
+
   it('leaves a /v2/ navigation out of the service worker even when a shell is saved', async () => {
     const harness = createSwHarness({ consoleCachedFirstNavigation: true });
     seedShell(harness, [OLD_BUNDLE]);

@@ -3,7 +3,6 @@ import type { FakeFetchRequest } from './sw.cachedFirstNavigation.testHarness';
 import {
   createFetchEvent,
   createSwHarness,
-  flushMicrotasks,
   ORIGIN,
   SHELL_CACHE_NAME,
 } from './sw.cachedFirstNavigation.testHarness';
@@ -23,17 +22,22 @@ describe('sw.js token-bearing navigation', () => {
   ];
 
   it.each(navigationCases)(
-    '$name goes to the network with k, then uses the saved shell without k',
+    '$name redirects to the saved shell without k while refreshing with the token URL',
     async ({ tokenPath, path }) => {
       const harness = createSwHarness({ consoleCachedFirstNavigation: true });
       const cachedShellResponse = new UndiciResponse('cached-shell');
       harness.seedCacheEntry(SHELL_CACHE_NAME, '/', cachedShellResponse);
-      const tokenResponse = new UndiciResponse('authenticated-network');
-      harness.mockFetch.mockResolvedValueOnce(tokenResponse);
+      let resolveNetwork: () => void = () => undefined;
+      harness.mockFetch.mockImplementation(
+        () =>
+          new Promise<void>((resolve) => {
+            resolveNetwork = resolve;
+          }),
+      );
 
       const tokenRequest: FakeFetchRequest = {
         method: 'GET',
-        url: `${ORIGIN}${tokenPath}`,
+        url: `${ORIGIN}${tokenPath}&other=value`,
         mode: 'navigate',
       };
       const tokenEvent = createFetchEvent(tokenRequest, []);
@@ -42,77 +46,93 @@ describe('sw.js token-bearing navigation', () => {
         throw new Error('sw.js did not register a fetch listener');
       }
       fetchHandler(tokenEvent);
-      await expect(tokenEvent.respondWith.mock.calls[0][0]).resolves.toBe(
-        tokenResponse,
+      const response = await Promise.race([
+        tokenEvent.respondWith.mock.calls[0][0] as Promise<Response>,
+        new Promise<symbol>((resolve) =>
+          setTimeout(() => resolve(Symbol('network-timeout')), 100),
+        ),
+      ]);
+      expect(response).not.toEqual(expect.any(Symbol));
+      expect((response as Response).status).toBe(302);
+      expect((response as Response).headers.get('location')).toBe(
+        `${ORIGIN}${path}?other=value`,
       );
+      expect(harness.mockFetch).toHaveBeenCalledTimes(1);
       expect(harness.mockFetch).toHaveBeenCalledWith(
         expect.objectContaining({ url: tokenRequest.url }),
       );
-
-      harness.mockFetch.mockImplementation(() => new Promise(() => {}));
-      const strippedEvent = createFetchEvent(
-        {
-          method: 'GET',
-          url: `${ORIGIN}${path}`,
-          mode: 'navigate',
-        },
-        [],
-      );
-      fetchHandler(strippedEvent);
-      const responsePromise = strippedEvent.respondWith.mock
-        .calls[0][0] as Promise<unknown>;
-      const timeoutMarker = Symbol('network-timeout');
-      const resolvedResponse = await Promise.race([
-        responsePromise,
-        new Promise<symbol>((resolve) =>
-          setTimeout(() => resolve(timeoutMarker), 100),
-        ),
-      ]);
-
-      expect(resolvedResponse).toBe(cachedShellResponse);
+      expect(tokenEvent.waitUntil).toHaveBeenCalledTimes(1);
+      resolveNetwork();
     },
   );
 
   it.each(navigationCases)(
-    '$name falls back to the saved shell after the navigation network timeout',
-    async ({ tokenPath }) => {
-      jest.useFakeTimers();
-      try {
-        const harness = createSwHarness({ consoleCachedFirstNavigation: true });
-        const cachedShellResponse = new UndiciResponse('cached-shell');
-        harness.seedCacheEntry(SHELL_CACHE_NAME, '/', cachedShellResponse);
-        harness.mockFetch.mockImplementation(() => new Promise(() => {}));
-
-        const tokenEvent = createFetchEvent(
-          {
-            method: 'GET',
-            url: `${ORIGIN}${tokenPath}`,
-            mode: 'navigate',
-          },
-          [],
-        );
-        const fetchHandler = harness.listeners.fetch;
-        if (fetchHandler === undefined) {
-          throw new Error('sw.js did not register a fetch listener');
-        }
-        fetchHandler(tokenEvent);
-        const responsePromise = tokenEvent.respondWith.mock
-          .calls[0][0] as Promise<unknown>;
-
-        expect(harness.mockFetch).toHaveBeenCalledWith(
-          expect.objectContaining({ url: `${ORIGIN}${tokenPath}` }),
-        );
-        let resolvedResponse: unknown;
-        responsePromise.then((response) => {
-          resolvedResponse = response;
-        });
-        await jest.advanceTimersByTimeAsync(1500);
-        await flushMicrotasks();
-
-        expect(resolvedResponse).toBe(cachedShellResponse);
-      } finally {
-        jest.useRealTimers();
+    '$name keeps a failed token refresh from failing the redirect',
+    async ({ tokenPath, path }) => {
+      const harness = createSwHarness({ consoleCachedFirstNavigation: true });
+      harness.seedCacheEntry(
+        SHELL_CACHE_NAME,
+        '/',
+        new UndiciResponse('cached-shell'),
+      );
+      harness.mockFetch.mockRejectedValue(new Error('network failed'));
+      const tokenEvent = createFetchEvent(
+        {
+          method: 'GET',
+          url: `${ORIGIN}${tokenPath}`,
+          mode: 'navigate',
+        },
+        [],
+      );
+      const fetchHandler = harness.listeners.fetch;
+      if (fetchHandler === undefined) {
+        throw new Error('sw.js did not register a fetch listener');
       }
+
+      fetchHandler(tokenEvent);
+
+      const response = await tokenEvent.respondWith.mock.calls[0][0];
+      expect(response.status).toBe(302);
+      expect(response.headers.get('location')).toBe(`${ORIGIN}${path}`);
+      expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+      await expect(
+        Promise.all(
+          tokenEvent.waitUntil.mock.calls.map(
+            (call: [Promise<unknown>]) => call[0],
+          ),
+        ),
+      ).resolves.toEqual([undefined]);
+    },
+  );
+
+  it.each(navigationCases)(
+    '$name returns the network response when no shell is saved',
+    async ({ tokenPath }) => {
+      const harness = createSwHarness({ consoleCachedFirstNavigation: true });
+      const networkResponse = new UndiciResponse('authenticated-network');
+      harness.mockFetch.mockResolvedValue(networkResponse);
+      const tokenEvent = createFetchEvent(
+        {
+          method: 'GET',
+          url: `${ORIGIN}${tokenPath}`,
+          mode: 'navigate',
+        },
+        [],
+      );
+      const fetchHandler = harness.listeners.fetch;
+      if (fetchHandler === undefined) {
+        throw new Error('sw.js did not register a fetch listener');
+      }
+
+      fetchHandler(tokenEvent);
+
+      await expect(tokenEvent.respondWith.mock.calls[0][0]).resolves.toBe(
+        networkResponse,
+      );
+      expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+      expect(harness.mockFetch).toHaveBeenCalledWith(
+        expect.objectContaining({ url: `${ORIGIN}${tokenPath}` }),
+      );
     },
   );
 
