@@ -94,7 +94,7 @@ describe('claimPendingUploads', () => {
     );
   });
 
-  it('a claim stays repeatable until its upload settles, then the placeholder has nothing to claim', async () => {
+  it('a claim stays repeatable after its upload settles and the request is released', async () => {
     const upload = deferred<string>();
     const release = registerPendingUploadBatch(
       'scope-repeat',
@@ -106,9 +106,43 @@ describe('claimPendingUploads', () => {
     upload.resolve(uploadedResult('![once](https://example.test/once.png)'));
     await expect(first).resolves.toBe('![once](https://example.test/once.png)');
     release();
-    expect(() => claimPendingUploads('scope-repeat', body)).toThrow(
-      'the upload is no longer pending',
+    await expect(
+      claimPendingUploads('scope-repeat', body).resolve(),
+    ).resolves.toBe('![once](https://example.test/once.png)');
+  });
+
+  it('sends a received image whose placeholder is still in the body after the upload finished', async () => {
+    const upload = deferred<string>();
+    const release = registerPendingUploadBatch(
+      'scope-received',
+      ['received.png'],
+      upload.promise,
     );
+    upload.resolve(uploadedResult('![received](https://example.test/r.png)'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    const body = `Note\n\n${uploadingPlaceholderFor('received.png')}\nEnd`;
+    await expect(
+      claimPendingUploads('scope-received', body).resolve(),
+    ).resolves.toBe('Note\n\n![received](https://example.test/r.png)\nEnd');
+  });
+
+  it('still refuses a placeholder whose upload failed and was released', async () => {
+    const upload = deferred<string>();
+    const release = registerPendingUploadBatch(
+      'scope-failed-released',
+      ['gone.png'],
+      upload.promise,
+    );
+    upload.reject(new Error('No GitHub web session is available'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    release();
+    expect(() =>
+      claimPendingUploads(
+        'scope-failed-released',
+        uploadingPlaceholderFor('gone.png'),
+      ),
+    ).toThrow('the upload is no longer pending');
   });
 
   it('maps two placeholders with the same file name to their uploads in order', async () => {
