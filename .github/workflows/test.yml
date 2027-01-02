@@ -32,8 +32,20 @@ jobs:
         with:
           node-version: 26.15.0
           cache: npm
+      - name: Restore ffmpeg apt archives
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ffmpeg-apt-archives
+          key: ${{ runner.os }}-ffmpeg-apt-archives-${{ github.run_id }}
+          restore-keys: |
+            ${{ runner.os }}-ffmpeg-apt-archives-
       - name: Install ffmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg && ffmpeg -version | head -1
+        run: |
+          mkdir -p "$RUNNER_TEMP/ffmpeg-apt-archives/partial"
+          sudo apt-get update
+          sudo apt-get install -y -o Dir::Cache::Archives="$RUNNER_TEMP/ffmpeg-apt-archives" -o APT::Sandbox::User=root ffmpeg
+          sudo apt-get autoclean
+          ffmpeg -version | head -1
       - name: Install dependencies
         run: npm ci
 
