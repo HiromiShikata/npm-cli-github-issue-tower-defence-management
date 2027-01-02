@@ -43,8 +43,7 @@ const listTrackedFiles = (repoRoot) =>
 
 const listSourceFiles = (trackedFiles) =>
   trackedFiles.filter(
-    (file) =>
-      SOURCE_FILE_PATTERN.test(file) || PROJECT_FILE_PATTERN.test(file),
+    (file) => SOURCE_FILE_PATTERN.test(file) || PROJECT_FILE_PATTERN.test(file),
   );
 
 const loadCompilerOptions = (ts, repoRoot) => {
