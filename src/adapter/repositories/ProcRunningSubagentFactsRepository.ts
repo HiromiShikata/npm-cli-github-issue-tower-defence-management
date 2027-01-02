@@ -3,6 +3,8 @@ import * as path from 'path';
 import {
   ProcessFact,
   ProcessKind,
+  SubagentRecord,
+  countUnfinishedSubagents,
 } from '../../domain/usecases/dashboard/CountRunningSubagentsUseCase';
 
 type ReadText = (filePath: string) => string;
@@ -10,7 +12,42 @@ type ListFiles = (directoryPath: string) => string[];
 type ReadLink = (filePath: string) => string;
 type ModifiedTimeMs = (filePath: string) => number;
 
-export const ACTIVE_SUBAGENT_WINDOW_MS = 10 * 60 * 1000;
+type MutableSubagentEndEvidence = {
+  toolResultIds: Set<string>;
+  notificationIds: Set<string>;
+};
+
+const TOOL_RESULT_ID_PATTERN = /"tool_use_id":"([^"]+)"/g;
+const NOTIFICATION_ID_PATTERN = /<tool-use-id>([^<]+)<\/tool-use-id>/g;
+
+const collectEndEvidence = (
+  transcript: string,
+  evidence: MutableSubagentEndEvidence,
+): void => {
+  for (const line of transcript.split('\n')) {
+    if (line.includes('"tool_use_id"'))
+      for (const match of line.matchAll(TOOL_RESULT_ID_PATTERN))
+        evidence.toolResultIds.add(match[1]);
+    if (line.includes('<task-notification>'))
+      for (const match of line.matchAll(NOTIFICATION_ID_PATTERN))
+        evidence.notificationIds.add(match[1]);
+  }
+};
+
+const firstTimestampMsOf = (transcript: string): number | null => {
+  const newline = transcript.indexOf('\n');
+  const firstLine = newline === -1 ? transcript : transcript.slice(0, newline);
+  try {
+    const parsed: unknown = JSON.parse(firstLine);
+    if (parsed === null || typeof parsed !== 'object') return null;
+    const timestamp = (parsed as Record<string, unknown>).timestamp;
+    if (typeof timestamp !== 'string') return null;
+    const timestampMs = Date.parse(timestamp);
+    return Number.isNaN(timestampMs) ? null : timestampMs;
+  } catch {
+    return null;
+  }
+};
 
 const basename = (value: string): string => path.basename(value);
 
@@ -45,7 +82,6 @@ export class ProcRunningSubagentFactsRepository {
       fs.readlinkSync(filePath),
     private readonly modifiedTimeMs: ModifiedTimeMs = (filePath) =>
       fs.statSync(filePath).mtimeMs,
-    private readonly nowMs: () => number = () => Date.now(),
   ) {}
 
   private startedAtMsOf = (stat: string): number => {
@@ -76,6 +112,82 @@ export class ProcRunningSubagentFactsRepository {
       }
       throw error;
     }
+  };
+
+  private readOrNull = (filePath: string): string | null => {
+    try {
+      return this.readText(filePath);
+    } catch {
+      return null;
+    }
+  };
+
+  private countSessionSubagents = (
+    projectDirectory: string,
+    session: string,
+    workerStartedAtMs: number,
+  ): number => {
+    const subagentsDirectory = path.join(projectDirectory, session, 'subagents');
+    const subagents: SubagentRecord[] = [];
+    const unfinishedAgentIds: string[] = [];
+    for (const file of this.listEntriesOrEmpty(subagentsDirectory)) {
+      if (!file.endsWith('.meta.json')) continue;
+      const parsed: unknown = JSON.parse(
+        this.readText(path.join(subagentsDirectory, file)),
+      );
+      if (parsed === null || typeof parsed !== 'object' || Array.isArray(parsed))
+        throw new Error('subagent metadata is not an object');
+      const fields = parsed as Record<string, unknown>;
+      const agentId = file
+        .replace(/^(?:subagent|agent)-/, '')
+        .replace(/\.meta\.json$/, '');
+      const finished = fields.finished === true;
+      subagents.push({
+        agentId,
+        finished,
+        requestShape:
+          fields.requestShape === 'background'
+            ? 'background'
+            : fields.requestShape === 'foreground'
+              ? 'foreground'
+              : null,
+        toolUseId:
+          typeof fields.toolUseId === 'string' ? fields.toolUseId : null,
+        parentAgentId:
+          typeof fields.parentAgentId === 'string'
+            ? fields.parentAgentId
+            : null,
+        startedAtMs: null,
+      });
+      if (!finished) unfinishedAgentIds.push(agentId);
+    }
+    const evidence: MutableSubagentEndEvidence = {
+      toolResultIds: new Set<string>(),
+      notificationIds: new Set<string>(),
+    };
+    const sessionText = this.readOrNull(
+      path.join(projectDirectory, `${session}.jsonl`),
+    );
+    if (sessionText !== null) collectEndEvidence(sessionText, evidence);
+    const vanishedAgentIds = new Set<string>();
+    for (const agentId of unfinishedAgentIds) {
+      const transcript = this.readOrNull(
+        path.join(subagentsDirectory, `agent-${agentId}.jsonl`),
+      );
+      if (transcript === null) {
+        vanishedAgentIds.add(agentId);
+        continue;
+      }
+      collectEndEvidence(transcript, evidence);
+      const record = subagents.find((agent) => agent.agentId === agentId);
+      if (record !== undefined)
+        record.startedAtMs = firstTimestampMsOf(transcript);
+    }
+    return countUnfinishedSubagents(
+      subagents.filter((agent) => !vanishedAgentIds.has(agent.agentId)),
+      evidence,
+      workerStartedAtMs,
+    );
   };
 
   listFacts = (): ProcessFact[] => {
@@ -148,43 +260,11 @@ export class ProcRunningSubagentFactsRepository {
               }
               if (transcriptModifiedMs < startedAtMs) continue;
               sessionIds.push(session);
-              const subagentsDirectory = path.join(
+              count += this.countSessionSubagents(
                 projectDirectory,
                 session,
-                'subagents',
+                startedAtMs,
               );
-              for (const file of this.listEntriesOrEmpty(subagentsDirectory)) {
-                if (!file.endsWith('.meta.json')) continue;
-                const parsed: unknown = JSON.parse(
-                  this.readText(path.join(subagentsDirectory, file)),
-                );
-                if (
-                  parsed === null ||
-                  typeof parsed !== 'object' ||
-                  Array.isArray(parsed)
-                ) {
-                  throw new Error('subagent metadata is not an object');
-                }
-                if ('finished' in parsed && parsed.finished === true) continue;
-                try {
-                  const subagentTranscriptModifiedMs = this.modifiedTimeMs(
-                    path.join(
-                      subagentsDirectory,
-                      file
-                        .replace(/^subagent-/, 'agent-')
-                        .replace(/\.meta\.json$/, '.jsonl'),
-                    ),
-                  );
-                  if (
-                    subagentTranscriptModifiedMs >= startedAtMs &&
-                    subagentTranscriptModifiedMs >=
-                      this.nowMs() - ACTIVE_SUBAGENT_WINDOW_MS
-                  )
-                    count += 1;
-                } catch {
-                  continue;
-                }
-              }
             }
             unfinishedClaudeSubagentCount = count;
           } catch {

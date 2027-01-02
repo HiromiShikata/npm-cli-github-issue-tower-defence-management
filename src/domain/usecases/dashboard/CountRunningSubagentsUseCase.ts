@@ -1,5 +1,76 @@
 export type ProcessKind = 'claude-worker' | 'codex-launcher' | 'other';
 
+export type SubagentRecord = {
+  agentId: string;
+  finished: boolean;
+  requestShape: 'foreground' | 'background' | null;
+  toolUseId: string | null;
+  parentAgentId: string | null;
+  startedAtMs: number | null;
+};
+
+export type SubagentEndEvidence = {
+  toolResultIds: ReadonlySet<string>;
+  notificationIds: ReadonlySet<string>;
+};
+
+const isSubagentEnded = (
+  subagent: SubagentRecord,
+  byAgentId: Map<string, SubagentRecord>,
+  evidence: SubagentEndEvidence,
+  workerStartedAtMs: number,
+  visiting: Set<string>,
+): boolean => {
+  if (subagent.finished) return true;
+  if (subagent.toolUseId !== null) {
+    const endedIds =
+      subagent.requestShape === 'background'
+        ? evidence.notificationIds
+        : evidence.toolResultIds;
+    if (endedIds.has(subagent.toolUseId)) return true;
+  }
+  if (
+    subagent.startedAtMs !== null &&
+    subagent.startedAtMs < workerStartedAtMs
+  )
+    return true;
+  if (subagent.parentAgentId !== null && !visiting.has(subagent.parentAgentId)) {
+    const parent = byAgentId.get(subagent.parentAgentId);
+    if (parent !== undefined) {
+      visiting.add(parent.agentId);
+      if (
+        isSubagentEnded(
+          parent,
+          byAgentId,
+          evidence,
+          workerStartedAtMs,
+          visiting,
+        )
+      )
+        return true;
+    }
+  }
+  return false;
+};
+
+export const countUnfinishedSubagents = (
+  subagents: SubagentRecord[],
+  evidence: SubagentEndEvidence,
+  workerStartedAtMs: number,
+): number => {
+  const byAgentId = new Map(subagents.map((agent) => [agent.agentId, agent]));
+  return subagents.filter(
+    (agent) =>
+      !isSubagentEnded(
+        agent,
+        byAgentId,
+        evidence,
+        workerStartedAtMs,
+        new Set([agent.agentId]),
+      ),
+  ).length;
+};
+
 export type ProcessFact = {
   pid: number;
   ppid: number;
