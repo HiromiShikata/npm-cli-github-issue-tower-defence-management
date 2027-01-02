@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { consoleTimerLandedTabAdvanceDecide } from '../../../../../../../../domain/usecases/ConsoleAutomaticProjectNavigationDecideUseCase';
 import {
-  insertUploadPlaceholder,
   removePlaceholder,
   replacePlaceholderWithMarkdown,
 } from '../components/detail/ConsoleCommentComposer';
@@ -132,7 +131,6 @@ import {
 } from '../lib/heldAttachmentRetryStorage';
 import { navigatePush, navigateReplaceState } from '../lib/navigation';
 import {
-  allocateUploadDisplayName,
   registerPendingUploadBatch,
   uploadingPlaceholderFor,
 } from '../lib/pendingUploads';
@@ -1163,32 +1161,14 @@ export const ConsolePage = () => {
   selectedItemKeyRef.current = selectedItemKey;
 
   const handleUploadFile = useCallback(
-    async (item: ConsoleListItem, files: File | File[]): Promise<string> => {
+    async (
+      item: ConsoleListItem,
+      files: File | File[],
+      options?: { displayNames?: string[] },
+    ): Promise<string> => {
       const selectedFiles = Array.isArray(files) ? files : [files];
-      let draftWithPlaceholders =
-        commentDrafts.current.get(item.projectItemId) ?? '';
-      const displayNames = selectedFiles.map((file) => {
-        const hadDraft = draftWithPlaceholders.length > 0;
-        const hadTrailingNewline = draftWithPlaceholders.endsWith('\n');
-        const displayName = allocateUploadDisplayName(
-          item.projectItemId,
-          file.name,
-          draftWithPlaceholders,
-        );
-        draftWithPlaceholders = insertUploadPlaceholder(
-          draftWithPlaceholders,
-          displayName,
-        );
-        if (hadDraft && !hadTrailingNewline) {
-          draftWithPlaceholders = draftWithPlaceholders.replace(
-            `\n\n\n\n${uploadingPlaceholderFor(displayName)}`,
-            `\n\n\n${uploadingPlaceholderFor(displayName)}`,
-          );
-        }
-        return displayName;
-      });
-      commentDrafts.current.set(item.projectItemId, draftWithPlaceholders);
-      saveCommentDrafts(commentDrafts.current);
+      const displayNames =
+        options?.displayNames ?? selectedFiles.map((file) => file.name);
       const uploadResult = uploadOrHoldAttachments({
         files,
         online: actionQueue.consoleOnline,
@@ -3971,7 +3951,9 @@ export const ConsolePage = () => {
             commentDraftRevision={commentDraftRevision}
             onCommentDraftRestored={commentDraftRestored}
             onCommentDraftChange={handleCommentDraftChange}
-            onUploadFile={(files) => handleUploadFile(selectedItem, files)}
+            onUploadFile={(files, options) =>
+              handleUploadFile(selectedItem, files, options)
+            }
             onRetryHeldUpload={async (heldId) => {
               const storedRetryNotBeforeEpochMs =
                 loadHeldAttachmentRetryTime(heldId);

@@ -393,7 +393,7 @@ describe('claimPendingUploads', () => {
     );
   });
 
-  it('refuses one placeholder when two same-name uploads finished, instead of choosing one', async () => {
+  it('resolves one placeholder to the ordinal-1 upload when two same-name uploads finished', async () => {
     const first = deferred<string>();
     const second = deferred<string>();
     const releaseFirst = registerPendingUploadBatch(
@@ -413,12 +413,12 @@ describe('claimPendingUploads', () => {
     await new Promise((resolve) => setTimeout(resolve, 0));
     releaseFirst();
     releaseSecond();
-    expect(() =>
+    await expect(
       claimPendingUploads(
         'scope-two-finished',
         uploadingPlaceholderFor('twin.png'),
-      ),
-    ).toThrow('an earlier upload with this file name is still in progress');
+      ).resolve(),
+    ).resolves.toBe('![first](https://example.test/first.png)');
   });
 
   it('maps two placeholders with the same file name to their uploads in order', async () => {

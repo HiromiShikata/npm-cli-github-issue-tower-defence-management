@@ -380,6 +380,7 @@ export type ConsoleItemDetailContainerProps = {
     files: File | File[],
     options?: {
       isRetry?: boolean;
+      displayNames?: string[];
     },
   ) => Promise<string>;
   onRetryHeldUpload?: (heldId: string) => Promise<string>;

@@ -53,6 +53,21 @@ const entriesFor = (
   displayName: string,
 ): PendingUpload[] => uploads.get(pendingUploadKey(scope, displayName)) ?? [];
 
+const hasEntryWithDisplayName = (
+  uploads: Map<string, PendingUpload[]>,
+  displayName: string,
+): boolean => {
+  for (const [key, entries] of uploads) {
+    if (
+      entries.length > 0 &&
+      (JSON.parse(key) as [string, string])[1] === displayName
+    ) {
+      return true;
+    }
+  }
+  return false;
+};
+
 export const allocateUploadDisplayName = (
   scope: string,
   fileName: string,
@@ -62,8 +77,8 @@ export const allocateUploadDisplayName = (
     const displayName = uploadDisplayNameFor(fileName, ordinal);
     if (
       !draftBody.includes(uploadingPlaceholderFor(displayName)) &&
-      entriesFor(pendingUploads, scope, displayName).length === 0 &&
-      entriesFor(receivedUploads, scope, displayName).length === 0
+      !hasEntryWithDisplayName(pendingUploads, displayName) &&
+      !hasEntryWithDisplayName(receivedUploads, displayName)
     ) {
       return displayName;
     }
@@ -193,18 +208,6 @@ export const claimPendingUploads = (
     }
     const candidates = registered.length > 0 ? registered : received;
     if (registered.length > (totalOccurrencesByIdentity.get(identity) ?? 0)) {
-      throw new PendingUploadFailedError(
-        displayName,
-        new Error(
-          'an earlier upload with this file name is still in progress or its placeholder was removed: wait for the uploads to finish, then send again',
-        ),
-      );
-    }
-    if (
-      registered.length === 0 &&
-      received.length > 1 &&
-      (totalOccurrencesByIdentity.get(identity) ?? 0) < received.length
-    ) {
       throw new PendingUploadFailedError(
         displayName,
         new Error(

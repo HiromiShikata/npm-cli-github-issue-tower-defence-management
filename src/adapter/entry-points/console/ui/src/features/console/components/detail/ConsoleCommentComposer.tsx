@@ -589,11 +589,11 @@ export const ConsoleCommentComposer = ({
         : hasNonDefaultDisplayName
           ? { displayNames }
           : undefined;
-      const uploadFiles = files.length === 1 ? files[0] : files;
+      const uploadTarget = files.length === 1 ? files[0] : files;
       const uploadPromise =
         uploadOptions === undefined
-          ? onUploadFile(uploadFiles)
-          : onUploadFile(uploadFiles, uploadOptions);
+          ? onUploadFile(uploadTarget)
+          : onUploadFile(uploadTarget, uploadOptions);
       updateDraft(draftWithPlaceholders);
       const rawResult = await Promise.race([
         uploadPromise,
