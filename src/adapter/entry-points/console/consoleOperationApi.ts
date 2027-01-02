@@ -4795,13 +4795,6 @@ const toProvisionalFieldOptions = (
     return fieldOption;
   });
 
-const appendProvisionalStory = (
-  stories: ReturnType<typeof buildStoryListWithNew>,
-): ReturnType<typeof buildStoryListWithNew> => [
-  ...stories.filter((story) => story.id !== null),
-  ...stories.filter((story) => story.id === null),
-];
-
 const applyStoryChange = async (
   entry: StoryChangeEntry,
   stories: FieldOption[],
@@ -4936,11 +4929,11 @@ const runStoryChangeGroup = async (group: StoryChangeGroup): Promise<void> => {
         (entry.body.color === undefined || isStoryColor(entry.body.color))
           ? {
               stories: toProvisionalFieldOptions(
-                appendProvisionalStory(buildStoryListWithNew(
+                buildStoryListWithNew(
                   stories,
                   entry.body.storyName,
                   entry.body.color ?? 'RED',
-                )),
+                ),
               ),
             }
           : await applyStoryChange(entry, stories);
@@ -5322,12 +5315,11 @@ const handleStoryAddUnlocked = async (
   if (isOperationResponse(freshProject)) {
     return freshProject;
   }
-  const builtStoryList = buildStoryListWithNew(
+  const newStoryList = buildStoryListWithNew(
     freshProject.story.stories,
     storyName,
     color,
   );
-  const newStoryList = appendProvisionalStory(builtStoryList);
   const savedStories = await projectRepository.updateStoryList(
     freshProject,
     newStoryList,
