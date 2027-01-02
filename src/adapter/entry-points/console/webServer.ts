@@ -215,6 +215,11 @@ import {
   startConsoleStatusLabelSyncForProjects,
   startConsoleStatusLabelSyncBatch,
 } from './consoleStatusLabelSync';
+import { writeConsoleItemDetailFiles } from './consoleItemDetailWriter';
+import {
+  fetchGithubRateLimitJson,
+  readGithubRateLimitQuota,
+} from '../../repositories/githubRateLimitQuota';
 import { createConsoleListsSyncWriter } from './consoleListsSyncWriter';
 import { ConsoleListItemIssueUpdateSyncUseCase } from '../../../domain/usecases/console/ConsoleListItemIssueUpdateSyncUseCase';
 import { readProjectRowWithFreshness } from './dashboardComposeService';
@@ -2981,7 +2986,7 @@ const handleTokenedRequest = async (
         const result =
           consoleSyncSegments[2] === 'lists'
             ? syncService.readLists(options.consoleDataOutputDir, pjcode, since)
-            : syncService.readDetails(
+            : await syncService.readDetails(
                 options.consoleDataOutputDir,
                 pjcode,
                 since,
@@ -3770,6 +3775,7 @@ export const createWebServer = (
     stopConsoleTimeTrackingSelectionSync: null,
     stopConsoleStatusLabelSync: null,
     stopConsoleListItemUpdateSync: null,
+    stopConsoleItemDetailWriter: null,
     stopConsoleStatusWatch: null,
     flushProjectCacheFolds: async () => {
       const results = await Promise.allSettled(
@@ -3803,6 +3809,7 @@ type WebServerResources = {
   stopConsoleTimeTrackingSelectionSync: (() => void) | null;
   stopConsoleStatusLabelSync: (() => void) | null;
   stopConsoleListItemUpdateSync: (() => void) | null;
+  stopConsoleItemDetailWriter: (() => void) | null;
   stopConsoleStatusWatch: (() => void) | null;
   consoleSyncService: ConsoleSyncService;
   consoleWebPushTimer: NodeJS.Timeout | null;
@@ -4228,6 +4235,50 @@ export const logConsoleWarmUpFailure = (error: unknown): void => {
 
 const CONSOLE_STATUS_LABEL_SYNC_INTERVAL_MS = 120_000;
 const CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS = 10_000;
+const CONSOLE_ITEM_DETAIL_WRITE_INTERVAL_MS = 30_000;
+
+const startConsoleItemDetailWriterForWebServer = (
+  options: WebServerOptions,
+): (() => void) => {
+  const consoleDataOutputDir = options.consoleDataOutputDir;
+  if (consoleDataOutputDir === null) return () => undefined;
+  return startConsoleStatusLabelSyncBatch({
+    intervalMs: CONSOLE_ITEM_DETAIL_WRITE_INTERVAL_MS,
+    listTargets: async () =>
+      options.dashboardProjectNames.filter(
+        (pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true,
+      ),
+    runForTargets: async (pjcodes) => {
+      for (const pjcode of pjcodes) {
+        await writeConsoleItemDetailFiles({
+          dataDirectory: consoleDataOutputDir,
+          pjcode,
+          read: async (endpointPath, url) =>
+            handleReadApi(options, endpointPath, new URLSearchParams({ url })),
+          budget: async (url) => {
+            const token = resolveGithubTokenForItem(options, url);
+            if (token === null || token.length === 0) return null;
+            const quota = await readGithubRateLimitQuota(
+              token,
+              fetchGithubRateLimitJson,
+            );
+            return quota;
+          },
+          onItemFailed: (target, error) => {
+            console.error(
+              `Console item detail write failed for ${target.url}: ${safeStatusLabelSyncMessage(error)}`,
+            );
+          },
+        });
+      }
+    },
+    onError: (target, error) => {
+      console.error(
+        `Console item detail write failed${target === '' ? '' : ` for project ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
+      );
+    },
+  });
+};
 
 const safeStatusLabelSyncMessage = (value: unknown): string => {
   const raw = value instanceof Error ? value.message : String(value);
@@ -4474,6 +4525,8 @@ export const startWebServer = async (
     startConsoleStatusLabelSyncForWebServer(options);
   const stopConsoleListItemUpdateSync =
     startConsoleListItemUpdateSyncForWebServer(options);
+  const stopConsoleItemDetailWriter =
+    startConsoleItemDetailWriterForWebServer(options);
   let httpsServer: http2.Http2SecureServer | null = null;
   const resources = webServerResources.get(server);
   const isStopped = (): boolean =>
@@ -4567,6 +4620,7 @@ export const startWebServer = async (
     stopConsoleTimeTrackingSelectionSync,
     stopConsoleStatusLabelSync,
     stopConsoleListItemUpdateSync,
+    stopConsoleItemDetailWriter,
     stopConsoleStatusWatch,
     flushProjectCacheFolds: async () => {
       const results = await Promise.allSettled(
@@ -4599,6 +4653,7 @@ export const stopWebServer = async (server: http.Server): Promise<void> => {
   resources?.stopConsoleTimeTrackingSelectionSync?.();
   resources?.stopConsoleStatusLabelSync?.();
   resources?.stopConsoleListItemUpdateSync?.();
+  resources?.stopConsoleItemDetailWriter?.();
   resources?.stopConsoleStatusWatch?.();
   const closeServer = (
     target: http.Server | http2.Http2SecureServer,

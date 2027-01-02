@@ -1,3 +1,4 @@
+import * as crypto from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { readProjectTimer } from './consoleProjectTimerStore';
@@ -63,7 +64,7 @@ type PersistedListState = {
 type PersistedDetailState = {
   revision: number;
   baseRevision: number;
-  details: Array<[string, { revision: number; json: string }]>;
+  details: Array<[string, PersistedDetailEntry]>;
   history: DetailChangeRecord[];
 };
 
@@ -84,7 +85,23 @@ type ListStreamState = {
   history: ListChangeRecord[];
 };
 
-type DetailEntry = { revision: number; json: string; detail: object };
+type DetailEntry = {
+  revision: number;
+  hash: string;
+  size: number;
+  file: string;
+  signature: string;
+};
+
+type PersistedDetailEntry =
+  | {
+      revision: number;
+      hash: string;
+      size: number;
+      file: string;
+      signature: string;
+    }
+  | { revision: number; json: string };
 
 type DetailChangeRecord = { revision: number; removedIds: string[] };
 
@@ -101,7 +118,6 @@ type FileCache = Map<string, { file: CachedJsonFile }>;
 
 type ProjectSyncState = {
   listFiles: FileCache;
-  detailFiles: FileCache;
   lists: ListStreamState | null;
   details: DetailStreamState | null;
   detailStateNeedsReset: boolean;
@@ -120,7 +136,7 @@ export type ConsoleSyncService = {
     since: number | null,
     offset: number,
     limit: number,
-  ) => ConsoleSyncResult;
+  ) => Promise<ConsoleSyncResult>;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -128,6 +144,17 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
 
 const isNotFoundError = (value: unknown): boolean =>
   isRecord(value) && value.code === 'ENOENT';
+
+const isPersistedDetailEntry = (
+  value: unknown,
+): value is PersistedDetailEntry =>
+  isRecord(value) &&
+  typeof value.revision === 'number' &&
+  (typeof value.json === 'string' ||
+    (typeof value.hash === 'string' &&
+      typeof value.size === 'number' &&
+      typeof value.file === 'string' &&
+      typeof value.signature === 'string'));
 
 const isPersistedDetailState = (
   value: unknown,
@@ -141,16 +168,7 @@ const isPersistedDetailState = (
       Array.isArray(entry) &&
       entry.length === 2 &&
       typeof entry[0] === 'string' &&
-      isRecord(entry[1]) &&
-      typeof entry[1].revision === 'number' &&
-      typeof entry[1].json === 'string' &&
-      (() => {
-        try {
-          return isRecord(JSON.parse(entry[1].json));
-        } catch {
-          return false;
-        }
-      })(),
+      isPersistedDetailEntry(entry[1]),
   ) &&
   Array.isArray(value.history) &&
   value.history.length <= CHANGE_HISTORY_LIMIT &&
@@ -670,6 +688,9 @@ const deserializeListState = (value: PersistedListState): ListStreamState => ({
   history: value.history,
 });
 
+const hashJson = (json: string): string =>
+  crypto.createHash('sha256').update(json).digest('hex');
+
 const serializeDetailState = (
   state: DetailStreamState,
 ): PersistedDetailState => ({
@@ -677,10 +698,33 @@ const serializeDetailState = (
   baseRevision: state.baseRevision,
   details: [...state.details].map(([id, entry]) => [
     id,
-    { revision: entry.revision, json: entry.json },
+    {
+      revision: entry.revision,
+      hash: entry.hash,
+      size: entry.size,
+      file: entry.file,
+      signature: entry.signature,
+    },
   ]),
   history: state.history.slice(-CHANGE_HISTORY_LIMIT),
 });
+
+const deserializeDetailEntry = (entry: PersistedDetailEntry): DetailEntry =>
+  'json' in entry
+    ? {
+        revision: entry.revision,
+        hash: hashJson(entry.json),
+        size: Buffer.byteLength(entry.json),
+        file: '',
+        signature: '',
+      }
+    : {
+        revision: entry.revision,
+        hash: entry.hash,
+        size: entry.size,
+        file: entry.file,
+        signature: entry.signature,
+      };
 
 const deserializeDetailState = (
   value: PersistedDetailState,
@@ -688,92 +732,129 @@ const deserializeDetailState = (
   revision: value.revision,
   baseRevision: value.baseRevision,
   details: new Map(
-    value.details.map(([id, entry]) => [
+    value.details.map(([id, entry]): [string, DetailEntry] => [
       id,
-      {
-        revision: entry.revision,
-        json: entry.json,
-        detail: parsePersistedDetailJson(entry.json, id),
-      },
+      deserializeDetailEntry(entry),
     ]),
   ),
   history: value.history.slice(-CHANGE_HISTORY_LIMIT),
 });
 
-const parsePersistedDetailJson = (json: string, detailId: string): object => {
-  try {
-    const parsed: unknown = JSON.parse(json);
-    if (!isRecord(parsed)) {
-      throw new Error('detail is not an object');
-    }
-    return parsed;
-  } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    throw new Error(`Malformed persisted detail ${detailId}: ${reason}`, {
-      cause: error,
-    });
-  }
-};
-
-const detailSortKey = (entries: Array<[string, DetailEntry]>) =>
-  entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
-
-const readDetailEntries = (
-  state: ProjectSyncState,
-  dataDirectory: string,
-  pjcode: string,
-): Map<string, { json: string; detail: object }> => {
-  const projectDirectory = path.join(dataDirectory, pjcode);
-  const found = new Map<string, { json: string; detail: object }>();
+const scanDetailFiles = async (
+  projectDirectory: string,
+): Promise<
+  Array<{
+    path: string;
+    file: string;
+    name: string;
+    signature: string;
+    size: number;
+  }>
+> => {
+  const files: Array<{
+    path: string;
+    file: string;
+    name: string;
+    signature: string;
+    size: number;
+  }> = [];
   for (const tab of CONSOLE_LIST_TAB_NAMES) {
     const detailDirectory = path.join(projectDirectory, tab, 'detail');
-    if (!fs.existsSync(detailDirectory)) continue;
-    for (const name of fs.readdirSync(detailDirectory).sort()) {
+    let names: string[];
+    try {
+      names = (await fs.promises.readdir(detailDirectory)).sort();
+    } catch (error) {
+      if (isNotFoundError(error)) continue;
+      throw error;
+    }
+    for (const name of names) {
       if (!name.endsWith('.json')) continue;
-      const detailPath = path.join(detailDirectory, name);
-      const { value, json } = readJsonCached(state.detailFiles, detailPath);
-      if (!isRecord(value)) {
-        throw new Error(`Malformed detail source: ${tab}/${name}`);
+      const filePath = path.join(detailDirectory, name);
+      let stat: fs.Stats;
+      try {
+        stat = await fs.promises.stat(filePath);
+      } catch (error) {
+        if (isNotFoundError(error)) continue;
+        throw error;
       }
-      const projectItemId =
-        typeof value.projectItemId === 'string'
-          ? value.projectItemId
-          : name.slice(0, -'.json'.length);
-      found.set(projectItemId, { json, detail: value });
+      files.push({
+        path: filePath,
+        file: path.join(tab, 'detail', name),
+        name,
+        signature: `${stat.mtimeMs}:${stat.ctimeMs}:${stat.size}`,
+        size: stat.size,
+      });
     }
   }
-  return found;
+  return files;
 };
 
-const refreshDetailState = (
+const refreshDetailState = async (
   current: DetailStreamState | null,
   counter: () => number,
-  entries: Map<string, { json: string; detail: object }>,
-): DetailStreamState => {
-  if (current === null) {
-    const revision = counter();
-    const details = new Map<string, DetailEntry>();
-    for (const [id, entry] of entries) {
-      details.set(id, { revision, ...entry });
+  projectDirectory: string,
+  bodies: Map<string, object>,
+): Promise<DetailStreamState> => {
+  const idByFile = new Map<string, string>();
+  for (const [id, entry] of current?.details ?? []) {
+    if (entry.file !== '') idByFile.set(entry.file, id);
+  }
+  const kept = new Map<string, DetailEntry>();
+  const changed = new Map<string, Omit<DetailEntry, 'revision'>>();
+  let metaChanged = false;
+  for (const file of await scanDetailFiles(projectDirectory)) {
+    const knownId = idByFile.get(file.file);
+    const known =
+      knownId === undefined ? undefined : current?.details.get(knownId);
+    if (
+      knownId !== undefined &&
+      known !== undefined &&
+      known.signature === file.signature &&
+      known.size === file.size
+    ) {
+      kept.set(knownId, known);
+      continue;
     }
+    const json = await fs.promises.readFile(file.path, 'utf8');
+    const value: unknown = JSON.parse(json);
+    if (!isRecord(value)) {
+      throw new Error(`Malformed detail source: ${file.file}`);
+    }
+    const id =
+      typeof value.projectItemId === 'string'
+        ? value.projectItemId
+        : file.name.slice(0, -'.json'.length);
+    bodies.set(id, value);
+    const hash = hashJson(json);
+    const previous = current?.details.get(id);
+    const meta = {
+      hash,
+      size: file.size,
+      file: file.file,
+      signature: file.signature,
+    };
+    if (previous !== undefined && previous.hash === hash) {
+      kept.set(id, { ...previous, ...meta });
+      metaChanged = true;
+    } else {
+      changed.set(id, meta);
+    }
+  }
+  const removedIds = [...(current?.details.keys() ?? [])].filter(
+    (id) => !kept.has(id) && !changed.has(id),
+  );
+  const bumped = current === null || changed.size > 0 || removedIds.length > 0;
+  if (current !== null && !bumped && !metaChanged) return current;
+  const revision = bumped || current === null ? counter() : current.revision;
+  const details = new Map(kept);
+  for (const [id, meta] of changed) details.set(id, { ...meta, revision });
+  if (current === null) {
     return { revision, baseRevision: revision, details, history: [] };
   }
-  const changed = [...entries].filter(
-    ([id, entry]) => current.details.get(id)?.json !== entry.json,
-  );
-  const removedIds = [...current.details.keys()].filter(
-    (id) => !entries.has(id),
-  );
-  if (changed.length === 0 && removedIds.length === 0) return current;
-  const revision = counter();
-  const details = new Map(current.details);
-  for (const id of removedIds) details.delete(id);
-  for (const [id, entry] of changed) {
-    details.set(id, { revision, ...entry });
-  }
+  if (!bumped) return { ...current, details };
   const history = [...current.history, { revision, removedIds }];
   const trimmed = history.length > CHANGE_HISTORY_LIMIT;
-  const kept = trimmed ? history.slice(-CHANGE_HISTORY_LIMIT) : history;
+  const keptHistory = trimmed ? history.slice(-CHANGE_HISTORY_LIMIT) : history;
   return {
     revision,
     baseRevision: trimmed
@@ -781,9 +862,25 @@ const refreshDetailState = (
         current.baseRevision)
       : current.baseRevision,
     details,
-    history: kept,
+    history: keptHistory,
   };
 };
+
+const readDetailBody = async (
+  projectDirectory: string,
+  entry: DetailEntry,
+): Promise<object> => {
+  const parsed: unknown = JSON.parse(
+    await fs.promises.readFile(path.join(projectDirectory, entry.file), 'utf8'),
+  );
+  if (!isRecord(parsed)) {
+    throw new Error(`Malformed detail source: ${entry.file}`);
+  }
+  return parsed;
+};
+
+const detailSortKey = (entries: Array<[string, DetailEntry]>) =>
+  entries.sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0));
 
 const pageDetails = (
   details: Array<[string, DetailEntry]>,
@@ -801,7 +898,7 @@ const pageDetails = (
   while (index < details.length && selected.length < limit) {
     const entry = details[index];
     if (entry === undefined) break;
-    const size = Buffer.byteLength(entry[1].json) + 96;
+    const size = entry[1].size + 96;
     if (selected.length > 0 && bytes + size > CONSOLE_SYNC_PAGE_BYTE_BUDGET) {
       break;
     }
@@ -948,7 +1045,6 @@ export const createConsoleSyncService = (
     if (existing !== undefined) return existing;
     const created: ProjectSyncState = {
       listFiles: new Map(),
-      detailFiles: new Map(),
       lists: null,
       details: null,
       detailStateNeedsReset: persistedStateWasInvalid,
@@ -1011,6 +1107,24 @@ export const createConsoleSyncService = (
     return state.lists;
   };
 
+  const detailReadQueues = new Map<string, Promise<void>>();
+  const enqueueDetailRead = <T>(
+    key: string,
+    read: () => Promise<T>,
+  ): Promise<T> => {
+    const previous = detailReadQueues.get(key) ?? Promise.resolve();
+    const result = previous.then(read);
+    const settled = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    detailReadQueues.set(key, settled);
+    void settled.then(() => {
+      if (detailReadQueues.get(key) === settled) detailReadQueues.delete(key);
+    });
+    return result;
+  };
+
   return {
     flush,
     readLists: (dataDirectory, pjcode, since) => {
@@ -1053,89 +1167,96 @@ export const createConsoleSyncService = (
         throw error;
       }
     },
-    readDetails: (dataDirectory, pjcode, since, offset, limit) => {
-      if (
-        (since !== null && !parseNonNegativeInteger(since)) ||
-        !parseNonNegativeInteger(offset) ||
-        !Number.isSafeInteger(limit) ||
-        limit < 1 ||
-        limit > CONSOLE_SYNC_MAX_PAGE_LIMIT
-      ) {
-        return {
-          kind: 'invalid',
-          message: 'since, offset and limit must be valid integers',
-        };
-      }
-      const state = stateFor(dataDirectory, pjcode);
-      const entries = readDetailEntries(state, dataDirectory, pjcode);
-      const refreshed = refreshDetailState(
-        state.details,
-        nextRevision,
-        entries,
-      );
-      if (refreshed !== state.details) {
-        state.details = refreshed;
-        persist(`${dataDirectory}\u0000${pjcode}`);
-      }
-      const details = state.details;
-      if (state.detailStateNeedsReset && since !== null) {
-        state.detailStateNeedsReset = false;
+    readDetails: (dataDirectory, pjcode, since, offset, limit) =>
+      enqueueDetailRead(`${dataDirectory}\u0000${pjcode}`, async () => {
+        if (
+          (since !== null && !parseNonNegativeInteger(since)) ||
+          !parseNonNegativeInteger(offset) ||
+          !Number.isSafeInteger(limit) ||
+          limit < 1 ||
+          limit > CONSOLE_SYNC_MAX_PAGE_LIMIT
+        ) {
+          return {
+            kind: 'invalid',
+            message: 'since, offset and limit must be valid integers',
+          };
+        }
+        const state = stateFor(dataDirectory, pjcode);
+        const projectDirectory = path.join(dataDirectory, pjcode);
+        const bodies = new Map<string, object>();
+        const refreshed = await refreshDetailState(
+          state.details,
+          nextRevision,
+          projectDirectory,
+          bodies,
+        );
+        if (refreshed !== state.details) {
+          state.details = refreshed;
+          persist(`${dataDirectory}\u0000${pjcode}`);
+        }
+        const details = state.details;
+        if (state.detailStateNeedsReset && since !== null) {
+          state.detailStateNeedsReset = false;
+          return {
+            kind: 'ok',
+            body: {
+              revision: details.revision,
+              mode: 'reset',
+              details: [],
+              removedDetails: [],
+              nextOffset: null,
+            },
+            oversized: false,
+          };
+        }
+        if (state.detailStateNeedsReset) state.detailStateNeedsReset = false;
+        if (
+          since !== null &&
+          (since < details.baseRevision || since > details.revision)
+        ) {
+          return {
+            kind: 'ok',
+            body: {
+              revision: details.revision,
+              mode: 'reset',
+              details: [],
+              removedDetails: [],
+              nextOffset: null,
+            },
+            oversized: false,
+          };
+        }
+        const candidates = detailSortKey(
+          [...details.details].filter(
+            ([, entry]) => since === null || entry.revision > since,
+          ),
+        );
+        const page = pageDetails(candidates, offset, limit);
+        const removedDetails =
+          since === null || offset !== 0
+            ? []
+            : details.history
+                .filter((record) => record.revision > since)
+                .flatMap((record) => record.removedIds);
         return {
           kind: 'ok',
           body: {
             revision: details.revision,
-            mode: 'reset',
-            details: [],
-            removedDetails: [],
-            nextOffset: null,
+            mode: since === null ? 'full' : 'delta',
+            details: await Promise.all(
+              page.selected.map(async ([id, entry]) => ({
+                projectItemId: id,
+                revision: entry.revision,
+                detail:
+                  bodies.get(id) ??
+                  (await readDetailBody(projectDirectory, entry)),
+              })),
+            ),
+            removedDetails,
+            nextOffset: page.more ? offset + page.selected.length : null,
           },
-          oversized: false,
+          oversized: page.oversized,
         };
-      }
-      if (state.detailStateNeedsReset) state.detailStateNeedsReset = false;
-      if (
-        since !== null &&
-        (since < details.baseRevision || since > details.revision)
-      ) {
-        return {
-          kind: 'ok',
-          body: {
-            revision: details.revision,
-            mode: 'reset',
-            details: [],
-            removedDetails: [],
-            nextOffset: null,
-          },
-          oversized: false,
-        };
-      }
-      const candidates = detailSortKey(
-        [...details.details].filter(
-          ([, entry]) => since === null || entry.revision > since,
-        ),
-      );
-      const page = pageDetails(candidates, offset, limit);
-      const removedDetails =
-        since === null || offset !== 0
-          ? []
-          : details.history
-              .filter((record) => record.revision > since)
-              .flatMap((record) => record.removedIds);
-      return {
-        kind: 'ok',
-        body: {
-          revision: details.revision,
-          mode: since === null ? 'full' : 'delta',
-          details: page.selected.map(([id, entry]) => ({
-            projectItemId: id,
-            revision: entry.revision,
-            detail: entry.detail,
-          })),
-          removedDetails,
-          nextOffset: page.more ? offset + page.selected.length : null,
-        },
-        oversized: page.oversized,
-      };
-    },
+      }),
   };
 };

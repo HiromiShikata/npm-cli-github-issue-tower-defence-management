@@ -86,8 +86,8 @@ const waitForPersistedState = async (
 };
 
 const readResponse = (
-  result: ReturnType<
-    ReturnType<typeof createConsoleSyncService>['readDetails']
+  result: Awaited<
+    ReturnType<ReturnType<typeof createConsoleSyncService>['readDetails']>
   >,
 ): SyncResponse => {
   if (
@@ -136,7 +136,7 @@ describe('console sync delivery asynchronous persistence', () => {
     writeFileSyncSpy.mockClear();
 
     if (_name === 'readDetails') {
-      service.readDetails(dataDirectory, projectCode, null, 0, 100);
+      await service.readDetails(dataDirectory, projectCode, null, 0, 100);
     } else {
       service.readLists(dataDirectory, projectCode, null);
     }
@@ -154,7 +154,7 @@ describe('console sync delivery asynchronous persistence', () => {
     const service = createConsoleSyncService(100, stateDirectory);
 
     const response = readResponse(
-      service.readDetails(dataDirectory, projectCode, null, 0, 100),
+      await service.readDetails(dataDirectory, projectCode, null, 0, 100),
     );
 
     await waitForPersistedState(
@@ -190,12 +190,12 @@ describe('console sync delivery asynchronous persistence', () => {
         });
         service.readLists(dataDirectory, projectCode, 101);
       } else {
-        service.readDetails(dataDirectory, projectCode, null, 0, 100);
+        await service.readDetails(dataDirectory, projectCode, null, 0, 100);
         writeJson(dataDirectory, `${projectCode}/prs/detail/item.json`, {
           projectItemId: 'item',
           body: 'after',
         });
-        service.readDetails(dataDirectory, projectCode, 101, 0, 100);
+        await service.readDetails(dataDirectory, projectCode, 101, 0, 100);
       }
 
       await service.flush();
@@ -258,7 +258,7 @@ describe('console sync delivery asynchronous persistence', () => {
     createDetails(dataDirectory, projectCode);
     const service = createConsoleSyncService(100, stateDirectory);
     const response = readResponse(
-      service.readDetails(dataDirectory, projectCode, null, 0, 100),
+      await service.readDetails(dataDirectory, projectCode, null, 0, 100),
     );
     await waitForPersistedState(
       path.join(stateDirectory, 'state.json'),
@@ -267,7 +267,7 @@ describe('console sync delivery asynchronous persistence', () => {
 
     const writeFileSpy = jest.spyOn(fs.promises, 'writeFile');
     writeFileSpy.mockClear();
-    service.readDetails(dataDirectory, projectCode, 101, 0, 100);
+    await service.readDetails(dataDirectory, projectCode, 101, 0, 100);
     await new Promise<void>((resolve) => setImmediate(resolve));
 
     expect(writeFileSpy).not.toHaveBeenCalled();
@@ -280,8 +280,8 @@ describe('console sync delivery asynchronous persistence', () => {
     createDetails(dataDirectory, 'project-a');
     createDetails(dataDirectory, 'project-b');
     const service = createConsoleSyncService(100, stateDirectory);
-    service.readDetails(dataDirectory, 'project-a', null, 0, 100);
-    service.readDetails(dataDirectory, 'project-b', null, 0, 100);
+    await service.readDetails(dataDirectory, 'project-a', null, 0, 100);
+    await service.readDetails(dataDirectory, 'project-b', null, 0, 100);
     await waitForPersistedState(path.join(stateDirectory, 'state.json'));
 
     const stringifySpy = jest.spyOn(JSON, 'stringify');
@@ -289,7 +289,7 @@ describe('console sync delivery asynchronous persistence', () => {
       projectItemId: 'item',
       body: 'after',
     });
-    service.readDetails(dataDirectory, 'project-a', null, 0, 100);
+    await service.readDetails(dataDirectory, 'project-a', null, 0, 100);
 
     expect(
       stringifySpy.mock.calls.some(([value]) => {

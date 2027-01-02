@@ -35,6 +35,17 @@ export type ConsoleDetailsSyncInput = {
 
 const MAX_RESTARTS = 3;
 
+/**
+ * Project item ids whose detail this sync wrote to the device and that the
+ * item detail prefetch has not yet taken. The prefetch skips the network for
+ * them, so the sync and the prefetch do not fetch the same item twice.
+ */
+const deliveredProjectItemIds = new Set<string>();
+
+/** Takes the delivered mark of one project item; true only the first time. */
+export const takeConsoleDetailDelivered = (projectItemId: string): boolean =>
+  deliveredProjectItemIds.delete(projectItemId);
+
 const isConsoleDetailPage = (value: unknown): value is ConsoleDetailPage =>
   typeof value === 'object' &&
   value !== null &&
@@ -79,10 +90,11 @@ export const syncConsoleProjectDetails = async (
       }
       if (body.details.length > 0) {
         for (let index = 0; index < body.details.length; index += 25) {
-          await input.writeDetails(
-            input.pjcode,
-            body.details.slice(index, index + 25),
-          );
+          const chunk = body.details.slice(index, index + 25);
+          await input.writeDetails(input.pjcode, chunk);
+          for (const delivered of chunk) {
+            deliveredProjectItemIds.add(delivered.projectItemId);
+          }
           if (index + 25 < body.details.length) await yieldToMainThread();
         }
       }

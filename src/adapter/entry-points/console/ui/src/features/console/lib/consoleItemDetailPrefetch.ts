@@ -17,6 +17,7 @@ import {
   readLocalItemMarkdownSources,
   storeLocalItemDetailCopies,
 } from './consoleApi';
+import { takeConsoleDetailDelivered } from './consoleDetailSync';
 import {
   sharedConsoleImagePrefetcher,
   sharedConsoleImageUrlMemo,
@@ -90,6 +91,7 @@ export type ItemDetailPrefetchTarget = {
   loadsRelatedPullRequests: boolean;
   signature: string;
   priority?: number;
+  projectItemId?: string;
 };
 
 const ITEM_DETAIL_PREFETCH_PRIORITY_OPEN = 0;
@@ -147,6 +149,9 @@ export const itemDetailTargetsFromListPayload = (
       }),
       signature: listItemChangeSignature(item),
       priority: itemDetailPrefetchPriority(item),
+      ...(typeof item.projectItemId === 'string'
+        ? { projectItemId: item.projectItemId }
+        : {}),
     }));
 };
 
@@ -171,6 +176,63 @@ const isUnreachable = (cause: unknown): boolean =>
 
 type ItemDetailPrefetchStage = 'essentials' | 'remainder';
 
+let crossReferenceFetchQueue = Promise.resolve();
+
+const fetchCrossReferencesAfterImages = (
+  client: ConsoleApiClient,
+  target: ItemDetailPrefetchTarget,
+  signal?: AbortSignal,
+  onNetworkFailure?: () => void,
+  attempt = 0,
+): void => {
+  const fetchCrossReferences = async (): Promise<void> => {
+    await Promise.race([
+      sharedConsoleImagePrefetcher.whenIdle(),
+      new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+    ]);
+    if (signal === undefined) {
+      await client.fetchCrossReferences(target.url);
+    } else {
+      await client.fetchCrossReferences(target.url, signal);
+    }
+  };
+  const queuedFetch = crossReferenceFetchQueue.then(
+    fetchCrossReferences,
+    fetchCrossReferences,
+  );
+  crossReferenceFetchQueue = queuedFetch.then(
+    () => undefined,
+    () => undefined,
+  );
+  void queuedFetch.catch((cause: unknown) => {
+    if (
+      signal?.aborted &&
+      cause instanceof Error &&
+      cause.name === 'AbortError'
+    ) {
+      return;
+    }
+    if (isUnreachable(cause)) onNetworkFailure?.();
+    console.warn(
+      `Failed to prefetch cross-references for ${target.url}; the previous copy is kept:`,
+      cause,
+    );
+    if (attempt + 1 < MAX_PREFETCH_ATTEMPTS) {
+      setTimeout(
+        () =>
+          fetchCrossReferencesAfterImages(
+            client,
+            target,
+            signal,
+            onNetworkFailure,
+            attempt + 1,
+          ),
+        DETAIL_NETWORK_RETRY_BASE_MS,
+      );
+    }
+  });
+};
+
 const ESSENTIALS_REQUEST_COUNT = 2;
 const SYNCHRONOUS_SLICE_BUDGET_MS = 16;
 const ENQUEUE_SLICE_BUDGET_MS = 40;
@@ -187,17 +249,24 @@ const fetchItemEssentials = async (
   signal?: AbortSignal,
   onNetworkFetched?: () => void,
 ): Promise<void> => {
+  let fetchedAsOf: number | undefined;
+  const onNetworkSource = (_value: unknown, asOf?: number): void => {
+    if (asOf !== undefined) {
+      fetchedAsOf = Math.max(fetchedAsOf ?? asOf, asOf);
+    }
+  };
   const [body, comments] = await Promise.all([
     signal === undefined
-      ? client.fetchItemBody(target.url)
-      : client.fetchItemBody(target.url, signal),
+      ? client.fetchItemBody(target.url, undefined, onNetworkSource)
+      : client.fetchItemBody(target.url, signal, onNetworkSource),
     signal === undefined
-      ? client.fetchComments(target.url)
-      : client.fetchComments(target.url, signal),
+      ? client.fetchComments(target.url, undefined, onNetworkSource)
+      : client.fetchComments(target.url, signal, onNetworkSource),
   ]);
   onNetworkFetched?.();
-  await storeLocalItemDetailCopies(target.url, body, comments);
-  seedConsoleItemDetailMemory(target.url, body, comments);
+  const asOf = fetchedAsOf;
+  await storeLocalItemDetailCopies(target.url, body, comments, asOf);
+  seedConsoleItemDetailMemory(target.url, body, comments, asOf);
   if (onMarkdownFetched !== undefined) {
     try {
       onMarkdownFetched(target.url, [
@@ -215,6 +284,7 @@ const fetchItemRemainder = async (
   target: ItemDetailPrefetchTarget,
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
   signal?: AbortSignal,
+  onNetworkFailure?: () => void,
 ): Promise<void> => {
   if (signal === undefined) {
     await client.fetchIssueState(target.url);
@@ -233,6 +303,7 @@ const fetchItemRemainder = async (
     }
   }
   if (!target.loadsRelatedPullRequests) {
+    fetchCrossReferencesAfterImages(client, target, signal, onNetworkFailure);
     return;
   }
   const relatedPullRequests =
@@ -263,6 +334,7 @@ const fetchItemRemainder = async (
       await client.fetchPrCommits(relatedPullRequest.url, signal);
     }
   }
+  fetchCrossReferencesAfterImages(client, target, signal, onNetworkFailure);
 };
 
 export const createItemDetailPrefetcher = (options: {
@@ -286,6 +358,7 @@ export const createItemDetailPrefetcher = (options: {
   gate?: ConsoleRequestPriorityGate;
   yieldIfSliceExhausted?: () => Promise<void>;
   imageUrlMemo?: ImageUrlMemo;
+  takeSyncDeliveredDetail?: (projectItemId: string) => boolean;
 }): ItemDetailPrefetcher => {
   const {
     client,
@@ -301,6 +374,7 @@ export const createItemDetailPrefetcher = (options: {
     gate,
     yieldIfSliceExhausted: configuredYieldIfSliceExhausted,
     imageUrlMemo = sharedConsoleImageUrlMemo,
+    takeSyncDeliveredDetail = () => false,
   } = options;
   const yieldIfSliceExhausted =
     configuredYieldIfSliceExhausted ??
@@ -319,6 +393,8 @@ export const createItemDetailPrefetcher = (options: {
     string,
     ItemDetailPrefetchTarget
   >();
+  /** The target each item is fetching right now, so an update can be compared with it. */
+  const startedTargets = new Map<string, ItemDetailPrefetchTarget>();
   const failedAttempts = new Map<string, number>();
   const headRequeues = new Set<string>();
   const active = new Map<
@@ -448,12 +524,91 @@ export const createItemDetailPrefetcher = (options: {
     );
   };
 
+  /** The sync already wrote this item's detail to the device; only the marks advance. */
+  const completeSyncDeliveredTarget = (
+    target: ItemDetailPrefetchTarget,
+  ): void => {
+    processedSignatures.set(target.url, target.signature);
+    signatures[target.url] = target.signature;
+    signatures[ESSENTIALS_SIGNATURE_KEY_PREFIX + target.url] = target.signature;
+    failedAttempts.delete(target.url);
+    completedSinceSave += 1;
+    if (completedSinceSave >= 25) saveSignatures();
+    queuedUrls.delete(target.url);
+  };
+
+  /** Puts an essentials target before the waiting targets of the same or a lower priority. */
+  const insertEssentialsBeforePeers = (
+    target: ItemDetailPrefetchTarget,
+  ): void => {
+    const targetPriority =
+      target.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN;
+    const peerIndex = queues.essentials.findIndex(
+      (queued) =>
+        (queued.priority ?? ITEM_DETAIL_PREFETCH_PRIORITY_OPEN) >=
+        targetPriority,
+    );
+    queues.essentials.splice(
+      peerIndex === -1 ? queues.essentials.length : peerIndex,
+      0,
+      target,
+    );
+  };
+
+  /**
+   * Replaces a waiting copy of an item whose list entry changed, with the latest
+   * marker, and moves it ahead of its peers. Returns false when the item is not waiting.
+   */
+  const replaceWaitingTarget = (target: ItemDetailPrefetchTarget): boolean => {
+    for (const stage of ['essentials', 'remainder'] as const) {
+      const index = queues[stage].findIndex(
+        (queued) => queued.url === target.url,
+      );
+      if (index === -1) continue;
+      const queued = queues[stage][index];
+      if (queued.signature === target.signature) return true;
+      queues[stage].splice(index, 1);
+      const replacement = {
+        ...target,
+        loadsRelatedPullRequests:
+          queued.loadsRelatedPullRequests || target.loadsRelatedPullRequests,
+      };
+      insertEssentialsBeforePeers(replacement);
+      return true;
+    }
+    return false;
+  };
+
+  /** An item updated while its fetch runs is fetched again once that fetch completes. */
+  const requestFetchAfterInFlight = (
+    target: ItemDetailPrefetchTarget,
+  ): void => {
+    const started = startedTargets.get(target.url);
+    if (started === undefined || started.signature === target.signature) return;
+    const followUp = relatedPullRequestFollowUps.get(target.url);
+    relatedPullRequestFollowUps.set(target.url, {
+      ...target,
+      loadsRelatedPullRequests:
+        followUp?.loadsRelatedPullRequests === true ||
+        target.loadsRelatedPullRequests,
+    });
+  };
+
   const runTarget = async (
     target: ItemDetailPrefetchTarget,
     stage: ItemDetailPrefetchStage,
     signal?: AbortSignal,
     onNetworkFetched?: () => void,
   ): Promise<void> => {
+    if (
+      stage === 'essentials' &&
+      target.projectItemId !== undefined &&
+      !relatedPullRequestFollowUps.has(target.url) &&
+      takeSyncDeliveredDetail(target.projectItemId)
+    ) {
+      completeSyncDeliveredTarget(target);
+      return;
+    }
     try {
       if (stage === 'essentials') {
         await fetchItemEssentials(
@@ -478,7 +633,13 @@ export const createItemDetailPrefetcher = (options: {
         await yieldToMainThread();
         return;
       }
-      await fetchItemRemainder(client, target, deliverMarkdown(target), signal);
+      await fetchItemRemainder(
+        client,
+        target,
+        deliverMarkdown(target),
+        signal,
+        onNetworkFailure,
+      );
       networkRetryFailures = 0;
       networkFailureCounts.delete(target.url);
       reconnectRetryCounts.delete(target.url);
@@ -594,6 +755,7 @@ export const createItemDetailPrefetcher = (options: {
       }
       inFlight += 1;
       inFlightWeight += weight;
+      startedTargets.set(target.url, target);
       let unitReleased = false;
       const releaseUnit = (): void => {
         if (unitReleased) return;
@@ -630,6 +792,9 @@ export const createItemDetailPrefetcher = (options: {
       ).then(
         () => {
           if (activeEntry !== undefined) activeEntry.storePending = false;
+          if (startedTargets.get(target.url) === target) {
+            startedTargets.delete(target.url);
+          }
           if (
             controller !== undefined &&
             active.get(target.url)?.controller !== controller
@@ -649,6 +814,9 @@ export const createItemDetailPrefetcher = (options: {
         },
         () => {
           if (activeEntry !== undefined) activeEntry.storePending = false;
+          if (startedTargets.get(target.url) === target) {
+            startedTargets.delete(target.url);
+          }
           if (
             controller !== undefined &&
             active.get(target.url)?.controller !== controller
@@ -789,6 +957,9 @@ export const createItemDetailPrefetcher = (options: {
         if (queuedUrls.has(target.url)) {
           if (target.loadsRelatedPullRequests) {
             requestRelatedPullRequests(target);
+          }
+          if (!replaceWaitingTarget(target)) {
+            requestFetchAfterInFlight(target);
           }
         } else if (processedSignatures.get(target.url) !== target.signature) {
           queuedUrls.add(target.url);
@@ -950,6 +1121,7 @@ const sharedPrefetcher = createItemDetailPrefetcher({
   signatureStore: localStorageSignatureStore,
   hasLocalCopy: hasLocalItemDetailCopy,
   hasLocalEssentialsCopy: hasLocalItemEssentialsCopy,
+  takeSyncDeliveredDetail: takeConsoleDetailDelivered,
   retryFailedImages: () => sharedConsoleImagePrefetcher.retryNetworkFailed(),
   concurrency: CONSOLE_ITEM_DETAIL_PREFETCH_CONCURRENCY,
   gate: sharedConsoleRequestPriorityGate,

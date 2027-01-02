@@ -204,7 +204,7 @@ describe('console sync delivery racy source rewrites', () => {
     });
   });
 
-  it('delivers a same-size same-timestamp detail rewrite as changed detail', () => {
+  it('delivers a same-size same-timestamp detail rewrite as changed detail', async () => {
     createProject(directory);
     const detailPath = path.join(
       directory,
@@ -222,7 +222,7 @@ describe('console sync delivery racy source rewrites', () => {
     service.readLists(directory, 'example-project', null);
     const first = parseDetailResponse(
       responseBody(
-        service.readDetails(directory, 'example-project', null, 0, 10),
+        await service.readDetails(directory, 'example-project', null, 0, 10),
       ),
     );
 
@@ -236,7 +236,7 @@ describe('console sync delivery racy source rewrites', () => {
 
     const delta = parseDetailResponse(
       responseBody(
-        service.readDetails(
+        await service.readDetails(
           directory,
           'example-project',
           first.revision,

@@ -127,6 +127,7 @@ export type ConsoleFixtureListItem = {
   labels: string[];
   createdAt: string;
   relatedOpenPullRequestUrls: string[];
+  updatedAt?: string | null;
 };
 
 type ConsoleFixtureFieldOption = {
@@ -1476,6 +1477,13 @@ const createStubIssueRepository = (
       offlineNeverOpenedTaskDetail,
       relatedPullRequestBodyImage,
       extraGithubIssues,
+    ).map((issue) =>
+      commentSync !== undefined && issue.url === commentSync.itemUrl
+        ? {
+            ...issue,
+            updatedAt: commentSync.latestUpdatedAt ?? E2E_INITIAL_UPDATED_AT,
+          }
+        : issue,
     ),
     project: buildE2eProject(),
     cacheUsed: false,
@@ -2088,6 +2096,7 @@ export type ConsoleE2eHarness = {
   droppedRequests: { method: string; url: string }[];
   cutNetwork: () => void;
   restoreNetwork: () => void;
+  setHoldAllResponses: (hold: boolean) => void;
   liftSlowLink: () => void;
   setMediaResponseDelayMs: (mediaResponseDelayMs: number) => void;
   setOpenedItemBodyDelayMs: (bodyDelayMs: number) => void;
@@ -2142,6 +2151,9 @@ const installGatedSyncWrites = (
   };
 };
 
+/** Board updatedAt of the comment-sync item before any comment is added; the real board always sets one. */
+const E2E_INITIAL_UPDATED_AT = new Date('2026-06-17T06:12:40.000Z');
+
 export const startConsoleE2eHarness = async (options?: {
   https?: boolean;
   itemBody?: string;
@@ -2149,6 +2161,7 @@ export const startConsoleE2eHarness = async (options?: {
   mediaResponse?: { body: Buffer; contentType: string };
   mediaResponseDelayMs?: number;
   mediaTcpProxy?: { bytesPerSecond: number };
+  holdAllResponses?: boolean;
   holdCommentPosts?: boolean;
   fleetTaskCreateUrl?: string | null;
   mergePullRequest?: () => Promise<void>;
@@ -2873,6 +2886,7 @@ export const startConsoleE2eHarness = async (options?: {
   const proxySockets = new Set<Duplex>();
   let restoreBlockedSyncWrites: (() => void) | null = null;
   let mediaTcpProxyBytesPerSecond = options?.mediaTcpProxy?.bytesPerSecond;
+  let holdAllResponses = false;
   let appBaseUrl =
     httpsPort === undefined ? baseUrl : `https://127.0.0.1:${httpsPort}`;
   let proxyInFlightRequests = 0;
@@ -2888,7 +2902,15 @@ export const startConsoleE2eHarness = async (options?: {
     response: ServerResponse;
     body: Buffer;
   }[] = [];
-  if (options?.mediaTcpProxy !== undefined) {
+  const heldAllResponses: {
+    request: IncomingMessage;
+    response: ServerResponse;
+    body: Buffer;
+  }[] = [];
+  if (
+    options?.mediaTcpProxy !== undefined ||
+    options?.holdAllResponses === true
+  ) {
     const forwardProxyRequest = (
       request: IncomingMessage,
       response: ServerResponse,
@@ -2943,6 +2965,18 @@ export const startConsoleE2eHarness = async (options?: {
       else upstream.end(body);
     };
     proxyServer = createServer((request, response) => {
+      if (holdAllResponses) {
+        const chunks: Buffer[] = [];
+        request.on('data', (chunk: Buffer) => chunks.push(chunk));
+        request.on('end', () => {
+          heldAllResponses.push({
+            request,
+            response,
+            body: Buffer.concat(chunks),
+          });
+        });
+        return;
+      }
       if (
         request.method === 'POST' &&
         /^\/api\/(comment|triage)\b/.test(request.url ?? '')
@@ -3048,6 +3082,14 @@ export const startConsoleE2eHarness = async (options?: {
         }
       }
     };
+    const releaseHeldAllResponses = (): void => {
+      while (heldAllResponses.length > 0) {
+        const held = heldAllResponses.shift();
+        if (held !== undefined) {
+          forwardProxyRequest(held.request, held.response, held.body);
+        }
+      }
+    };
     await new Promise<void>((resolve, reject) => {
       proxyServer?.once('error', reject);
       proxyServer?.listen(0, '127.0.0.1', () => resolve());
@@ -3064,6 +3106,11 @@ export const startConsoleE2eHarness = async (options?: {
         releaseHeldCommentPosts?: () => void;
       }
     ).releaseHeldCommentPosts = releaseHeldCommentPosts;
+    (
+      proxyServer as ReturnType<typeof createServer> & {
+        releaseHeldAllResponses?: () => void;
+      }
+    ).releaseHeldAllResponses = releaseHeldAllResponses;
   }
   const appUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}/prs?k=${CONSOLE_E2E_TOKEN}`;
   const appRootUrl = `${appBaseUrl}/projects/${CONSOLE_E2E_PJCODE}?k=${CONSOLE_E2E_TOKEN}`;
@@ -3111,6 +3158,27 @@ export const startConsoleE2eHarness = async (options?: {
         nextUpdatedAt.setTime(commentSync.latestUpdatedAt.getTime() + 1);
       }
       commentSync.latestUpdatedAt = nextUpdatedAt;
+      for (const tab of Object.keys(CONSOLE_E2E_TAB_ITEMS)) {
+        const listPath = path.join(
+          consoleDataOutputDir,
+          CONSOLE_E2E_PJCODE,
+          tab,
+          'list.json',
+        );
+        if (!fs.existsSync(listPath)) continue;
+        const snapshot = JSON.parse(
+          fs.readFileSync(listPath, 'utf8'),
+        ) as ConsoleFixtureSnapshot;
+        let changed = false;
+        for (const item of snapshot.items) {
+          if (item.url !== commentSync.itemUrl) continue;
+          item.updatedAt = nextUpdatedAt.toISOString();
+          changed = true;
+        }
+        if (changed) {
+          fs.writeFileSync(listPath, JSON.stringify(snapshot));
+        }
+      }
     },
     reorderStoryCalls,
     get reorderStoryWritesStarted(): number {
@@ -3155,6 +3223,18 @@ export const startConsoleE2eHarness = async (options?: {
     },
     restoreNetwork: (): void => {
       networkCut = false;
+    },
+    setHoldAllResponses: (hold: boolean): void => {
+      holdAllResponses = hold;
+      if (!hold) {
+        (
+          proxyServer as
+            | (ReturnType<typeof createServer> & {
+                releaseHeldAllResponses?: () => void;
+              })
+            | null
+        )?.releaseHeldAllResponses?.();
+      }
     },
     liftSlowLink: (): void => {
       imageResponseDelayMs.value = 0;

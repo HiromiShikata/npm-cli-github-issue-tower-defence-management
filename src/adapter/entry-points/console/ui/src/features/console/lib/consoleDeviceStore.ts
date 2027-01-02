@@ -1,13 +1,18 @@
 import type { ClientDiagnosticListHydrationPhase } from '../logic/clientDiagnosticsContract';
+import {
+  notifyConsoleDetailWrites,
+  updateConsoleItemDetailMemoryFromStoredDetail,
+} from './consoleItemDetailMemory';
 import type { ConsoleStoredLists } from './consoleListSync';
+import {
+  type ConsoleStoredDetail,
+  notifyStoredConsoleDetailDeletes,
+  notifyStoredConsoleDetailWrites,
+  readStoredConsoleDetail as readStoredConsoleDetailRecord,
+} from './consoleStoredDetailLookup';
 import { openConsoleSyncDatabase } from './consoleSyncDatabase';
 
-export type ConsoleStoredDetail = {
-  pjcode: string;
-  projectItemId: string;
-  revision: number;
-  detail: object;
-};
+export type { ConsoleStoredDetail } from './consoleStoredDetailLookup';
 
 const runTransaction = async <T>(
   storeNames: string | string[],
@@ -160,23 +165,30 @@ export const readStoredConsoleDetail = (
   pjcode: string,
   projectItemId: string,
 ): Promise<ConsoleStoredDetail | null> =>
-  runTransaction('projectDetails', 'readonly', async (transaction) => {
-    const record = await requestToPromise(
-      transaction.objectStore('projectDetails').get([pjcode, projectItemId]),
-    );
-    return (record as ConsoleStoredDetail | undefined) ?? null;
-  });
+  readStoredConsoleDetailRecord(pjcode, projectItemId);
 
-export const writeConsoleDetails = (
+export const writeConsoleDetails = async (
   pjcode: string,
   details: Array<{ projectItemId: string; revision: number; detail: object }>,
-): Promise<void> =>
-  runTransaction('projectDetails', 'readwrite', async (transaction) => {
+): Promise<void> => {
+  await runTransaction('projectDetails', 'readwrite', async (transaction) => {
     const store = transaction.objectStore('projectDetails');
     for (const entry of details) {
       store.put({ pjcode, ...entry });
     }
   });
+  notifyStoredConsoleDetailWrites(
+    details.map((entry) => ({ pjcode, ...entry })),
+  );
+  for (const entry of details) {
+    const url = (entry.detail as { url?: unknown }).url;
+    if (typeof url === 'string') {
+      updateConsoleItemDetailMemoryFromStoredDetail(url, entry.detail);
+    }
+  }
+  const projectItemIds = details.map((entry) => entry.projectItemId);
+  notifyConsoleDetailWrites(pjcode, projectItemIds);
+};
 
 export const deleteConsoleDetails = (
   pjcode: string,
@@ -187,6 +199,8 @@ export const deleteConsoleDetails = (
     for (const projectItemId of projectItemIds) {
       store.delete([pjcode, projectItemId]);
     }
+  }).then(() => {
+    notifyStoredConsoleDetailDeletes(pjcode, projectItemIds);
   });
 
 export const replaceAllConsoleDetails = (pjcode: string): Promise<void> =>
@@ -194,6 +208,8 @@ export const replaceAllConsoleDetails = (pjcode: string): Promise<void> =>
     transaction
       .objectStore('projectDetails')
       .delete(IDBKeyRange.bound([pjcode], [pjcode, []]));
+  }).then(() => {
+    notifyStoredConsoleDetailDeletes(pjcode);
   });
 
 /** Empties every device copy. Used to isolate tests from one another. */
@@ -206,4 +222,6 @@ export const clearConsoleDeviceStore = (): Promise<void> =>
       transaction.objectStore('projectDetails').clear();
       transaction.objectStore('projectDetailSyncState').clear();
     },
-  );
+  ).then(() => {
+    notifyStoredConsoleDetailDeletes();
+  });

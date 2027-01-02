@@ -103,7 +103,7 @@ describe('console sync delivery delta contract', () => {
     services = [];
   });
 
-  it('pins full, empty delta, changed-row delta, and detail sync behavior', () => {
+  it('pins full, empty delta, changed-row delta, and detail sync behavior', async () => {
     writeJson(directory, 'example-project/prs/detail/row-1.json', {
       projectItemId: 'row-1',
       body: 'detail',
@@ -137,7 +137,7 @@ describe('console sync delivery delta contract', () => {
     );
     expect(delta.mode).toBe('delta');
     expect(delta.tabs.prs.upserts.map(({ id }) => id)).toEqual(['row-1']);
-    const detail = service.readDetails(
+    const detail = await service.readDetails(
       directory,
       'example-project',
       null,
