@@ -5,6 +5,17 @@ import { createInMemoryServerGateway } from './inMemoryServerGateway';
 import { pendingOperationSendQueue } from './pendingOperationSendQueue';
 import { pendingOperationWithdraw } from './pendingOperationWithdraw';
 
+const deferred = (): {
+  promise: Promise<void>;
+  resolve: () => void;
+} => {
+  let resolve: () => void = () => undefined;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+};
+
 const operation: PendingOperationValueOperation = {
   operationId: 'operation-1',
   kind: 'Status',
@@ -20,8 +31,8 @@ describe('pendingOperationWithdraw and pendingOperationSendQueue', () => {
   it('does not send an operation withdrawn after the send queue reads it', async () => {
     const localStore = createInMemoryLocalStore();
     await localStore.pendingOperationRepository.save('p', operation);
-    const listRead = Promise.withResolvers<void>();
-    const allowQueueToProceed = Promise.withResolvers<void>();
+    const listRead = deferred();
+    const allowQueueToProceed = deferred();
     const listByProject = localStore.pendingOperationRepository.listByProject;
     localStore.pendingOperationRepository.listByProject = async (pjcode) => {
       const operations = await listByProject(pjcode);
