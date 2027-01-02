@@ -309,4 +309,29 @@ describe('accepted story options are protected from older list builds', () => {
       'Story Two',
     ]);
   });
+  it('skips a build whose project read started before the accepted write even when its generatedAt is later', () => {
+    expect(
+      applyAcceptedStoryOptionsToStoredLists(
+        outputDirectory,
+        'example',
+        acceptedStories,
+        1_000,
+      ),
+    ).toBe('stored');
+    expect(
+      writeConsoleLists({
+        consoleDataOutputDir: outputDirectory,
+        pjcode: 'example',
+        assigneeLogin: 'owner',
+        project: projectWithStories(originalStories),
+        issues: [issue(originalStories[0])],
+        generatedAt: '2026-01-02T00:00:05.000Z',
+        projectReadStartedAtMs: 999,
+      }),
+    ).toBe(false);
+    expect(readList(outputDirectory, 'stories').storyOrder).toEqual([
+      'Story Two Renamed',
+      'Story Three',
+    ]);
+  });
 });

@@ -376,119 +376,131 @@ export const applyAcceptedStoryOptionsToStoredLists = (
   const lockDir = path.join(consoleDataOutputDir, pjcode);
   fs.mkdirSync(lockDir, { recursive: true });
   const lockPath = path.join(lockDir, '.console-list-write.lock');
-  if (!acquireLock(lockPath, CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS)) {
+  if (!acquireLock(lockPath, 0)) {
     return 'lock-unavailable';
   }
   try {
-    const storedLists = new Map<string, Record<string, unknown>>();
-    for (const tabName of CONSOLE_LIST_TAB_NAMES) {
-      let stored: Record<string, unknown> | null;
-      try {
-        stored = readTabListJson(
-          path.join(consoleDataOutputDir, pjcode, tabName, 'list.json'),
-        );
-      } catch {
-        stored = null;
-      }
-      if (stored === null) return 'lists-missing';
-      storedLists.set(tabName, stored);
-    }
-    const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
+    return applyAcceptedStoryOptionsWithLockHeld(
       consoleDataOutputDir,
       pjcode,
+      storyOptions,
+      nowMs,
     );
-    const generatedAt = formatConsoleGeneratedAt(
-      new Date(Math.max(nowMs, (newestGeneratedAtMs ?? 0) + 1)),
-    );
-    const existingStories = storedLists.get('stories')?.stories;
-    const storiesById = new Map<string, Record<string, unknown>>();
-    if (Array.isArray(existingStories)) {
-      for (const story of existingStories) {
-        if (isRecord(story) && typeof story.storyOptionId === 'string') {
-          storiesById.set(story.storyOptionId, story);
-        }
-      }
-    }
-    const updatedStories = storyOptions.map((option) => {
-      const existing = storiesById.get(option.id);
-      const existingItems = Array.isArray(existing?.items)
-        ? existing.items.filter(isRecord)
-        : [];
-      return {
-        openItemCount: 0,
-        storyViewUrl: null,
-        ...existing,
-        storyName: option.name,
-        storyOptionId: option.id,
-        color: option.color,
-        description: option.description,
-        items: existingItems.map((item) => ({
-          ...item,
-          story: option.name,
-          storyOptionId: option.id,
-        })),
-      };
-    });
-    const storyNamesById = new Map(
-      storyOptions.map((option) => [option.id, option.name]),
-    );
-    const renameStoryItems = (items: unknown): unknown =>
-      isUnknownArray(items)
-        ? items.map((item: unknown) => {
-            if (!isRecord(item) || typeof item.storyOptionId !== 'string') {
-              return item;
-            }
-            const storyName = storyNamesById.get(item.storyOptionId);
-            return storyName === undefined
-              ? item
-              : { ...item, story: storyName };
-          })
-        : items;
-    const updateTabItems = (list: Record<string, unknown>) => ({
-      ...list,
-      ...(isUnknownArray(list.items)
-        ? { items: renameStoryItems(list.items) }
-        : {}),
-      ...(isUnknownArray(list.stories)
-        ? {
-            stories: list.stories.map((story: unknown) =>
-              isRecord(story)
-                ? {
-                    ...story,
-                    ...(Array.isArray(story.items)
-                      ? { items: renameStoryItems(story.items) }
-                      : {}),
-                  }
-                : story,
-            ),
-          }
-        : {}),
-    });
-    const updatedTabs = Object.fromEntries(
-      [...storedLists.entries()].map(([tabName, list]) => [
-        tabName,
-        {
-          ...updateTabItems(list),
-          generatedAt,
-          acceptedStoryWriteAtMs: nowMs,
-          ...(tabName === 'stories'
-            ? {
-                storyOrder: storyOptions.map((option) => option.name),
-                storyOptions,
-                storyColors: Object.fromEntries(
-                  storyOptions.map((option) => [option.name, option.color]),
-                ),
-                stories: updatedStories,
-              }
-            : {}),
-        },
-      ]),
-    );
-    writeTabLists(consoleDataOutputDir, pjcode, updatedTabs);
-    return 'stored';
   } finally {
     fs.unlinkSync(lockPath);
   }
+};
+
+export const applyAcceptedStoryOptionsWithLockHeld = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  storyOptions: FieldOption[],
+  nowMs: number,
+): 'stored' | 'lists-missing' => {
+  const storedLists = new Map<string, Record<string, unknown>>();
+  for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+    let stored: Record<string, unknown> | null;
+    try {
+      stored = readTabListJson(
+        path.join(consoleDataOutputDir, pjcode, tabName, 'list.json'),
+      );
+    } catch {
+      stored = null;
+    }
+    if (stored === null) return 'lists-missing';
+    storedLists.set(tabName, stored);
+  }
+  const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
+    consoleDataOutputDir,
+    pjcode,
+  );
+  const generatedAt = formatConsoleGeneratedAt(
+    new Date(Math.max(nowMs, (newestGeneratedAtMs ?? 0) + 1)),
+  );
+  const existingStories = storedLists.get('stories')?.stories;
+  const storiesById = new Map<string, Record<string, unknown>>();
+  if (Array.isArray(existingStories)) {
+    for (const story of existingStories) {
+      if (isRecord(story) && typeof story.storyOptionId === 'string') {
+        storiesById.set(story.storyOptionId, story);
+      }
+    }
+  }
+  const updatedStories = storyOptions.map((option) => {
+    const existing = storiesById.get(option.id);
+    const existingItems = Array.isArray(existing?.items)
+      ? existing.items.filter(isRecord)
+      : [];
+    return {
+      openItemCount: 0,
+      storyViewUrl: null,
+      ...existing,
+      storyName: option.name,
+      storyOptionId: option.id,
+      color: option.color,
+      description: option.description,
+      items: existingItems.map((item) => ({
+        ...item,
+        story: option.name,
+        storyOptionId: option.id,
+      })),
+    };
+  });
+  const storyNamesById = new Map(
+    storyOptions.map((option) => [option.id, option.name]),
+  );
+  const renameStoryItems = (items: unknown): unknown =>
+    isUnknownArray(items)
+      ? items.map((item: unknown) => {
+          if (!isRecord(item) || typeof item.storyOptionId !== 'string') {
+            return item;
+          }
+          const storyName = storyNamesById.get(item.storyOptionId);
+          return storyName === undefined ? item : { ...item, story: storyName };
+        })
+      : items;
+  const updateTabItems = (list: Record<string, unknown>) => ({
+    ...list,
+    ...(isUnknownArray(list.items)
+      ? { items: renameStoryItems(list.items) }
+      : {}),
+    ...(isUnknownArray(list.stories)
+      ? {
+          stories: list.stories.map((story: unknown) =>
+            isRecord(story)
+              ? {
+                  ...story,
+                  ...(Array.isArray(story.items)
+                    ? { items: renameStoryItems(story.items) }
+                    : {}),
+                }
+              : story,
+          ),
+        }
+      : {}),
+  });
+  const updatedTabs = Object.fromEntries(
+    [...storedLists.entries()].map(([tabName, list]) => [
+      tabName,
+      {
+        ...updateTabItems(list),
+        generatedAt,
+        acceptedStoryWriteAtMs: nowMs,
+        ...(tabName === 'stories'
+          ? {
+              storyOrder: storyOptions.map((option) => option.name),
+              storyOptions,
+              storyColors: Object.fromEntries(
+                storyOptions.map((option) => [option.name, option.color]),
+              ),
+              stories: updatedStories,
+            }
+          : {}),
+      },
+    ]),
+  );
+  writeTabLists(consoleDataOutputDir, pjcode, updatedTabs);
+  return 'stored';
 };
 
 const generatedAtMsOf = (generatedAt: string): number =>
@@ -694,19 +706,9 @@ export const writeConsoleListsWithLockHeld = (
     consoleDataOutputDir,
     pjcode,
   );
-  const newestRelevantStateAtMs = acceptedWriteAtMs ?? newestGeneratedAtMs;
-  if (
-    params.projectReadStartedAtMs !== undefined &&
-    newestRelevantStateAtMs !== null &&
-    params.projectReadStartedAtMs < newestRelevantStateAtMs
-  ) {
-    params.onSkipped?.('stale');
-    return false;
-  }
-  if (
-    newestRelevantStateAtMs !== null &&
-    generatedAtMsOf(generatedAt) < newestRelevantStateAtMs
-  ) {
+  const inputReadAtMs =
+    params.projectReadStartedAtMs ?? generatedAtMsOf(generatedAt);
+  if (acceptedWriteAtMs !== null && inputReadAtMs < acceptedWriteAtMs) {
     params.onSkipped?.('stale');
     return false;
   }

@@ -801,6 +801,7 @@ export class HandleScheduledEventUseCaseHandler {
     const dashboardDataDir =
       mergedInput.dashboardDataDir ?? DEFAULT_DASHBOARD_DATA_DIR;
 
+    const scheduledRunStartedAtMs = Date.now();
     const afterIssuesFetched = async (
       project: Project,
       issues: Issue[],
@@ -831,6 +832,7 @@ export class HandleScheduledEventUseCaseHandler {
           defaultTaskNameWithOwner:
             consoleListsSettings.defaultTaskNameWithOwner,
           waitForLock: true,
+          projectReadStartedAtMs: scheduledRunStartedAtMs,
         });
       } catch (error) {
         console.error(

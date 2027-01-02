@@ -60,6 +60,7 @@ import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRep
 import {
   ConsoleListsWriteLockUnavailableError,
   applyAcceptedStoryOptionsToStoredLists,
+  applyAcceptedStoryOptionsWithLockHeld,
   formatConsoleGeneratedAt,
   markConsoleListsWriteLockHeld,
   unmarkConsoleListsWriteLockHeld,
@@ -4554,13 +4555,38 @@ const finishStoryWrite = async (
 ): Promise<ConsoleOperationResponse> => {
   context.invalidateProject?.(pjcode);
   if (context.consoleDataOutputDir !== null) {
+    const consoleDataOutputDir = context.consoleDataOutputDir;
+    const acceptedAtMs = Date.now();
     const acceptedStoryOptionsResult = applyAcceptedStoryOptionsToStoredLists(
-      context.consoleDataOutputDir,
+      consoleDataOutputDir,
       pjcode,
       stories,
-      Date.now(),
+      acceptedAtMs,
     );
-    if (acceptedStoryOptionsResult !== 'stored') {
+    if (acceptedStoryOptionsResult === 'lock-unavailable') {
+      deferConsoleWriteUntilLockIsFree({
+        queueKey: JSON.stringify([consoleDataOutputDir, pjcode]),
+        lockPath: path.join(
+          consoleDataOutputDir,
+          pjcode,
+          '.console-list-write.lock',
+        ),
+        write: () => {
+          applyAcceptedStoryOptionsWithLockHeld(
+            consoleDataOutputDir,
+            pjcode,
+            stories,
+            acceptedAtMs,
+          );
+        },
+        onError: (error) =>
+          console.error(
+            'Failed to store the accepted story order for pjcode:',
+            pjcode,
+            error,
+          ),
+      });
+    } else if (acceptedStoryOptionsResult !== 'stored') {
       console.error(
         'The stored console lists were not updated directly after a story change for pjcode:',
         pjcode,

@@ -187,10 +187,7 @@ describe('console main-thread deferred writes', () => {
     const lockWaitCallCount = synchronousLockWait.mock.calls.length;
     synchronousLockWait.mockRestore();
     expect(lockWaitCallCount).toBe(0);
-    const blockingLockWaitMs = 2 * 1000;
-    expect(durations.every((duration) => duration < blockingLockWaitMs)).toBe(
-      true,
-    );
+    expect(durations.every((duration) => duration < 200)).toBe(true);
     fs.unlinkSync(
       path.join(outputDirectory, 'example', '.console-list-write.lock'),
     );
