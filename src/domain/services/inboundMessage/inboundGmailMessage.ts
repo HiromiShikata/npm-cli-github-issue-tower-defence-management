@@ -27,11 +27,40 @@ const htmlNumericCharacterReferenceToCharacter = (
     ? String.fromCodePoint(codePoint)
     : '\ufffd';
 };
+const removeElementBlocks = (
+  html: string,
+  tagName: 'style' | 'script',
+): string => {
+  const openingTag = new RegExp(`<${tagName}(?![A-Za-z0-9_])`, 'gi');
+  const closingTag = new RegExp(`</${tagName}\\s*>`, 'gi');
+  let output = '';
+  let copiedUntil = 0;
+  let searchFrom = 0;
+  for (;;) {
+    openingTag.lastIndex = searchFrom;
+    const opening = openingTag.exec(html);
+    if (opening === null) break;
+    const tagEnd = html.indexOf('>', opening.index + opening[0].length);
+    if (tagEnd === -1) break;
+    closingTag.lastIndex = tagEnd + 1;
+    const closing = closingTag.exec(html);
+    const blockEnd =
+      closing === null ? html.length : closing.index + closing[0].length;
+    output += `${html.slice(copiedUntil, opening.index)} `;
+    copiedUntil = blockEnd;
+    searchFrom = blockEnd;
+  }
+  return output + html.slice(copiedUntil);
+};
+
 const htmlToVisibleText = (html: string): string =>
-  html
-    .replace(/<!--(?:>|->|[\s\S]*?(?:-->|$))/g, ' ')
-    .replace(/<style\b[^>]*>[\s\S]*?(?:<\/style\s*>|$)/gi, ' ')
-    .replace(/<script\b[^>]*>[\s\S]*?(?:<\/script\s*>|$)/gi, ' ')
+  removeElementBlocks(
+    removeElementBlocks(
+      html.replace(/<!--(?:>|->|[\s\S]*?(?:-->|$))/g, ' '),
+      'style',
+    ),
+    'script',
+  )
     .replace(/<a\s[^<>]*>/gi, (anchorTag) => {
       const href = /\bhref\s*=\s*["']([^"']+)["']/i.exec(anchorTag);
       return href ? ` ${href[1]} ` : ' ';
