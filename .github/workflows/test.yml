@@ -50,6 +50,10 @@ jobs:
       - name: Build console UI and copy to served bundle path
         run: npm run build:console-ui && node scripts/copyConsoleUiDist.mjs
 
+      - name: Typecheck backend and tests
+        if: matrix.shard == 1
+        run: npm run typecheck:backend
+
       - name: Run tests
         run: npm run test -- --shard=${{ matrix.shard }}/3
         env:

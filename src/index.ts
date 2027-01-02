@@ -4,10 +4,13 @@ import { getStoryObjectMap } from './adapter/entry-points/function/getStoryObjec
 import { projectRepositoryScopeLoad } from './adapter/repositories/projectRepositoryScopeLoad';
 dotenv.config();
 export const hello = (name: string) => `hello ${name}`;
-export { Project } from './domain/entities/Project';
-export { Issue } from './domain/entities/Issue';
+export type { Project } from './domain/entities/Project';
+export type { Issue } from './domain/entities/Issue';
 export const scheduledEvent = new HandleScheduledEventUseCaseHandler(
   projectRepositoryScopeLoad,
 ).handle;
 export { getStoryObjectMap };
-export { StoryObject, StoryObjectMap } from './domain/entities/StoryObjectMap';
+export type {
+  StoryObject,
+  StoryObjectMap,
+} from './domain/entities/StoryObjectMap';

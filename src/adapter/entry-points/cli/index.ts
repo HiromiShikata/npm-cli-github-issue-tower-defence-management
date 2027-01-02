@@ -14,13 +14,12 @@ import {
 } from '../console/dockerLegoCertificate';
 
 export {
-  ConfigFile,
   fetchProjectReadme,
   loadConfigFile,
   mergeConfigs,
   parseProjectReadmeConfig,
-  type ProjectReadmeConfig,
 } from './projectConfig';
+export type { ConfigFile, ProjectReadmeConfig } from './projectConfig';
 
 import * as path from 'path';
 import { isUserOwnedProjectUrl } from '../../../domain/entities/Project';

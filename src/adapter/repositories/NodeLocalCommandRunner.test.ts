@@ -37,6 +37,20 @@ describe('NodeLocalCommandRunner', () => {
   });
 
   describe('runCommand', () => {
+    it('passes the requested working directory to the child process', async () => {
+      mockExecFileAsync.mockResolvedValueOnce({ stdout: '', stderr: '' });
+
+      await runner.runCommand('claude', ['-p'], {
+        cwd: '/example/working-directory',
+      });
+
+      expect(mockExecFileAsync).toHaveBeenCalledWith(
+        'claude',
+        ['-p'],
+        expect.objectContaining({ cwd: '/example/working-directory' }),
+      );
+    });
+
     it('unsets requested inherited environment names before spawning a child', async () => {
       const originalApiKey = process.env.ANTHROPIC_API_KEY;
       process.env.ANTHROPIC_API_KEY = 'dummy';

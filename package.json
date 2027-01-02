@@ -14,6 +14,7 @@
     "build:console-ui": "vite build --config src/adapter/entry-points/console/ui/vite.config.ts && vite build --config src/adapter/entry-points/console/ui/vite.config.ts --mode mermaid-frame && vite build --config src/adapter/entry-points/console/ui/vite.config.ts --mode service-worker-push && npm run build:console-v2-ui",
     "build:console-v2-ui": "npm --prefix src/adapter/entry-points/console/v2/ui ci && npm --prefix src/adapter/entry-points/console/v2/ui run build",
     "build": "tsc -p ./tsconfig.build.json",
+    "typecheck:backend": "tsc --noEmit -p tsconfig.backend.typecheck.json",
     "console:dev": "npm run build:console-ui && npm run build && node scripts/copyConsoleUiDist.mjs && node bin/adapter/entry-points/cli/index.js serveConsoleDev",
     "postbuild": "node scripts/copyConsoleUiDist.mjs",
     "console-ui:lint": "biome check src/adapter/entry-points/console/ui",

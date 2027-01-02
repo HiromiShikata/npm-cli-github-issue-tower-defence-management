@@ -1,0 +1,21 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "allowJs": true,
+    "noEmit": true
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "src/**/*.js",
+    "scripts/*.ts",
+    "jest.config.test.ts",
+    "README.test.ts"
+  ],
+  "exclude": [
+    "node_modules",
+    "src/adapter/entry-points/console/ui/**",
+    "src/adapter/entry-points/console/v2/ui/**",
+    "src/adapter/entry-points/console/ui-dist/**"
+  ]
+}

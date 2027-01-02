@@ -46,6 +46,11 @@ const tokenProviderReturning = (token: string) => {
   return { tokenProvider, selectToken };
 };
 
+const requireDirectory = (value: unknown): string => {
+  if (typeof value !== 'string') throw new Error('cwd was not passed');
+  return value;
+};
+
 const repositoryWithToken = (
   runner: LocalCommandRunner,
   token = 'TEST-OAUTH-TOKEN',
@@ -100,16 +105,108 @@ describe('ClaudeCliInboundTriageRepository', () => {
       '--strict-mcp-config',
     ]);
     expect(args[args.indexOf('--system-prompt') + 1]).not.toBe('');
+    expect(typeof options?.cwd).toBe('string');
     expect(options).toEqual({
       timeout: 120000,
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'TEST-OAUTH-TOKEN' },
       unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+      cwd: options?.cwd,
     });
     expect(run).toEqual({
       rawText: '{"judgements":[]}',
       inputTokens: 12,
       outputTokens: 6,
     });
+  });
+
+  it('runs claude in a new empty directory and removes it after success', async () => {
+    let commandDirectory: string | undefined;
+    const runCommand = jest.fn(
+      async (
+        _program: string,
+        _args: string[],
+        options?: Parameters<LocalCommandRunner['runCommand']>[2],
+      ) => {
+        const cwd = Reflect.get(options ?? {}, 'cwd');
+        const commandDirectoryPath = requireDirectory(cwd);
+        commandDirectory = commandDirectoryPath;
+        expect(commandDirectory).toBeDefined();
+        expect(fs.existsSync(commandDirectoryPath)).toBe(true);
+        expect(fs.readdirSync(commandDirectoryPath)).toEqual([]);
+        return {
+          stdout: JSON.stringify({ result: '{"judgements":[]}' }),
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    );
+    const runner: LocalCommandRunner = {
+      runCommand,
+      spawnInteractive: () => undefined,
+    };
+
+    await repositoryWithToken(runner).runTriage({ model: 'm', prompt: 'p' });
+
+    expect(commandDirectory).toBeDefined();
+    if (commandDirectory === undefined) throw new Error('cwd was not passed');
+    expect(fs.existsSync(commandDirectory)).toBe(false);
+  });
+
+  it('removes the claude directory when the runner throws', async () => {
+    let commandDirectory: string | undefined;
+    const runner: LocalCommandRunner = {
+      runCommand: jest.fn(
+        async (
+          _program: string,
+          _args: string[],
+          options?: Parameters<LocalCommandRunner['runCommand']>[2],
+        ) => {
+          const cwd = Reflect.get(options ?? {}, 'cwd');
+          const commandDirectoryPath = requireDirectory(cwd);
+          commandDirectory = commandDirectoryPath;
+          expect(commandDirectory).toBeDefined();
+          expect(fs.existsSync(commandDirectoryPath)).toBe(true);
+          expect(fs.readdirSync(commandDirectoryPath)).toEqual([]);
+          throw new Error('runner failure');
+        },
+      ),
+      spawnInteractive: () => undefined,
+    };
+
+    await expect(
+      repositoryWithToken(runner).runTriage({ model: 'm', prompt: 'p' }),
+    ).rejects.toThrow('claude print mode did not finish');
+    expect(commandDirectory).toBeDefined();
+    if (commandDirectory === undefined) throw new Error('cwd was not passed');
+    expect(fs.existsSync(commandDirectory)).toBe(false);
+  });
+
+  it('removes the claude directory after a non-zero exit', async () => {
+    let commandDirectory: string | undefined;
+    const runner: LocalCommandRunner = {
+      runCommand: jest.fn(
+        async (
+          _program: string,
+          _args: string[],
+          options?: Parameters<LocalCommandRunner['runCommand']>[2],
+        ) => {
+          const cwd = Reflect.get(options ?? {}, 'cwd');
+          const commandDirectoryPath = requireDirectory(cwd);
+          commandDirectory = commandDirectoryPath;
+          expect(commandDirectory).toBeDefined();
+          expect(fs.existsSync(commandDirectoryPath)).toBe(true);
+          return { stdout: '', stderr: 'failure', exitCode: 1 };
+        },
+      ),
+      spawnInteractive: () => undefined,
+    };
+
+    await expect(
+      repositoryWithToken(runner).runTriage({ model: 'm', prompt: 'p' }),
+    ).rejects.toThrow('claude print mode exited with 1');
+    expect(commandDirectory).toBeDefined();
+    if (commandDirectory === undefined) throw new Error('cwd was not passed');
+    expect(fs.existsSync(commandDirectory)).toBe(false);
   });
 
   it('throws without echoing the prompt when the process exits non-zero', async () => {

@@ -1,3 +1,6 @@
+import * as fs from 'fs';
+import * as os from 'os';
+import * as path from 'path';
 import type { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundTriageOauthTokenProvider } from '../../domain/usecases/adapter-interfaces/InboundTriageOauthTokenProvider';
 import type { InboundWorkNeedGateRepository } from '../../domain/usecases/adapter-interfaces/InboundWorkNeedGateRepository';
@@ -19,37 +22,47 @@ export class ClaudeCliInboundWorkNeedGateRepository implements InboundWorkNeedGa
   async judge(request: Parameters<InboundWorkNeedGateRepository['judge']>[0]) {
     const token = this.tokenProvider.selectToken();
     const startedAt = this.clock();
-    const result = await this.commandRunner
-      .runCommand(
-        'claude',
-        [
-          '-p',
-          request.userPrompt,
-          '--model',
-          request.model,
-          '--tools',
-          '',
-          '--no-session-persistence',
-          '--output-format',
-          'json',
-          '--system-prompt',
-          request.systemPrompt,
-          '--setting-sources',
-          '',
-          '--disable-slash-commands',
-          '--strict-mcp-config',
-        ],
-        {
-          timeout: CLAUDE_WORK_NEED_GATE_TIMEOUT_MILLISECONDS,
-          env: { CLAUDE_CODE_OAUTH_TOKEN: token },
-          unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
-        },
-      )
-      .catch(() => {
-        throw new Error(
-          'claude print mode did not finish; the error detail is withheld because it echoes the prompt',
-        );
-      });
+    const workingDirectory = await fs.promises.mkdtemp(
+      path.join(os.tmpdir(), 'inbound-work-need-gate-'),
+    );
+    let result: Awaited<ReturnType<LocalCommandRunner['runCommand']>>;
+    const commandOptions = {
+      cwd: workingDirectory,
+      timeout: CLAUDE_WORK_NEED_GATE_TIMEOUT_MILLISECONDS,
+      env: { CLAUDE_CODE_OAUTH_TOKEN: token },
+      unsetEnvNames: ['ANTHROPIC_API_KEY', 'ANTHROPIC_AUTH_TOKEN'],
+    };
+    try {
+      result = await this.commandRunner
+        .runCommand(
+          'claude',
+          [
+            '-p',
+            request.userPrompt,
+            '--model',
+            request.model,
+            '--tools',
+            '',
+            '--no-session-persistence',
+            '--output-format',
+            'json',
+            '--system-prompt',
+            request.systemPrompt,
+            '--setting-sources',
+            '',
+            '--disable-slash-commands',
+            '--strict-mcp-config',
+          ],
+          commandOptions,
+        )
+        .catch(() => {
+          throw new Error(
+            'claude print mode did not finish; the error detail is withheld because it echoes the prompt',
+          );
+        });
+    } finally {
+      await fs.promises.rm(workingDirectory, { recursive: true, force: true });
+    }
     if (result.exitCode !== 0)
       throw new Error(`claude print mode exited with ${result.exitCode}`);
     let parsed: unknown;
