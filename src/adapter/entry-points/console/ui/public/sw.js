@@ -1,12 +1,30 @@
 const SHELL_CACHE = 'console-shell-v1';
 const IMAGE_CACHE = 'console-image-v1';
+const IMAGE_PINS_CACHE = 'console-image-pins-v1';
+
+const createCacheOpener = (cacheName) => {
+  let cachePromise;
+  return () => {
+    if (cachePromise === undefined) {
+      const openingPromise = caches.open(cacheName);
+      cachePromise = openingPromise.catch((cause) => {
+        cachePromise = undefined;
+        throw cause;
+      });
+    }
+    return cachePromise;
+  };
+};
+
+const openImageCache = createCacheOpener(IMAGE_CACHE);
+const openImagePinsCache = createCacheOpener(IMAGE_PINS_CACHE);
+
 const VIDEO_RANGE_CACHE = 'console-video-range-v1';
 const VIDEO_RANGE_CHUNK_SIZE = 256 * 1024;
 const VIDEO_RANGE_CHUNK_PATH = '/__console-video-range';
 const VIDEO_RANGE_CHUNK_KEY_PARAMETER = 'cacheKey';
 const VIDEO_RANGE_CHUNK_START_PARAMETER = 'start';
 const videoRangeConversionPromises = new Map();
-const IMAGE_PINS_CACHE = 'console-image-pins-v1';
 const MAX_UNPROTECTED_IMAGE_ENTRIES = 300;
 const IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS = 100;
 const ANONYMOUS_CLIENT_ID = 'anonymous-client';
@@ -288,7 +306,7 @@ const readResponseByteRange = async (response, start, end) => {
 };
 
 const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
-  caches.open(IMAGE_CACHE).then(async (cache) => {
+  openImageCache().then(async (cache) => {
     const cached = await cache.match(cacheKey);
     if (cached === undefined || !isVideoResponse(cached)) {
       return fetchImageWithTimeout(request);
@@ -350,7 +368,7 @@ const answerMediaRangeFromCache = (event, request, rangeHeader, cacheKey) =>
   });
 
 const answerMediaFromCacheOrNetwork = (event, cacheKey) => {
-  return caches.open(IMAGE_CACHE).then(async (cache) => {
+  return openImageCache().then(async (cache) => {
     const cached = await cache.match(cacheKey);
     if (cached !== undefined && isVideoResponse(cached)) {
       return cached;
@@ -461,7 +479,7 @@ const protectedKeysByClient = new Map();
 let protectedKeysVersion = 0;
 
 const hydrateProtectedKeysFromPinsOnce = async () => {
-  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const pins = await openImagePinsCache();
   const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
   const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
   const boardPins = (await readImagePins(pins)).filter((pin) =>
@@ -490,6 +508,9 @@ const hydrateProtectedKeysFromPins = () => {
 };
 
 const forgetDepartedClients = async () => {
+  if (Array.from(protectedKeysByClient.keys()).every(isBoardPinGroupId)) {
+    return;
+  }
   const liveClientIds = await readLiveClientIds(ANONYMOUS_CLIENT_ID);
   for (const clientId of Array.from(protectedKeysByClient.keys())) {
     if (!liveClientIds.has(clientId) && !isBoardPinGroupId(clientId)) {
@@ -509,7 +530,7 @@ const isImageKeyProtected = (imageKey) => {
 };
 
 const replaceClientImagePins = async (clientId, keys) => {
-  const pins = await caches.open(IMAGE_PINS_CACHE);
+  const pins = await openImagePinsCache();
   const liveClientIds = await readLiveClientIds(clientId);
   const livePins = await dropPinsOfNonLiveClients(pins, liveClientIds);
   const ownPins = livePins.filter((pin) => pin.clientId === clientId);
@@ -528,27 +549,72 @@ const replaceClientImagePins = async (clientId, keys) => {
   );
 };
 
+let boardImagePinsIndex = null;
+
+const loadBoardImagePinsIndex = async (pins) => {
+  if (boardImagePinsIndex !== null) {
+    return boardImagePinsIndex;
+  }
+  const index = new Map();
+  for (const pin of await readImagePins(pins)) {
+    if (!isBoardPinGroupId(pin.clientId)) {
+      continue;
+    }
+    if (!index.has(pin.clientId)) {
+      index.set(pin.clientId, new Set());
+    }
+    index.get(pin.clientId).add(pin.imageKey);
+  }
+  boardImagePinsIndex = index;
+  return index;
+};
+
 const writeBoardImagePins = async (pinGroupId, addKeys, releasedKeys) => {
   const releaseKeys = new Set(
     [...releasedKeys].filter((key) => !addKeys.has(key)),
   );
-  const pins = await caches.open(IMAGE_PINS_CACHE);
-  const groupPins = (await readImagePins(pins)).filter(
-    (pin) => pin.clientId === pinGroupId,
+  const pins = await openImagePinsCache();
+  const index = await loadBoardImagePinsIndex(pins);
+  const groupImageKeys = index.get(pinGroupId) ?? new Set();
+  const keysToDelete = [...groupImageKeys].filter((key) =>
+    releaseKeys.has(key),
   );
-  const groupImageKeys = new Set(groupPins.map((pin) => pin.imageKey));
-  await Promise.all(
-    groupPins
-      .filter((pin) => releaseKeys.has(pin.imageKey))
-      .map((pin) => pins.delete(pin.request)),
-  );
-  await Promise.all(
-    Array.from(addKeys)
-      .filter((key) => !groupImageKeys.has(key))
-      .map((key) =>
+  const keysToPut = [...addKeys].filter((key) => !groupImageKeys.has(key));
+  const operations = [
+    ...keysToDelete.map((key) => ({
+      key,
+      type: 'delete',
+      promise: Promise.resolve().then(() =>
+        pins.delete(buildImagePinUrl(pinGroupId, key)),
+      ),
+    })),
+    ...keysToPut.map((key) => ({
+      key,
+      type: 'put',
+      promise: Promise.resolve().then(() =>
         pins.put(buildImagePinUrl(pinGroupId, key), new Response(null)),
       ),
+    })),
+  ];
+  const results = await Promise.allSettled(
+    operations.map((operation) => operation.promise),
   );
+  operations.forEach((operation, position) => {
+    if (results[position].status !== 'fulfilled') {
+      return;
+    }
+    if (operation.type === 'delete') {
+      groupImageKeys.delete(operation.key);
+    } else {
+      groupImageKeys.add(operation.key);
+    }
+  });
+  const firstFailure = results.find((result) => result.status === 'rejected');
+  if (firstFailure !== undefined) {
+    boardImagePinsIndex = null;
+    throw firstFailure.reason;
+  }
+  index.set(pinGroupId, groupImageKeys);
 };
 
 let protectedImageKeysWriteChain = Promise.resolve();
@@ -771,7 +837,7 @@ const keysFromProxyUrls = (proxyUrls) =>
 
 const BOARD_PIN_GROUP_PREFIX = 'board:';
 
-const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
+const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys) => {
   const releaseKeys = new Set(
     [...releasedKeys].filter((key) => !addKeys.has(key)),
   );
@@ -782,10 +848,8 @@ const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
   );
   protectedKeysByClient.set(pinGroupId, next);
   protectedKeysVersion += 1;
-  event.waitUntil(
-    enqueuePinsWrite(() =>
-      writeBoardImagePins(pinGroupId, addKeys, releaseKeys),
-    ),
+  return enqueuePinsWrite(() =>
+    writeBoardImagePins(pinGroupId, addKeys, releaseKeys),
   );
 };
 
@@ -822,6 +886,7 @@ self.addEventListener('message', (event) => {
     return;
   }
   if (Array.isArray(data.boardGroups)) {
+    const writes = [];
     for (const group of data.boardGroups) {
       if (
         !group ||
@@ -831,13 +896,19 @@ self.addEventListener('message', (event) => {
       ) {
         continue;
       }
-      applyBoardImagePins(
-        `${BOARD_PIN_GROUP_PREFIX}${group.boardKey}`,
-        keysFromProxyUrls(group.imageProxyUrls),
-        keysFromProxyUrls(group.releasedImageProxyUrls),
-        event,
+      writes.push(
+        applyBoardImagePins(
+          `${BOARD_PIN_GROUP_PREFIX}${group.boardKey}`,
+          keysFromProxyUrls(group.imageProxyUrls),
+          keysFromProxyUrls(group.releasedImageProxyUrls),
+        ),
       );
     }
+    event.waitUntil(
+      Promise.all(writes).catch((error) => {
+        console.warn('Failed to write console board image pins:', error);
+      }),
+    );
     return;
   }
   if (!Array.isArray(data.imageProxyUrls)) {
@@ -1120,7 +1191,7 @@ self.addEventListener('fetch', (event) => {
           if (cacheKey === null) {
             return fetchImageWithTimeout(event.request);
           }
-          const cachePromise = caches.open(IMAGE_CACHE);
+          const cachePromise = openImageCache();
           if (isImmutableImageUrl(imageUrl)) {
             return cachePromise.then(async (cache) => {
               const cached = await cache.match(cacheKey);
