@@ -78,6 +78,7 @@ const unsentCommentSendStorage = jest.requireMock(
   recordUnsentCommentSend: jest.Mock;
   restoreUnsentCommentSend: jest.Mock;
   settleUnsentCommentSend: jest.Mock;
+  updateUnsentCommentSendBody: jest.Mock;
 };
 
 const prItem = consoleListItemsFixture[0];
@@ -4159,6 +4160,52 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     } finally {
       releasePendingUpload();
     }
+  });
+
+  it('sends a Comment whose received image placeholder is still in the body, with no failure shown', async () => {
+    const upload = Promise.resolve(
+      '![screenshot.png](https://example.com/screenshot.png)',
+    );
+    const releasePendingUpload = registerPendingUploadBatch(
+      issueItem.projectItemId,
+      ['screenshot.png'],
+      upload,
+    );
+    await upload;
+    await act(async () => {
+      await Promise.resolve();
+    });
+    releasePendingUpload();
+    const operations = buildOperations();
+    const { getByPlaceholderText, getByText, queryByRole } =
+      renderIssueDetailForCommentDelivery({ operations });
+
+    fireEvent.change(getByPlaceholderText('Leave a comment…'), {
+      target: { value: 'Keep this text\n\n![uploading screenshot.png]()' },
+    });
+    fireEvent.click(getByText('Comment'));
+
+    await waitFor(() =>
+      expect(
+        unsentCommentSendStorage.settleUnsentCommentSend,
+      ).toHaveBeenCalledWith('unsent-send-id'),
+    );
+    expect(
+      unsentCommentSendStorage.updateUnsentCommentSendBody,
+    ).toHaveBeenCalledWith(
+      'unsent-send-id',
+      expect.stringContaining(
+        '![screenshot.png](https://example.com/screenshot.png)',
+      ),
+    );
+    expect(
+      unsentCommentSendStorage.updateUnsentCommentSendBody.mock.calls.map(
+        (call: unknown[]) => call[1],
+      ),
+    ).not.toContainEqual(
+      expect.stringContaining('![uploading screenshot.png]()'),
+    );
+    expect(queryByRole('alert')).toBeNull();
   });
 
   it('shows a host rejection from operations.addComment as a composer failure and keeps the draft', async () => {
