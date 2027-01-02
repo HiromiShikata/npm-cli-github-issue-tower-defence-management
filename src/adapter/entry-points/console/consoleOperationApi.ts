@@ -120,6 +120,7 @@ import {
   runWithOwnerSeen,
 } from './consoleRateLimitWriteRouting';
 import { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
+import { pressedAtOf } from './consolePressedAt';
 
 export const AWAITING_WORKSPACE_STATUS_NAME = 'awaiting workspace';
 export const PREPARATION_STATUS_NAME = 'preparation';
@@ -5731,7 +5732,7 @@ const replayDeletedStoryItemsInBackground = async (
   ): Promise<ConsoleOperationResponse> => {
     await issueRepository.createCommentByUrl(
       target,
-      `The operation queued because of the GitHub rate limit was not sent because the item had changed. Route: /api/deletestory; changed field: ${field}; value seen: ${JSON.stringify(seen)}; live value: ${JSON.stringify(live)}; press time: ${typeof body.acceptedAt === 'string' ? body.acceptedAt : ''}.`,
+      `The operation queued because of the GitHub rate limit was not sent because the item had changed. Route: /api/deletestory; changed field: ${field}; value seen: ${JSON.stringify(seen)}; live value: ${JSON.stringify(live)}; press time: ${pressedAtOf(body, typeof body.acceptedAt === 'string' ? body.acceptedAt : new Date().toISOString(), Date.now())}.`,
     );
     return ok();
   };
