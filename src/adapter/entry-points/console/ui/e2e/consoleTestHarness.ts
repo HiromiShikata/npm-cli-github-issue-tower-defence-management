@@ -1942,6 +1942,7 @@ export type ConsoleE2eLoadStats = {
   consoleServerRequestsByPath: Record<string, number>;
   consoleServerPeakInFlightRequests: number;
   githubImageFetches: number;
+  inFlightImageFetches: number;
   githubPeakInFlightImageFetches: number;
   githubRepositoryCallsByMethod: Record<string, number>;
   githubRepositoryPeakInFlightCalls: number;
@@ -1998,6 +1999,7 @@ const createConsoleE2eLoadCounter = () => {
       consoleServerRequestsByPath: { ...requestsByPath },
       consoleServerPeakInFlightRequests: peakInFlightRequests,
       githubImageFetches: imageFetches,
+      inFlightImageFetches,
       githubPeakInFlightImageFetches: peakInFlightImageFetches,
       githubRepositoryCallsByMethod: { ...githubRepositoryCallsByMethod },
       githubRepositoryPeakInFlightCalls: peakInFlightGithubRepositoryCalls,

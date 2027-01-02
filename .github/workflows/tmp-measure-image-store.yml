@@ -1,0 +1,52 @@
+name: TEMP measure image store alternating (not for merge)
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['measure/**']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: measure (runner ${{ matrix.runner }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Prepare before and after trees
+        env:
+          BEFORE_SHA: 92c7fe398e013ae8ff0c8f67e58b9a8e75789e7a
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/before" "$BEFORE_SHA"
+          git worktree add --detach "$RUNNER_TEMP/after" HEAD
+          spec=src/adapter/entry-points/console/ui/e2e
+          cp "$spec/tmpMeasureImageStore.spec.ts" "$spec/consoleTestHarness.ts" "$RUNNER_TEMP/before/$spec/"
+          for tree in before after; do
+            (cd "$RUNNER_TEMP/$tree" && npm ci && npm run build:console-ui && node scripts/copyConsoleUiDist.mjs && node scripts/verifyConsoleUiDist.mjs)
+          done
+          (cd "$RUNNER_TEMP/after" && npx playwright install --with-deps chromium)
+      - name: Measure alternately
+        env:
+          MEASURE_RUNNER: ${{ matrix.runner }}
+        run: |
+          order="before after"
+          if [ $((MEASURE_RUNNER % 2)) = 0 ]; then order="after before"; fi
+          for round in 1 2; do
+            for variant in $order; do
+              (cd "$RUNNER_TEMP/$variant" && MEASURE_VARIANT=$variant MEASURE_ROUND=$round npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts --reporter=line --workers=1 tmpMeasureImageStore.spec.ts)
+            done
+          done
