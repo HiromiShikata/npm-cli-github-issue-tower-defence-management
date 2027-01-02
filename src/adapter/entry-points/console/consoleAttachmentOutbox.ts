@@ -17,7 +17,6 @@ type AttachmentRecord = {
   nextAttemptAt: number;
   markdown: string | null;
   permanent: boolean;
-  finishedAt?: number;
   results?: IssueAttachmentUploadResult[];
 };
 type DeferredWrite = {
@@ -193,30 +192,6 @@ export class ConsoleAttachmentOutbox {
   private async removeAttachment(attachment: AttachmentRecord): Promise<void> {
     await fs.rm(attachment.filePath, { force: true });
   }
-  private async removeExpiredAttachments(
-    attachments: AttachmentRecord[],
-    writes: DeferredWrite[],
-  ): Promise<void> {
-    const referencedIds = new Set(
-      writes.flatMap((write) => write.attachmentIds),
-    );
-    const expiration = this.now() - 7 * 24 * 60 * 60 * 1000;
-    for (const attachment of attachments) {
-      if (attachment.markdown === null) continue;
-      if (attachment.finishedAt === undefined) {
-        attachment.finishedAt = this.now();
-        await this.atomicWrite(this.attachmentPath(attachment.id), attachment);
-        continue;
-      }
-      if (
-        attachment.finishedAt <= expiration &&
-        !referencedIds.has(attachment.id)
-      ) {
-        await this.removeAttachment(attachment);
-        await fs.rm(this.attachmentPath(attachment.id), { force: true });
-      }
-    }
-  }
   public async readAttachment(
     id: string,
   ): Promise<{ content: Buffer; contentType: string } | null> {
@@ -321,7 +296,6 @@ export class ConsoleAttachmentOutbox {
           attachment.markdown = uploaded.markdown;
           attachment.results = results;
           attachment.nextAttemptAt = Number.MAX_SAFE_INTEGER;
-          attachment.finishedAt = this.now();
         } else {
           const failed = results[0];
           attachment.results = results;
@@ -331,7 +305,6 @@ export class ConsoleAttachmentOutbox {
           if (attachment.permanent) {
             attachment.markdown = `(attachment upload failed: ${attachment.fileName})`;
             attachment.nextAttemptAt = Number.MAX_SAFE_INTEGER;
-            attachment.finishedAt = this.now();
           } else {
             attachment.nextAttemptAt = Math.max(
               failed?.status === 'failed'
@@ -587,10 +560,6 @@ export class ConsoleAttachmentOutbox {
           ]);
           await processReadyWrites();
         }),
-      );
-      await this.removeExpiredAttachments(
-        await this.attachments(),
-        await this.writes(),
       );
     })().finally(() => {
       this.processing = null;
