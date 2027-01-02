@@ -2460,7 +2460,10 @@ describe('GhCliInboundTaskRepository', () => {
         undefined,
         noWaitGitHubSearchPacer,
       ).searchOpenTasksMentioning(
-        { taskRepository: 'o/r', projectUrl: 'https://github.com/users/o/projects/7' },
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
         'SampleCleaningStoreNorth',
         {
           includeTitle: true,

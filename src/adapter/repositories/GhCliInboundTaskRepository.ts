@@ -224,7 +224,7 @@ const boardOpenItemsQueryOf = (
     projectV2(number: $number) {
       items(first: 100, after: $after, query: "is:issue is:open") {
         pageInfo { hasNextPage endCursor }
-        nodes { content { __typename ... on Issue { url title body state updatedAt comments(last: 100) { totalCount nodes { body } } } } }
+        nodes { content { __typename ... on Issue { url title body state updatedAt comments(last: 100) { totalCount nodes { body createdAt } } } } }
       }
     }
   }
@@ -250,7 +250,7 @@ type BoardOpenItemsPage = {
   endCursor: string | null;
   issues: Array<
     BoardIssue & {
-      comments: { totalCount: number; bodies: string[] };
+      comments: { totalCount: number; records: SearchComment[] };
     }
   >;
 };
@@ -331,12 +331,13 @@ const boardOpenItemsPageOf = (
       !Array.isArray(comments.nodes)
     )
       throw unexpectedBoardResponseError('content.comments');
-    const bodies = comments.nodes.map((comment: unknown) =>
-      stringOf(
-        recordOf(comment, 'content.comments.nodes[]').body,
-        'comment.body',
-      ),
-    );
+    const records = comments.nodes.map((comment: unknown): SearchComment => {
+      const node = recordOf(comment, 'content.comments.nodes[]');
+      return {
+        body: stringOf(node.body, 'comment.body'),
+        createdAtIso: stringOf(node.createdAt, 'comment.createdAt'),
+      };
+    });
     return [
       {
         url: stringOf(issue.url, 'content.url'),
@@ -345,7 +346,7 @@ const boardOpenItemsPageOf = (
         state: stringOf(issue.state, 'content.state'),
         createdAt: '',
         updatedAt: stringOf(issue.updatedAt, 'content.updatedAt'),
-        comments: { totalCount: comments.totalCount, bodies },
+        comments: { totalCount: comments.totalCount, records },
       },
     ];
   });
@@ -822,7 +823,8 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     if (options?.includeCommentBodies !== true) return tasks;
     return Promise.all(
       tasks.map(async (task) => {
-        const comments = await this.issueCommentsOf(task.issueUrl);
+        const comments =
+          task.commentRecords ?? (await this.issueCommentsOf(task.issueUrl));
         return {
           ...task,
           commentBodies: comments
@@ -886,19 +888,21 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       }
       const pageResult = boardOpenItemsPageOf(result.stdout, board.ownerField);
       for (const issue of pageResult.issues) {
-        const commentBodies =
-          issue.comments.totalCount > issue.comments.bodies.length
-            ? (await this.issueCommentsOf(issue.url)).map(
-                (comment) => comment.body,
-              )
-            : issue.comments.bodies;
+        const commentRecords =
+          issue.comments.totalCount > issue.comments.records.length
+            ? await this.issueCommentsOf(issue.url)
+            : issue.comments.records;
         const task: CandidateTask = {
           issueUrl: issue.url,
           title: issue.title,
           ...(issue.body === null ? {} : { body: issue.body }),
-          commentBodies: commentBodies.filter(
-            (body) => !isInboundTaskCommentBody(body),
-          ),
+          commentBodies: commentRecords
+            .map((comment) => comment.body)
+            .filter((body) => !isInboundTaskCommentBody(body)),
+          commentRecords: commentRecords.map((comment) => ({
+            createdAtIso: comment.createdAtIso,
+            body: comment.body,
+          })),
         };
         tasks.push(task);
       }

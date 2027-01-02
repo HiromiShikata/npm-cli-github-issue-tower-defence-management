@@ -1649,8 +1649,11 @@ export class ProcessInboundMessagesUseCase {
       names = parseInboundDistinctiveNames(extraction.rawText, message);
     } catch (error) {
       if (!isCallNoticeWithTranscript) throw error;
-      console.error(
-        `Distinctive name extraction failed for call notice ${message.messageId}: ${error instanceof Error ? error.message : String(error)}`,
+      this.dependencies.errorSink?.(
+        new Error(
+          `Distinctive name extraction failed for call notice ${message.messageId}: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        ),
       );
       return { item, usage: null };
     }
