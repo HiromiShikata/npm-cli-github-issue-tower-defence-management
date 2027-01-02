@@ -294,6 +294,86 @@ const seedDatabase = async (page: Page) => {
   );
 };
 
+const delayTabClicksAndDatabaseReads = () => {
+  const replayDelayMs = 300;
+  let replayingClick = false;
+  document.addEventListener(
+    'click',
+    (event: MouseEvent) => {
+      if (replayingClick || !(event.target instanceof Element)) return;
+      const link = event.target.closest('a');
+      if (link === null) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setTimeout(() => {
+        replayingClick = true;
+        link.click();
+        replayingClick = false;
+      }, replayDelayMs);
+    },
+    true,
+  );
+  const delayRequest = <T extends IDBRequest>(request: T): T => {
+    let replayingSuccess = false;
+    request.addEventListener('success', (event) => {
+      if (replayingSuccess) return;
+      event.stopImmediatePropagation();
+      setTimeout(() => {
+        replayingSuccess = true;
+        request.dispatchEvent(new Event('success'));
+        replayingSuccess = false;
+      }, replayDelayMs);
+    });
+    return request;
+  };
+  const storeGet = IDBObjectStore.prototype.get;
+  IDBObjectStore.prototype.get = function (
+    this: IDBObjectStore,
+    query: IDBValidKey | IDBKeyRange,
+  ) {
+    return delayRequest(storeGet.call(this, query));
+  };
+  const storeGetAll = IDBObjectStore.prototype.getAll;
+  IDBObjectStore.prototype.getAll = function (
+    this: IDBObjectStore,
+    query?: IDBValidKey | IDBKeyRange | null,
+    count?: number,
+  ) {
+    return delayRequest(storeGetAll.call(this, query, count));
+  };
+  const storeOpenCursor = IDBObjectStore.prototype.openCursor;
+  IDBObjectStore.prototype.openCursor = function (
+    this: IDBObjectStore,
+    query?: IDBValidKey | IDBKeyRange | null,
+    direction?: IDBCursorDirection,
+  ) {
+    return delayRequest(storeOpenCursor.call(this, query, direction));
+  };
+  const indexGet = IDBIndex.prototype.get;
+  IDBIndex.prototype.get = function (
+    this: IDBIndex,
+    query: IDBValidKey | IDBKeyRange,
+  ) {
+    return delayRequest(indexGet.call(this, query));
+  };
+  const indexGetAll = IDBIndex.prototype.getAll;
+  IDBIndex.prototype.getAll = function (
+    this: IDBIndex,
+    query?: IDBValidKey | IDBKeyRange | null,
+    count?: number,
+  ) {
+    return delayRequest(indexGetAll.call(this, query, count));
+  };
+  const indexOpenCursor = IDBIndex.prototype.openCursor;
+  IDBIndex.prototype.openCursor = function (
+    this: IDBIndex,
+    query?: IDBValidKey | IDBKeyRange | null,
+    direction?: IDBCursorDirection,
+  ) {
+    return delayRequest(indexOpenCursor.call(this, query, direction));
+  };
+};
+
 const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
   const ids = await page
     .getByTestId('item-row')
@@ -337,6 +417,7 @@ const expectNoOkAndAwaitingWorkspaceButton = async (page: Page) => {
 test('lists all item tabs, pins the drawn screen, and redraws ok and undo within 50ms', async ({
   page,
 }) => {
+  await page.addInitScript(delayTabClicksAndDatabaseReads);
   await seedDatabase(page);
   await page.goto(`/v2/projects/${projectCode}`);
   await openTab(page, 'Todo by human', 'todo', 'Alpha Delivery Story');
