@@ -321,7 +321,12 @@ export const inboundGithubRepositories = (
   return {
     issueRepository,
     projectRepository,
-    issueCommentRepository: new GitHubIssueCommentRepository(token),
+    issueCommentRepository: new GitHubIssueCommentRepository(
+      token,
+      cache,
+      undefined,
+      readTokenSource,
+    ),
   };
 };
 

@@ -12,6 +12,10 @@ import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepos
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
+import {
+  noReadTokens,
+  ReadTokenSource,
+} from '../../repositories/BaseGitHubRepository';
 import { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import { SystemDateRepository } from '../../repositories/SystemDateRepository';
 import { ConsoleAgentCommentWakeProject } from '../handlers/consoleAgentCommentWake';
@@ -72,6 +76,7 @@ const wakeProjectBuild = (params: {
   allowedIssueAuthors: string[] | null;
   localStorageRepository: LocalStorageRepository;
   logError: (message: string) => void;
+  readTokenSource?: ReadTokenSource;
 }): ConsoleAgentCommentWakeProject => {
   const { projectName, projectUrl, token, localStorageRepository } = params;
   const cache = new LocalStorageCacheRepository(
@@ -116,11 +121,19 @@ const wakeProjectBuild = (params: {
       isMissingBoardCacheLogged = false;
       return { project: cached.project, issues: cached.issues };
     },
-    listRecentComments: new GitHubRecentCommentListingRepository(token)
-      .listRecentComments,
+    listRecentComments: new GitHubRecentCommentListingRepository(
+      token,
+      undefined,
+      params.readTokenSource ?? noReadTokens,
+    ).listRecentComments,
     allowedIssueAuthors: params.allowedIssueAuthors,
     issueRepository,
-    issueCommentRepository: new GitHubIssueCommentRepository(token, cache),
+    issueCommentRepository: new GitHubIssueCommentRepository(
+      token,
+      cache,
+      undefined,
+      params.readTokenSource ?? noReadTokens,
+    ),
   };
 };
 
@@ -131,6 +144,7 @@ export const consoleAgentCommentWakeProjectsBuild = (params: {
   defaultToken: string;
   localStorageRepository: LocalStorageRepository;
   logError: (message: string) => void;
+  readTokenSource?: ReadTokenSource;
 }): ConsoleAgentCommentWakeProject[] =>
   Object.entries(params.consoleProjects ?? {}).flatMap(
     ([projectName, projectUrl]) => {
@@ -154,6 +168,7 @@ export const consoleAgentCommentWakeProjectsBuild = (params: {
             allowedIssueAuthors: settings.allowedIssueAuthors,
             localStorageRepository: params.localStorageRepository,
             logError: params.logError,
+            readTokenSource: params.readTokenSource,
           }),
         ];
       } catch (error) {

@@ -82,6 +82,7 @@ import { FetchWebhookRepository } from '../../repositories/FetchWebhookRepositor
 import { OpenAiLiveSessionRepository } from '../../repositories/OpenAiLiveSessionRepository';
 import { OpenAiLiveSessionSideband } from '../../repositories/OpenAiLiveSessionSideband';
 import { GitHubIssueCommentRepository } from '../../repositories/GitHubIssueCommentRepository';
+import type { ReadTokenSource } from '../../repositories/BaseGitHubRepository';
 import { GraphqlProjectRepository } from '../../repositories/GraphqlProjectRepository';
 import { ApiV3CheerioRestIssueRepository } from '../../repositories/issue/ApiV3CheerioRestIssueRepository';
 import { ApiV3IssueRepository } from '../../repositories/issue/ApiV3IssueRepository';
@@ -169,7 +170,11 @@ import {
 import { unresumableSessionArchive } from './unresumableSessionArchive';
 import { resumableSessionSelect } from './resumableSessionSelect';
 import { checkIssueSilentDispatchAllowed } from './checkIssueSilentDispatchAllowed';
-import { notifyFinishedIssuePreparationRunWithRetry } from './notifyFinishedIssuePreparationRetry';
+import { rateLimitedStopMessage } from './commentReadRateLimit';
+import {
+  createRateLimitWaitRunner,
+  notifyFinishedIssuePreparationRunWithRetry,
+} from './notifyFinishedIssuePreparationRetry';
 import {
   checkStoryGate,
   setIssueStoryIfUnset,
@@ -349,6 +354,7 @@ const notifyFinishedSessionEndFlagsResolve = async (
   boundary: {
     token: string;
     isTrustedAuthor: (author: string) => boolean;
+    readTokenSource: ReadTokenSource;
   },
 ): Promise<NotifyFinishedSessionEndFlags> => {
   const explicitSessionEndFlags: NotifyFinishedSessionEndFlags = {
@@ -366,6 +372,9 @@ const notifyFinishedSessionEndFlagsResolve = async (
   const failureStreakBoundaryAt = failureCycleBoundaryAt({
     comments: await new GitHubIssueCommentRepository(
       boundary.token,
+      undefined,
+      undefined,
+      boundary.readTokenSource,
     ).getCommentsFromIssue({ url: options.issueUrl }),
     isTrustedAuthor: boundary.isTrustedAuthor,
   });
@@ -921,6 +930,8 @@ program
       const revertIssueCommentRepository = new GitHubIssueCommentRepository(
         token,
         localStorageCacheRepository,
+        undefined,
+        readTokenSource,
       );
       const revertConsoleDataOutputDir = config.consoleDataOutputDir ?? null;
       const revertUseCase = new RevertOrphanedPreparationUseCase(
@@ -1179,17 +1190,37 @@ program
           .map((s) => s.trim())
           .filter(Boolean)
       : null;
-    const sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(
-      options,
-      {
-        token,
-        isTrustedAuthor: (author: string) =>
-          isAuthorAuthorizedForAutoStatusCheck(
-            author,
-            notifyAllowedIssueAuthors,
+    const runSessionEndReadWithRateLimitWait = createRateLimitWaitRunner({
+      sleep: realSleep,
+      now: () => Date.now(),
+      writeLine: (line) => console.log(line),
+    });
+    let sessionEndFlags: Awaited<
+      ReturnType<typeof notifyFinishedSessionEndFlagsResolve>
+    >;
+    try {
+      sessionEndFlags = await runSessionEndReadWithRateLimitWait(() =>
+        notifyFinishedSessionEndFlagsResolve(options, {
+          token,
+          readTokenSource: createGithubAppReadTokenSource(
+            config.githubAppPrivateKeyPaths ?? [],
           ),
-      },
-    );
+          isTrustedAuthor: (author: string) =>
+            isAuthorAuthorizedForAutoStatusCheck(
+              author,
+              notifyAllowedIssueAuthors,
+            ),
+        }),
+      );
+    } catch (error) {
+      if (error instanceof GitHubRateLimitError) {
+        console.warn(
+          `notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${error.message}`,
+        );
+        return;
+      }
+      throw error;
+    }
 
     const notifyFleetConfigFilePath = resolveFleetConfigFilePath(
       options.fleetConfigFilePath ?? null,
@@ -1293,6 +1324,8 @@ program
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
           localStorageCacheRepository,
+          undefined,
+          readTokenSource,
         );
         const webhookRepository = new FetchWebhookRepository();
 
@@ -1313,64 +1346,54 @@ program
           consoleTabsRepository,
         );
 
-        try {
-          await useCase.run({
-            projectUrl,
-            issueUrl: options.issueUrl,
-            thresholdForAutoReject,
-            thresholdForDispatchLoop,
-            workflowBlockerResolvedWebhookUrl,
-            allowedIssueAuthors,
-            labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
-            labelsNotRequiringPullRequest:
-              config.labelsNotRequiringPullRequest ?? null,
-            changeTargetPathAliases: config.changeTargetPathAliases ?? null,
-            agents: config.agents ?? null,
-            missingAgentName: options.missingAgentName ?? null,
-            sessionErrorLine: sessionEndFlags.sessionErrorLine,
-            manager: config.manager ?? null,
-            developerAgentNames: config.developerAgentNames ?? null,
-            defaultAgentName: config.defaultAgentName ?? null,
-            deferPreparation: options.deferPreparation ?? null,
-            rateLimitRejected: sessionEndFlags.rateLimitRejected,
-            promptTooLongOnResume: sessionEndFlags.promptTooLongOnResume,
-            moveToFailedPreparation: sessionEndFlags.moveToFailedPreparation,
-            sessionEndedWithoutCompletingTurn: sessionEndFlags.turnNotCompleted,
-            sessionTerminatedBySignal:
-              sessionEndFlags.sessionTerminatedBySignal,
-            apiErrorEnded: sessionEndFlags.apiErrorEnded,
-            readDispatchTokenFingerprint: (sessionName: string) =>
-              readPreviousDispatchRecord(
-                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
-                sessionName,
-              ).tokenFingerprint,
-            markDispatchApiErrorToken: (sessionName: string) => {
-              const markDiagnostic = markApiErrorTokenFingerprint(
-                previousDispatchRecordPathOf(resolveCacheDirectory(null)),
-                sessionName,
-                Math.floor(Date.now() / 1000),
-              );
-              if (markDiagnostic !== null) {
-                console.warn(markDiagnostic);
-              }
-            },
-            tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
-            projectName: config.projectName ?? null,
-            dispatchStartedAt,
-            noWorkerAdmitted: options.noWorkerAdmitted === true,
-          });
-        } catch (e) {
-          if (e instanceof GitHubRateLimitError) {
-            console.warn(
-              `notifyFinishedIssuePreparation rate-limited, will retry next cycle: ${e.message}`,
+        await useCase.run({
+          projectUrl,
+          issueUrl: options.issueUrl,
+          thresholdForAutoReject,
+          thresholdForDispatchLoop,
+          workflowBlockerResolvedWebhookUrl,
+          allowedIssueAuthors,
+          labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
+          labelsNotRequiringPullRequest:
+            config.labelsNotRequiringPullRequest ?? null,
+          changeTargetPathAliases: config.changeTargetPathAliases ?? null,
+          agents: config.agents ?? null,
+          missingAgentName: options.missingAgentName ?? null,
+          sessionErrorLine: sessionEndFlags.sessionErrorLine,
+          manager: config.manager ?? null,
+          developerAgentNames: config.developerAgentNames ?? null,
+          defaultAgentName: config.defaultAgentName ?? null,
+          deferPreparation: options.deferPreparation ?? null,
+          rateLimitRejected: sessionEndFlags.rateLimitRejected,
+          promptTooLongOnResume: sessionEndFlags.promptTooLongOnResume,
+          moveToFailedPreparation: sessionEndFlags.moveToFailedPreparation,
+          sessionEndedWithoutCompletingTurn: sessionEndFlags.turnNotCompleted,
+          sessionTerminatedBySignal: sessionEndFlags.sessionTerminatedBySignal,
+          apiErrorEnded: sessionEndFlags.apiErrorEnded,
+          readDispatchTokenFingerprint: (sessionName: string) =>
+            readPreviousDispatchRecord(
+              previousDispatchRecordPathOf(resolveCacheDirectory(null)),
+              sessionName,
+            ).tokenFingerprint,
+          markDispatchApiErrorToken: (sessionName: string) => {
+            const markDiagnostic = markApiErrorTokenFingerprint(
+              previousDispatchRecordPathOf(resolveCacheDirectory(null)),
+              sessionName,
+              Math.floor(Date.now() / 1000),
             );
-            return;
-          }
-          throw e;
-        }
+            if (markDiagnostic !== null) {
+              console.warn(markDiagnostic);
+            }
+          },
+          tdpmReportingRepository: notifyEffectiveErrorReportingRepo,
+          projectName: config.projectName ?? null,
+          dispatchStartedAt,
+          noWorkerAdmitted: options.noWorkerAdmitted === true,
+        });
       },
       {
         sleep: realSleep,
+        now: () => Date.now(),
         writeLine: (line) => console.log(line),
         writeAttemptFailure: (error) =>
           console.error(sanitizeErrorForLogging(error)),
@@ -1498,6 +1521,8 @@ program
     const issueCommentRepository = new GitHubIssueCommentRepository(
       token,
       localStorageCacheRepository,
+      undefined,
+      readTokenSource,
     );
 
     const rawAllowedIssueAuthors = config.allowedIssueAuthors;
@@ -1513,15 +1538,26 @@ program
       issueCommentRepository,
     );
 
-    const result = await useCase.run({
-      issueUrl: options.issueUrl,
-      allowedIssueAuthors,
-      labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
-      labelsNotRequiringPullRequest:
-        config.labelsNotRequiringPullRequest ?? null,
-      developerAgentNames: config.developerAgentNames ?? null,
-      defaultAgentName: config.defaultAgentName ?? null,
-    });
+    let result: Awaited<ReturnType<typeof useCase.run>>;
+    try {
+      result = await useCase.run({
+        issueUrl: options.issueUrl,
+        allowedIssueAuthors,
+        labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
+        labelsNotRequiringPullRequest:
+          config.labelsNotRequiringPullRequest ?? null,
+        developerAgentNames: config.developerAgentNames ?? null,
+        defaultAgentName: config.defaultAgentName ?? null,
+      });
+    } catch (error) {
+      if (error instanceof GitHubRateLimitError) {
+        console.error(
+          rateLimitedStopMessage('checkIssueReviewReadiness', error),
+        );
+        return process.exit(1);
+      }
+      throw error;
+    }
 
     process.stdout.write(`${JSON.stringify(result)}\n`);
   });
@@ -2072,6 +2108,7 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       consoleProjectConfigDirectory:
         config.consoleProjectConfigDirectory ?? null,
       defaultToken: token,
+      readTokenSource,
       localStorageRepository,
       logError: (message) => console.error(message),
     }),

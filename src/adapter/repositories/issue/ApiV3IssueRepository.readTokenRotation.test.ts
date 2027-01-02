@@ -16,6 +16,7 @@ jest.mock('ky', () => ({
 
 import { ApiV3IssueRepository } from './ApiV3IssueRepository';
 import { LocalStorageRepository } from '../LocalStorageRepository';
+import { GitHubRateLimitError } from './githubRateLimitRetry';
 
 const rateLimitedError = () =>
   Object.assign(new Error('Request failed with status code 403'), {
@@ -75,7 +76,7 @@ describe('ApiV3IssueRepository read token rotation', () => {
     expect(requestedTokens).toEqual(['app-b']);
   });
 
-  it('falls back to the owner token when every App token is rate-limited', async () => {
+  it('throws GitHubRateLimitError without the owner token when every App token is rate-limited', async () => {
     const requestedTokens = stubGitHub({ 'app-a': 100, 'app-b': 4000 }, [
       'app-a',
       'app-b',
@@ -86,9 +87,10 @@ describe('ApiV3IssueRepository read token rotation', () => {
       async () => ['app-a', 'app-b'],
     );
 
-    await repository.searchIssue({ owner: 'owner', repositoryName: 'repo' });
-
-    expect(requestedTokens).toEqual(['app-b', 'app-a', 'owner-token']);
+    await expect(
+      repository.searchIssue({ owner: 'owner', repositoryName: 'repo' }),
+    ).rejects.toThrow(GitHubRateLimitError);
+    expect(requestedTokens).toEqual(['app-b', 'app-a']);
   });
 
   it('uses only the owner token and no quota request when no App token is configured', async () => {

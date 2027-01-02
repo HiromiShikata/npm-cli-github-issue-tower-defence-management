@@ -2763,7 +2763,7 @@ describe('RestIssueRepository read token rotation', () => {
     expect(requestedTokens).toEqual(['app-b', 'app-a']);
   });
 
-  it('falls back to the owner token after every App token is rate-limited', async () => {
+  it('throws GitHubRateLimitError without the owner token when every App token is rate-limited', async () => {
     const requestedTokens = stubGitHub({ 'app-a': 100, 'app-b': 4000 }, [
       'app-a',
       'app-b',
@@ -2774,9 +2774,11 @@ describe('RestIssueRepository read token rotation', () => {
       async () => ['app-a', 'app-b'],
     );
 
-    await repository.getIssue(issueUrl);
+    await expect(repository.getIssue(issueUrl)).rejects.toBeInstanceOf(
+      GitHubRateLimitError,
+    );
 
-    expect(requestedTokens).toEqual(['app-b', 'app-a', 'owner-token']);
+    expect(requestedTokens).toEqual(['app-b', 'app-a']);
   });
 
   it('uses the owner token and makes no quota request when no App token is configured', async () => {

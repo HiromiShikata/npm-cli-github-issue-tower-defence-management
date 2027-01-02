@@ -36,6 +36,7 @@ import type { LocalStorageCacheRepository } from '../LocalStorageCacheRepository
 import type { LocalStorageRepository } from '../LocalStorageRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
 import type { DateRepository } from '../../../domain/usecases/adapter-interfaces/DateRepository';
+import { GitHubRateLimitError } from './githubRateLimitRetry';
 
 type FakeResponse = {
   ok: boolean;
@@ -135,22 +136,18 @@ describe('ApiV3CheerioRestIssueRepository read token rotation', () => {
     expect(requestedTokens).toEqual(['app-b']);
   });
 
-  it('falls back to the owner token when every App token is rate-limited', async () => {
+  it('throws GitHubRateLimitError without the owner token when every App token is rate-limited', async () => {
     const requestedTokens = stubGitHub({ 'app-a': 100, 'app-b': 4000 }, [
       'app-a',
       'app-b',
     ]);
     const repository = createRepository(async () => ['app-a', 'app-b']);
 
-    const paths = await repository.getPullRequestChangedFilePaths(prUrl);
-
-    expect(paths).toEqual(['src/index.ts']);
-    expect(requestedTokens.at(-1)).toBe('owner-token');
-    expect([...new Set(requestedTokens)]).toEqual([
-      'app-b',
-      'app-a',
-      'owner-token',
-    ]);
+    await expect(
+      repository.getPullRequestChangedFilePaths(prUrl),
+    ).rejects.toThrow(GitHubRateLimitError);
+    expect(requestedTokens).not.toContain('owner-token');
+    expect([...new Set(requestedTokens)]).toEqual(['app-b', 'app-a']);
   });
 
   it.each([401, 403, 404] as const)(
@@ -484,9 +481,7 @@ const ciResponder = (
 ): CiResponder => {
   return (kind, token) => {
     if (reachesSuiteFallback && kind === 'commit-check-runs') {
-      return token === 'owner-token'
-        ? ciNotFoundResponse()
-        : ciRateLimitedResponse();
+      return ciNotFoundResponse();
     }
     if (
       appFailure !== null &&
@@ -628,7 +623,7 @@ describe('ApiV3CheerioRestIssueRepository commit status and check-suite read tok
     }
   });
 
-  it('falls back to the owner token for a read once every App token is rate-limited on it', async () => {
+  it('throws GitHubRateLimitError without the owner token once every App token is rate-limited on a read', async () => {
     for (const { readKind, reachesSuiteFallback } of suiteFallbackReadRows) {
       const requests = stubCiReads(
         { 'app-a': 100, 'app-b': 4000 },
@@ -639,13 +634,10 @@ describe('ApiV3CheerioRestIssueRepository commit status and check-suite read tok
       );
       const repository = createCiReadRepository(async () => ['app-a', 'app-b']);
 
-      const status =
-        await repository.getOpenPullRequestCiStatus(ciPullRequestUrl);
-
-      expect(status?.isCiStateSuccess).toBe(true);
-      const tokens = tokensOf(requests, readKind);
-      expect(tokens.at(-1)).toBe('owner-token');
-      expect([...new Set(tokens)]).toEqual(['app-b', 'app-a', 'owner-token']);
+      await expect(
+        repository.getOpenPullRequestCiStatus(ciPullRequestUrl),
+      ).rejects.toThrow(GitHubRateLimitError);
+      expect(tokensOf(requests, readKind)).not.toContain('owner-token');
     }
   });
 
@@ -845,13 +837,10 @@ describe('ApiV3CheerioRestIssueRepository branch read token rotation', () => {
     }
   });
 
-  it('falls back to the owner token for a branch read once every App token is rate-limited on it', async () => {
+  it('throws GitHubRateLimitError without the owner token for a branch read once every App token is rate-limited on it', async () => {
     for (const readKind of branchReadKinds) {
       for (const { respond } of branchRateLimitRows) {
-        for (const {
-          coreRemainingByAppToken,
-          expectedAppTokens,
-        } of rateLimitFallbackOrders) {
+        for (const { coreRemainingByAppToken } of rateLimitFallbackOrders) {
           const requests = stubBranchReads(
             coreRemainingByAppToken,
             (kind, token) =>
@@ -864,16 +853,12 @@ describe('ApiV3CheerioRestIssueRepository branch read token rotation', () => {
             'app-b',
           ]);
 
-          const status =
-            await repository.getOpenPullRequestCiStatus(ciPullRequestUrl);
-
-          expect(status?.isCiStateSuccess).toBe(true);
-          const tokens = branchTokensOf(requests, readKind);
-          expect(tokens.at(-1)).toBe('owner-token');
-          expect([...new Set(tokens)]).toEqual([
-            ...expectedAppTokens,
+          await expect(
+            repository.getOpenPullRequestCiStatus(ciPullRequestUrl),
+          ).rejects.toThrow(GitHubRateLimitError);
+          expect(branchTokensOf(requests, readKind)).not.toContain(
             'owner-token',
-          ]);
+          );
         }
       }
     }
