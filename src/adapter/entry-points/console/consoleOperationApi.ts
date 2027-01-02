@@ -3246,26 +3246,31 @@ const uploadCompletedAttachmentChunk = async (
     receivedBytes: number;
   },
 ): Promise<ConsoleOperationResponse> => {
-  const content = await context.attachmentChunkStore?.readContent(
+  const finished = await context.attachmentChunkStore?.finish(
     input.uploadKey,
+    async (content) => {
+      const result = await handleAttachmentUpload(context, {
+        pjcode: input.pjcode,
+        url: input.url,
+        files: [
+          {
+            fileName: input.fileName,
+            contentBase64: content.toString('base64'),
+          },
+        ],
+      });
+      return {
+        result: result.body,
+        completed:
+          result.statusCode >= 200 &&
+          result.statusCode < 300 &&
+          attachmentChunkResultIsSuccessful(result.body),
+      };
+    },
   );
-  if (content === undefined)
+  if (finished === undefined)
     return badGateway('attachment chunk is unavailable');
-  const result = await handleAttachmentUpload(context, {
-    pjcode: input.pjcode,
-    url: input.url,
-    files: [
-      { fileName: input.fileName, contentBase64: content.toString('base64') },
-    ],
-  });
-  const response = attachmentChunkBodyOf(input.receivedBytes, result.body);
-  if (
-    result.statusCode >= 200 &&
-    result.statusCode < 300 &&
-    attachmentChunkResultIsSuccessful(result.body)
-  )
-    await context.attachmentChunkStore?.complete(input.uploadKey, result.body);
-  return response;
+  return attachmentChunkBodyOf(finished.receivedBytes, finished.result);
 };
 
 export const handleAttachmentChunkStatus = async (
@@ -3308,8 +3313,15 @@ export const handleAttachmentChunkUpload = async (
   );
   if (appended.mismatch)
     return badRequest('uploadKey does not match the attachment');
-  if (appended.receivedBytes !== validated.offset)
-    return attachmentChunkBodyOf(appended.receivedBytes, null);
+  if (!appended.accepted) {
+    const status = await context.attachmentChunkStore.status(
+      validated.uploadKey,
+    );
+    return attachmentChunkBodyOf(
+      status?.receivedBytes ?? appended.receivedBytes,
+      status?.result ?? null,
+    );
+  }
   if (appended.receivedBytes < validated.totalBytes)
     return attachmentChunkBodyOf(appended.receivedBytes, null);
   const status = await context.attachmentChunkStore.status(validated.uploadKey);

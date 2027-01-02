@@ -1728,7 +1728,13 @@ const postChunkedAttachment = async (
     try {
       const statusResponse = await fetchAttachmentUploadPart(
         ATTACHMENT_UPLOAD_STATUS_PATH,
-        { ...request, totalBytes: bytes.length, uploadKey },
+        {
+          pjcode: request.pjcode,
+          url: request.url,
+          fileName: request.fileName,
+          totalBytes: bytes.length,
+          uploadKey,
+        },
       );
       if (statusResponse.status === 404) {
         return postLegacyAttachment(request);

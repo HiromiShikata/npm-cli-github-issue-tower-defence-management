@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import {
   appendFile,
   mkdir,
@@ -56,7 +56,10 @@ export class ConsoleAttachmentChunkStore {
     keyHash: string,
     metadata: ChunkMetadata,
   ): Promise<void> {
-    const temporaryPath = join(this.directory, `${keyHash}.${this.now()}.tmp`);
+    const temporaryPath = join(
+      this.directory,
+      `${keyHash}.${randomUUID()}.tmp`,
+    );
     await writeFile(temporaryPath, JSON.stringify(metadata), { mode: 0o600 });
     await rename(temporaryPath, this.metadataPath(keyHash));
   }
@@ -129,7 +132,12 @@ export class ConsoleAttachmentChunkStore {
     >,
     offset: number,
     content: Uint8Array,
-  ): Promise<{ receivedBytes: number; created: boolean; mismatch: boolean }> {
+  ): Promise<{
+    receivedBytes: number;
+    accepted: boolean;
+    created: boolean;
+    mismatch: boolean;
+  }> {
     const keyHash = keyHashOf(uploadKey);
     return this.locked(keyHash, async () => {
       await mkdir(this.directory, { recursive: true, mode: 0o700 });
@@ -142,6 +150,7 @@ export class ConsoleAttachmentChunkStore {
         if (mismatch || metadata.result !== null)
           return {
             receivedBytes: metadata.receivedBytes,
+            accepted: false,
             created: false,
             mismatch,
           };
@@ -160,6 +169,7 @@ export class ConsoleAttachmentChunkStore {
       if (offset !== metadata.receivedBytes)
         return {
           receivedBytes: metadata.receivedBytes,
+          accepted: false,
           created: false,
           mismatch: false,
         };
@@ -171,6 +181,7 @@ export class ConsoleAttachmentChunkStore {
       await this.writeMetadata(keyHash, metadata);
       return {
         receivedBytes: metadata.receivedBytes,
+        accepted: true,
         created: metadata.receivedBytes === content.byteLength,
         mismatch: false,
       };
@@ -181,16 +192,38 @@ export class ConsoleAttachmentChunkStore {
     return readFile(this.contentPath(keyHashOf(uploadKey)));
   }
 
-  public async complete(uploadKey: string, result: unknown): Promise<void> {
+  public async finish(
+    uploadKey: string,
+    operation: (
+      content: Buffer,
+    ) => Promise<{ result: unknown; completed: boolean }>,
+  ): Promise<{ receivedBytes: number; result: unknown }> {
     const keyHash = keyHashOf(uploadKey);
-    await this.locked(keyHash, async () => {
+    return this.locked(keyHash, async () => {
       const metadata = await this.readMetadata(keyHash);
       if (metadata === null) throw new Error('unknown attachment chunk');
-      metadata.receivedBytes = 0;
-      metadata.result = result;
+      if (metadata.result !== null)
+        return {
+          receivedBytes: metadata.receivedBytes,
+          result: metadata.result,
+        };
+      const outcome = await operation(
+        await readFile(this.contentPath(keyHash)),
+      );
+      if (!outcome.completed)
+        return {
+          receivedBytes: metadata.receivedBytes,
+          result: outcome.result,
+        };
+      metadata.receivedBytes = metadata.totalBytes;
+      metadata.result = outcome.result;
       metadata.updatedAt = this.now();
       await this.writeMetadata(keyHash, metadata);
       await rm(this.contentPath(keyHash), { force: true });
+      return {
+        receivedBytes: metadata.receivedBytes,
+        result: metadata.result,
+      };
     });
   }
 
