@@ -274,7 +274,9 @@ describe('inboundOwnMailboxAddressesOfConfigDocument', () => {
   it('lists only the mailbox address when no forwarding address is configured', () => {
     expect(
       inboundOwnMailboxAddressesOfConfigDocument(
-        configDocumentWith({ mailboxAddress: 'mailbox-placeholder@example.com' }),
+        configDocumentWith({
+          mailboxAddress: 'mailbox-placeholder@example.com',
+        }),
       ),
     ).toEqual(['mailbox-placeholder@example.com']);
   });
