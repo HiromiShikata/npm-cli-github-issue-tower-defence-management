@@ -71,6 +71,7 @@ const expectLayoutUnchanged = (actual: Layout, baseline: Layout) => {
   expect(actual.top).toEqual(baseline.top);
   expect(actual.topChildren).toEqual(baseline.topChildren);
   expect(actual.tabs).toEqual(baseline.tabs);
+  expect(actual.tabList).toEqual(baseline.tabList);
   expect(actual.title).toEqual(baseline.title);
 };
 
@@ -141,6 +142,8 @@ const expectSelector = async (
       }
       const rowBox = row.getBoundingClientRect();
       const tabListBox = tabList.getBoundingClientRect();
+      const selectorLeft =
+        row === top ? Number.POSITIVE_INFINITY : selectorBox.left;
       const others = [
         ...document.querySelectorAll<HTMLElement>(
           '.console-tabbar-top > *, .console-tab, .console-detail-title',
@@ -151,17 +154,17 @@ const expectSelector = async (
         .map((element) => {
           const box = element.getBoundingClientRect();
           if (!element.classList.contains('console-tab')) return box;
+          const left = Math.max(box.left, tabListBox.left);
+          const right = Math.min(box.right, tabListBox.right, selectorLeft);
+          const top = Math.max(box.top, tabListBox.top);
+          const bottom = Math.min(box.bottom, tabListBox.bottom);
           return {
-            left: Math.max(box.left, tabListBox.left),
-            right: Math.min(box.right, tabListBox.right),
-            top: Math.max(box.top, tabListBox.top),
-            bottom: Math.min(box.bottom, tabListBox.bottom),
-            width:
-              Math.min(box.right, tabListBox.right) -
-              Math.max(box.left, tabListBox.left),
-            height:
-              Math.min(box.bottom, tabListBox.bottom) -
-              Math.max(box.top, tabListBox.top),
+            left,
+            right,
+            top,
+            bottom,
+            width: right - left,
+            height: bottom - top,
           };
         })
         .filter((box) => box.width > 0 && box.height > 0);
@@ -189,6 +192,7 @@ const expectSelector = async (
       return {
         rightEdge: selectorBox.right,
         expectedRight: row === top ? rightLimit : rowBox.right,
+        width: selectorBox.width,
         top: selectorBox.top,
         expectedTop:
           row === top
@@ -200,6 +204,7 @@ const expectSelector = async (
     { hasHeldIndicator },
   );
   expect(geometry.rightEdge).toBeCloseTo(geometry.expectedRight, 0);
+  if (expectedRow === 'bottom') expect(geometry.width).toBe(56);
   expect(geometry.top).toBeCloseTo(geometry.expectedTop, 0);
   expect(geometry.overlaps).toBe(false);
 };
@@ -250,9 +255,29 @@ const runScenario = async (
     const actual = await measureLayout(page, false);
     expectLayoutUnchanged(actual, baseline);
     if (expectedRow === 'bottom') {
-      expect(actual.tabList.width).toBe(baseline.tabList.width - 56);
-    } else {
-      expect(actual.tabList).toEqual(baseline.tabList);
+      const scrollResult = await page.evaluate(() => {
+        const tabList = document.querySelector<HTMLElement>(
+          '.console-tabbar-bottom',
+        );
+        const selector = document.querySelector<HTMLElement>(
+          '.console-tab-version-selector',
+        );
+        const lastTab = [
+          ...document.querySelectorAll<HTMLElement>('.console-tab'),
+        ].at(-1);
+        if (tabList === null || selector === null || lastTab === undefined) {
+          throw new Error('Tab scrolling targets are missing');
+        }
+        tabList.scrollLeft = tabList.scrollWidth;
+        const lastTabBox = lastTab.getBoundingClientRect();
+        return {
+          lastTabRight: lastTabBox.right,
+          selectorLeft: selector.getBoundingClientRect().left,
+        };
+      });
+      expect(scrollResult.lastTabRight).toBeLessThanOrEqual(
+        scrollResult.selectorLeft,
+      );
     }
   } finally {
     await context.setOffline(false);

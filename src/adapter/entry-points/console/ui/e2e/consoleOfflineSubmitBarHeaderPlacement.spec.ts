@@ -32,19 +32,8 @@ const requireBox = async (
   return box;
 };
 
-const measureLayout = async (
-  page: Page,
-  hideSelector = false,
-): Promise<LayoutMeasurement> =>
-  page.evaluate((hide) => {
-    const hidden = hide
-      ? [
-          ...document.querySelectorAll<HTMLElement>(
-            '.console-tab-version-selector, .console-tab-version-slot',
-          ),
-        ]
-      : [];
-    for (const element of hidden) element.style.display = 'none';
+const measureLayout = async (page: Page): Promise<LayoutMeasurement> =>
+  page.evaluate(() => {
     const top = document.querySelector<HTMLElement>('.console-tabbar-top');
     const bottom = document.querySelector<HTMLElement>(
       '.console-tabbar-bottom',
@@ -57,15 +46,13 @@ const measureLayout = async (
       const box = element.getBoundingClientRect();
       return { x: box.x, y: box.y, width: box.width, height: box.height };
     };
-    const result = {
+    return {
       topHeight: top.getBoundingClientRect().height,
       bottom: toBox(bottom),
       title: toBox(title),
       topScrollWidth: top.scrollWidth,
     };
-    for (const element of hidden) element.style.removeProperty('display');
-    return result;
-  }, hideSelector);
+  });
 
 const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await page.goto(harness.appRootUrl);
@@ -207,14 +194,8 @@ const assertIndicatorLayout = async (
   state: 'offline' | 'flushing' | 'failed',
 ) => {
   const measured = await measureLayout(page);
-  const main = await measureLayout(page, true);
-  const selectorInTabRow = await page
-    .locator('.console-tab-version-selector')
-    .evaluate((element) => element.closest('.console-tabbar-tabrow') !== null);
   expect(measured.topHeight).toBe(baseline.topHeight);
-  expect(measured.bottom.width).toBe(
-    main.bottom.width - (selectorInTabRow ? 56 : 0),
-  );
+  expect(measured.bottom).toEqual(baseline.bottom);
   expect(measured.title).toEqual(baseline.title);
   expect(measured.topScrollWidth).toBe(baseline.topScrollWidth);
   const top = await requireBox(page.locator('.console-tabbar-top'));
