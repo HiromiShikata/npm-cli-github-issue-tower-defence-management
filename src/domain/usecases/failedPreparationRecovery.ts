@@ -1,8 +1,10 @@
 import type { Comment } from '../entities/Comment';
 import {
   isAutoStatusCheckComment,
+  RATE_LIMIT_SESSION_END_MESSAGE,
   SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
 } from './autoStatusCheckComments';
+import { AGENT_COMMENT_WAKE_COMMENT_HEAD } from './dependencyNotificationCommentHeads';
 
 export const FAILED_PREPARATION_RECOVERY_COMMENT_PREFIX =
   'Auto Status Check: RETURNED_FROM_FAILED_PREPARATION_AFTER_RECOVERY';
@@ -22,6 +24,9 @@ const API_ERROR_STREAK_TRANSITION_PATTERN =
   /Preparation moved to Failed Preparation after reaching the consecutive failure threshold\.\nSession stop reason: Task failed \d+ consecutive times with terminal_reason=api_error; moving to Failed Preparation status\./;
 
 const FAILED_PREPARATION_TEXT = 'Failed Preparation';
+
+const PROMPT_LENGTH_SESSION_END_MESSAGE =
+  'Session ended because the resumed conversation exceeded the model prompt length limit; returning to Awaiting Workspace without incrementing the consecutive-no-report counter.';
 
 export const classifyFailedPreparationTransition = (
   content: string,
@@ -55,7 +60,10 @@ type FailedPreparationCommentKind =
 const isAutomaticTdpmComment = (content: string): boolean =>
   isFailedPreparationRecoveryComment(content) ||
   isAutoStatusCheckComment(content) ||
-  classifyFailedPreparationTransition(content) !== null;
+  classifyFailedPreparationTransition(content) !== null ||
+  content.startsWith(RATE_LIMIT_SESSION_END_MESSAGE) ||
+  content.startsWith(PROMPT_LENGTH_SESSION_END_MESSAGE) ||
+  content.startsWith(AGENT_COMMENT_WAKE_COMMENT_HEAD);
 
 const classifyFailedPreparationComment = (
   comment: Comment,

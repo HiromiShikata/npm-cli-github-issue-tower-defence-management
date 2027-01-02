@@ -37,7 +37,7 @@ export class RevertFailedPreparationAfterRecoveryUseCase {
     project: Project;
     issues: Issue[];
     workerProcessSnapshot: WorkerProcessSnapshot;
-    allowedIssueAuthors: string[] | null | undefined;
+    allowedIssueAuthors: string[] | null;
     awaitingWorkspaceStatusOptionId: string;
   }): Promise<Array<{ issueUrl: string; error: unknown }>> => {
     const candidates = params.issues.filter(

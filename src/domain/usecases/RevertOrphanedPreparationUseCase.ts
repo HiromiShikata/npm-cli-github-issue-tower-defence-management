@@ -504,7 +504,7 @@ export class RevertOrphanedPreparationUseCase {
         project,
         issues,
         workerProcessSnapshot,
-        allowedIssueAuthors: params.allowedIssueAuthors,
+        allowedIssueAuthors: params.allowedIssueAuthors ?? null,
         awaitingWorkspaceStatusOptionId: awaitingWorkspaceStatusOption.id,
       })),
     );
