@@ -1,5 +1,6 @@
 import fs from 'node:fs';
 import { WebSocket } from 'ws';
+import * as webServer from './webServer';
 import {
   CONSOLE_E2E_TAB_ITEMS,
   CONSOLE_E2E_TOKEN,
@@ -27,12 +28,34 @@ describe('multiplexed operation WebSocket', () => {
       });
   });
   afterEach(() => jest.restoreAllMocks());
-  const setup = async () => {
-    const harness = await startConsoleE2eHarness();
-    const base = new URL(harness.appRootUrl);
-    const socket = new WebSocket(`ws://${base.host}/api/operations/ws`, {
-      headers: { Cookie: `pv_token=${CONSOLE_E2E_TOKEN}`, Origin: base.origin },
+  const setup = async (previousTokenExpiresAt?: Date) => {
+    if (previousTokenExpiresAt !== undefined) {
+      const startWebServer = webServer.startWebServer;
+      jest.spyOn(webServer, 'startWebServer').mockImplementation((options) =>
+        startWebServer({
+          ...options,
+          accessToken: 'current-console-token',
+          previousAccessToken: {
+            token: CONSOLE_E2E_TOKEN,
+            expiresAt: previousTokenExpiresAt,
+          },
+        }),
+      );
+    }
+    const harness = await startConsoleE2eHarness({
+      https: previousTokenExpiresAt !== undefined,
     });
+    const base = new URL(harness.appRootUrl);
+    const socket = new WebSocket(
+      `${previousTokenExpiresAt === undefined ? 'ws' : 'wss'}://${base.host}/api/operations/ws`,
+      {
+        ca: harness.certificatePem ?? undefined,
+        headers: {
+          Cookie: `pv_token=${CONSOLE_E2E_TOKEN}`,
+          Origin: base.origin,
+        },
+      },
+    );
     const messages: {
       statusCode: number;
       payload: unknown;
@@ -81,6 +104,74 @@ describe('multiplexed operation WebSocket', () => {
     requestId,
     apiPath: '/api/triage',
     body: {},
+  });
+  it.each([
+    {
+      name: 'rejects operations after token expiry and closes the socket',
+      expired: true,
+    },
+    { name: 'executes operations while the token is valid', expired: false },
+  ])('$name', async ({ expired }) => {
+    const expiresAt = new Date('2099-01-01T00:00:00.000Z');
+    const { harness, socket, waitFor, cleanup } = await setup(expiresAt);
+    try {
+      if (expired) {
+        jest.useFakeTimers({
+          now: expiresAt.getTime() + 1,
+          doNotFake: [
+            'nextTick',
+            'setImmediate',
+            'clearImmediate',
+            'setTimeout',
+            'clearTimeout',
+            'setInterval',
+            'clearInterval',
+            'hrtime',
+            'performance',
+            'queueMicrotask',
+          ],
+        });
+      }
+      const item = CONSOLE_E2E_TAB_ITEMS['workflow-blocker'][0];
+      socket.send(
+        JSON.stringify({
+          requestId: 'operation',
+          apiPath: '/api/triage',
+          body: {
+            pjcode: 'acme',
+            action: 'set_status',
+            issueUrl: item.url,
+            projectItemId: item.projectItemId,
+            statusName: 'Awaiting Workspace',
+            actionId: 'operation-action',
+          },
+        }),
+      );
+      if (expired) {
+        for (
+          let index = 0;
+          index < 100 && socket.readyState !== WEBSOCKET_CLOSED_STATE;
+          index += 1
+        )
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        expect(
+          harness.githubWriteOrder.filter(
+            (write) => write.method === 'updateStatus',
+          ),
+        ).toHaveLength(0);
+        expect(socket.readyState).toBe(WEBSOCKET_CLOSED_STATE);
+      } else {
+        await waitFor(1);
+        expect(
+          harness.githubWriteOrder.filter(
+            (write) => write.method === 'updateStatus',
+          ),
+        ).toHaveLength(1);
+      }
+    } finally {
+      jest.useRealTimers();
+      await cleanup();
+    }
   });
   it('keeps the socket open and echoes the id for three requests', async () => {
     const { socket, messages, waitFor, cleanup } = await setup();
