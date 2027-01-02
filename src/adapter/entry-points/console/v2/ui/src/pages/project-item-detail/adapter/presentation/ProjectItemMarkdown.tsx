@@ -507,13 +507,31 @@ const markdown = (
       index = indentedDiffFence.next;
       continue;
     }
-    const codeFence = /^(`{3,}|~{3,})(.*)$/.exec(line);
+    const codeFence =
+      onToggleTask === undefined
+        ? line.startsWith('```')
+          ? { language: line.slice(3).trim(), marker: '```', legacy: true }
+          : null
+        : (() => {
+            const match = /^(`{3,}|~{3,})(.*)$/.exec(line);
+            return match === null
+              ? null
+              : {
+                  language: match[1].startsWith('`') ? match[2].trim() : '',
+                  marker: match[1],
+                  legacy: false,
+                };
+          })();
     if (codeFence !== null) {
-      const marker = codeFence[1];
-      const language = marker.startsWith('`') ? codeFence[2].trim() : '';
+      const { language, marker } = codeFence;
       const code: string[] = [];
       index += 1;
-      while (index < lines.length && !lines[index].trim().startsWith(marker)) {
+      while (
+        index < lines.length &&
+        (codeFence.legacy
+          ? !lines[index].startsWith('```')
+          : !lines[index].trim().startsWith(marker))
+      ) {
         code.push(lines[index]);
         index += 1;
       }
