@@ -4560,9 +4560,6 @@ const finishStoryWrite = async (
       stories,
       Date.now(),
     );
-    // 'lock-unavailable': the rebuild below reads GitHub after the change and
-    // writes the lists through the deferred write queue once the lock is free,
-    // so the stored order is still brought up to date without failing here.
     if (acceptedStoryOptionsResult !== 'stored') {
       console.error(
         'The stored console lists were not updated directly after a story change for pjcode:',

@@ -187,10 +187,6 @@ describe('console main-thread deferred writes', () => {
     const lockWaitCallCount = synchronousLockWait.mock.calls.length;
     synchronousLockWait.mockRestore();
     expect(lockWaitCallCount).toBe(0);
-    // A route that blocked on the held lock would wait for the whole lock wait
-    // timeout (2 s, CONSOLE_WRITE_LOCK_WAIT_TIMEOUT_MS in consoleListsWriter.ts).
-    // A loaded host can add a few hundred ms of file I/O per call, so the bound
-    // is that timeout rather than a tight 200 ms budget.
     const blockingLockWaitMs = 2 * 1000;
     expect(durations.every((duration) => duration < blockingLockWaitMs)).toBe(
       true,
