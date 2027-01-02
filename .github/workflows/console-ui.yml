@@ -72,6 +72,7 @@ jobs:
               consoleScenario.spec.ts
               consoleFreshConnectionOnBlackhole.spec.ts
               consoleOfflineProjectSettings.spec.ts
+              consoleSettingsDirectUrlStoredLimits.spec.ts
           - shard: 2
             files: >-
               consoleStoryReorderLatency.spec.ts
@@ -124,6 +125,7 @@ jobs:
               consoleDevEnvironment.spec.ts
               consoleConditionalListRefresh.spec.ts
               consoleAttachmentUpload.spec.ts
+              consoleHeldAttachmentSharedMarker.spec.ts
               consoleQueuedSubmitAuditReload.spec.ts
               consoleActionPersistence.spec.ts
           - shard: 7

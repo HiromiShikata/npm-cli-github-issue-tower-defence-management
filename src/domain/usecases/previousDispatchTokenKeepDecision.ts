@@ -14,6 +14,18 @@ export type PreviousDispatchTokenKeepDecision =
   | { type: 'keep'; concurrentLimit: number }
   | { type: 'notKept'; reason: PreviousDispatchTokenKeepReason };
 
+export const PREVIOUS_DISPATCH_TOKEN_UNTAPERED_BELOW_SEVEN_DAY_UTILIZATION = 0.95;
+
+export const previousDispatchTokenKeepLimitOf = (
+  sevenDayUtilization: number,
+  taperedLimit: number,
+  normalConcurrentLimit: number,
+): number =>
+  sevenDayUtilization <
+  PREVIOUS_DISPATCH_TOKEN_UNTAPERED_BELOW_SEVEN_DAY_UTILIZATION
+    ? normalConcurrentLimit
+    : taperedLimit;
+
 export const previousDispatchTokenKeepDecision = (
   previousTokenUsage: ClaudeTokenUsage | null,
   selectedTokenLimit: number | null,

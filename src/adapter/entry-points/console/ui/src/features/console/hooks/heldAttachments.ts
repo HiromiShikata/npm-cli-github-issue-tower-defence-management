@@ -1,4 +1,7 @@
-import type { AttachmentBlobStore } from '../lib/attachmentBlobStore';
+import {
+  type AttachmentBlobStore,
+  AttachmentFilesMissingError,
+} from '../lib/attachmentBlobStore';
 import {
   attachmentMarkdownFromResult,
   ConsoleAttachmentTransientFailureError,
@@ -257,7 +260,15 @@ export const uploadHeldAttachmentsInText = async (options: {
         retryNotBeforeEpochMs,
       );
     }
-    const [file] = await options.store.loadAttachments(heldId, 1);
+    let file: File | undefined;
+    try {
+      [file] = await options.store.loadAttachments(heldId, 1);
+    } catch (error: unknown) {
+      if (!(error instanceof AttachmentFilesMissingError)) throw error;
+      throw new AttachmentFilesMissingError(
+        'The image files for this operation are no longer stored in this browser, so it cannot be sent with them. Its text is kept. Copy the text, discard this entry, and enter it again.',
+      );
+    }
     if (file === undefined) {
       throw new Error(`The held attachment ${heldId} is not stored.`);
     }

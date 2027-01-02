@@ -88,6 +88,14 @@ const project: Project = {
 const key = `allIssues-${project.id}`;
 const now = '2026-12-31T12:00:00.000Z';
 const previousFetch = '2026-01-01T00:00:00.000Z';
+const recordOf = (text: string): Record<string, unknown> => {
+  const raw: unknown = JSON.parse(text);
+  if (typeof raw !== 'object' || raw === null) {
+    throw new Error('stored cache is not an object');
+  }
+  const entries: [string, unknown][] = Object.entries(raw);
+  return Object.fromEntries(entries);
+};
 
 const buildItem = (number: number, title = 'Fetched issue'): ProjectItem => ({
   id: `item-${number}`,
@@ -363,7 +371,7 @@ describe('console full-board worker write', () => {
     });
   });
 
-  it('does not rewrite unchanged boards', async () => {
+  it('stores the read time of an unchanged board without changing its issues', async () => {
     harness = await buildRepository();
     harness.graphql.fetchProjectItems.mockResolvedValue({
       issues: harness.items.map((item) => ({
@@ -372,21 +380,13 @@ describe('console full-board worker write', () => {
       })),
       inconsistencyMessage: null,
     });
-    const before = fs.statSync(harness.filename, { bigint: true });
-    const rename = jest.mocked(fs.renameSync);
     workerGate.resolve();
     await settle(harness.repository.getAllIssues(project.id));
 
-    expect(harness.writes).not.toHaveBeenCalled();
-    expect(
-      rename.mock.calls.filter(([, target]) => target === harness.filename),
-    ).toHaveLength(0);
-    expect(fs.statSync(harness.filename, { bigint: true }).ino).toBe(
-      before.ino,
-    );
-    expect(fs.readFileSync(harness.filename, 'utf8')).toBe(
-      harness.initialBytes,
-    );
+    const stored = recordOf(fs.readFileSync(harness.filename, 'utf8'));
+    const initial = recordOf(harness.initialBytes);
+    expect(stored.issues).toStrictEqual(initial.issues);
+    expect(stored.lastFullFetchAt).toBe(now);
   });
 
   it.each([

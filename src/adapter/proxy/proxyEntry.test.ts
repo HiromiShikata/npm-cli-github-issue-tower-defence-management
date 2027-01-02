@@ -482,6 +482,61 @@ describe('startProxy', () => {
     writeSubscriptionDisabledSpy.mockRestore();
   });
 
+  it.each([
+    {
+      description: 'a successful JSON response',
+      statusCode: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        message:
+          'Your organization has disabled Claude subscription access for Claude Code',
+      }),
+      expectedCallCount: 0,
+    },
+    {
+      description: 'a successful SSE response',
+      statusCode: 200,
+      contentType: 'text/event-stream',
+      body: 'data: {"message":"Your organization has disabled Claude subscription access for Claude Code"}\n\n',
+      expectedCallCount: 0,
+    },
+    {
+      description: 'a non-success response',
+      statusCode: 500,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        message:
+          'Your organization has disabled Claude subscription access for Claude Code',
+      }),
+      expectedCallCount: 1,
+    },
+  ])(
+    'should record subscription disabled only for $description when the body contains the subscription-disabled message',
+    async ({ statusCode, contentType, body, expectedCallCount }) => {
+      const writeSubscriptionDisabledSpy = jest
+        .spyOn(RateLimitCache, 'writeSubscriptionDisabled')
+        .mockImplementation(() => undefined);
+
+      try {
+        upstreamHandler = (_request, response) => {
+          response.writeHead(statusCode, { 'content-type': contentType });
+          response.end(body);
+        };
+
+        await requestThroughProxy('POST', '/v1/messages', null);
+
+        expect(writeSubscriptionDisabledSpy).toHaveBeenCalledTimes(
+          expectedCallCount,
+        );
+        if (expectedCallCount === 1) {
+          expect(writeSubscriptionDisabledSpy).toHaveBeenCalledWith(TOKEN);
+        }
+      } finally {
+        writeSubscriptionDisabledSpy.mockRestore();
+      }
+    },
+  );
+
   it('should call writeSubscriptionDisabled when a 403 response body is a permission_error', async () => {
     const writeSubscriptionDisabledSpy = jest
       .spyOn(RateLimitCache, 'writeSubscriptionDisabled')
