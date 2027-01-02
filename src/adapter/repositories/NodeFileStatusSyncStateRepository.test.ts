@@ -140,10 +140,8 @@ describe('NodeFileStatusSyncStateRepository', () => {
     const actualWriteFile = fsPromises.writeFile;
     const writeFileSpy = jest
       .spyOn(fsPromises, 'writeFile')
-      .mockImplementation(async (file, data, options) => {
-        const text =
-          typeof data === 'string' ? data : new TextDecoder().decode(data);
-        await actualWriteFile(file, text.slice(0, 5), options);
+      .mockImplementation(async (file, _data, options) => {
+        await actualWriteFile(file, '{"pend', options);
         throw new Error('write interrupted');
       });
 

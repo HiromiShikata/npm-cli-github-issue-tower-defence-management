@@ -67,7 +67,7 @@ describe('GitHubRecentCommentListingRepository', () => {
       fetchFn,
     );
 
-    const comments = await repository.listRecentComments(REPOSITORY);
+    const comments = await repository.listRecentComments(REPOSITORY, 0);
 
     expect(comments).toContainEqual({
       issueUrl: `https://github.com/${REPOSITORY}/issues/101`,
@@ -90,9 +90,9 @@ describe('GitHubRecentCommentListingRepository', () => {
       fetchFn,
     );
 
-    const first = await repository.listRecentComments(REPOSITORY);
-    const second = await repository.listRecentComments(REPOSITORY);
-    const third = await repository.listRecentComments(REPOSITORY);
+    const first = await repository.listRecentComments(REPOSITORY, 0);
+    const second = await repository.listRecentComments(REPOSITORY, 0);
+    const third = await repository.listRecentComments(REPOSITORY, 0);
 
     expect(first).toEqual([
       {
@@ -125,9 +125,9 @@ describe('GitHubRecentCommentListingRepository', () => {
       fetchFn,
     );
 
-    await repository.listRecentComments(REPOSITORY);
-    await repository.listRecentComments(REPOSITORY);
-    await repository.listRecentComments(REPOSITORY);
+    await repository.listRecentComments(REPOSITORY, 0);
+    await repository.listRecentComments(REPOSITORY, 0);
+    await repository.listRecentComments(REPOSITORY, 0);
 
     expect(sent.map((request) => request.ifNoneMatch)).toEqual([
       null,
@@ -147,11 +147,11 @@ describe('GitHubRecentCommentListingRepository', () => {
       fetchFn,
     );
 
-    await repository.listRecentComments(REPOSITORY);
-    await expect(repository.listRecentComments(REPOSITORY)).rejects.toThrow(
+    await repository.listRecentComments(REPOSITORY, 0);
+    await expect(repository.listRecentComments(REPOSITORY, 0)).rejects.toThrow(
       `listing comments of ${REPOSITORY} failed (HTTP 502)`,
     );
-    await repository.listRecentComments(REPOSITORY);
+    await repository.listRecentComments(REPOSITORY, 0);
 
     expect(sent.map((request) => request.ifNoneMatch)).toEqual([
       null,
@@ -174,10 +174,10 @@ describe('GitHubRecentCommentListingRepository', () => {
       fetchFn,
     );
 
-    await expect(repository.listRecentComments(REPOSITORY)).rejects.toThrow(
+    await expect(repository.listRecentComments(REPOSITORY, 0)).rejects.toThrow(
       `listing comments of ${REPOSITORY} returned no array`,
     );
-    await repository.listRecentComments(REPOSITORY);
+    await repository.listRecentComments(REPOSITORY, 0);
 
     expect(sent.map((request) => request.ifNoneMatch)).toEqual([null, null]);
   });
@@ -204,8 +204,36 @@ describe('GitHubRecentCommentListingRepository', () => {
       fetchFn,
     );
 
-    await expect(repository.listRecentComments(REPOSITORY)).rejects.toThrow(
+    await expect(repository.listRecentComments(REPOSITORY, 0)).rejects.toThrow(
       `listing comments of ${REPOSITORY} ${message}`,
     );
+  });
+  test('stops paging once a page holds only comments older than the cutoff', async () => {
+    const olderPage = Array.from({ length: 100 }, (_, index) => ({
+      html_url: `https://github.com/${REPOSITORY}/issues/${index + 1}#issuecomment-${index + 1}`,
+      updated_at: '2026-12-29T00:30:00Z',
+    }));
+    const { fetchFn, sent } = fakeFetchOf([
+      () =>
+        new Response(JSON.stringify(olderPage), {
+          status: 200,
+          headers: {
+            etag: 'W/"page-1"',
+            link: `<https://api.github.com/repos/${REPOSITORY}/issues/comments?sort=updated&direction=desc&per_page=100&page=2>; rel="next"`,
+          },
+        }),
+    ]);
+    const repository = new GitHubRecentCommentListingRepository(
+      'token',
+      fetchFn,
+    );
+
+    const comments = await repository.listRecentComments(
+      REPOSITORY,
+      Date.parse('2026-12-29T01:00:00Z'),
+    );
+
+    expect(sent).toHaveLength(1);
+    expect(comments).toHaveLength(100);
   });
 });

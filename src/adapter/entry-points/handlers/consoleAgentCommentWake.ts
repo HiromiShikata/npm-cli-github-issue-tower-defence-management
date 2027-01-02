@@ -14,7 +14,10 @@ import {
 export type ConsoleAgentCommentWakeProject = {
   projectName: string;
   readBoard: () => Promise<WaitingBoard | null>;
-  listRecentComments: (repository: string) => Promise<RecentComment[] | null>;
+  listRecentComments: (
+    repository: string,
+    sinceMs: number,
+  ) => Promise<RecentComment[] | null>;
   allowedIssueAuthors: string[] | null;
   issueRepository: Pick<
     IssueRepository,

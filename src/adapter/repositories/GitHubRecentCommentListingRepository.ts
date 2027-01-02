@@ -57,6 +57,7 @@ export class GitHubRecentCommentListingRepository {
 
   listRecentComments = async (
     repository: string,
+    sinceMs: number,
   ): Promise<RecentComment[] | null> => {
     const previousEtag = this.etagByRepository.get(repository);
     const comments: RecentComment[] = [];
@@ -82,9 +83,19 @@ export class GitHubRecentCommentListingRepository {
         throw new Error(
           `listing comments of ${repository} failed (HTTP ${response.status})`,
         );
-      comments.push(...recentCommentsOf(await response.json(), repository));
+      const pageComments = recentCommentsOf(await response.json(), repository);
+      comments.push(...pageComments);
       if (page === 0) firstPageEtag = response.headers.get('etag');
-      url = nextPageUrlOf(response.headers.get('link'));
+      const oldestUpdatedAtMs =
+        pageComments.length > 0
+          ? Math.min(
+              ...pageComments.map((comment) => comment.updatedAt.getTime()),
+            )
+          : null;
+      url =
+        oldestUpdatedAtMs !== null && oldestUpdatedAtMs < sinceMs
+          ? null
+          : nextPageUrlOf(response.headers.get('link'));
     }
     if (firstPageEtag !== null)
       this.etagByRepository.set(repository, firstPageEtag);
