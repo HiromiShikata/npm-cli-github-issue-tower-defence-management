@@ -1,3 +1,4 @@
+import * as fs from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
@@ -5,6 +6,36 @@ test.use({ serviceWorkers: 'block' });
 const projectCode = 'fictional-project';
 const projectItemId = 'fictional-pull-request';
 const detailUrl = `/v2/projects/${projectCode}/items/${projectItemId}?k=fictional-token`;
+const staticSource = fs.readFileSync(
+  new URL('../../server/adapter/http/consoleV2UiStatic.ts', import.meta.url),
+  'utf8',
+);
+const policyMatch = staticSource.match(
+  /const consoleV2ContentSecurityPolicy =\s*"([^"]+)";/,
+);
+if (policyMatch === null) throw new Error('Production CSP was not found');
+const productionPolicy = policyMatch[1];
+const framePolicy =
+  "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
+const markdownBody = [
+  '<p style="color: red">Fictional styled text</p>',
+  '',
+  '```mermaid',
+  'flowchart LR',
+  '  A["Start"] --> B{"Check"}',
+  '  B -->|yes| C["Done"]',
+  '  B -->|no| D["Retry"]',
+  '  D --> B',
+  '```',
+  '',
+  '| left | center | right |',
+  '| :--- | :---: | ---: |',
+  '| a | b | c |',
+  '',
+  '```sh',
+  'echo fictional',
+  '```',
+].join('\n');
 
 const waitForLocalDatabase = async (page: Page) => {
   await page.waitForFunction(async () => {
@@ -207,41 +238,6 @@ const seedLocalDatabase = async (
     },
   );
 };
-
-import * as fs from 'node:fs';
-
-const staticSource = fs.readFileSync(
-  new URL('../../server/adapter/http/consoleV2UiStatic.ts', import.meta.url),
-  'utf8',
-);
-const policyMatch = staticSource.match(
-  /const consoleV2ContentSecurityPolicy =\s*"([^"]+)";/,
-);
-if (policyMatch === null) throw new Error('Production CSP was not found');
-const productionPolicy = policyMatch[1];
-const framePolicy =
-  "default-src 'none'; script-src 'self'; style-src 'self'; style-src-attr 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'";
-const markdownBody = [
-  '<p style="color: red">Fictional styled text</p>',
-  '',
-  '```mermaid',
-  'flowchart LR',
-  '  A["Start"] --> B{"Check"}',
-  '  B -->|yes| C["Done"]',
-  '  B -->|no| D["Retry"]',
-  '  D --> B',
-  '```',
-  '',
-  '| left | center | right |',
-  '| :--- | :---: | ---: |',
-  '| a | b | c |',
-  '',
-  '```sh',
-  'echo fictional',
-  '```',
-].join('\n');
-
-test.use({ serviceWorkers: 'block' });
 
 test('serves the production CSP without browser violations', async ({
   page,
