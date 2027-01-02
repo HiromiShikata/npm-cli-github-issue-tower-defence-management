@@ -52,6 +52,7 @@ import {
   ISSUE_RENAME_OPERATION_PATH,
   isNetworkError,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
+  setConsoleActionPressedAt,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
 import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
@@ -68,6 +69,7 @@ import {
   claimPendingUploads,
   registerPendingUploadBatch,
 } from '../lib/pendingUploads';
+import { withActionPressedAt } from '../logic/actionPressedAt';
 import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
 import {
   loadCommentDrafts,
@@ -235,6 +237,14 @@ export const buildIntmuxOfflinePayload = (
   ...itemOfflineBase(item),
   apiPath: INTMUX_OPERATION_PATH,
   requestBody: buildIntmuxRequest(pjcode, item, actionId),
+});
+
+const withOfflinePayloadPressedAt = (
+  payload: ConsoleOfflinePayload,
+  pressedAtMs: number,
+): ConsoleOfflinePayload => ({
+  ...payload,
+  requestBody: withActionPressedAt(payload.requestBody, pressedAtMs),
 });
 
 const commentOfflinePayloadBuild = (
@@ -555,6 +565,8 @@ export const ConsoleItemDetailContainer = ({
         updateUnsentCommentSendBody(unsentSendId, body);
       }
       const actionId = generateCommentActionId();
+      const pressedAtMs = Date.now();
+      setConsoleActionPressedAt(actionId, new Date(pressedAtMs).toISOString());
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });
       const commentHoldOffline = (
@@ -572,7 +584,10 @@ export const ConsoleItemDetailContainer = ({
         color: COMMENT_HELD_OFFLINE_TOAST_COLOR,
         enqueuedAt: Date.now(),
         ...withConsoleActionTiming(
-          commentOfflinePayloadBuild(pjcode, item, body, actionId),
+          withOfflinePayloadPressedAt(
+            commentOfflinePayloadBuild(pjcode, item, body, actionId),
+            pressedAtMs,
+          ),
           timing,
         ),
         composerDraftBody: body,
