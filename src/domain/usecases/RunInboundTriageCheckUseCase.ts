@@ -351,11 +351,10 @@ export class RunInboundTriageCheckUseCase {
       state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
     for (const failure of derivedIssueCreatedByTriage.failures)
-      if (!isCalendarDeclineRecord(failure.record))
-        failedFollowUps.push({
-          messageId: failure.record.message.messageId,
-          reason: `created-by-triage lookup failed: ${reasonOf(failure.error)}`,
-        });
+      failedFollowUps.push({
+        messageId: failure.record.message.messageId,
+        reason: `created-by-triage lookup failed: ${reasonOf(failure.error)}`,
+      });
     const pendingFollowUps: PendingFollowUp[] = input.dryRun
       ? [...existingPendingFollowUps]
       : [];
