@@ -847,6 +847,76 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
 
   it.each([
     {
+      description: 'before the one-hour boundary with another usable token',
+      apiErrorEndedAt: NOW - HOUR + 1,
+      fallbackUsable: true,
+      expected: 'fallback',
+    },
+    {
+      description: 'after the one-hour boundary with another usable token',
+      apiErrorEndedAt: NOW - HOUR - 1,
+      fallbackUsable: true,
+      expected: 'fallback',
+    },
+    {
+      description: 'before the one-hour boundary without another usable token',
+      apiErrorEndedAt: NOW - HOUR + 1,
+      fallbackUsable: false,
+      expected: null,
+    },
+    {
+      description: 'at the one-hour boundary without another usable token',
+      apiErrorEndedAt: NOW - HOUR,
+      fallbackUsable: false,
+      expected: 'previous',
+    },
+    {
+      description: 'after the one-hour boundary without another usable token',
+      apiErrorEndedAt: NOW - HOUR - 1,
+      fallbackUsable: false,
+      expected: 'previous',
+    },
+  ])(
+    'uses the API error dispatch end time for the wait $description',
+    ({ apiErrorEndedAt, fallbackUsable, expected }) => {
+      writeTokenList([
+        { name: 'previous', token: 'fake-previous' },
+        { name: 'fallback', token: 'fake-fallback' },
+      ]);
+      writeCache('fake-previous', eligibleHeaders(NOW + 6 * DAY));
+      if (fallbackUsable) {
+        writeCache('fake-fallback', eligibleHeaders(NOW + DAY));
+      } else {
+        writeSubscriptionDisabledCache('fake-fallback');
+      }
+      writeRecord({
+        session: {
+          tokenFingerprint: tokenFingerprintOf('fake-previous'),
+          selectedAtEpochSeconds: NOW - DAY,
+          lastDispatchEndedAtEpochSeconds: NOW - 60,
+          apiErrorTokenFingerprint: tokenFingerprintOf('fake-previous'),
+          apiErrorEndedAtEpochSeconds: apiErrorEndedAt,
+        },
+      });
+
+      const output = runSelection('session');
+
+      expect(output.selectedName).toBe(expected);
+      if (expected === 'previous') {
+        expect(output.diagnostics.join('\n')).toEqual(
+          expect.stringContaining('previous'),
+        );
+        expect(output.diagnostics.join('\n')).toEqual(
+          expect.stringContaining(tokenFingerprintOf('fake-previous')),
+        );
+      } else {
+        expect(output.diagnostics.join('\n')).not.toContain('Kept previous');
+      }
+    },
+  );
+
+  it.each([
+    {
       description: 'when the preferred token has no concurrency headroom',
       sessions: Array.from({ length: 10 }, (_value, index) => ({
         token: 'fake-previous',
@@ -944,6 +1014,108 @@ describe('LiveSessionOauthTokenSelectHandler', () => {
       );
     },
   );
+
+  it('uses another usable token while the failed token is within its one-hour wait', () => {
+    writeTokenList([
+      { name: 'previous', token: 'fake-previous' },
+      { name: 'fallback', token: 'fake-fallback' },
+    ]);
+    writeCache('fake-previous', eligibleHeaders(NOW + 6 * DAY));
+    writeCache('fake-fallback', eligibleHeaders(NOW + DAY));
+    writeRecord({
+      session: {
+        tokenFingerprint: tokenFingerprintOf('fake-previous'),
+        selectedAtEpochSeconds: NOW - 60,
+        lastDispatchEndedAtEpochSeconds: NOW - 60,
+        apiErrorTokenFingerprint: tokenFingerprintOf('fake-previous'),
+        apiErrorEndedAtEpochSeconds: NOW - 30,
+      },
+    });
+
+    const output = buildHandler([]).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      logsDirectory,
+      nowEpochSeconds: NOW,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+      sessionName: 'session',
+    });
+
+    expect(output.selectedName).toBe('fallback');
+    expect(output.diagnostics.join('\n')).toContain(
+      `${tokenFingerprintOf('fake-previous')} ended the previous dispatch`,
+    );
+  });
+
+  it('reuses the only token that ended the previous dispatch with an API error after one hour', () => {
+    const token = 'fake-previous';
+    writeTokenList([{ name: 'previous', token }]);
+    writeCache(token, eligibleHeaders(NOW + 6 * DAY));
+    writeRecord({
+      session: {
+        tokenFingerprint: tokenFingerprintOf(token),
+        selectedAtEpochSeconds: NOW - DAY,
+        lastDispatchEndedAtEpochSeconds: NOW - HOUR,
+        apiErrorTokenFingerprint: tokenFingerprintOf(token),
+        apiErrorEndedAtEpochSeconds: NOW - HOUR,
+      },
+    });
+
+    const output = runSelection('session');
+
+    expect(output.selectedToken).toBe(token);
+  });
+
+  it('falls back to the dispatch end time when the API error end time is absent', () => {
+    const token = 'fake-previous';
+    writeTokenList([{ name: 'previous', token }]);
+    writeCache(token, eligibleHeaders(NOW + 6 * DAY));
+    writeRecord({
+      session: {
+        tokenFingerprint: tokenFingerprintOf(token),
+        selectedAtEpochSeconds: NOW - DAY,
+        lastDispatchEndedAtEpochSeconds: NOW - HOUR,
+        apiErrorTokenFingerprint: tokenFingerprintOf(token),
+      },
+    });
+
+    const waitingOutput = buildHandler([]).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      nowEpochSeconds: NOW - 1,
+      logsDirectory,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+      sessionName: 'session',
+    });
+    const elapsedOutput = buildHandler([]).handle({
+      tokenListJsonPath: tokenListPath,
+      cacheDirectory,
+      logsDirectory,
+      nowEpochSeconds: NOW,
+      selectionSettings: DEFAULT_LIVE_SESSION_OAUTH_TOKEN_SELECTION_SETTINGS,
+      sessionName: 'session',
+    });
+
+    expect(waitingOutput.selectedToken).toBeNull();
+    expect(elapsedOutput.selectedToken).toBe(token);
+  });
+
+  it('keeps the failed token excluded when neither dispatch end time is recorded', () => {
+    const token = 'fake-previous';
+    writeTokenList([{ name: 'previous', token }]);
+    writeCache(token, eligibleHeaders(NOW + 6 * DAY));
+    writeRecord({
+      session: {
+        tokenFingerprint: tokenFingerprintOf(token),
+        selectedAtEpochSeconds: NOW - DAY,
+        apiErrorTokenFingerprint: tokenFingerprintOf(token),
+      },
+    });
+
+    const output = runSelection('session');
+
+    expect(output.selectedToken).toBeNull();
+  });
 
   it('AC3 does not read or write a record when sessionName is null', () => {
     writeTokenList([{ name: 'free', token: 'fake-free' }]);

@@ -144,6 +144,8 @@ describe('previousDispatchOauthToken', () => {
           tokenFingerprint: tokenFingerprintOf('record-token'),
           selectedAtEpochSeconds: NOW,
           lastDispatchEndedAtEpochSeconds: NOW + 10,
+          apiErrorTokenFingerprint: tokenFingerprintOf('record-token'),
+          apiErrorEndedAtEpochSeconds: NOW + 20,
         },
       }),
     );
@@ -151,6 +153,8 @@ describe('previousDispatchOauthToken', () => {
     expect(readPreviousDispatchRecord(recordPath, 'session')).toEqual({
       tokenFingerprint: tokenFingerprintOf('record-token'),
       lastDispatchEndedAtEpochSeconds: NOW + 10,
+      apiErrorTokenFingerprint: tokenFingerprintOf('record-token'),
+      apiErrorEndedAtEpochSeconds: NOW + 20,
       diagnostic: null,
     });
   });
@@ -499,12 +503,17 @@ describe('API error token fingerprint across two hosts with separate records', (
         SESSION_NAME,
         commentFingerprint,
         NOW_EPOCH_SECONDS,
+        NOW_EPOCH_SECONDS - 10,
       ),
     ).toBeNull();
     expect(
       readPreviousDispatchRecord(startingRecordPath, SESSION_NAME)
         .apiErrorTokenFingerprint,
     ).toEqual(tokenFingerprintOf('fake-token-used'));
+    expect(
+      readPreviousDispatchRecord(startingRecordPath, SESSION_NAME)
+        .apiErrorEndedAtEpochSeconds,
+    ).toBe(NOW_EPOCH_SECONDS - 10);
     expect(
       readPreviousDispatchRecord(classifyingRecordPath, SESSION_NAME)
         .apiErrorTokenFingerprint,
@@ -524,6 +533,7 @@ describe('API error token fingerprint across two hosts with separate records', (
       SESSION_NAME,
       tokenFingerprintOf('fake-token-failed'),
       NOW_EPOCH_SECONDS - 30,
+      NOW_EPOCH_SECONDS - 40,
     );
 
     writeApiErrorTokenFingerprint(
@@ -531,6 +541,7 @@ describe('API error token fingerprint across two hosts with separate records', (
       SESSION_NAME,
       null,
       NOW_EPOCH_SECONDS,
+      null,
     );
 
     expect(
@@ -549,11 +560,13 @@ describe('API error token fingerprint across two hosts with separate records', (
         SESSION_NAME,
         failedFingerprint,
         NOW_EPOCH_SECONDS,
+        NOW_EPOCH_SECONDS,
       ),
     ).toBeNull();
 
     const read = readPreviousDispatchRecord(recordPath, SESSION_NAME);
     expect(read.apiErrorTokenFingerprint).toEqual(failedFingerprint);
+    expect(read.apiErrorEndedAtEpochSeconds).toBe(NOW_EPOCH_SECONDS);
     expect(read.lastDispatchEndedAtEpochSeconds).toBeNull();
   });
 
@@ -566,6 +579,7 @@ describe('API error token fingerprint across two hosts with separate records', (
         SESSION_NAME,
         null,
         NOW_EPOCH_SECONDS,
+        null,
       ),
     ).toBeNull();
 

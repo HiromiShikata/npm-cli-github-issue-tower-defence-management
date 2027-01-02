@@ -42,6 +42,7 @@ import {
 import { ScheduledEventHandlerInputValidationError } from '../handlers/HandleScheduledEventUseCaseHandler';
 import { FileSystemAgentDefinitionRepository } from '../../repositories/FileSystemAgentDefinitionRepository';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
+import { tokenFingerprintOf } from '../handlers/previousDispatchOauthToken';
 
 jest.mock('../../../domain/usecases/StartPreparationUseCase');
 jest.mock('../../../domain/usecases/NotifyFinishedIssuePreparationUseCase');
@@ -2569,6 +2570,56 @@ ${removedSettingName}: 'claude-sonnet-4-6'
   });
 
   describe('notifyFinishedIssuePreparation', () => {
+    it('provides the fingerprint of CLAUDE_CODE_OAUTH_TOKEN to the auto status comment callback', async () => {
+      const previousToken = process.env.CLAUDE_CODE_OAUTH_TOKEN;
+      const fakeToken = 'fake-cli-oauth-token';
+      let readDispatchTokenFingerprint: (() => string | null) | undefined;
+      try {
+        process.env.CLAUDE_CODE_OAUTH_TOKEN = fakeToken;
+        const mockRun = jest
+          .fn()
+          .mockImplementation(
+            (options: {
+              readDispatchTokenFingerprint?: () => string | null;
+            }) => {
+              readDispatchTokenFingerprint =
+                options.readDispatchTokenFingerprint;
+              return Promise.resolve({ rotationOrder: null });
+            },
+          );
+        const MockedNotifyFinishedUseCase = jest.mocked(
+          NotifyFinishedIssuePreparationUseCase,
+        );
+        MockedNotifyFinishedUseCase.mockImplementation(function (
+          this: NotifyFinishedIssuePreparationUseCase,
+        ) {
+          this.run = mockRun;
+          return this;
+        });
+
+        await program.parseAsync([
+          'node',
+          'test',
+          'notifyFinishedIssuePreparation',
+          '--configFilePath',
+          configFilePath,
+          '--issueUrl',
+          'https://github.com/test/repo/issues/1',
+        ]);
+
+        expect(readDispatchTokenFingerprint).toBeDefined();
+        expect(readDispatchTokenFingerprint?.()).toBe(
+          tokenFingerprintOf(fakeToken),
+        );
+      } finally {
+        if (previousToken === undefined) {
+          delete process.env.CLAUDE_CODE_OAUTH_TOKEN;
+        } else {
+          process.env.CLAUDE_CODE_OAUTH_TOKEN = previousToken;
+        }
+      }
+    });
+
     it('should clear the host failure streak of the issue through the move callback, and warn instead of failing when the clear fails', async () => {
       let capturedResetFailureStreakAfterMove:
         (() => Promise<void>) | undefined;
