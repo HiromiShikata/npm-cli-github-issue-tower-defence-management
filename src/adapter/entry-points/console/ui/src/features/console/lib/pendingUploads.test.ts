@@ -145,6 +145,66 @@ describe('claimPendingUploads', () => {
     ).toThrow('the upload is no longer pending');
   });
 
+  it('refuses a later failed upload with the same file name instead of sending an earlier received image', async () => {
+    const earlier = deferred<string>();
+    const releaseEarlier = registerPendingUploadBatch(
+      'scope-failed-after-received',
+      ['dup.png'],
+      earlier.promise,
+    );
+    earlier.resolve(uploadedResult('![earlier](https://example.test/earlier.png)'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseEarlier();
+    const later = deferred<string>();
+    const releaseLater = registerPendingUploadBatch(
+      'scope-failed-after-received',
+      ['dup.png'],
+      later.promise,
+    );
+    later.reject(new Error('No GitHub web session is available'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseLater();
+    expect(() =>
+      claimPendingUploads(
+        'scope-failed-after-received',
+        uploadingPlaceholderFor('dup.png'),
+      ),
+    ).toThrow('the upload is no longer pending');
+  });
+
+  it('sends the newer received image after an earlier one with the same name was already sent', async () => {
+    const earlier = deferred<string>();
+    const releaseEarlier = registerPendingUploadBatch(
+      'scope-sent-then-newer',
+      ['same.png'],
+      earlier.promise,
+    );
+    earlier.resolve(uploadedResult('![earlier](https://example.test/earlier.png)'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseEarlier();
+    await expect(
+      claimPendingUploads(
+        'scope-sent-then-newer',
+        uploadingPlaceholderFor('same.png'),
+      ).resolve(),
+    ).resolves.toBe('![earlier](https://example.test/earlier.png)');
+    const newer = deferred<string>();
+    const releaseNewer = registerPendingUploadBatch(
+      'scope-sent-then-newer',
+      ['same.png'],
+      newer.promise,
+    );
+    newer.resolve(uploadedResult('![newer](https://example.test/newer.png)'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseNewer();
+    await expect(
+      claimPendingUploads(
+        'scope-sent-then-newer',
+        uploadingPlaceholderFor('same.png'),
+      ).resolve(),
+    ).resolves.toBe('![newer](https://example.test/newer.png)');
+  });
+
   it('maps two placeholders with the same file name to their uploads in order', async () => {
     const first = deferred<string>();
     const second = deferred<string>();
