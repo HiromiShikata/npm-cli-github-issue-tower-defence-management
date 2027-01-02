@@ -121,7 +121,7 @@ describe('createConsoleV2UiStaticListener', () => {
         expect(response.headers['x-content-type-options']).toBe('nosniff');
         if (fileName === 'index.html') {
           expect(response.headers['content-security-policy']).toBe(
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'",
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
           );
         }
       } finally {
@@ -185,6 +185,36 @@ describe('createConsoleV2UiStaticListener', () => {
       await expect(
         request(address.port, '/v2/', 'POST'),
       ).resolves.toMatchObject({ statusCode: 405 });
+    } finally {
+      await new Promise<void>((resolve, reject) =>
+        server.close((error) => (error ? reject(error) : resolve())),
+      );
+      fs.rmSync(fixtureDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('sends a Content-Security-Policy on the entry page that restricts form submission to the same origin', async () => {
+    const fixtureDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-v2-static-csp-'),
+    );
+    fs.writeFileSync(path.join(fixtureDirectory, 'index.html'), 'index');
+    const server = http.createServer(
+      createConsoleV2UiStaticListener({ uiDistDir: fixtureDirectory }),
+    );
+    await new Promise<void>((resolve) =>
+      server.listen(0, '127.0.0.1', resolve),
+    );
+    const address = server.address();
+    if (address === null || typeof address === 'string')
+      throw new Error('server did not bind');
+    try {
+      const response = await request(address.port, '/v2/');
+      const policyDirectives = String(
+        response.headers['content-security-policy'] ?? '',
+      )
+        .split(';')
+        .map((directive) => directive.trim());
+      expect(policyDirectives).toContain("form-action 'self'");
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),
