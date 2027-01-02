@@ -22,6 +22,7 @@ import type { InboundLogWriter } from '../../../domain/usecases/adapter-interfac
 import type { Clock } from '../../../domain/usecases/adapter-interfaces/Clock';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import {
+  inboundOwnMailboxAddressesOf,
   parseInboundServeConfig,
   type InboundServeConfig,
 } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
@@ -405,10 +406,7 @@ export const serveInboundMessageIngest = async (
     commentLock: new NodeFileInboundCommentLock(
       `${ingest.stateFilePath}.comment-locks`,
     ),
-    ownMailboxAddresses: [
-      config.gmail.mailboxAddress,
-      ...(config.gmail.forwardingAddresses ?? []),
-    ],
+    ownMailboxAddresses: inboundOwnMailboxAddressesOf(config.gmail),
     inboundStatusWake: options.dryRun ? undefined : adapters.inboundStatusWake,
     skippedMessageLog: options.dryRun
       ? new NoOpInboundWorkNeedGateSkippedMessageLog()

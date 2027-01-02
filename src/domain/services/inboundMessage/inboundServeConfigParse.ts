@@ -203,3 +203,32 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
       : { calendarDecline: calendarDecline(raw.calendarDecline) }),
   };
 };
+
+/**
+ * The addresses whose forwarded SMS is trusted: the receiving mailbox
+ * followed by the configured gmail.forwardingAddresses.
+ */
+export const inboundOwnMailboxAddressesOf = (gmail: {
+  mailboxAddress: string;
+  forwardingAddresses?: readonly string[];
+}): string[] => [gmail.mailboxAddress, ...(gmail.forwardingAddresses ?? [])];
+
+/**
+ * Reads the same list from a raw configuration document. Returns an empty
+ * list when the serve section or the mailbox address is absent.
+ */
+export const inboundOwnMailboxAddressesOfConfigDocument = (
+  document: unknown,
+): string[] => {
+  if (!record(document) || !record(document.inboundMessageIngest)) return [];
+  const serve = document.inboundMessageIngest.serve;
+  if (!record(serve) || !record(serve.gmail)) return [];
+  const mailboxAddress = serve.gmail.mailboxAddress;
+  if (typeof mailboxAddress !== 'string') return [];
+  const forwardingAddresses = Array.isArray(serve.gmail.forwardingAddresses)
+    ? serve.gmail.forwardingAddresses.filter(
+        (entry): entry is string => typeof entry === 'string',
+      )
+    : [];
+  return inboundOwnMailboxAddressesOf({ mailboxAddress, forwardingAddresses });
+};

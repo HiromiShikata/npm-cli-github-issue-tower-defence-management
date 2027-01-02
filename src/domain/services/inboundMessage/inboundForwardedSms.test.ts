@@ -199,18 +199,12 @@ describe('withForwardedSmsOrigin with the configured sender list', () => {
     const ownMailboxAddresses =
       inboundOwnMailboxAddressesOfConfigDocument(configDocument);
 
-    expect(
-      withForwardedSmsOrigin(
-        messageFrom(
-          'stranger-placeholder@gmail.com',
-          'SMS from 191',
-          'From: 191\n\nnotice',
-        ),
-        ownMailboxAddresses,
-      ),
-    ).toMatchObject({
-      senderAddress: 'stranger-placeholder@gmail.com',
-      forwardedSmsOrigin: undefined,
-    });
+    const message = messageFrom(
+      'stranger-placeholder@gmail.com',
+      'SMS from 191',
+      'From: 191\n\nnotice',
+    );
+
+    expect(withForwardedSmsOrigin(message, ownMailboxAddresses)).toBe(message);
   });
 });

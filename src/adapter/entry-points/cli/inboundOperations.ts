@@ -16,7 +16,10 @@ import type { PersonToUsJudgement } from '../../../domain/services/inboundMessag
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
-import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
+import {
+  inboundOwnMailboxAddressesOfConfigDocument,
+  parseInboundServeConfig,
+} from '../../../domain/services/inboundMessage/inboundServeConfigParse';
 import { parseInboundOperationsConfig } from '../../../domain/services/inboundMessage/inboundOperationsConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
 import {
@@ -427,6 +430,13 @@ export const readInboundMailboxAddress = (
     ? serve.gmail.mailboxAddress
     : undefined;
 };
+
+export const readInboundOwnMailboxAddresses = (
+  configFilePath: string,
+): string[] =>
+  inboundOwnMailboxAddressesOfConfigDocument(
+    YAML.parse(fs.readFileSync(configFilePath, 'utf8')),
+  );
 
 export const readInboundOwnMailboxDomains = (
   configFilePath: string,
@@ -903,9 +913,7 @@ export const runIngestSlackInboundMessages = async (
     commentLock: new NodeFileInboundCommentLock(
       `${config.ingest.stateFilePath}.comment-locks`,
     ),
-    ownMailboxAddresses: [
-      readInboundMailboxAddress(options.configFilePath),
-    ].filter((address): address is string => address !== undefined),
+    ownMailboxAddresses: readInboundOwnMailboxAddresses(options.configFilePath),
     skippedMessageLog: options.dryRun
       ? new NoOpInboundWorkNeedGateSkippedMessageLog()
       : new NodeFileInboundWorkNeedGateSkippedMessageLog(
