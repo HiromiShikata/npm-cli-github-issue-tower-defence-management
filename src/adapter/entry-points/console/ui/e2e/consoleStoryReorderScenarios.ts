@@ -272,7 +272,20 @@ const measurePress = async (
     await button.click();
   }
   const result = await promise;
-  console.log('STORY_REORDER_RAW ' + JSON.stringify({ direction, clickTimeStamp: result.clickTimeStamp, paintMs: result.paintMs, domMs: result.domMs, entries: result.clickEntries.map((entry) => ({ name: entry.name, startTime: entry.startTime, duration: entry.processingEnd - entry.processingStart })) }));
+  console.log(
+    'STORY_REORDER_RAW ' +
+      JSON.stringify({
+        direction,
+        clickTimeStamp: result.clickTimeStamp,
+        paintMs: result.paintMs,
+        domMs: result.domMs,
+        entries: result.clickEntries.map((entry) => ({
+          name: entry.name,
+          startTime: entry.startTime,
+          duration: entry.processingEnd - entry.processingStart,
+        })),
+      }),
+  );
   const processingMs = selectStoryReorderClickProcessingMs({
     entries: result.clickEntries,
     clickTimeStamp: result.clickTimeStamp,
