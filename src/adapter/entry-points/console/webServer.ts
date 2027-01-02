@@ -1,3 +1,8 @@
+import {
+  createConsoleListItemUpdateSyncWorkerHost,
+  resolveConsoleListItemUpdateSyncWorkerPath,
+} from './consoleListItemUpdateSyncWorkerHost';
+import { shouldRunFoldInProcess } from '../../repositories/projectIssuesCacheFoldWorker';
 import { runWithoutRateLimitWait } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import {
   consoleOperationIssueUrlOf,
@@ -4264,6 +4269,12 @@ const startConsoleListItemUpdateSyncForWebServer = (
     return () => undefined;
   }
   const consoleDataOutputDir = options.consoleDataOutputDir;
+  const host = createConsoleListItemUpdateSyncWorkerHost({
+    consoleDataOutputDir,
+    workerFilePath: resolveConsoleListItemUpdateSyncWorkerPath(__filename),
+    runInProcess: shouldRunFoldInProcess(__filename),
+  });
+  const inFlight = new Set<Promise<void>>();
   const useCase = new ConsoleListItemIssueUpdateSyncUseCase(
     (repositoryNameWithOwner) =>
       resolveIssueRepository(
@@ -4272,22 +4283,34 @@ const startConsoleListItemUpdateSyncForWebServer = (
     () =>
       options.dashboardProjectNames
         .filter((pjcode) => options.isPjcodeConfigured?.(pjcode) ?? true)
-        .map(
-          (pjcode) =>
-            new FileSystemConsoleTabsRepository(consoleDataOutputDir, pjcode),
-        ),
+        .map((pjcode) => host.repositoryForPjcode(pjcode)),
   );
-  return startConsoleStatusLabelSyncBatch({
+  const stop = startConsoleStatusLabelSyncBatch({
     intervalMs: CONSOLE_LIST_ITEM_UPDATE_SYNC_INTERVAL_MS,
     listTargets: async () => useCase.listRepositoryNamesWithOwner(),
-    runForTargets: (targets, settle) =>
-      useCase.syncRepositories([...targets], settle),
+    runForTargets: (targets, settle) => {
+      const running = useCase.syncRepositories([...targets], settle);
+      inFlight.add(running);
+      void running.then(
+        () => inFlight.delete(running),
+        () => inFlight.delete(running),
+      );
+      return running;
+    },
     onError: (target, error) => {
       console.error(
         `Console issue update sync failed${target === '' ? '' : ` for repository ${target}`}: ${safeStatusLabelSyncMessage(error)}`,
       );
     },
   });
+  return () => {
+    stop();
+    void Promise.allSettled([...inFlight])
+      .then(() => host.terminate())
+      .catch((error) =>
+        console.error('Console issue update sync failed:', error),
+      );
+  };
 };
 
 export const startWebServer = async (

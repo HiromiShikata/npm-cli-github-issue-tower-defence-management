@@ -13,9 +13,13 @@
     "noFallthroughCasesInSwitch": true,
     "strictNullChecks": true,
     "ignoreDeprecations": "6.0",
-    "types": ["jest", "node"]
+    "types": ["jest", "node"],
+    "allowJs": true
   },
-  "include": ["src"],
+  "include": [
+    "src",
+    "scripts/consoleListItemUpdateSyncWorkerHostMainThreadProbe.cjs"
+  ],
   "exclude": [
     "node_modules",
     "**/__tests__/*",
