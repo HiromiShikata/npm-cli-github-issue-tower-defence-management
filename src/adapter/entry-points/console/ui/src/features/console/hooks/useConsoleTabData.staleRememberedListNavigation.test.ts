@@ -21,7 +21,7 @@ jest.mock('../lib/clientDiagnostics', () => ({
   recordClientDiagnostic: jest.fn(),
 }));
 
-type ServerProject = { revision: number; items: string[] };
+type ServerProject = { revision: number; items: string[]; todoItems: string[] };
 
 type Props = {
   pjcode: string;
@@ -49,7 +49,13 @@ const listsBody = (project: ServerProject) => ({
   tabs: Object.fromEntries(
     CONSOLE_TABS.map((tab) => [
       tab.name,
-      tabPayload(tab.name === 'prs' ? project.items : []),
+      tabPayload(
+        tab.name === 'prs'
+          ? project.items
+          : tab.name === 'todo-by-human'
+            ? project.todoItems
+            : [],
+      ),
     ]),
   ),
   removedTabs: [],
@@ -146,8 +152,8 @@ describe('automatic project navigation with a remembered project list', () => {
     (globalThis as Record<string, unknown>).__consoleRawFetchForTest = true;
     (navigatePush as jest.Mock).mockClear();
     server = {
-      'project-a': { revision: 1, items: [] },
-      'project-b': { revision: 1, items: ['b-1'] },
+      'project-a': { revision: 1, items: [], todoItems: [] },
+      'project-b': { revision: 1, items: ['b-1'], todoItems: ['b-todo-1'] },
     };
     holdNextListsFor = new Set();
     releaseHeldLists = {};
@@ -173,7 +179,7 @@ describe('automatic project navigation with a remembered project list', () => {
     await settle();
     expect(navigatedPaths()).toEqual([]);
 
-    server['project-a'] = { revision: 2, items: ['a-1'] };
+    server['project-a'] = { revision: 2, items: ['a-1'], todoItems: [] };
     holdNextListsFor.add('project-a');
     rerender(screenProps('project-a', counts(1, 1)));
     await settle();
@@ -226,7 +232,7 @@ describe('automatic project navigation with a remembered project list', () => {
     await settle();
     expect(navigatedPaths()).toEqual([]);
 
-    server['project-a'] = { revision: 2, items: ['a-1'] };
+    server['project-a'] = { revision: 2, items: ['a-1'], todoItems: [] };
     holdNextListsFor.add('project-a');
     rerender(screenProps('project-a', counts(1, 1), 'project-a'));
     await settle();
@@ -306,6 +312,19 @@ describe('automatic project navigation with a remembered project list', () => {
     );
     await settle();
     expect(second.result.current.isServerAnswered).toBe(false);
+    expect(navigatedPaths()).toEqual([]);
+  });
+
+  it('stays on the destination after its todo-by-human server answer is applied', async () => {
+    const { result } = renderConsoleScreen(
+      screenProps('project-b', counts(0, 1)),
+    );
+    await waitFor(() =>
+      expect(result.current.snapshots['todo-by-human']?.items).toHaveLength(1),
+    );
+    expect(navigatedPaths()).toEqual([]);
+
+    await settle();
     expect(navigatedPaths()).toEqual([]);
   });
 });

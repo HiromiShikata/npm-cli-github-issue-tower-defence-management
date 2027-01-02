@@ -921,6 +921,18 @@ const writeFixtureData = (
     'todo-by-human',
     'queued',
   ] as const;
+  const secondProjectTodoByHumanItems =
+    options?.secondProjectAwaitingOwnerItemTitle === undefined
+      ? [
+          issueItem(
+            5002,
+            'Review the owner task queue',
+            'SECOND0002',
+            'TDPM Console port',
+            '2026-06-18T05:01:00.000Z',
+          ),
+        ]
+      : [];
   for (const tab of emptyTabs) {
     const tabDir = path.join(
       consoleDataOutputDir,
@@ -932,7 +944,13 @@ const writeFixtureData = (
     const storyOrder = tab === 'queued' ? QUEUED_STORY_ORDER : [];
     fs.writeFileSync(
       path.join(tabDir, 'list.json'),
-      JSON.stringify(buildSnapshot([], agentOptions, storyOrder)),
+      JSON.stringify(
+        buildSnapshot(
+          tab === 'todo-by-human' ? secondProjectTodoByHumanItems : [],
+          agentOptions,
+          storyOrder,
+        ),
+      ),
     );
   }
   const secondStoriesTabDir = path.join(
