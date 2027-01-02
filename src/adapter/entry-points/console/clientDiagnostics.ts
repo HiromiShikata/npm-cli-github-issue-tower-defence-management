@@ -55,7 +55,6 @@ const FIELD_SPECS: Record<
     maxLength: CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH.at,
     required: true,
   },
-  id: { kind: 'string', maxLength: 120 },
   pageLoadId: {
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH.pageLoadId,
