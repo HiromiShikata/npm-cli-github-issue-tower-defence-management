@@ -143,20 +143,17 @@ jobs:
           pattern: sarif-javascript-typescript-*
           path: ${{ runner.temp }}/scope-results
 
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
       # A result on a file that two scopes both analyze is reported by both scopes.
-      # Keep one copy of each result so the alert count does not depend on the scope split.
+      # The merge keeps one copy of each result and keeps distinct alerts on the same line.
       - name: Merge scope results
         run: |
           set -euo pipefail
-          jq -s '{
-            "$schema": .[0]["$schema"],
-            version: .[0].version,
-            runs: [{
-              tool: .[0].runs[0].tool,
-              results: ([.[].runs[0].results[]] | unique_by([.ruleId, .locations[0].physicalLocation.artifactLocation.uri, .locations[0].physicalLocation.region.startLine]))
-            }]
-          }' "$RUNNER_TEMP"/scope-results/*/javascript.sarif > "$RUNNER_TEMP/javascript-merged.sarif"
-          echo "merged results: $(jq '.runs[0].results | length' "$RUNNER_TEMP/javascript-merged.sarif")"
+          node scripts/codeqlMerge.mjs --out "$RUNNER_TEMP/javascript-merged.sarif" "$RUNNER_TEMP"/scope-results/*/javascript.sarif
 
       - name: Upload merged results
         uses: github/codeql-action/upload-sarif@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
