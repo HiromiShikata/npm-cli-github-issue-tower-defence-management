@@ -4142,7 +4142,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           );
 
           expect(mockRun).toHaveBeenCalledWith(
-            expect.objectContaining({ moveToFailedPreparation: false }),
+            expect.objectContaining({ moveToFailedPreparation: null }),
           );
           expect(readStoredWorkerSessionFailureStreak()).toEqual(
             expect.objectContaining({ consecutiveFailureCount: 1 }),
@@ -4206,7 +4206,10 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             reopenedIssue,
           );
           expect(mockRun).toHaveBeenCalledWith(
-            expect.objectContaining({ moveToFailedPreparation: false }),
+            expect.objectContaining({ moveToFailedPreparation: null }),
+          );
+          expect(readStoredWorkerSessionFailureStreak()).toEqual(
+            expect.objectContaining({ consecutiveFailureCount: 1 }),
           );
         } finally {
           mockRun.mockReset();
