@@ -25,12 +25,16 @@ const {
 
 describe('deferConsoleWriteUntilLockIsFree', () => {
   let directory: string;
+  let nowSpy: jest.SpyInstance;
 
   beforeEach(() => {
     directory = fs.mkdtempSync(path.join(os.tmpdir(), 'console-deferred-'));
+    const fixedNowMs = Date.parse('2027-01-02T00:00:00Z');
+    nowSpy = jest.spyOn(Date, 'now').mockReturnValue(fixedNowMs);
   });
 
   afterEach(() => {
+    nowSpy.mockRestore();
     fs.rmSync(directory, { recursive: true, force: true });
   });
 
