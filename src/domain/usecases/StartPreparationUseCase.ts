@@ -178,8 +178,8 @@ export class StartPreparationUseCase {
       | 'searchIssues'
       | 'getAuthenticatedUserLogin'
       | 'closeIssueByUrl'
-    > &
-      Partial<Pick<IssueRepository, 'getIssueBodyByUrl'>>,
+      | 'getIssueBodyByUrl'
+    >,
     private readonly localCommandRunner: LocalCommandRunner,
     private readonly claudeTokenUsageRepository: ClaudeTokenUsageRepository,
     private readonly takeOwnershipSpawnRepository: TakeOwnershipSpawnRepository,
@@ -708,11 +708,7 @@ export class StartPreparationUseCase {
       if (searched.isPr === true || searched.url === issue.url) {
         continue;
       }
-      const getIssueBodyByUrl = this.issueRepository.getIssueBodyByUrl;
-      if (getIssueBodyByUrl === undefined) {
-        return searched.url;
-      }
-      const body = await getIssueBodyByUrl(searched.url);
+      const body = await this.issueRepository.getIssueBodyByUrl(searched.url);
       if (
         searched.state === 'OPEN' &&
         isAuthorAuthorizedForAutoStatusCheck(
