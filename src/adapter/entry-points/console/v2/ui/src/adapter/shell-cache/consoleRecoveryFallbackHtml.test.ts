@@ -64,4 +64,35 @@ describe('index.html console recovery fallback', () => {
       consoleError.mockRestore();
     }
   });
+
+  it('logs a storage write failure on Open V1 without throwing out of the handler', async () => {
+    const html = await readFile(resolve(process.cwd(), 'index.html'), 'utf8');
+    const recoveryScript = await readFile(
+      resolve(process.cwd(), 'public/console-recovery.js'),
+      'utf8',
+    );
+    const consoleError = vi
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    const storageError = new Error('QuotaExceededError');
+    const setItem = vi
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(() => {
+        throw storageError;
+      });
+    const parsed = new DOMParser().parseFromString(html, 'text/html');
+    document.documentElement.replaceWith(parsed.documentElement);
+
+    try {
+      Reflect.get(window, 'eval')(recoveryScript);
+      window.dispatchEvent(new ErrorEvent('error', { error: new Error('x') }));
+      document.querySelector<HTMLButtonElement>('#root button')?.click();
+
+      expect(setItem).toHaveBeenCalled();
+      expect(consoleError).toHaveBeenCalledWith(storageError);
+    } finally {
+      setItem.mockRestore();
+      consoleError.mockRestore();
+    }
+  });
 });

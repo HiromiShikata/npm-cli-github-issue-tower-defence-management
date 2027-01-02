@@ -26,6 +26,31 @@ test.describe('console recovery screen', () => {
       .toBe('v1');
   });
 
+  test('still opens V1 and logs the error when storing the V1 preference throws', async ({
+    page,
+  }) => {
+    const errors: string[] = [];
+    page.on('console', (message) => {
+      if (message.type() === 'error') errors.push(message.text());
+    });
+    await page.addInitScript(() => {
+      const originalSetItem = Storage.prototype.setItem;
+      Storage.prototype.setItem = function (key: string, value: string) {
+        if (key === 'tdpm-console-version') {
+          throw new Error('QuotaExceededError');
+        }
+        originalSetItem.call(this, key, value);
+      };
+    });
+    await page.route('**/v2/assets/index-*.js', (route) => route.abort());
+    await page.goto('/v2/projects/demo/stories');
+    await page.getByRole('button', { name: 'Open V1' }).click();
+    await expect(page).toHaveURL(/\/projects\/demo\/stories$/);
+    expect(errors.some((text) => text.includes('QuotaExceededError'))).toBe(
+      true,
+    );
+  });
+
   test('recovers when malformed cached project data throws while rendering a real screen', async ({
     page,
   }) => {

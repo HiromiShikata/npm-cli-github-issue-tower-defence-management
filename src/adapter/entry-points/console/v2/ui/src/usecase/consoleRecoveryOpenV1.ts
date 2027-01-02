@@ -10,6 +10,10 @@ export const openV1FromConsoleRecovery = (
   dependencies: ConsoleRecoveryOpenV1Dependencies,
   pathname: string,
 ): void => {
-  dependencies.writeStoredValue('v1');
+  try {
+    dependencies.writeStoredValue('v1');
+  } catch (error) {
+    console.error(error);
+  }
   dependencies.navigateTo(decideConsoleRecoveryV1Path(pathname));
 };

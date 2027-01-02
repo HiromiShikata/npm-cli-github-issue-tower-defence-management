@@ -29,4 +29,29 @@ describe('openV1FromConsoleRecovery', () => {
 
     expect(calls).toEqual(['write:v1', 'navigate:/']);
   });
+
+  it('logs a storage write failure and still navigates to V1', () => {
+    const calls: string[] = [];
+    const storageError = new Error('QuotaExceededError');
+    const logged: unknown[] = [];
+    const originalConsoleError = console.error;
+    console.error = (error: unknown) => logged.push(error);
+
+    try {
+      openV1FromConsoleRecovery(
+        {
+          writeStoredValue: () => {
+            throw storageError;
+          },
+          navigateTo: (path) => calls.push(`navigate:${path}`),
+        },
+        '/v2/projects/demo/stories',
+      );
+    } finally {
+      console.error = originalConsoleError;
+    }
+
+    expect(logged).toEqual([storageError]);
+    expect(calls).toEqual(['navigate:/projects/demo/stories']);
+  });
 });
