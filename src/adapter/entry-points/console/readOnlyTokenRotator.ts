@@ -9,7 +9,10 @@ import type {
 } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { GitHubConfirmedNotFoundError } from '../../../domain/usecases/ClearDependedIssueURLUseCase';
 import { describeGithubReadFailure } from './readFailureLog';
-import { isGitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
+import {
+  GitHubRateLimitError,
+  isGitHubRateLimitError,
+} from '../../repositories/issue/githubRateLimitRetry';
 import type { ConsoleGithubTokenResolver } from './consoleGithubTokenResolver';
 import {
   createConsoleIssueRepositoryResolver,
@@ -21,6 +24,8 @@ import {
   type ReadQuotaBucket,
   type ReadRemainingQuota,
 } from '../../repositories/githubReadQuotaOrdering';
+
+type BlockedReadState = Map<number, Map<ReadQuotaBucket, number>>;
 
 type RotatedReadMethodName =
   | 'getProjectItemById'
@@ -131,24 +136,69 @@ const attemptReadAcrossReadRepositories = async <T>(
   methodName: RotatedReadMethodName,
   fn: (repo: IssueRepository) => Promise<T>,
   unauthorizedHandling: UnauthorizedHandling,
+  blockedReadState: BlockedReadState,
+  getCurrentEpochMilliseconds: () => number,
 ): Promise<RotatedReadAttempt<T>> => {
   let wasRateLimited = false;
+  const availableReadRepositories = readRepositories
+    .map((repository, index) => ({ repository, index }))
+    .filter(({ index }) => {
+      const blockedUntil = blockedReadState
+        .get(index)
+        ?.get(readQuotaBucketOf(methodName));
+      return (
+        blockedUntil === undefined ||
+        blockedUntil <= getCurrentEpochMilliseconds()
+      );
+    });
+  const availableReadTokens =
+    readTokens === undefined
+      ? undefined
+      : availableReadRepositories.map(({ index }) => readTokens[index]);
   const orderedReadRepositories = await orderReadRepositories(
-    readRepositories,
-    readTokens,
+    availableReadRepositories.map(({ repository }) => repository),
+    availableReadTokens,
     readRemainingQuotaForToken,
     readQuotaBucketOf(methodName),
   );
   for (const readRepository of orderedReadRepositories) {
+    const availableReadRepository = availableReadRepositories.find(
+      ({ repository }) => repository === readRepository,
+    );
+    if (availableReadRepository === undefined) continue;
+    const repositoryIndex = availableReadRepository.index;
     let result: T;
     try {
       result = await fn(readRepository);
     } catch (error) {
       if (isGitHubRateLimitError(error)) {
         wasRateLimited = true;
-        console.error(
-          `console read rate-limited on a GitHub App read token: target=${target} ${describeGithubReadFailure(error)}`,
+        const rateLimitResetAt =
+          error instanceof GitHubRateLimitError ? error.rateLimitResetAt : null;
+        const resetAtMs =
+          rateLimitResetAt === null
+            ? getCurrentEpochMilliseconds() + 60 * 60 * 1000
+            : Date.parse(rateLimitResetAt);
+        const bucket = readQuotaBucketOf(methodName);
+        const blockedBuckets =
+          blockedReadState.get(repositoryIndex) ??
+          new Map<ReadQuotaBucket, number>();
+        const previousResetAtMs = blockedBuckets.get(bucket);
+        if (
+          previousResetAtMs === undefined ||
+          previousResetAtMs <= getCurrentEpochMilliseconds()
+        ) {
+          console.error(
+            `console read rate-limited on a GitHub App read token: target=${target} ${describeGithubReadFailure(error)}`,
+          );
+        }
+        blockedBuckets.set(
+          bucket,
+          Number.isNaN(resetAtMs)
+            ? getCurrentEpochMilliseconds() + 60 * 60 * 1000
+            : resetAtMs,
         );
+        blockedReadState.set(repositoryIndex, blockedBuckets);
         continue;
       }
       if (unauthorizedHandling !== 'rethrow' && isUnauthorizedError(error)) {
@@ -209,6 +259,8 @@ const withReadOnlyTokenRotationFallingBackToWriteRepository = async <T>(
   methodName: RotatedReadMethodName,
   writeRepository: IssueRepository,
   fn: (repo: IssueRepository) => Promise<T>,
+  blockedReadState: BlockedReadState,
+  getCurrentEpochMilliseconds: () => number,
 ): Promise<T> => {
   const attempt = await attemptReadAcrossReadRepositories(
     target,
@@ -218,6 +270,8 @@ const withReadOnlyTokenRotationFallingBackToWriteRepository = async <T>(
     methodName,
     fn,
     'rethrow',
+    blockedReadState,
+    getCurrentEpochMilliseconds,
   );
   return attempt.kind === 'resolved' ? attempt.value : fn(writeRepository);
 };
@@ -231,6 +285,8 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
     methodName: RotatedReadMethodName,
     writeRepository: IssueRepository,
     fn: (repo: IssueRepository) => Promise<T>,
+    blockedReadState: BlockedReadState,
+    getCurrentEpochMilliseconds: () => number,
   ): Promise<T> => {
     const currentSnapshot =
       await reprovisionableReadRepositories.getCurrentReadRepositories();
@@ -245,6 +301,8 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
       methodName,
       fn,
       'reportUnauthorized',
+      blockedReadState,
+      getCurrentEpochMilliseconds,
     );
     if (firstAttempt.kind === 'resolved') {
       return firstAttempt.value;
@@ -267,23 +325,20 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
       methodName,
       fn,
       'fallBackToWriteRepository',
+      blockedReadState,
+      getCurrentEpochMilliseconds,
     );
     return retriedAttempt.kind === 'resolved'
       ? retriedAttempt.value
       : fn(writeRepository);
   };
 
-type ReadOnlyIssueByUrlOptions = {
-  bypassCache?: boolean;
-  projectId?: Project['id'];
-  onRequest?: () => void;
-};
-
 const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
   readRepositories: IssueRepository[] | ReprovisionableReadRepositories,
   writeRepository: IssueRepository,
   readRemainingQuotaForToken?: (token: string) => Promise<ReadRemainingQuota>,
-  boardsUnreadableByAppToken = false,
+  blockedReadState: BlockedReadState = new Map(),
+  getCurrentEpochMilliseconds: () => number = Date.now,
 ): IssueRepository => {
   const rotate = <T>(
     target: string,
@@ -299,6 +354,8 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
           methodName,
           writeRepository,
           fn,
+          blockedReadState,
+          getCurrentEpochMilliseconds,
         )
       : withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository(
           target,
@@ -307,6 +364,8 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
           methodName,
           writeRepository,
           fn,
+          blockedReadState,
+          getCurrentEpochMilliseconds,
         );
   };
 
@@ -325,9 +384,8 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
       writeRepository.appendIssueToProjectCache(projectId, issue),
     removeIssueFromProjectCache: (projectId: Project['id'], issue: Issue) =>
       writeRepository.removeIssueFromProjectCache(projectId, issue),
-    getIssueByUrl: (url: string, options?: ReadOnlyIssueByUrlOptions) =>
-      readRemainingQuotaForToken === undefined ||
-      (boardsUnreadableByAppToken && options?.projectId !== undefined)
+    getIssueByUrl: (url: string, options?: { bypassCache?: boolean }) =>
+      readRemainingQuotaForToken === undefined
         ? writeRepository.getIssueByUrl(url, options)
         : rotate(url, 'getIssueByUrl', (r) =>
             options === undefined
@@ -690,7 +748,6 @@ export const buildReadIssueRepositoryResolver = async (
   ) => string | null,
   resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver,
   readRemainingQuotaForToken?: (token: string) => Promise<ReadRemainingQuota>,
-  userOwnedBoardProjectNames: ReadonlySet<string> = new Set<string>(),
 ): Promise<(url: string) => IssueRepository> => {
   const ownTokenIssueRepositoryResolver =
     createConsoleIssueRepositoryResolver<IssueRepository>(
@@ -702,6 +759,7 @@ export const buildReadIssueRepositoryResolver = async (
     string,
     ReprovisionableReadRepositories
   >();
+  const blockedReadStatesByProject = new Map<string, BlockedReadState>();
   for (const [projectName, keyPaths] of Object.entries(
     githubAppPrivateKeyPathsByProject ?? {},
   )) {
@@ -710,6 +768,8 @@ export const buildReadIssueRepositoryResolver = async (
     }
     const mintStartedAtEpochMilliseconds = getCurrentEpochMilliseconds();
     const tokens = await mintTokens(keyPaths);
+    const blockedReadState = new Map<number, Map<ReadQuotaBucket, number>>();
+    blockedReadStatesByProject.set(projectName, blockedReadState);
     if (tokens.length > 0) {
       appTokenReadRepositoriesByProject.set(
         projectName,
@@ -746,14 +806,20 @@ export const buildReadIssueRepositoryResolver = async (
       projectName === null
         ? undefined
         : appTokenReadRepositoriesByProject.get(projectName);
-    if (appTokenReadRepositories === undefined) {
+    if (appTokenReadRepositories === undefined || projectName === null) {
       return ownTokenIssueRepository;
+    }
+    let blockedReadState = blockedReadStatesByProject.get(projectName);
+    if (blockedReadState === undefined) {
+      blockedReadState = new Map();
+      blockedReadStatesByProject.set(projectName, blockedReadState);
     }
     return createReadOnlyTokenRotatingIssueRepositoryWithQuota(
       appTokenReadRepositories,
       ownTokenIssueRepository,
       readRemainingQuotaForToken,
-      projectName !== null && userOwnedBoardProjectNames.has(projectName),
+      blockedReadState,
+      getCurrentEpochMilliseconds,
     );
   };
 };

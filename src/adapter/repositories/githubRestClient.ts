@@ -1,4 +1,5 @@
 import { extractCallSite } from './stackFrameUtils';
+import { recordGithubRateLimitObservation } from './githubRateLimitObservation';
 
 const parseNonNegativeIntegerHeader = (value: string | null): number | null => {
   if (value === null) {
@@ -44,6 +45,7 @@ export const logGithubRestRateLimit = (params: {
   method: string;
   path: string;
   caller: string;
+  token?: string;
   now?: () => Date;
 }): void => {
   const remaining = parseNonNegativeIntegerHeader(
@@ -59,7 +61,6 @@ export const logGithubRestRateLimit = (params: {
   const limit = parseNonNegativeIntegerHeader(
     params.headers.get('x-ratelimit-limit'),
   );
-  const resource = params.headers.get('x-ratelimit-resource');
   const resetEpochSeconds = parseNonNegativeIntegerHeader(
     params.headers.get('x-ratelimit-reset'),
   );
@@ -67,6 +68,17 @@ export const logGithubRestRateLimit = (params: {
     resetEpochSeconds !== null
       ? new Date(resetEpochSeconds * 1000).toISOString()
       : null;
+  const resource = params.headers.get('x-ratelimit-resource');
+  if (
+    params.token !== undefined &&
+    (resource === 'core' || resource === 'graphql') &&
+    resetEpochSeconds !== null
+  ) {
+    recordGithubRateLimitObservation(params.token, resource, {
+      remaining,
+      resetAtMs: resetEpochSeconds * 1000,
+    });
+  }
   console.log(
     `${now().toISOString()} githubRestClient: method=${params.method} path=${params.path} resource=${resource} used=${used} remaining=${remaining} limit=${limit} reset=${resetIso} caller=${params.caller}`,
   );

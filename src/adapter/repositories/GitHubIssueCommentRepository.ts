@@ -415,6 +415,7 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
       method: 'POST',
       path: sanitizeRestPath(commentUrl),
       caller,
+      token: this.token,
     });
   }
 
@@ -459,6 +460,7 @@ export class GitHubIssueCommentRepository implements IssueCommentRepository {
           method: 'PATCH',
           path: sanitizeRestPath(commentUrl),
           caller,
+          token: this.token,
         });
         return;
       }

@@ -1389,6 +1389,7 @@ export class ApiV3CheerioRestIssueRepository
   private fetchWithRateLimitRetry = (
     request: () => Promise<Response>,
     requestInfo: GithubRestRequestInfo = {},
+    token?: string,
   ): Promise<Response> =>
     fetchWithGitHubRateLimitRetry(
       request,
@@ -1398,6 +1399,7 @@ export class ApiV3CheerioRestIssueRepository
       false,
       secondaryRateLimitStateFilePath(),
       requestInfo,
+      token ?? this.ghToken,
     );
 
   /**
@@ -1414,6 +1416,7 @@ export class ApiV3CheerioRestIssueRepository
       const response = await this.fetchWithRateLimitRetry(
         () => request(token),
         requestInfo,
+        token,
       );
       if (
         token !== this.ghToken &&
@@ -1445,6 +1448,7 @@ export class ApiV3CheerioRestIssueRepository
       true,
       secondaryRateLimitStateFilePath(),
       requestInfo,
+      this.ghToken,
     );
 
   private throwGitHubError = async (

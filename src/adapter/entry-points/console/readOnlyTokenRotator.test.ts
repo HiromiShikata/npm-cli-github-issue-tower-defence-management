@@ -3768,143 +3768,244 @@ describe('read token order by remaining quota', () => {
   });
 });
 
-describe('getIssueByUrl for a board read by project id', () => {
+describe('App-level read rate-limit blocks', () => {
   const issueUrl = 'https://github.com/owner/repository/issues/1';
-  const projectId = 'project-id';
-  const appToken = 'app-token';
-  const ownerToken = 'owner-token';
+  const resetAt = new Date(2 * 60 * 60 * 1000).toISOString();
 
-  const buildRepositories = async (
-    userOwnedBoardProjectNames: ReadonlySet<string>,
+  beforeEach(() => {
+    jest.spyOn(console, 'error').mockImplementation(() => undefined);
+  });
+
+  afterEach(() => {
+    jest.mocked(console.error).mockRestore();
+  });
+
+  const buildAppQuotaFixture = (
+    mintedTokenBatches: string[][],
+    quotaByToken: Map<string, { core: number; graphql: number } | null>,
   ) => {
-    const appRepository = mock<IssueRepository>();
-    const ownRepository = mock<IssueRepository>();
-    const readRemainingQuotaForToken = jest.fn(async () => ({
-      core: 100,
-      graphql: 100,
-    }));
-    const resolver = await buildReadIssueRepositoryResolver(
-      { project: ['/project.pem'] },
-      jest.fn().mockResolvedValue([appToken]),
-      jest.fn((token: string): IssueRepository =>
-        token === appToken ? appRepository : ownRepository,
-      ),
-      jest.fn().mockReturnValue(ownerToken),
-      jest.fn().mockReturnValue('project'),
-      () => 0,
+    const repositoriesByToken = new Map<string, MockProxy<IssueRepository>>();
+    const clock = { epochMilliseconds: 0 };
+    const repositoryForToken = (token: string) => {
+      const existingRepository = repositoriesByToken.get(token);
+      if (existingRepository !== undefined) return existingRepository;
+      const repository = mock<IssueRepository>();
+      repositoriesByToken.set(token, repository);
+      return repository;
+    };
+    const mintTokens = jest.fn(() =>
+      Promise.resolve(mintedTokenBatches.shift() ?? []),
+    );
+    const readRemainingQuotaForToken = jest.fn(
+      async (token: string) => quotaByToken.get(token) ?? null,
+    );
+    const resolverPromise = buildReadIssueRepositoryResolver(
+      { project: ['/project.pem', '/project-second.pem'] },
+      mintTokens,
+      (token: string) => repositoryForToken(token),
+      () => 'owner-token',
+      () => 'project',
+      () => clock.epochMilliseconds,
       undefined,
       undefined,
       readRemainingQuotaForToken,
-      userOwnedBoardProjectNames,
     );
     return {
-      resolver,
-      appRepository,
-      ownRepository,
+      clock,
+      repositoryForToken,
+      resolverPromise,
       readRemainingQuotaForToken,
     };
   };
 
-  it.each([
-    {
-      name: 'a user-owned board reads the issue with the owner token only',
-      userOwnedBoardProjectNames: new Set(['project']),
-      options: { bypassCache: true, projectId, onRequest: jest.fn() },
-      ownResult: mock<Issue>(),
-      expectedAppReads: 0,
-      expectedOwnReads: 1,
-      expectsQuotaCheck: false,
-      expectedResult: 'own',
-    },
-    {
-      name: 'a user-owned board with an issue missing from it returns null from the owner token only',
-      userOwnedBoardProjectNames: new Set(['project']),
-      options: { bypassCache: true, projectId, onRequest: jest.fn() },
-      ownResult: null,
-      expectedAppReads: 0,
-      expectedOwnReads: 1,
-      expectsQuotaCheck: false,
-      expectedResult: null,
-    },
-    {
-      name: 'an organization-owned board keeps the App read first',
-      userOwnedBoardProjectNames: new Set<string>(),
-      options: { bypassCache: true, projectId, onRequest: jest.fn() },
-      ownResult: mock<Issue>(),
-      expectedAppReads: 1,
-      expectedOwnReads: 0,
-      expectsQuotaCheck: true,
-      expectedResult: 'app',
-    },
-    {
-      name: 'a user-owned board read without a projectId keeps the App read first',
-      userOwnedBoardProjectNames: new Set(['project']),
-      options: { bypassCache: true },
-      ownResult: mock<Issue>(),
-      expectedAppReads: 1,
-      expectedOwnReads: 0,
-      expectsQuotaCheck: true,
-      expectedResult: 'app',
-    },
-  ])(
-    '$name',
-    async ({
-      userOwnedBoardProjectNames,
-      options,
-      ownResult,
-      expectedAppReads,
-      expectedOwnReads,
-      expectsQuotaCheck,
-      expectedResult,
-    }) => {
-      const {
-        resolver,
-        appRepository,
-        ownRepository,
-        readRemainingQuotaForToken,
-      } = await buildRepositories(userOwnedBoardProjectNames);
-      const appIssue = mock<Issue>();
-      appRepository.getIssueByUrl.mockResolvedValue(appIssue);
-      ownRepository.getIssueByUrl.mockResolvedValue(ownResult);
-
-      const result = await resolver(issueUrl).getIssueByUrl(issueUrl, options);
-
-      expect(appRepository.getIssueByUrl.mock.calls.length).toBe(
-        expectedAppReads,
-      );
-      expect(ownRepository.getIssueByUrl.mock.calls.length).toBe(
-        expectedOwnReads,
-      );
-      expect(readRemainingQuotaForToken.mock.calls.length > 0).toBe(
-        expectsQuotaCheck,
-      );
-      if (expectedResult === 'app') expect(result).toBe(appIssue);
-      if (expectedResult === 'own') expect(result).toBe(ownResult);
-      if (expectedResult === null) expect(result).toBeNull();
-      if (expectedOwnReads === 1) {
-        expect(ownRepository.getIssueByUrl).toHaveBeenCalledWith(
-          issueUrl,
-          options,
-        );
-      }
-    },
-  );
-
-  it('keeps the App rotation for other reads on a user-owned board', async () => {
-    const { resolver, appRepository, ownRepository } = await buildRepositories(
-      new Set(['project']),
+  it('keeps a rate-limited App out of the production resolver while serving the later reads from the other App', async () => {
+    const fixture = buildAppQuotaFixture(
+      [['app-a-token', 'app-b-token']],
+      new Map([
+        ['app-a-token', { core: 12293, graphql: 100 }],
+        ['app-b-token', { core: 10473, graphql: 100 }],
+      ]),
     );
-    appRepository.getProjectItemById.mockResolvedValue(
-      mock<
-        NonNullable<Awaited<ReturnType<IssueRepository['getProjectItemById']>>>
-      >(),
+    const appA = fixture.repositoryForToken('app-a-token');
+    const appB = fixture.repositoryForToken('app-b-token');
+    appA.getIssueBodyByUrl.mockRejectedValue(
+      new GitHubRateLimitError('core quota exhausted', resetAt),
+    );
+    appB.getIssueBodyByUrl.mockResolvedValue('body from App B');
+    const resolver = await fixture.resolverPromise;
+
+    for (let readIndex = 0; readIndex < 24; readIndex += 1) {
+      await expect(
+        resolver(issueUrl).getIssueBodyByUrl(issueUrl),
+      ).resolves.toBe('body from App B');
+      fixture.clock.epochMilliseconds += 10 * 1000;
+    }
+
+    expect(appA.getIssueBodyByUrl).toHaveBeenCalledTimes(1);
+    expect(appB.getIssueBodyByUrl).toHaveBeenCalledTimes(24);
+    expect(console.error).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not let a core block prevent a GraphQL read by the same App', async () => {
+    const fixture = buildAppQuotaFixture(
+      [['app-a-token', 'app-b-token']],
+      new Map([
+        ['app-a-token', { core: 100, graphql: 100 }],
+        ['app-b-token', { core: 50, graphql: 50 }],
+      ]),
+    );
+    const appA = fixture.repositoryForToken('app-a-token');
+    const appB = fixture.repositoryForToken('app-b-token');
+    appA.getIssueBodyByUrl.mockRejectedValue(
+      new GitHubRateLimitError('core quota exhausted', resetAt),
+    );
+    appA.getProjectItemById.mockResolvedValue({
+      itemId: 'app-a-item',
+      projectId: 'project-id',
+      url: issueUrl,
+      isPr: false,
+    });
+    appB.getIssueBodyByUrl.mockResolvedValue('body from App B');
+    const resolver = await fixture.resolverPromise;
+
+    await expect(resolver(issueUrl).getIssueBodyByUrl(issueUrl)).resolves.toBe(
+      'body from App B',
+    );
+    await expect(
+      resolver(issueUrl).getProjectItemById('project-item-id'),
+    ).resolves.toEqual({
+      itemId: 'app-a-item',
+      projectId: 'project-id',
+      url: issueUrl,
+      isPr: false,
+    });
+
+    expect(appA.getIssueBodyByUrl).toHaveBeenCalledTimes(1);
+    expect(appA.getProjectItemById).toHaveBeenCalledTimes(1);
+    expect(appB.getProjectItemById).not.toHaveBeenCalled();
+  });
+
+  it('uses the blocked App again after its reset time', async () => {
+    const fixture = buildAppQuotaFixture(
+      [
+        ['app-a-token', 'app-b-token'],
+        ['app-a-token', 'app-b-token'],
+      ],
+      new Map([
+        ['app-a-token', { core: 100, graphql: 100 }],
+        ['app-b-token', { core: 50, graphql: 50 }],
+      ]),
+    );
+    const appA = fixture.repositoryForToken('app-a-token');
+    const appB = fixture.repositoryForToken('app-b-token');
+    appA.getIssueBodyByUrl
+      .mockRejectedValueOnce(
+        new GitHubRateLimitError('core quota exhausted', resetAt),
+      )
+      .mockResolvedValue('body from App A');
+    appB.getIssueBodyByUrl.mockResolvedValue('body from App B');
+    const resolver = await fixture.resolverPromise;
+
+    await expect(resolver(issueUrl).getIssueBodyByUrl(issueUrl)).resolves.toBe(
+      'body from App B',
+    );
+    fixture.clock.epochMilliseconds = Date.parse(resetAt) + 1;
+    await expect(resolver(issueUrl).getIssueBodyByUrl(issueUrl)).resolves.toBe(
+      'body from App A',
     );
 
-    await resolver(issueUrl).getProjectItemById('project-item-id');
+    expect(appA.getIssueBodyByUrl).toHaveBeenCalledTimes(2);
+    expect(appB.getIssueBodyByUrl).toHaveBeenCalledTimes(1);
+  });
 
-    expect(appRepository.getProjectItemById.mock.calls).toEqual([
-      ['project-item-id'],
-    ]);
-    expect(ownRepository.getProjectItemById.mock.calls).toEqual([]);
+  it('keeps the App block after a later token is minted for the same App', async () => {
+    const fixture = buildAppQuotaFixture(
+      [
+        ['app-a-token-first', 'app-b-token-first'],
+        ['app-a-token-second', 'app-b-token-second'],
+      ],
+      new Map([
+        ['app-a-token-first', { core: 100, graphql: 100 }],
+        ['app-b-token-first', { core: 50, graphql: 50 }],
+        ['app-a-token-second', { core: 100, graphql: 100 }],
+        ['app-b-token-second', { core: 50, graphql: 50 }],
+      ]),
+    );
+    const firstAppA = fixture.repositoryForToken('app-a-token-first');
+    const firstAppB = fixture.repositoryForToken('app-b-token-first');
+    const secondAppA = fixture.repositoryForToken('app-a-token-second');
+    const secondAppB = fixture.repositoryForToken('app-b-token-second');
+    firstAppA.getIssueBodyByUrl.mockRejectedValue(
+      new GitHubRateLimitError('core quota exhausted', resetAt),
+    );
+    firstAppB.getIssueBodyByUrl.mockResolvedValue('body from first App B');
+    secondAppA.getIssueBodyByUrl.mockResolvedValue('body from second App A');
+    secondAppB.getIssueBodyByUrl.mockResolvedValue('body from second App B');
+    const resolver = await fixture.resolverPromise;
+
+    await expect(resolver(issueUrl).getIssueBodyByUrl(issueUrl)).resolves.toBe(
+      'body from first App B',
+    );
+    fixture.clock.epochMilliseconds = 50 * 60 * 1000;
+    await expect(resolver(issueUrl).getIssueBodyByUrl(issueUrl)).resolves.toBe(
+      'body from second App B',
+    );
+
+    expect(firstAppA.getIssueBodyByUrl).toHaveBeenCalledTimes(1);
+    expect(secondAppA.getIssueBodyByUrl).not.toHaveBeenCalled();
+    expect(secondAppB.getIssueBodyByUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('logs a rate-limit block once instead of once per later read', async () => {
+    const fixture = buildAppQuotaFixture(
+      [['app-a-token', 'app-b-token']],
+      new Map([
+        ['app-a-token', { core: 100, graphql: 100 }],
+        ['app-b-token', { core: 50, graphql: 50 }],
+      ]),
+    );
+    const appA = fixture.repositoryForToken('app-a-token');
+    const appB = fixture.repositoryForToken('app-b-token');
+    appA.getIssueBodyByUrl.mockRejectedValue(
+      new GitHubRateLimitError('core quota exhausted', resetAt),
+    );
+    appB.getIssueBodyByUrl.mockResolvedValue('body from App B');
+    const resolver = await fixture.resolverPromise;
+
+    await resolver(issueUrl).getIssueBodyByUrl(issueUrl);
+    await resolver(issueUrl).getIssueBodyByUrl(issueUrl);
+    await resolver(issueUrl).getIssueBodyByUrl(issueUrl);
+
+    expect(console.error).toHaveBeenCalledTimes(1);
+    expect(appA.getIssueBodyByUrl).toHaveBeenCalledTimes(1);
+  });
+
+  it('falls back to the write repository when every App is exhausted', async () => {
+    const fixture = buildAppQuotaFixture(
+      [['app-a-token', 'app-b-token']],
+      new Map([
+        ['app-a-token', { core: 100, graphql: 100 }],
+        ['app-b-token', { core: 50, graphql: 50 }],
+      ]),
+    );
+    const appA = fixture.repositoryForToken('app-a-token');
+    const appB = fixture.repositoryForToken('app-b-token');
+    const writeRepository = fixture.repositoryForToken('owner-token');
+    appA.getIssueBodyByUrl.mockRejectedValue(
+      new GitHubRateLimitError('App A exhausted', resetAt),
+    );
+    appB.getIssueBodyByUrl.mockRejectedValue(
+      new GitHubRateLimitError('App B exhausted', resetAt),
+    );
+    writeRepository.getIssueBodyByUrl.mockResolvedValue('body from owner');
+    const resolver = await fixture.resolverPromise;
+
+    await expect(resolver(issueUrl).getIssueBodyByUrl(issueUrl)).resolves.toBe(
+      'body from owner',
+    );
+
+    expect(appA.getIssueBodyByUrl).toHaveBeenCalledTimes(1);
+    expect(appB.getIssueBodyByUrl).toHaveBeenCalledTimes(1);
+    expect(writeRepository.getIssueBodyByUrl).toHaveBeenCalledWith(issueUrl);
   });
 });
