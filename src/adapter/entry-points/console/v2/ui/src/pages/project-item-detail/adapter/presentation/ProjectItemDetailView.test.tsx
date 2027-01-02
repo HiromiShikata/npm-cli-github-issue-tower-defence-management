@@ -760,17 +760,18 @@ describe('ProjectItemDetailView editing affordances', () => {
     {
       name: 'tilde fence',
       body: '~~~\ninside fence\n~~~',
-      expected: '<p>~~~\ninside fence\n~~~</p>',
+      expected: '<p>~<del>\ninside fence\n</del>~</p>',
     },
     {
       name: 'indented backtick fence',
       body: '  ```\ninside fence\n  ```',
-      expected: '<p>  ``<code>\ninside fence\n  </code><code></code></p>',
+      expected:
+        '<p>  ``<button class="console-inline-code-copy-trigger" type="button"><code>\ninside fence\n  </code></button><button class="console-inline-code-copy-trigger" type="button"><code></code></button></p>',
     },
     {
       name: 'parenthesized ordered list marker',
       body: '1) first\n1) second',
-      expected: '<p>1) first\n1) second</p>',
+      expected: '<p>1) first<br>1) second</p>',
     },
   ])(
     'keeps $name in the origin markdown paragraph form when the write flag is off',
@@ -829,9 +830,12 @@ describe('ProjectItemDetailView editing affordances', () => {
     rendered.innerHTML = markup;
     const markdown = rendered.querySelector('.console-markdown');
     expect(markdown?.innerHTML).toBe(
-      '<blockquote><ul><li>[ ] quoted task</li></ul></blockquote>',
+      '<blockquote><ul class="console-markdown-task-list"><li class="console-markdown-task-item"><input disabled="" type="checkbox">quoted task</li></ul></blockquote>',
     );
-    expect(markdown?.querySelector('input[type="checkbox"]')).toBeNull();
+    expect(
+      markdown?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+        ?.disabled,
+    ).toBe(true);
   });
 
   it('keeps a folded comment task list in the origin markdown form when the write flag is off', () => {
@@ -853,10 +857,13 @@ describe('ProjectItemDetailView editing affordances', () => {
     const foldedCommentList = rendered.querySelector(
       'article.console-comment.hidden ul',
     );
-    expect(foldedCommentList?.innerHTML).toBe('<li>[ ] folded task</li>');
+    expect(foldedCommentList?.innerHTML).toBe(
+      '<li class="console-markdown-task-item"><input disabled="" type="checkbox">folded task</li>',
+    );
     expect(
-      foldedCommentList?.querySelector('input[type="checkbox"]'),
-    ).toBeNull();
+      foldedCommentList?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+        ?.disabled,
+    ).toBe(true);
   });
 
   it('toggles a body checkbox, shows it at once and saves the whole body', async () => {
@@ -878,6 +885,7 @@ describe('ProjectItemDetailView editing affordances', () => {
     expect(onSubmit.mock.calls[0]?.[0]).toEqual({
       type: 'UpdateIssueBody',
       body: '- [ ] first\n- [x] second',
+      previousBody: '- [ ] first\n- [ ] second',
     });
     const shown = Array.from(
       container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
@@ -906,8 +914,16 @@ describe('ProjectItemDetailView editing affordances', () => {
       checkboxes()[1]?.click();
     });
     expect(onSubmit.mock.calls.map((call) => call[0])).toEqual([
-      { type: 'UpdateIssueBody', body: '- [x] a\n- [ ] b\n- [x] c' },
-      { type: 'UpdateIssueBody', body: '- [x] a\n- [x] b\n- [x] c' },
+      {
+        type: 'UpdateIssueBody',
+        body: '- [x] a\n- [ ] b\n- [x] c',
+        previousBody: '- [ ] a\n- [ ] b\n- [x] c',
+      },
+      {
+        type: 'UpdateIssueBody',
+        body: '- [x] a\n- [x] b\n- [x] c',
+        previousBody: '- [x] a\n- [ ] b\n- [x] c',
+      },
     ]);
     root.unmount();
     container.remove();
@@ -944,6 +960,7 @@ describe('ProjectItemDetailView editing affordances', () => {
         '- [ ] nested parent',
         '  - [x] nested child',
       ].join('\n'),
+      previousBody: body,
     });
     root.unmount();
     container.remove();
@@ -992,6 +1009,7 @@ describe('ProjectItemDetailView editing affordances', () => {
       type: 'UpdateIssueCommentBody',
       commentId: 'comment-1',
       body: '* [x] comment task',
+      previousBody: '* [ ] comment task',
     });
     root.unmount();
     container.remove();
@@ -1039,6 +1057,7 @@ describe('ProjectItemDetailView editing affordances', () => {
     expect(onSubmit.mock.calls[0]?.[0]).toEqual({
       type: 'RenameIssue',
       newTitle: 'Renamed item',
+      previousTitle: 'Item',
     });
     root.unmount();
     container.remove();
