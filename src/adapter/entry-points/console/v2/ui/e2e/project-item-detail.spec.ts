@@ -1421,6 +1421,40 @@ test('shows a line review comment as rejected when the server does not apply it 
   );
 });
 
+test('renders a Mermaid diagram with visible labels and no script', async ({
+  page,
+}) => {
+  const mermaidBody = [
+    '```mermaid',
+    'flowchart LR',
+    '  A["Start label"] --> B["Finish label"]',
+    '```',
+    '',
+    '<img src="https://example.com/fictional.png" onerror="window.projectItemPayloadRan = true">',
+    '<script>window.projectItemPayloadRan = true</script>',
+  ].join('\n');
+  await seedLocalDatabase(page, mermaidBody);
+  await page.goto(detailUrl);
+  await page
+    .getByRole('button', { name: '▸ Description', exact: true })
+    .click();
+  const diagram = page.locator('svg g.label foreignObject', {
+    hasText: 'Start label',
+  });
+  await expect(diagram).toBeVisible();
+  await expect(
+    page.locator('svg g.label foreignObject', { hasText: 'Finish label' }),
+  ).toBeVisible();
+  await expect(page.locator('svg script')).toHaveCount(0);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { projectItemPayloadRan?: boolean })
+          .projectItemPayloadRan,
+    ),
+  ).toBeUndefined();
+});
+
 const diffCommentBody = [
   'Fictional paragraph before the diff.',
   '',

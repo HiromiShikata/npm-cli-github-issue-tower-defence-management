@@ -1667,19 +1667,19 @@ test.describe('expanded comment body renders github images through the image pro
   });
 });
 
-test('max settings button is always visible and cross-project settings modal lists all configured projects', async ({
+test('settings button is always visible and cross-project settings modal lists all configured projects', async ({
   page,
 }) => {
   await page.goto(harness.appRootUrl);
 
   const maxSettingsButton = page.getByRole('button', {
-    name: 'Open max settings',
+    name: 'Open settings',
   });
   await expect(maxSettingsButton).toBeVisible();
 
   await maxSettingsButton.click();
 
-  const modal = page.getByRole('dialog', { name: 'Max settings' });
+  const modal = page.getByRole('dialog', { name: 'Settings' });
   await expect(modal).toBeVisible();
 
   const acmeInput = page.getByLabel(
@@ -1699,7 +1699,7 @@ test('max settings button is always visible and cross-project settings modal lis
   );
   await expect(createLink).toHaveAttribute('target', '_blank');
 
-  const saveButton = page.getByLabel('Save max settings');
+  const saveButton = page.getByLabel('Save settings');
   await expect(saveButton).toBeEnabled();
 });
 

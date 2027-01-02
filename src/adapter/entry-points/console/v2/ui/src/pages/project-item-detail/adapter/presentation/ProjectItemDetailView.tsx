@@ -1,32 +1,25 @@
-import { type ReactNode, useState } from 'react';
+import { useState } from 'react';
 import type { Comment } from '../../../../domain/Comment';
 import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
 import type { PendingReviewComment } from '../../../../domain/ReviewCommentOverlay';
 import type { ScreenData } from '../../../../usecase/screenData';
 import {
-  fenceMarkerOf,
-  parseMarkdownCheckboxLine,
-  toggleMarkdownCheckbox,
-} from '../../domain/markdownCheckbox';
-import {
   buildProjectItemDetailActionViews,
   type ProjectItemDetailAction,
 } from '../../domain/projectItemDetailActionView';
-import type { ProjectItemDetailEditAction } from '../../domain/projectItemDetailEditAction';
 import {
   buildProjectItemDetailSubmitNotice,
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
 import { ProjectItemChangedFileDiff } from './ProjectItemChangedFileDiff';
-import { ProjectItemTitleEditor } from './ProjectItemTitleEditor';
+import {
+  buildReferenceTitles,
+  type ProjectItemMarkdownReferences,
+} from './ProjectItemIssueReference';
+import { ProjectItemMarkdown, safeExternalHref } from './ProjectItemMarkdown';
 import './ProjectItemDetailView.css';
 
-type LocalEdits = {
-  basedOn: ScreenData;
-  body: string | null;
-  commentBodies: Record<string, string>;
-};
 export type ProjectItemDetailViewProps = {
   screen: ScreenData;
   pendingReviewComments?: PendingReviewComment[];
@@ -34,11 +27,9 @@ export type ProjectItemDetailViewProps = {
   foldSettings: { oldestCount: number; latestCount: number };
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
   notice: string | null;
-  issueOperationsEnabled: boolean;
 };
 type AnnouncementAction =
   | ProjectItemDetailAction
-  | ProjectItemDetailEditAction
   | { type: 'SetAgent'; agentOptionId: string }
   | Extract<ProjectItemDetailSubmitAction, { type: 'AddReviewComment' }>;
 const dateText = (date: Date) =>
@@ -51,16 +42,6 @@ const relativeTime = (date: Date) => {
   const hours = Math.floor(minutes / 60);
   if (hours < 24) return `${hours}h ago`;
   return `${Math.floor(hours / 24)}d ago`;
-};
-const safeExternalHref = (target: string): string | null => {
-  const normalized = Array.from(target)
-    .filter((character) => {
-      const codePoint = character.codePointAt(0) ?? 0;
-      return codePoint > 0x20 && codePoint !== 0x7f;
-    })
-    .join('')
-    .toLowerCase();
-  return /^(https:|mailto:)/.test(normalized) ? target : null;
 };
 const parseNextActionDate = (value: string): Date | null | undefined => {
   if (value.length === 0) return null;
@@ -76,393 +57,6 @@ const parseNextActionDate = (value: string): Date | null | undefined => {
     ? date
     : undefined;
 };
-const inlineMarkdown = (text: string): ReactNode[] => {
-  const next = (character: string): number[] => {
-    const positions = Array<number>(text.length + 1).fill(-1);
-    for (let index = text.length - 1; index >= 0; index -= 1) {
-      positions[index] =
-        text[index] === character ? index : positions[index + 1];
-    }
-    return positions;
-  };
-  const nextCloseBracket = next(']');
-  const nextCloseParenthesis = next(')');
-  const nextAsterisk = next('*');
-  const nextUnderscore = next('_');
-  const nextBacktick = next('`');
-  const tokens = /(!?\[|\*\*|__|`|\*|_)/g;
-  const parts: string[] = [];
-  let plainTextEnd = 0;
-  let match = tokens.exec(text);
-  while (match) {
-    const start = match.index;
-    const token = match[0];
-    let end = -1;
-    if (token === '[' || token === '![') {
-      const closeBracket = nextCloseBracket[start + token.length];
-      if (
-        closeBracket > start + token.length &&
-        text[closeBracket + 1] === '('
-      ) {
-        const closeParenthesis = nextCloseParenthesis[closeBracket + 2];
-        if (closeParenthesis >= closeBracket + 2) end = closeParenthesis + 1;
-      }
-    } else {
-      const nextDelimiter =
-        token === '`'
-          ? nextBacktick[start + 1]
-          : token.includes('*')
-            ? nextAsterisk[start + token.length]
-            : nextUnderscore[start + token.length];
-      if (nextDelimiter > start + token.length) {
-        if (
-          (token === '**' || token === '__') &&
-          text[nextDelimiter + 1] === token[0]
-        ) {
-          end = nextDelimiter + 2;
-        } else if (token === '`' || token === '*' || token === '_') {
-          end = nextDelimiter + 1;
-        }
-      }
-    }
-    if (end === -1) {
-      tokens.lastIndex = start + 1;
-      match = tokens.exec(text);
-      continue;
-    }
-    if (start > plainTextEnd) parts.push(text.slice(plainTextEnd, start));
-    parts.push(text.slice(start, end));
-    plainTextEnd = end;
-    tokens.lastIndex = end;
-    match = tokens.exec(text);
-  }
-  if (plainTextEnd < text.length) parts.push(text.slice(plainTextEnd));
-  return parts.map((part) => {
-    const link = part.match(/^(!?)\[([^\]]+)\]\(([^)]*)\)$/);
-    if (link) {
-      const target = link[3].trim();
-      const href = safeExternalHref(target);
-      const imageSrc = href?.toLowerCase().startsWith('https:') ? href : null;
-      return link[1] ? (
-        imageSrc ? (
-          <img
-            alt={link[2]}
-            key={`image-${link[2]}-${target}`}
-            src={imageSrc}
-          />
-        ) : (
-          link[2]
-        )
-      ) : href ? (
-        <a
-          href={href}
-          key={`link-${link[2]}-${target}`}
-          rel="noreferrer"
-          target="_blank"
-        >
-          {link[2]}
-        </a>
-      ) : (
-        link[2]
-      );
-    }
-    if (
-      (part.startsWith('**') && part.endsWith('**')) ||
-      (part.startsWith('__') && part.endsWith('__'))
-    ) {
-      return <strong key={`strong-${part}`}>{part.slice(2, -2)}</strong>;
-    }
-    if (part.startsWith('`') && part.endsWith('`')) {
-      return <code key={`code-${part}`}>{part.slice(1, -1)}</code>;
-    }
-    if (
-      (part.startsWith('*') && part.endsWith('*')) ||
-      (part.startsWith('_') && part.endsWith('_'))
-    ) {
-      return <em key={`em-${part}`}>{part.slice(1, -1)}</em>;
-    }
-    return part;
-  });
-};
-
-const UNORDERED_ITEM_PATTERN = /^\s*[-*+]\s+/;
-const ORDERED_ITEM_PATTERN = /^\s*\d+[.)]\s+/;
-const LIST_ITEM_MARKER_PATTERN = /^\s*(?:[-*+]|\d+[.)])\s+/;
-
-type MarkdownCheckboxes = {
-  nextIndex: number;
-  onToggle: (checkboxIndex: number) => void;
-};
-
-const diffCodeChildren = (code: string[]): ReactNode[] => {
-  let offset = 0;
-  return code.flatMap((line, lineIndex) => {
-    const text = lineIndex === code.length - 1 ? line : `${line}\n`;
-    if (text === '') return [];
-    const key = `diff-line-${offset}`;
-    offset += text.length;
-    const className = line.startsWith('+')
-      ? 'console-markdown-diff-line-added'
-      : line.startsWith('-')
-        ? 'console-markdown-diff-line-removed'
-        : null;
-    return [
-      className === null ? (
-        text
-      ) : (
-        <span className={className} key={key}>
-          {text}
-        </span>
-      ),
-    ];
-  });
-};
-
-const diffCodeBlock = (code: string[], key: string): ReactNode => (
-  <pre className="console-markdown-diff-block" key={key}>
-    <code className="language-diff">{diffCodeChildren(code)}</code>
-  </pre>
-);
-
-const readIndentedDiffFence = (
-  lines: string[],
-  start: number,
-): { block: ReactNode; next: number } | null => {
-  const opening = lines[start].match(/^(\s+)```diff\s*$/);
-  if (opening === null) return null;
-  const indent = opening[1].length;
-  const code: string[] = [];
-  let index = start + 1;
-  while (index < lines.length && !/^\s*```\s*$/.test(lines[index])) {
-    code.push(lines[index].replace(new RegExp(`^ {0,${indent}}`), ''));
-    index += 1;
-  }
-  return { block: diffCodeBlock(code, `diff-${start}`), next: index + 1 };
-};
-
-const markdown = (
-  body: string,
-  checkboxes?: MarkdownCheckboxes,
-  checkboxesEnabled = true,
-): ReactNode => {
-  const lines = body.replace(/\r/g, '').split('\n');
-  const blocks: ReactNode[] = [];
-  let index = 0;
-  while (index < lines.length) {
-    const line = lines[index];
-    if (!line.trim()) {
-      index += 1;
-      continue;
-    }
-    const indentedDiffFence = readIndentedDiffFence(lines, index);
-    if (indentedDiffFence !== null) {
-      blocks.push(indentedDiffFence.block);
-      index = indentedDiffFence.next;
-      continue;
-    }
-    const fence = checkboxesEnabled
-      ? fenceMarkerOf(line)
-      : line.startsWith('```')
-        ? '```'
-        : null;
-    if (fence !== null) {
-      const language = checkboxesEnabled
-        ? line.trim().slice(fence.length).trim()
-        : line.slice(fence.length).trim();
-      const code: string[] = [];
-      index += 1;
-      while (
-        index < lines.length &&
-        !(checkboxesEnabled
-          ? lines[index].trim().startsWith(fence)
-          : lines[index].startsWith(fence))
-      ) {
-        code.push(lines[index]);
-        index += 1;
-      }
-      index += 1;
-      blocks.push(
-        <pre
-          className={
-            language === 'diff' ? 'console-markdown-diff-block' : undefined
-          }
-          key={`code-${index}`}
-        >
-          <code className={language ? `language-${language}` : undefined}>
-            {language === 'diff' ? diffCodeChildren(code) : code.join('\n')}
-          </code>
-        </pre>,
-      );
-      continue;
-    }
-    const heading = line.match(/^(#{1,6})\s+(.+)$/);
-    if (heading) {
-      const headingContent = inlineMarkdown(heading[2]);
-      const headingKey = `heading-${index}`;
-      const headingElement =
-        heading[1].length === 1 ? (
-          <h1 key={headingKey}>{headingContent}</h1>
-        ) : heading[1].length === 2 ? (
-          <h2 key={headingKey}>{headingContent}</h2>
-        ) : heading[1].length === 3 ? (
-          <h3 key={headingKey}>{headingContent}</h3>
-        ) : heading[1].length === 4 ? (
-          <h4 key={headingKey}>{headingContent}</h4>
-        ) : heading[1].length === 5 ? (
-          <h5 key={headingKey}>{headingContent}</h5>
-        ) : (
-          <h6 key={headingKey}>{headingContent}</h6>
-        );
-      blocks.push(headingElement);
-      index += 1;
-      continue;
-    }
-    if (line.startsWith('> ')) {
-      const quote: string[] = [];
-      while (index < lines.length && lines[index].startsWith('> ')) {
-        quote.push(lines[index].slice(2));
-        index += 1;
-      }
-      blocks.push(
-        <blockquote key={`quote-${index}`}>
-          {markdown(quote.join('\n'), undefined, checkboxesEnabled)}
-        </blockquote>,
-      );
-      continue;
-    }
-    if (
-      /^\|.*\|$/.test(line) &&
-      index + 1 < lines.length &&
-      /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)+\|?$/.test(lines[index + 1])
-    ) {
-      const rows: string[][] = [];
-      while (index < lines.length && /^\|.*\|$/.test(lines[index])) {
-        rows.push(
-          lines[index]
-            .replace(/^\||\|$/g, '')
-            .split('|')
-            .map((cell) => cell.trim()),
-        );
-        index += 1;
-      }
-      const [header, ...bodyRows] = rows;
-      blocks.push(
-        <table key={`table-${index}`}>
-          <thead>
-            <tr>
-              {header.map((cell) => (
-                <th key={`header-${cell}`}>{inlineMarkdown(cell)}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {bodyRows.slice(1).map((row) => (
-              <tr key={`row-${row.join('|')}`}>
-                {row.map((cell) => (
-                  <td key={`cell-${cell}`}>{inlineMarkdown(cell)}</td>
-                ))}
-              </tr>
-            ))}
-          </tbody>
-        </table>,
-      );
-      continue;
-    }
-    const orderedItemPattern = checkboxesEnabled
-      ? ORDERED_ITEM_PATTERN
-      : /^\s*\d+\.\s+/;
-    const listItemMarkerPattern = checkboxesEnabled
-      ? LIST_ITEM_MARKER_PATTERN
-      : /^\s*(?:[-*+]\s+|\d+\.\s+)/;
-    if (UNORDERED_ITEM_PATTERN.test(line) || orderedItemPattern.test(line)) {
-      const ordered = orderedItemPattern.test(line);
-      const List = ordered ? 'ol' : 'ul';
-      const items: {
-        key: string;
-        content: ReactNode;
-        nested: ReactNode[];
-      }[] = [];
-      while (index < lines.length) {
-        if (
-          ordered
-            ? orderedItemPattern.test(lines[index])
-            : UNORDERED_ITEM_PATTERN.test(lines[index])
-        ) {
-          const checkbox = parseMarkdownCheckboxLine(lines[index]);
-          if (checkbox !== null && checkboxes !== undefined) {
-            const checkboxIndex = checkboxes.nextIndex;
-            checkboxes.nextIndex += 1;
-            items.push({
-              key: `${index}-${lines[index]}`,
-              content: (
-                <>
-                  <input
-                    checked={checkbox.checked}
-                    disabled={!checkboxesEnabled}
-                    data-checkbox-index={checkboxIndex}
-                    onChange={() => checkboxes.onToggle(checkboxIndex)}
-                    type="checkbox"
-                  />{' '}
-                  {inlineMarkdown(checkbox.text.trimStart())}
-                </>
-              ),
-              nested: [],
-            });
-          } else {
-            items.push({
-              key: `${index}-${lines[index]}`,
-              content: inlineMarkdown(
-                lines[index].replace(listItemMarkerPattern, ''),
-              ),
-              nested: [],
-            });
-          }
-          index += 1;
-          continue;
-        }
-        const indentedDiffFence =
-          items.length > 0 ? readIndentedDiffFence(lines, index) : null;
-        if (indentedDiffFence === null) break;
-        items[items.length - 1].nested.push(indentedDiffFence.block);
-        index = indentedDiffFence.next;
-      }
-      blocks.push(
-        <List key={`list-${index}`}>
-          {items.map((item) => (
-            <li key={item.key}>
-              {item.content}
-              {item.nested}
-            </li>
-          ))}
-        </List>,
-      );
-      continue;
-    }
-    const paragraph: string[] = [line];
-    index += 1;
-    while (
-      index < lines.length &&
-      lines[index].trim() &&
-      !(checkboxesEnabled
-        ? /^(#{1,6})\s|^> /.test(lines[index]) ||
-          fenceMarkerOf(lines[index]) !== null ||
-          LIST_ITEM_MARKER_PATTERN.test(lines[index]) ||
-          /^\s+```diff\s*$/.test(lines[index])
-        : /^(#{1,6})\s|^```|^\s+```diff\s*$|^> |^\s*[-*+]\s+|^\s*\d+\.\s+/.test(
-            lines[index],
-          ))
-    ) {
-      paragraph.push(lines[index]);
-      index += 1;
-    }
-    const paragraphText = paragraph.join('\n');
-    blocks.push(
-      <p key={`paragraph-${index}`}>{inlineMarkdown(paragraphText)}</p>,
-    );
-  }
-  return blocks;
-};
-
 const commentBodyForAction = (
   action: ProjectItemDetailSubmitAction,
 ): string | null => {
@@ -477,14 +71,12 @@ const CommentPanel = ({
   comments,
   pendingComments,
   foldSettings,
-  onToggleCommentCheckbox,
-  issueOperationsEnabled,
+  references,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
-  onToggleCommentCheckbox: (commentId: string, checkboxIndex: number) => void;
-  issueOperationsEnabled: boolean;
+  references: ProjectItemMarkdownReferences;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -516,21 +108,11 @@ const CommentPanel = ({
           <time className="console-comment-time">
             {relativeTime(comment.createdAt)}
           </time>
-          <p>
-            {markdown(
-              comment.body,
-              pendingComments.some(
-                (pending) => pending.commentId === comment.commentId,
-              )
-                ? undefined
-                : {
-                    nextIndex: 0,
-                    onToggle: (checkboxIndex) =>
-                      onToggleCommentCheckbox(comment.commentId, checkboxIndex),
-                  },
-              issueOperationsEnabled,
-            )}
-          </p>
+          <ProjectItemMarkdown
+            body={comment.body}
+            references={references}
+            variant="comment"
+          />
         </article>
       ))}
       {!expanded && folded.isFolded
@@ -545,7 +127,11 @@ const CommentPanel = ({
               <time className="console-comment-time">
                 {dateText(comment.createdAt)}
               </time>
-              <p>{markdown(comment.body, undefined, issueOperationsEnabled)}</p>
+              <ProjectItemMarkdown
+                body={comment.body}
+                references={references}
+                variant="comment"
+              />
             </article>
           ))
         : null}
@@ -567,7 +153,6 @@ export const ProjectItemDetailView = ({
   foldSettings,
   onSubmit,
   notice,
-  issueOperationsEnabled,
 }: ProjectItemDetailViewProps) => {
   const [showFields, setShowFields] = useState(false);
   const [showDangerousActions, setShowDangerousActions] = useState(false);
@@ -578,15 +163,6 @@ export const ProjectItemDetailView = ({
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [pendingComments, setPendingComments] = useState<Comment[]>([]);
   const comments = screen.itemDetail?.comments ?? [];
-  const [localEdits, setLocalEdits] = useState<LocalEdits | null>(null);
-  const sameScreenEdits = localEdits?.basedOn === screen ? localEdits : null;
-  const localBody = sameScreenEdits?.body ?? null;
-  const localCommentBodies = sameScreenEdits?.commentBodies ?? {};
-  const commentsWithLocalEdits = comments.map((comment) =>
-    localCommentBodies[comment.commentId] === undefined
-      ? comment
-      : { ...comment, body: localCommentBodies[comment.commentId] },
-  );
   const [descriptionExpanded, setDescriptionExpanded] = useState(
     comments.length === 0,
   );
@@ -594,6 +170,14 @@ export const ProjectItemDetailView = ({
     (candidate) => candidate.projectItemId === projectItemId,
   );
   const detail = screen.itemDetail?.detail;
+  const markdownReferences: ProjectItemMarkdownReferences = {
+    repositoryNameWithOwner: item?.repositoryNameWithOwner ?? null,
+    titles: buildReferenceTitles(screen.items),
+    itemUrl:
+      item?.repositoryNameWithOwner === undefined
+        ? null
+        : `https://github.com/${item.repositoryNameWithOwner}/${item.kind === 'PullRequest' ? 'pull' : 'issues'}/${item.number}`,
+  };
   if (!item || !detail)
     return <div role="status">Item detail is not available</div>;
   const actionViews = buildProjectItemDetailActionViews(item, screen.project);
@@ -669,31 +253,6 @@ export const ProjectItemDetailView = ({
       setComment(body);
     }
   };
-  const toggleBodyCheckbox = (checkboxIndex: number) => {
-    const body = toggleMarkdownCheckbox(
-      localBody ?? detail.body,
-      checkboxIndex,
-    );
-    setLocalEdits({
-      basedOn: screen,
-      body,
-      commentBodies: localCommentBodies,
-    });
-    void announce({ type: 'UpdateIssueBody', body });
-  };
-  const toggleCommentCheckbox = (commentId: string, checkboxIndex: number) => {
-    const current = commentsWithLocalEdits.find(
-      (candidate) => candidate.commentId === commentId,
-    );
-    if (!current) return;
-    const body = toggleMarkdownCheckbox(current.body, checkboxIndex);
-    setLocalEdits({
-      basedOn: screen,
-      body: localBody,
-      commentBodies: { ...localCommentBodies, [commentId]: body },
-    });
-    void announce({ type: 'UpdateIssueCommentBody', commentId, body });
-  };
   return (
     <article className="console-detail pb-48">
       <header className="console-detail-header">
@@ -702,17 +261,7 @@ export const ProjectItemDetailView = ({
             {item.kind === 'PullRequest' ? '⑂' : '●'}{' '}
           </span>
           <span className="console-detail-title-text">
-            {issueOperationsEnabled ? (
-              <ProjectItemTitleEditor
-                key={detail.title ?? item.title}
-                title={detail.title ?? item.title}
-                onRename={(newTitle) => {
-                  void announce({ type: 'RenameIssue', newTitle });
-                }}
-              />
-            ) : (
-              (detail.title ?? item.title)
-            )}
+            {detail.title ?? item.title}
           </span>{' '}
           <span className="console-detail-number">
             {item.kind === 'PullRequest'
@@ -839,19 +388,13 @@ export const ProjectItemDetailView = ({
             type="button"
             onClick={() => setDescriptionExpanded((value) => !value)}
           >
-            ▸ Description
+            {descriptionExpanded ? '▾ Description' : '▸ Description'}
           </button>
           {descriptionExpanded ? (
-            <div className="console-markdown">
-              {markdown(
-                localBody ?? detail.body,
-                {
-                  nextIndex: 0,
-                  onToggle: toggleBodyCheckbox,
-                },
-                issueOperationsEnabled,
-              )}
-            </div>
+            <ProjectItemMarkdown
+              body={detail.body}
+              references={markdownReferences}
+            />
           ) : null}
         </section>
         {item.kind === 'PullRequest' && detail.pullRequest ? (
@@ -902,11 +445,10 @@ export const ProjectItemDetailView = ({
           </section>
         ) : null}
         <CommentPanel
-          comments={commentsWithLocalEdits}
+          comments={comments}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
-          onToggleCommentCheckbox={toggleCommentCheckbox}
-          issueOperationsEnabled={issueOperationsEnabled}
+          references={markdownReferences}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>

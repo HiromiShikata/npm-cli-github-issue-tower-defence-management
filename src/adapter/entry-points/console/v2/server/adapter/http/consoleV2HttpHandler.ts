@@ -1,32 +1,43 @@
 import { runWithoutRateLimitWait } from '../../../../../../repositories/issue/githubRateLimitWaitPolicy';
 import { ConsoleV2InvalidProjectCodeError } from '../repository/consoleV2ProjectStorePath';
+import { GitHubRateLimitError } from '../../../../../../repositories/issue/githubRateLimitRetry';
 import type { ConsoleChangeLogReadResult } from '../../domain/consoleChangeLog';
+import type { ConsoleProjectPreparationLimit } from '../../domain/consoleProjectPreparationLimit';
 import type { ConsoleChangeLogReadChangesAfterResult } from '../../usecase/consoleChangeLogReadChangesAfter';
 import type { ConsoleChangeLogReadFullSnapshotResult } from '../../usecase/consoleChangeLogReadFullSnapshot';
-import type { ConsoleProjectItemDetailReadResult } from '../../usecase/consoleProjectItemDetailRead';
-import { GitHubRateLimitError } from '../../../../../../repositories/issue/githubRateLimitRetry';
 import type { ConsoleOperationApplyResult } from '../../usecase/consoleOperationApply';
-import { parseConsoleOperationRequestBody } from './consoleV2OperationRequest';
+import type { ConsoleProjectItemDetailReadResult } from '../../usecase/consoleProjectItemDetailRead';
 import {
   consoleV2AccessTokenMatches,
   consoleV2AccessTokenPresented,
 } from './consoleV2AccessToken';
+import { consoleV2AttachmentMediaResponse } from './consoleV2AttachmentMedia';
 import { consoleV2CursorParse } from './consoleV2Cursor';
 import {
-  consoleV2ChangesBodyOf,
+  type ConsoleV2RepositoryTokenResolver,
+  type ConsoleV2UpstreamFetch,
+  defaultConsoleV2UpstreamFetch,
+} from './consoleV2GitHubUpstream';
+import {
   consoleV2ChangeEntryDtoOf,
-  consoleV2SnapshotBodyOf,
+  consoleV2ChangesBodyOf,
   consoleV2ProjectItemDetailDtoOf,
   consoleV2ProjectsBodyOf,
+  consoleV2SnapshotBodyOf,
 } from './consoleV2HttpDto';
-import type { ConsoleProjectPreparationLimit } from '../../domain/consoleProjectPreparationLimit';
 import type {
   ConsoleV2HttpRequest,
   ConsoleV2HttpResponse,
 } from './consoleV2HttpRequest';
+import { consoleV2ImageProxyResponse } from './consoleV2ImageProxy';
 import {
-  consoleV2SsePatchFrame,
+  type ConsoleV2LocalAttachmentReader,
+  consoleV2LocalAttachmentResponse,
+} from './consoleV2LocalAttachment';
+import { parseConsoleOperationRequestBody } from './consoleV2OperationRequest';
+import {
   consoleV2SseGeneratedFrame,
+  consoleV2SsePatchFrame,
   consoleV2SseResyncFrame,
 } from './consoleV2SseFrame';
 
@@ -57,6 +68,9 @@ export type ConsoleV2HttpHandlerDependencies = {
   readProjectPreparationLimits?: () => Promise<
     ConsoleProjectPreparationLimit[]
   >;
+  resolveRepositoryToken?: ConsoleV2RepositoryTokenResolver;
+  fetchUpstream?: ConsoleV2UpstreamFetch;
+  readLocalAttachment?: ConsoleV2LocalAttachmentReader;
 };
 
 const consoleV2Json = (
@@ -172,6 +186,13 @@ export const createConsoleV2HttpHandler =
         } catch (error) {
           return consoleV2InternalError(dependencies, error);
         }
+      }
+
+      const mediaRoute = consoleV2MediaRouteOf(request);
+      if (mediaRoute !== null) {
+        if (request.method !== 'GET')
+          return consoleV2Error('methodNotAllowed', 405);
+        return consoleV2MediaRouteResponse(dependencies, request, mediaRoute);
       }
 
       const projectRoute = consoleV2ProjectRouteOf(request);
@@ -376,3 +397,55 @@ export const createConsoleV2HttpHandler =
     }
     return consoleV2Error('notFound', 404);
   };
+
+type ConsoleV2MediaRoute = 'attachment-local' | 'img' | 'media';
+
+const consoleV2MediaRouteOf = (
+  request: ConsoleV2HttpRequest,
+): ConsoleV2MediaRoute | null => {
+  switch (request.url.pathname) {
+    case '/v2/api/attachment-local':
+      return 'attachment-local';
+    case '/v2/api/img':
+      return 'img';
+    case '/v2/api/media':
+      return 'media';
+    default:
+      return null;
+  }
+};
+
+const consoleV2MediaRouteResponse = async (
+  dependencies: ConsoleV2HttpHandlerDependencies,
+  request: ConsoleV2HttpRequest,
+  route: ConsoleV2MediaRoute,
+): Promise<ConsoleV2HttpResponse> => {
+  const searchParams = request.url.searchParams;
+  const fetchUpstream =
+    dependencies.fetchUpstream ?? defaultConsoleV2UpstreamFetch;
+  const url = searchParams.get('url') ?? '';
+  const itemUrl = searchParams.get('itemUrl') ?? '';
+  try {
+    if (route === 'attachment-local')
+      return await consoleV2LocalAttachmentResponse(
+        searchParams.get('id'),
+        dependencies.readLocalAttachment,
+      );
+    if (route === 'img')
+      return await consoleV2ImageProxyResponse({
+        url,
+        itemUrl,
+        resolveToken: dependencies.resolveRepositoryToken,
+        fetchUpstream,
+      });
+    return await consoleV2AttachmentMediaResponse({
+      url,
+      itemUrl,
+      range: request.headers.range,
+      resolveToken: dependencies.resolveRepositoryToken,
+      fetchUpstream,
+    });
+  } catch (error) {
+    return consoleV2InternalError(dependencies, error);
+  }
+};

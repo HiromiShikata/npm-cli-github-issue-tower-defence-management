@@ -3614,11 +3614,16 @@ const createRequestHandler = (
       sendInternalServerError(response);
     });
   };
+  const attachmentOutbox = options.attachmentOutbox;
   const requestHandler = createConsoleHttpRequestListener({
     handleV1,
     v2: {
       accessToken: options.accessToken,
       issueOperationsEnabled: options.enableConsoleV2IssueOperations === true,
+      readLocalAttachment:
+        attachmentOutbox === undefined
+          ? undefined
+          : (id: string) => attachmentOutbox.readAttachment(id),
       changeLogBaseDirectory:
         options.consoleDataOutputDir === null
           ? null
