@@ -216,6 +216,7 @@ import {
 } from '../console/previousConsoleAccessToken';
 import {
   createConsoleAccessTokenReplacementStoreAtStartup,
+  defaultConsoleAccessTokenReplacementRecordBackupFilePath,
   defaultConsoleAccessTokenReplacementRecordFilePath,
 } from '../console/consoleAccessTokenReplacementRecord';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
@@ -1652,8 +1653,16 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       configFilePath: options.configFilePath,
       port,
     });
+  const replacementRecordMirrorFilePath =
+    defaultConsoleAccessTokenReplacementRecordBackupFilePath({
+      env: process.env,
+      homeDirectory: os.homedir(),
+      configFilePath: options.configFilePath,
+      port,
+    });
   const replacementStore = createConsoleAccessTokenReplacementStoreAtStartup({
     filePath: replacementRecordFilePath,
+    mirrorFilePath: replacementRecordMirrorFilePath,
     currentToken: accessToken,
     now: startupTime,
     clock: () => new Date(),

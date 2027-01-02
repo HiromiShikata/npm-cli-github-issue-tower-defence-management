@@ -152,20 +152,22 @@ const isReadableRecordFile = (filePath: string): boolean => {
 
 export const loadConsoleAccessTokenReplacementRecord = (input: {
   filePath: string;
+  mirrorFilePath?: string;
   now: Date;
   reportError: (message: string) => void;
 }): ConsoleAccessTokenReplacementRecord => {
-  try {
-    return readRecord(input.filePath, input.now);
-  } catch (error) {
-    input.reportError(String(error));
+  const filePaths = [input.filePath, `${input.filePath}.bak`];
+  if (input.mirrorFilePath !== undefined) {
+    filePaths.push(input.mirrorFilePath);
   }
-  try {
-    return readRecord(`${input.filePath}.bak`, input.now);
-  } catch (error) {
-    input.reportError(String(error));
-    return emptyRecord();
+  for (const filePath of filePaths) {
+    try {
+      return readRecord(filePath, input.now);
+    } catch (error) {
+      input.reportError(String(error));
+    }
   }
+  return emptyRecord();
 };
 
 const isSiblingRecordFileName = (name: string, ownName: string): boolean =>
@@ -174,40 +176,56 @@ const isSiblingRecordFileName = (name: string, ownName: string): boolean =>
 
 const inheritRecordFromSiblingFiles = (input: {
   filePath: string;
+  mirrorFilePath?: string;
   currentToken: string;
   now: Date;
   reportInfo: (message: string) => void;
 }): ConsoleAccessTokenReplacementRecord | null => {
-  const directory = path.dirname(input.filePath);
-  const ownName = path.basename(input.filePath);
   const currentTokenSha256 = sha256Hex(input.currentToken);
+  const ownName = path.basename(input.filePath);
   let newest: {
     name: string;
     modifiedAt: number;
     record: ConsoleAccessTokenReplacementRecord;
   } | null = null;
-  let names: string[];
-  try {
-    names = fs.readdirSync(directory);
-  } catch {
-    return null;
-  }
-  for (const name of names) {
-    if (!isSiblingRecordFileName(name, ownName)) {
-      continue;
-    }
-    const siblingPath = path.join(directory, name);
+  const ownPaths = new Set(
+    [input.filePath, input.mirrorFilePath].filter(
+      (filePath): filePath is string => filePath !== undefined,
+    ),
+  );
+  const directories = new Set(
+    [
+      path.dirname(input.filePath),
+      input.mirrorFilePath && path.dirname(input.mirrorFilePath),
+    ].filter((directory): directory is string => directory !== undefined),
+  );
+  for (const directory of directories) {
+    let names: string[];
     try {
-      const record = readRecord(siblingPath, input.now);
-      if (record.currentTokenSha256 !== currentTokenSha256) {
-        continue;
-      }
-      const modifiedAt = fs.statSync(siblingPath).mtimeMs;
-      if (newest === null || modifiedAt > newest.modifiedAt) {
-        newest = { name, modifiedAt, record };
-      }
+      names = fs.readdirSync(directory);
     } catch {
       continue;
+    }
+    for (const name of names) {
+      const siblingPath = path.join(directory, name);
+      if (
+        ownPaths.has(siblingPath) ||
+        !isSiblingRecordFileName(name, path.basename(input.filePath))
+      ) {
+        continue;
+      }
+      try {
+        const record = readRecord(siblingPath, input.now);
+        if (record.currentTokenSha256 !== currentTokenSha256) {
+          continue;
+        }
+        const modifiedAt = fs.statSync(siblingPath).mtimeMs;
+        if (newest === null || modifiedAt > newest.modifiedAt) {
+          newest = { name, modifiedAt, record };
+        }
+      } catch {
+        continue;
+      }
     }
   }
   if (newest === null) {
@@ -224,6 +242,7 @@ const inheritRecordFromSiblingFiles = (input: {
 
 export const loadConsoleAccessTokenReplacementRecordAtStartup = (input: {
   filePath: string;
+  mirrorFilePath?: string;
   currentToken: string;
   now: Date;
   reportError: (message: string) => void;
@@ -231,7 +250,8 @@ export const loadConsoleAccessTokenReplacementRecordAtStartup = (input: {
 }): ConsoleAccessTokenReplacementRecord => {
   if (
     !fs.existsSync(input.filePath) &&
-    !fs.existsSync(`${input.filePath}.bak`)
+    !fs.existsSync(`${input.filePath}.bak`) &&
+    (input.mirrorFilePath === undefined || !fs.existsSync(input.mirrorFilePath))
   ) {
     const inherited = inheritRecordFromSiblingFiles(input);
     if (inherited !== null) {
@@ -244,6 +264,7 @@ export const loadConsoleAccessTokenReplacementRecordAtStartup = (input: {
   }
   return loadConsoleAccessTokenReplacementRecord({
     filePath: input.filePath,
+    mirrorFilePath: input.mirrorFilePath,
     now: input.now,
     reportError: input.reportError,
   });
@@ -251,34 +272,32 @@ export const loadConsoleAccessTokenReplacementRecordAtStartup = (input: {
 
 export const saveConsoleAccessTokenReplacementRecord = (input: {
   filePath: string;
+  mirrorFilePath?: string;
   record: ConsoleAccessTokenReplacementRecord;
   reportError: (message: string) => void;
 }): boolean => {
-  try {
-    fs.mkdirSync(path.dirname(input.filePath), { recursive: true });
-    if (fs.existsSync(input.filePath) && isReadableRecordFile(input.filePath)) {
-      fs.copyFileSync(input.filePath, `${input.filePath}.bak`);
-    }
+  const content = JSON.stringify({
+    currentTokenSha256: input.record.currentTokenSha256,
+    replacedTokens: input.record.replacedTokens.map(
+      ({ tokenSha256, replacedAt, lastAcceptedAt }) => ({
+        tokenSha256,
+        replacedAt: replacedAt.toISOString(),
+        lastAcceptedAt: lastAcceptedAt?.toISOString() ?? null,
+      }),
+    ),
+  });
+  const writeRecordFile = (filePath: string): void => {
+    fs.mkdirSync(path.dirname(filePath), { recursive: true });
     const temporaryPath = path.join(
-      path.dirname(input.filePath),
-      `.${path.basename(input.filePath)}.${process.pid}.${Math.random().toString(16).slice(2)}`,
+      path.dirname(filePath),
+      `.${path.basename(filePath)}.${process.pid}.${Math.random().toString(16).slice(2)}`,
     );
     try {
-      fs.writeFileSync(
-        temporaryPath,
-        JSON.stringify({
-          currentTokenSha256: input.record.currentTokenSha256,
-          replacedTokens: input.record.replacedTokens.map(
-            ({ tokenSha256, replacedAt, lastAcceptedAt }) => ({
-              tokenSha256,
-              replacedAt: replacedAt.toISOString(),
-              lastAcceptedAt: lastAcceptedAt?.toISOString() ?? null,
-            }),
-          ),
-        }),
-        { encoding: 'utf8', mode: 0o600 },
-      );
-      fs.renameSync(temporaryPath, input.filePath);
+      fs.writeFileSync(temporaryPath, content, {
+        encoding: 'utf8',
+        mode: 0o600,
+      });
+      fs.renameSync(temporaryPath, filePath);
     } finally {
       try {
         fs.unlinkSync(temporaryPath);
@@ -288,11 +307,32 @@ export const saveConsoleAccessTokenReplacementRecord = (input: {
         }
       }
     }
-    return true;
+  };
+  let mainWritten = true;
+  try {
+    fs.mkdirSync(path.dirname(input.filePath), { recursive: true });
+    if (fs.existsSync(input.filePath) && isReadableRecordFile(input.filePath)) {
+      try {
+        fs.copyFileSync(input.filePath, `${input.filePath}.bak`);
+      } catch (error) {
+        input.reportError(String(error));
+      }
+    }
+    writeRecordFile(input.filePath);
   } catch (error) {
     input.reportError(String(error));
-    return false;
+    mainWritten = false;
   }
+  let mirrorWritten = true;
+  if (input.mirrorFilePath !== undefined) {
+    try {
+      writeRecordFile(input.mirrorFilePath);
+    } catch (error) {
+      input.reportError(String(error));
+      mirrorWritten = false;
+    }
+  }
+  return mainWritten && mirrorWritten;
 };
 
 const keepLaterLastAcceptedAt = (
@@ -332,6 +372,7 @@ export type ConsoleAccessTokenReplacementStore = {
 
 export const createConsoleAccessTokenReplacementStore = (input: {
   filePath: string;
+  mirrorFilePath?: string;
   record: ConsoleAccessTokenReplacementRecord;
   now: () => Date;
   reportError: (message: string) => void;
@@ -382,6 +423,7 @@ export const createConsoleAccessTokenReplacementStore = (input: {
       lastWriteAttemptAtByTokenSha256.set(tokenSha256, now);
       saveConsoleAccessTokenReplacementRecord({
         filePath: input.filePath,
+        mirrorFilePath: input.mirrorFilePath,
         record,
         reportError: input.reportError,
       });
@@ -391,6 +433,7 @@ export const createConsoleAccessTokenReplacementStore = (input: {
 
 export const applyConsoleAccessTokenReplacementRecordAtStartup = (input: {
   filePath: string;
+  mirrorFilePath?: string;
   currentToken: string;
   now: Date;
   reportError: (message: string) => void;
@@ -400,6 +443,7 @@ export const applyConsoleAccessTokenReplacementRecordAtStartup = (input: {
 }): ConsoleAccessTokenReplacementRecord => {
   const loaded = loadConsoleAccessTokenReplacementRecordAtStartup({
     filePath: input.filePath,
+    mirrorFilePath: input.mirrorFilePath,
     currentToken: input.currentToken,
     now: input.now,
     reportError: input.reportError,
@@ -416,6 +460,7 @@ export const applyConsoleAccessTokenReplacementRecordAtStartup = (input: {
   });
   saveConsoleAccessTokenReplacementRecord({
     filePath: input.filePath,
+    mirrorFilePath: input.mirrorFilePath,
     record,
     reportError: input.reportError,
   });
@@ -424,6 +469,7 @@ export const applyConsoleAccessTokenReplacementRecordAtStartup = (input: {
 
 export const createConsoleAccessTokenReplacementStoreAtStartup = (input: {
   filePath: string;
+  mirrorFilePath?: string;
   currentToken: string;
   now: Date;
   clock: () => Date;
@@ -433,6 +479,7 @@ export const createConsoleAccessTokenReplacementStoreAtStartup = (input: {
 }): ConsoleAccessTokenReplacementStore => {
   const record = applyConsoleAccessTokenReplacementRecordAtStartup({
     filePath: input.filePath,
+    mirrorFilePath: input.mirrorFilePath,
     currentToken: input.currentToken,
     now: input.now,
     reportError: input.reportError,
@@ -441,6 +488,7 @@ export const createConsoleAccessTokenReplacementStoreAtStartup = (input: {
   });
   return createConsoleAccessTokenReplacementStore({
     filePath: input.filePath,
+    mirrorFilePath: input.mirrorFilePath,
     record,
     now: input.clock,
     reportError: input.reportError,
@@ -466,3 +514,21 @@ export const defaultConsoleAccessTokenReplacementRecordFilePath = (input: {
     `console-access-token-replacement-record-${instanceKey}.json`,
   );
 };
+
+export const defaultConsoleAccessTokenReplacementRecordBackupFilePath =
+  (input: {
+    env: Record<string, string | undefined>;
+    homeDirectory: string;
+    configFilePath: string;
+    port: number;
+  }): string => {
+    const configuredDataDirectory = input.env.XDG_DATA_HOME?.trim();
+    const dataDirectory =
+      configuredDataDirectory ||
+      path.join(input.homeDirectory, '.local', 'share');
+    return path.join(
+      dataDirectory,
+      'github-issue-tower-defence-management',
+      path.basename(defaultConsoleAccessTokenReplacementRecordFilePath(input)),
+    );
+  };
