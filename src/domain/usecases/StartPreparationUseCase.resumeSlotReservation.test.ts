@@ -10,7 +10,6 @@ import type { IssueRepository } from './adapter-interfaces/IssueRepository';
 import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 import type { PreviousDispatchOauthTokenRepository } from './adapter-interfaces/PreviousDispatchOauthTokenRepository';
 import type { ProjectRepository } from './adapter-interfaces/ProjectRepository';
-import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwnershipSpawnRepository';
 import { StartPreparationUseCase } from './StartPreparationUseCase';
 
 type Mocked<T> = jest.Mocked<T> & jest.MockedObject<T>;
@@ -22,8 +21,6 @@ const PROJECT_URL = 'https://github.com/users/user/projects/1';
 const ISSUE_URL = 'https://github.com/user/repo/issues/1';
 const PROXY_BASE_URL = 'http://127.0.0.1:8787';
 const NORMAL_CONCURRENT_LIMIT = 60;
-const RESUME_SLOT_COUNT = 10;
-const NEW_TASK_FILL_LIMIT = NORMAL_CONCURRENT_LIMIT - RESUME_SLOT_COUNT;
 const TOKEN_A = 'token-a';
 const TOKEN_B = 'token-b';
 const FINGERPRINT_BY_TOKEN: Record<string, string> = {
@@ -131,6 +128,7 @@ const createHarness = ({
   previousRecord?: {
     tokenFingerprint: string;
     lastDispatchEndedAtEpochSeconds: number;
+    diagnostic: string | null;
   } | null;
 } = {}) => {
   const issue = createMockIssue();
@@ -188,6 +186,13 @@ const createHarness = ({
       readPreviousDispatchRecord: jest.fn().mockReturnValue(previousRecord),
       writeSelectedTokenFingerprint: jest.fn().mockReturnValue(null),
     };
+  const graphqlRateLimitRepository = mock<GitHubGraphqlRateLimitRepository>();
+  graphqlRateLimitRepository.getRemainingRequestCount.mockResolvedValue(null);
+  const issueLatestSessionBranchRepository =
+    mock<IssueLatestSessionBranchRepository>();
+  issueLatestSessionBranchRepository.findBranchNameByIssue.mockResolvedValue(
+    null,
+  );
   const useCase = new StartPreparationUseCase(
     projectRepository,
     issueRepository,
@@ -197,12 +202,8 @@ const createHarness = ({
       listSpawns: jest.fn().mockReturnValue([]),
       listRunningIssueUrls: jest.fn().mockReturnValue([]),
     },
-    {
-      getRemainingRequestCount: jest.fn().mockResolvedValue(null),
-    } as Mocked<GitHubGraphqlRateLimitRepository>,
-    {
-      findBranchNameByIssue: async (): Promise<string | null> => null,
-    } as IssueLatestSessionBranchRepository,
+    graphqlRateLimitRepository,
+    issueLatestSessionBranchRepository,
     undefined,
     undefined,
     previousDispatchOauthTokenRepository,
@@ -228,6 +229,7 @@ const runPreparation = (useCase: StartPreparationUseCase) =>
 const previousRecord = (token: string, ageSeconds = 1800) => ({
   tokenFingerprint: FINGERPRINT_BY_TOKEN[token],
   lastDispatchEndedAtEpochSeconds: Math.floor(Date.now() / 1000) - ageSeconds,
+  diagnostic: null,
 });
 
 const selectedToken = (
@@ -282,16 +284,40 @@ describe('StartPreparationUseCase resume slot reservation', () => {
   );
 
   it.each([
+    {
+      inFlightCount: NORMAL_CONCURRENT_LIMIT,
+      expectedToken: TOKEN_A,
+    },
+    {
+      inFlightCount: NORMAL_CONCURRENT_LIMIT + 1,
+      expectedToken: TOKEN_B,
+    },
+  ])(
+    'starts a resume at $inFlightCount in flight on the expected token',
+    async ({ inFlightCount, expectedToken }) => {
+      const harness = createHarness({
+        inFlightCounts: { [TOKEN_A]: inFlightCount, [TOKEN_B]: 0 },
+        previousRecord: previousRecord(TOKEN_A),
+      });
+      await runPreparation(harness.useCase);
+      expect(selectedToken(harness)).toBe(expectedToken);
+    },
+  );
+
+  it.each([
     { inFlightCount: 29, expectedToken: TOKEN_A },
     { inFlightCount: 30, expectedToken: undefined },
-  ])('keeps a 90% weekly-utilization token at its tapered limit of 30 rather than the fill limit of 50 ($inFlightCount in flight)', async ({ inFlightCount, expectedToken }) => {
-    const harness = createHarness({
-      inFlightCounts: { [TOKEN_A]: inFlightCount, [TOKEN_B]: 60 },
-      tokenUsages: [createUsage(TOKEN_A, 0.9), createUsage(TOKEN_B)],
-    });
-    await runPreparation(harness.useCase);
-    expect(selectedToken(harness)).toBe(expectedToken);
-  });
+  ])(
+    'keeps a 90% weekly-utilization token at its tapered limit of 30 rather than the fill limit of 50 ($inFlightCount in flight)',
+    async ({ inFlightCount, expectedToken }) => {
+      const harness = createHarness({
+        inFlightCounts: { [TOKEN_A]: inFlightCount, [TOKEN_B]: 60 },
+        tokenUsages: [createUsage(TOKEN_A, 0.9), createUsage(TOKEN_B)],
+      });
+      await runPreparation(harness.useCase);
+      expect(selectedToken(harness)).toBe(expectedToken);
+    },
+  );
 
   it.each([
     { token: TOKEN_A, inFlightCount: 0, currentLimit: NORMAL_CONCURRENT_LIMIT },
