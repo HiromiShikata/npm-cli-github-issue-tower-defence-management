@@ -55,6 +55,7 @@ const FIELD_SPECS: Record<
     maxLength: CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH.at,
     required: true,
   },
+  id: { kind: 'string', maxLength: 120 },
   pageLoadId: {
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH.pageLoadId,
@@ -192,20 +193,11 @@ const validateEvent = (
   }
   const event: ClientDiagnosticEvent = { type };
   if (type === 'page_display_timing') {
-    for (const field of [
-      'surface',
-      'origin',
-      'outcome',
-      'elapsedMs',
-      'hiddenMs',
-      'online',
-    ] as const) {
-      if (raw[field] === undefined) {
-        return { ok: false, error: `${where}.${field} is required` };
-      }
-    }
     for (const field of ['surface', 'origin', 'outcome'] as const) {
-      if (!isPageDisplayTimingField(field, raw[field])) {
+      if (
+        raw[field] !== undefined &&
+        !isPageDisplayTimingField(field, raw[field])
+      ) {
         return {
           ok: false,
           error: `${where}.${field} is not an allowed page display timing value`,

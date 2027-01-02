@@ -735,10 +735,10 @@ const precacheAppShell = async () => {
       return;
     }
   }
-  await cache.put(SHELL_DOCUMENT_URL, response);
   for (const { url, bundle } of bundles) {
     await cache.put(url, bundle);
   }
+  await cache.put(SHELL_DOCUMENT_URL, response);
   await pruneStaleHashedBundles(cache, bundleUrls);
 };
 
@@ -779,10 +779,10 @@ const refreshAppShell = async () => {
   if (!everyBundleFetched) {
     return { updated: false, current: false };
   }
-  await cache.put(SHELL_DOCUMENT_URL, response);
   for (const { url, bundle } of bundles) {
     await cache.put(url, bundle);
   }
+  await cache.put(SHELL_DOCUMENT_URL, response);
   const bundlesOfStoredShell = new Set(
     storedHtml === null
       ? []

@@ -72,6 +72,7 @@ export const CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX = {
 } as const;
 export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'at',
+  'id',
   'pageLoadId',
   'bundleVersion',
   'actionId',
