@@ -44,6 +44,10 @@ import { prepareStaticAssetCompression } from '../../staticAssetDelivery';
 import type { ConsoleWebPushOptions } from '../../webPush/consoleWebPushOptions';
 import { startWebServer, stopWebServer } from '../../webServer';
 
+const PROBE_DELAY_TARGET = 'production-video-target-3';
+const PROBE_DELAY_MS = 0;
+const PROBE_HONOR_RANGE = true;
+
 export const CONSOLE_E2E_PJCODE = 'acme';
 export const CONSOLE_E2E_MANAGER = 'e2e-manager';
 export const CONSOLE_E2E_SECOND_PJCODE = 'beta';
@@ -2666,13 +2670,39 @@ export const startConsoleE2eHarness = async (options?: {
           }
         : undefined,
       attachmentMediaFetcher: serveImages
-        ? async (_url: string, _headers: Record<string, string>) => {
+        ? async (url: string, headers: Record<string, string>) => {
             const endImageFetch = load.beginImageFetch();
             try {
               if (options?.mediaResponse !== undefined) {
-                await new Promise<void>((resolve) =>
-                  setTimeout(resolve, mediaResponseDelayMs),
+                const probeDelayMs = url.includes(PROBE_DELAY_TARGET)
+                  ? PROBE_DELAY_MS
+                  : 0;
+                console.log(
+                  `PROBE-SERVER ${Date.now()} ${url.slice(-40)} range=${headers.Range ?? 'none'} delay=${probeDelayMs}`,
                 );
+                await new Promise<void>((resolve) =>
+                  setTimeout(resolve, mediaResponseDelayMs + probeDelayMs),
+                );
+                const total = options.mediaResponse.body.length;
+                const range = /^bytes=(\d+)-(\d*)$/.exec(headers.Range ?? '');
+                if (PROBE_HONOR_RANGE && range !== null) {
+                  const start = Number(range[1]);
+                  const end =
+                    range[2] === ''
+                      ? total - 1
+                      : Math.min(Number(range[2]), total - 1);
+                  return {
+                    status: 206,
+                    contentType: options.mediaResponse.contentType,
+                    headers: {
+                      'content-length': String(end - start + 1),
+                      'content-range': `bytes ${start}-${end}/${total}`,
+                    } as Record<string, string>,
+                    body: Readable.from(
+                      options.mediaResponse.body.subarray(start, end + 1),
+                    ),
+                  };
+                }
                 return {
                   status: 200,
                   contentType: options.mediaResponse.contentType,
