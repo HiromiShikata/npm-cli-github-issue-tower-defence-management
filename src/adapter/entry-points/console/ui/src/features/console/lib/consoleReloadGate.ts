@@ -11,12 +11,21 @@ type ConsoleFeatureFlags = {
   consoleCachedFirstNavigation?: boolean;
 };
 
-const isCachedFirstNavigationDisabled = (): boolean =>
-  (
-    globalThis as typeof globalThis & {
-      __CONSOLE_FEATURE_FLAGS__?: ConsoleFeatureFlags;
-    }
-  ).__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation === false;
+const isCachedFirstNavigationEnabled = (): boolean => {
+  const element = document.querySelector('meta[name="console-feature-flags"]');
+  if (element === null) return false;
+  try {
+    const value: unknown = JSON.parse(element.getAttribute('content') ?? '');
+    return (
+      value !== null &&
+      typeof value === 'object' &&
+      !Array.isArray(value) &&
+      (value as ConsoleFeatureFlags).consoleCachedFirstNavigation === true
+    );
+  } catch {
+    return false;
+  }
+};
 
 const refreshConsoleShell = (
   worker: ServiceWorker,
@@ -51,7 +60,7 @@ const reloadWhenConsoleShellIsCurrent = (
   if (controller === null) {
     return reloadNow();
   }
-  if (isCachedFirstNavigationDisabled()) {
+  if (!isCachedFirstNavigationEnabled()) {
     return reloadNow();
   }
   return refreshConsoleShell(controller).then(

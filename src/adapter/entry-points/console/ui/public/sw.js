@@ -866,6 +866,9 @@ const applyBoardImagePins = (pinGroupId, addKeys, releasedKeys, event) => {
 self.addEventListener('message', (event) => {
   const data = event.data;
   if (data?.type === 'refresh-console-shell') {
+    if (self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation !== true) {
+      return;
+    }
     event.waitUntil(
       refreshShellOnce().then((result) => {
         event.ports[0]?.postMessage(result);
@@ -1369,7 +1372,7 @@ self.addEventListener('fetch', (event) => {
     event.request.mode === 'navigate' &&
     (url.pathname === '/' || isProjectRouteNavigation) &&
     !url.searchParams.has(CONSOLE_TOKEN_QUERY_PARAMETER) &&
-    self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation !== false;
+    self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation === true;
   if (!isCachedFirstNavigation) {
     event.respondWith(answerFromNetwork());
     return;

@@ -160,12 +160,17 @@ export const createConsoleReloadGate = (
       !unsentInputActive &&
       isPageHidden()
     ) {
+      const result = reload(requestedServerVersion);
+      if (typeof result === 'boolean') {
+        reloaded = result;
+        return;
+      }
       reloadPending = true;
       reloadPendingTimeout = setTimeout(() => {
         reloadPending = false;
         reloadPendingTimeout = null;
       }, 20000);
-      void Promise.resolve(reload(requestedServerVersion)).then((done) => {
+      void result.then((done) => {
         if (reloadPendingTimeout !== null) {
           clearTimeout(reloadPendingTimeout);
           reloadPendingTimeout = null;

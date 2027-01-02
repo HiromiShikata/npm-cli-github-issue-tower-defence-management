@@ -2007,6 +2007,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     uiDistDir,
     consoleDataOutputDir,
     ...(consoleWebPush === undefined ? {} : { consoleWebPush }),
+    consoleCachedFirstNavigationEnabled:
+      config.consoleCachedFirstNavigationEnabled === true,
     consoleTimeTrackingSelection: config.consoleTimeTrackingSelection,
     consoleActionStoreDir,
     inTmuxDataDir,
