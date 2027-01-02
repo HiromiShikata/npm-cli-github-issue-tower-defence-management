@@ -213,6 +213,83 @@ describe('runConsoleV2StoryWriteExclusively', () => {
     expect(v1Handler).toHaveBeenCalledTimes(1);
   });
 
+  it('releases a queued V1 request exactly fifteen seconds after a lost V2 send that never answers', async () => {
+    jest.useFakeTimers();
+    const neverAnswers = deferred<void>();
+    const sendStarted = deferred<void>();
+    const turn = createConsoleV2StoryWriteTurn({ logError: jest.fn() });
+    const v1Handler = jest.fn((release: () => void) => release());
+    const v2Write = turn.runV2StoryWrite(async (send) => {
+      sendStarted.resolve();
+      await send(async () => {
+        reportGithubRequestConnectionLost(Date.now());
+        await neverAnswers.promise;
+      });
+    });
+
+    await sendStarted.promise;
+    await flushMicrotasks();
+    turn.runV1StoryRequest(v1Handler);
+    jest.advanceTimersByTime(14_999);
+    expect(v1Handler).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(v1Handler).toHaveBeenCalledTimes(1);
+
+    neverAnswers.resolve();
+    await v2Write;
+  });
+
+  it('releases a V1 request fifteen seconds after a lost V2 send even when the response arrives later', async () => {
+    jest.useFakeTimers();
+    const answersLater = deferred<void>();
+    const sendStarted = deferred<void>();
+    const turn = createConsoleV2StoryWriteTurn({ logError: jest.fn() });
+    const v1Handler = jest.fn((release: () => void) => release());
+    const v2Write = turn.runV2StoryWrite(async (send) => {
+      sendStarted.resolve();
+      await send(async () => {
+        reportGithubRequestConnectionLost(Date.now());
+        await answersLater.promise;
+      });
+    });
+
+    await sendStarted.promise;
+    await flushMicrotasks();
+    turn.runV1StoryRequest(v1Handler);
+    jest.advanceTimersByTime(14_999);
+    expect(v1Handler).not.toHaveBeenCalled();
+    jest.advanceTimersByTime(1);
+    expect(v1Handler).toHaveBeenCalledTimes(1);
+
+    answersLater.resolve();
+    await v2Write;
+  });
+
+  it('releases a V1 request when the V2 response arrives before fifteen seconds', async () => {
+    jest.useFakeTimers();
+    const response = deferred<void>();
+    const sendStarted = deferred<void>();
+    const turn = createConsoleV2StoryWriteTurn({ logError: jest.fn() });
+    const v1Handler = jest.fn((release: () => void) => release());
+    const v2Write = turn.runV2StoryWrite(async (send) => {
+      sendStarted.resolve();
+      await send(() => response.promise);
+    });
+
+    await sendStarted.promise;
+    await flushMicrotasks();
+    turn.runV1StoryRequest(v1Handler);
+    jest.advanceTimersByTime(4_999);
+    expect(v1Handler).not.toHaveBeenCalled();
+    response.resolve();
+    await flushMicrotasks();
+    expect(v1Handler).toHaveBeenCalledTimes(1);
+    jest.advanceTimersByTime(10_001);
+    expect(v1Handler).toHaveBeenCalledTimes(1);
+
+    await v2Write;
+  });
+
   it('waits for every overlapping lost write before admitting V1 or starting another V2 task', async () => {
     jest.useFakeTimers();
     const turn = createConsoleV2StoryWriteTurn({
