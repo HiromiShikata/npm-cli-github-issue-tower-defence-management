@@ -19,6 +19,7 @@ import {
   persistInboundIngestRecords,
   runIngestSlackInboundMessages,
 } from './inboundOperations';
+import * as processInboundModule from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 
 jest.mock('../../repositories/GitHubSearchPacer', () => {
   const actual = jest.requireActual<
@@ -342,6 +343,68 @@ describe('runIngestSlackInboundMessages persistence', () => {
   afterEach(() => {
     jest.restoreAllMocks();
   });
+
+  test.each([
+    {
+      name: 'includes the configured forwarding address',
+      forwardingAddresses: ['forwarding-placeholder@gmail.com'],
+      expected: [
+        'mailbox-placeholder@example.com',
+        'forwarding-placeholder@gmail.com',
+      ],
+    },
+    {
+      name: 'uses only the mailbox address when forwarding is unset',
+      forwardingAddresses: [],
+      expected: ['mailbox-placeholder@example.com'],
+    },
+  ])(
+    'passes the trusted sender list to the use case: $name',
+    async ({ forwardingAddresses, expected }) => {
+      const paths = await createTestPaths();
+      const config: unknown = YAML.parse(
+        await fs.promises.readFile(paths.configFilePath, 'utf8'),
+      );
+      if (!isRecord(config) || !isRecord(config.inboundMessageIngest))
+        throw new Error('inboundMessageIngest config is missing');
+      const inboundMessageIngest = config.inboundMessageIngest;
+      inboundMessageIngest.serve = {
+        gmail: {
+          mailboxAddress: 'mailbox-placeholder@example.com',
+          ...(forwardingAddresses.length === 0 ? {} : { forwardingAddresses }),
+        },
+      };
+      await fs.promises.writeFile(paths.configFilePath, YAML.stringify(config));
+
+      let ownMailboxAddresses: readonly string[] | undefined;
+      const processSpy = jest
+        .spyOn(processInboundModule, 'ProcessInboundMessagesUseCase')
+        .mockImplementation((dependencies) => {
+          ownMailboxAddresses = dependencies.ownMailboxAddresses;
+          throw new Error('captured use case dependencies');
+        });
+      const { runner } = createCommandRunner();
+
+      await expect(
+        runIngestSlackInboundMessages(
+          {
+            configFilePath: paths.configFilePath,
+            projectCode: 'example',
+            dryRun: true,
+            nowIso: '2026-12-13T16:00:00.000Z',
+          },
+          {
+            commandRunner: runner,
+            slackSource: createSlackSource(),
+            nextActionRepository: emptyNextActionRepository,
+          },
+        ),
+      ).rejects.toThrow('captured use case dependencies');
+
+      expect(ownMailboxAddresses).toEqual(expected);
+      processSpy.mockRestore();
+    },
+  );
 
   test('does not persist processed keys when inbound record persistence fails', async () => {
     const paths = await createTestPaths();
