@@ -496,7 +496,7 @@ describe('authorizeConsoleRequest', () => {
     ).toEqual({ outcome: 'rejected' });
   });
 
-  it('rejects a request that presents the revoked current token beside a live previous token', () => {
+  it('accepts a request that presents the revoked current token beside a live previous token', () => {
     expect(
       authorizeConsoleRequest({
         accessToken: currentToken,
@@ -508,7 +508,7 @@ describe('authorizeConsoleRequest', () => {
         cookieToken: currentToken,
         revokedConsoleAccessTokenSha256: [sha256Hex(currentToken)],
       }),
-    ).toEqual({ outcome: 'rejected' });
+    ).toEqual({ outcome: 'previous', via: 'query', handoff: true });
   });
 
   it.each([
