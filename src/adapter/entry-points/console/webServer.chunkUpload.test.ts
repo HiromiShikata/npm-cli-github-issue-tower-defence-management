@@ -2,12 +2,14 @@ import { mkdtemp, readdir, readFile, rm } from 'node:fs/promises';
 import * as http from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { mock } from 'jest-mock-extended';
 import { ConsoleAttachmentOutbox } from './consoleAttachmentOutbox';
 import { createWebServer, type WebServerOptions } from './webServer';
 import type {
   IssueAttachmentUploadRequest,
   IssueAttachmentUploadResult,
 } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
+import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { ALLOWED_ATTACHMENT_EXTENSIONS } from '../../repositories/LocalCommandIssueAttachmentRepository';
 
 const itemUrl = 'https://github.com/example/repository/issues/1';
@@ -44,6 +46,10 @@ const options = (
   dashboardDataDir: null,
   dashboardProjectNames: [],
   resolveGithubToken: () => 'github-token',
+  issueRepository: mock<IssueRepository>(),
+  resolveProject: async () => null,
+  isPjcodeConfigured: () => true,
+  isRepositoryConfigured: () => true,
   attachmentOutbox: new ConsoleAttachmentOutbox({ directory }),
   issueAttachmentRepository: { uploadAttachment },
   attachmentChunkDirectory: directory,
