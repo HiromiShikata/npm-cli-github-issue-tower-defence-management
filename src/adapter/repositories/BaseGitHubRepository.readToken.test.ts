@@ -260,4 +260,42 @@ describe('withGithubReadToken', () => {
     expect(result).toBe('read with app-token-2');
     expect(call.mock.calls).toEqual([['app-token-1'], ['app-token-2']]);
   });
+
+  it('throws GitHubRateLimitError without the owner token when a higher-quota App token refuses before an exhausted App token', async () => {
+    mockGet.mockImplementation(
+      (url: string, options: { headers: { Authorization: string } }) => {
+        if (url !== 'https://api.github.com/rate_limit') {
+          throw new Error(`unexpected GET ${url}`);
+        }
+        const token = options.headers.Authorization.replace('Bearer ', '');
+        return {
+          json: async () => ({
+            resources: {
+              core: { remaining: token === 'app-token-b' ? 1000 : 0 },
+              graphql: { remaining: 0 },
+            },
+          }),
+        };
+      },
+    );
+    const call = jest.fn(async (token: string): Promise<string> => {
+      if (token === 'app-token-b') {
+        throw Object.assign(new Error('not found'), {
+          response: new Response('not found', { status: 404 }),
+        });
+      }
+      throw rateLimitedError(429);
+    });
+
+    await expect(
+      withGithubReadToken(
+        'core',
+        sourceOf(['app-token-b', 'app-token-a']),
+        OWNER_TOKEN,
+        call,
+      ),
+    ).rejects.toBeInstanceOf(GitHubRateLimitError);
+
+    expect(call.mock.calls).toEqual([['app-token-b'], ['app-token-a']]);
+  });
 });
