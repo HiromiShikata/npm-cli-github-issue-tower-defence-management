@@ -1059,7 +1059,7 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
       body: readFileSync('../../ui-dist/mermaid-frame.html'),
     });
   });
-  await page.route('**/assets/mermaid-frame.js', async (route) => {
+  await page.route('**/assets/mermaid-frame.js*', async (route) => {
     await route.fulfill({
       contentType: 'application/javascript',
       headers: { 'Access-Control-Allow-Origin': '*' },
