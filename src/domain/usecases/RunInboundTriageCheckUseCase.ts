@@ -77,6 +77,21 @@ const isAllowedFollowUpDestination = (input: {
 }): boolean =>
   input.issueUrl === input.candidateIssueUrl ||
   isIssueInTaskRepository(input.issueUrl, input.taskRepository);
+const isCalendarDeclineRecord = (record: InboundTriageRecord): boolean =>
+  record.message.origin === 'calendarDecline';
+const rawRecordCountForNonDeclineCount = (
+  records: InboundTriageRecord[],
+  nonDeclineCount: number,
+): number => {
+  let remaining = nonDeclineCount;
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index];
+    if (record === undefined || isCalendarDeclineRecord(record)) continue;
+    if (remaining === 0) return index;
+    remaining -= 1;
+  }
+  return records.length;
+};
 const recordsWithDerivedIssueCreatedByTriage = async (
   records: InboundTriageRecord[],
   taskRepository: InboundTaskRepository,
@@ -329,15 +344,18 @@ export class RunInboundTriageCheckUseCase {
         selectedWindow,
         this.dependencies.taskRepository,
       );
-    const window = derivedIssueCreatedByTriage.records;
+    const window = derivedIssueCreatedByTriage.records.filter(
+      (record) => !isCalendarDeclineRecord(record),
+    );
     const existingPendingFollowUps: PendingFollowUp[] =
       state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
     for (const failure of derivedIssueCreatedByTriage.failures)
-      failedFollowUps.push({
-        messageId: failure.record.message.messageId,
-        reason: `created-by-triage lookup failed: ${reasonOf(failure.error)}`,
-      });
+      if (!isCalendarDeclineRecord(failure.record))
+        failedFollowUps.push({
+          messageId: failure.record.message.messageId,
+          reason: `created-by-triage lookup failed: ${reasonOf(failure.error)}`,
+        });
     const pendingFollowUps: PendingFollowUp[] = input.dryRun
       ? [...existingPendingFollowUps]
       : [];
@@ -523,7 +541,10 @@ export class RunInboundTriageCheckUseCase {
               unparseable: outputReceived && batch.length > 0,
             },
             usage: { inputTokens, outputTokens },
-            sentRecordCount: batch.length,
+            sentRecordCount: rawRecordCountForNonDeclineCount(
+              selectedWindow,
+              batch.length,
+            ),
             hasLeftover: false,
           });
           stateWithPendingFollowUps(next, pendingFollowUps);
@@ -656,7 +677,10 @@ export class RunInboundTriageCheckUseCase {
           ? { kind: 'zeroErrors' }
           : { kind: 'errors', errorCount: effectfulErrors.length },
       usage: { inputTokens, outputTokens },
-      sentRecordCount: consumedRecordCount,
+      sentRecordCount: rawRecordCountForNonDeclineCount(
+        selectedWindow,
+        consumedRecordCount,
+      ),
       hasLeftover: leftoverRecordCount > 0 || batchFailureReason !== null,
     });
     stateWithPendingFollowUps(next, pendingFollowUps);
