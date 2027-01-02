@@ -18,6 +18,7 @@ import {
 
 const OPERATION_PATH = '/api/triage';
 const START_TIME = Date.UTC(2026, 11, 29, 12, 0, 0);
+const PRESSED_AT = '2026-12-29T12:00:00.000Z';
 const SECOND_MS = 1000;
 const MINUTE_MS = 60 * SECOND_MS;
 const MAX_UNSENT_RECHECK_MS = 30 * SECOND_MS;
@@ -275,12 +276,49 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     ]);
     expect(submits).toHaveLength(2);
     expect(submits.map(({ body }) => body)).toEqual([
-      first.requestBody,
-      second.requestBody,
+      { ...first.requestBody, pressedAt: PRESSED_AT },
+      { ...second.requestBody, pressedAt: PRESSED_AT },
     ]);
     expect(mount.result.current.consoleQueuedSubmits).toEqual([]);
     expect(mount.result.current.consoleFailedSubmits).toEqual([]);
     expect(await durableSubmitQueueStore.listActions()).toEqual([]);
+    mount.unmount();
+  });
+
+  it('keeps the press time a payload already carries when the clock has moved on by the time it is enqueued', async () => {
+    let reachable = false;
+    const { submits } = installFetch(() => reachable);
+    const carriedPressedAt = '2026-12-29T11:59:30.000Z';
+    const payload = makePayload(
+      'pressed-before-enqueue',
+      'Pressed before enqueue',
+    );
+    const pressedPayload: ConsoleOfflineQueuedAction = {
+      ...payload,
+      requestBody: { ...payload.requestBody, pressedAt: carriedPressedAt },
+    };
+    const mount = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      mount.result.current.reportNetworkUnavailable();
+    });
+    await settle();
+    const commit = async (): Promise<void> => {
+      const responseValue = await fetch(OPERATION_PATH, {
+        body: JSON.stringify(pressedPayload.requestBody),
+      });
+      if (!responseValue.ok) throw new Error('submit failed');
+    };
+    enqueue(mount.result.current, pressedPayload, commit);
+    await passUndoWindow();
+    expect(await durableSubmitQueueStore.listActions()).toHaveLength(1);
+
+    reachable = true;
+    await advanceInSteps(MAX_UNSENT_RECHECK_MS);
+
+    expect(submits.map(({ body }) => body)).toEqual([
+      { ...pressedPayload.requestBody, pressedAt: carriedPressedAt },
+    ]);
     mount.unmount();
   });
 
@@ -324,8 +362,8 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     ]);
     expect(submits).toHaveLength(2);
     expect(submits.map(({ body }) => body)).toEqual([
-      first.requestBody,
-      second.requestBody,
+      { ...first.requestBody, pressedAt: PRESSED_AT },
+      { ...second.requestBody, pressedAt: PRESSED_AT },
     ]);
     expect(onlineReload.result.current.consoleQueuedSubmits).toEqual([]);
     expect(onlineReload.result.current.consoleFailedSubmits).toEqual([]);

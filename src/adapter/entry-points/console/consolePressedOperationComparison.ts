@@ -12,6 +12,7 @@ export type ConsoleComparedOperation = {
   requestPath: string;
   body: Record<string, unknown>;
   acceptedAt: string;
+  pressedAt?: string;
   completedWrites: ConsoleCompletedWrite[];
   attemptedWrites?: { method: string; argsJson: string }[];
   seen?: Record<string, unknown>;
@@ -613,7 +614,7 @@ export const createConsolePressedOperationComparison = (
             .resolveIssueRepository(target)
             .createCommentByUrl(
               target,
-              `The operation queued because of the GitHub rate limit was not sent because the item had changed. Route: ${requestPath}; changed field: ${item.name}; value seen: ${JSON.stringify(seen)}; live value: ${live === undefined ? 'not found' : JSON.stringify(live)}; intended request: ${JSON.stringify(intended)}; press time: ${operation.acceptedAt}.`,
+              `The operation queued because of the GitHub rate limit was not sent because the item had changed. Route: ${requestPath}; changed field: ${item.name}; value seen: ${JSON.stringify(seen)}; live value: ${live === undefined ? 'not found' : JSON.stringify(live)}; intended request: ${JSON.stringify(intended)}; press time: ${operation.pressedAt ?? operation.acceptedAt}.`,
             );
         } catch (error) {
           throw new ConsoleReplayRecordCommentError(error);
@@ -644,7 +645,7 @@ export const createConsolePressedOperationComparison = (
           .resolveIssueRepository(target)
           .createCommentByUrl(
             target,
-            `The queued operation was not sent because it could not be checked. Route: ${requestPath}; intended request: ${JSON.stringify(intended)}; press time: ${operation.acceptedAt}; last error: ${error instanceof Error ? error.message : String(error)}.`,
+            `The queued operation was not sent because it could not be checked. Route: ${requestPath}; intended request: ${JSON.stringify(intended)}; press time: ${operation.pressedAt ?? operation.acceptedAt}; last error: ${error instanceof Error ? error.message : String(error)}.`,
           );
         return true;
       } catch (recordError) {
