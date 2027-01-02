@@ -25,8 +25,9 @@ test.describe('console timer-mode landing tab', () => {
     });
   });
 
-  test.afterEach(async () => {
+  test.afterEach(async ({ page }) => {
     releaseHeldListRequests();
+    await page.unrouteAll({ behavior: 'wait' });
     await harness.stop();
   });
 
