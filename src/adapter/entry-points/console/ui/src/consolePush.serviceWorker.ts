@@ -28,7 +28,7 @@ declare const self: {
     openWindow: (url: string) => Promise<unknown>;
   };
 };
-const CONSOLE_SYNC_NOTIFICATION_CLOSE_DELAY_MS = 3_000;
+const CONSOLE_SYNC_NOTIFICATION_CLOSE_DELAY_MS = 10_000;
 
 const warnWhenCloseFails = (message: string) => (error: unknown) => {
   console.warn(message, error);
