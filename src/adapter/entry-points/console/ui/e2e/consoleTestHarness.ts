@@ -1997,6 +1997,7 @@ const createConsoleE2eLoadCounter = () => {
     snapshot: (): ConsoleE2eLoadStats => ({
       consoleServerRequestsByPath: { ...requestsByPath },
       consoleServerPeakInFlightRequests: peakInFlightRequests,
+      inFlightImageFetches,
       githubImageFetches: imageFetches,
       githubPeakInFlightImageFetches: peakInFlightImageFetches,
       githubRepositoryCallsByMethod: { ...githubRepositoryCallsByMethod },

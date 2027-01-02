@@ -1,0 +1,56 @@
+name: TEMP measure image store A/B (not for merge)
+
+on:
+  pull_request:
+    branches: [main]
+    paths: ['measure/**']
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    name: measure (runner ${{ matrix.runner }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Prepare head, A and A+B trees
+        env:
+          HEAD_SHA: f4ade02de0dd72c6e8a9616f9015b60937fd5662
+          A_SHA: d415ca842
+          AB_SHA: 1c1659164
+        run: |
+          spec=src/adapter/entry-points/console/ui/e2e
+          for pair in "head:$HEAD_SHA" "a:$A_SHA" "ab:$AB_SHA"; do
+            name=${pair%%:*}
+            sha=${pair#*:}
+            git worktree add --detach "$RUNNER_TEMP/$name" "$sha"
+            cp "$spec/tmpMeasureImageStore.spec.ts" "$spec/consoleTestHarness.ts" "$RUNNER_TEMP/$name/$spec/"
+            (cd "$RUNNER_TEMP/$name" && npm ci && npm run build:console-ui && node scripts/copyConsoleUiDist.mjs && node scripts/verifyConsoleUiDist.mjs)
+          done
+          (cd "$RUNNER_TEMP/head" && npx playwright install --with-deps chromium)
+      - name: Measure alternately
+        env:
+          MEASURE_RUNNER: ${{ matrix.runner }}
+        run: |
+          case $((MEASURE_RUNNER % 3)) in
+            0) order="head a ab" ;;
+            1) order="a ab head" ;;
+            *) order="ab head a" ;;
+          esac
+          for variant in $order; do
+            (cd "$RUNNER_TEMP/$variant" && MEASURE_VARIANT=$variant MEASURE_ROUND=1 npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts --reporter=line --workers=1 tmpMeasureImageStore.spec.ts) | tee -a "$RUNNER_TEMP/measure.log" | grep store-measure || true
+          done
