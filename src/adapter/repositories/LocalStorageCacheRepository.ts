@@ -61,6 +61,7 @@ export class LocalStorageCacheRepository {
   };
   set = async <T>(key: string, value: T): Promise<void> => {
     const dirPath = `${this.cachePath}/${key}`;
+    await this.localStorageRepository.mkdirAsync(dirPath);
     const timestamp = new Date().toISOString();
     const finalPath = `${dirPath}/${timestamp}.json`;
     const tmpPath = `${finalPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
@@ -94,6 +95,7 @@ export class LocalStorageCacheRepository {
   };
   setSingle = async <T>(key: string, value: T): Promise<void> => {
     const dirPath = `${this.cachePath}/${key}`;
+    await this.localStorageRepository.mkdirAsync(dirPath);
     const finalPath = `${dirPath}/latest.json`;
     const tmpPath = `${finalPath}.${process.pid}.${Math.random().toString(36).slice(2)}.tmp`;
     await this.localStorageRepository.writeAsync(
@@ -113,6 +115,7 @@ export class LocalStorageCacheRepository {
     payload: unknown,
   ): Promise<string> => {
     const dirPath = `${this.cachePath}/${key}.pending`;
+    await this.localStorageRepository.mkdirAsync(dirPath);
     const timestamp = String(Date.now()).padStart(13, '0');
     const counter = String(this.pendingPatchCounter++).padStart(6, '0');
     const fileName = `${timestamp}-${counter}-${process.pid}-${randomUUID()}.json`;
@@ -327,6 +330,8 @@ export class LocalStorageCacheRepository {
       const holder = this.parseLockRecord(holderContent);
       if (holderContent !== null && holder !== null && this.isDead(holder)) {
         if (await this.tryTakeover(lockPath, holderContent, now)) continue;
+      } else if (holderContent === null) {
+        continue;
       } else if (await this.isStale(lockPath, now)) {
         await this.localStorageRepository.removeAsync(lockPath);
         continue;

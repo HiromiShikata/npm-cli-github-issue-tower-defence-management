@@ -69,7 +69,7 @@ const buildInMemoryLocalStorageRepository = (): LocalStorageRepository => {
   const files = new Map<string, string>();
   const directoryOf = (path: string): string =>
     path.split('/').slice(0, -1).join('/');
-  return {
+  const repository: LocalStorageRepository = {
     statFingerprint: () => null,
     write: (path, value) => {
       files.set(path, value);
@@ -106,9 +106,35 @@ const buildInMemoryLocalStorageRepository = (): LocalStorageRepository => {
     },
     statMtimeMs: (path) => (files.has(path) ? Date.now() : null),
     readOrNull: (path) => files.get(path) ?? null,
+    readAsync: async (path) => {
+      const value = repository.read(path);
+      if (value === null) {
+        throw new Error(`ENOENT: ${path}`);
+      }
+      return value;
+    },
+    readOrNullAsync: async (path) => repository.readOrNull(path),
+    writeAsync: async (path, value) => {
+      repository.write(path, value);
+    },
+    renameAsync: async (oldPath, newPath) => {
+      repository.rename(oldPath, newPath);
+    },
+    listFilesAsync: async (dirPath) => repository.listFiles(dirPath),
+    mkdirAsync: async (dirPath) => {
+      repository.mkdir(dirPath);
+    },
+    removeAsync: async (path) => {
+      repository.remove(path);
+    },
+    tryCreateExclusiveAsync: async (path, content) =>
+      repository.tryCreateExclusive(path, content),
+    statMtimeMsAsync: async (path) => repository.statMtimeMs(path),
+    statFingerprintAsync: async (path) => repository.statFingerprint(path),
     isProcessAlive: () => true,
     readProcessStartTime: () => null,
   };
+  return repository;
 };
 
 const buildCommentPayloads = (id: number) => [
