@@ -38,6 +38,7 @@ import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { isOrphanedWorkerProcess } from './isOrphanedWorkerProcess';
 import { createWorkerProcessSnapshot } from './workerProcessSnapshot';
 import { isRefusedLaunchAttempt } from './isRefusedLaunchAttempt';
+import { RevertFailedPreparationAfterRecoveryUseCase } from './RevertFailedPreparationAfterRecoveryUseCase';
 import { isSignalTerminatedSession } from './isSignalTerminatedSession';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import { resolveAwaitingOwnerWrite } from './resolveAwaitingOwnerWrite';
@@ -495,6 +496,18 @@ export class RevertOrphanedPreparationUseCase {
         failures.push({ issueUrl: issue.url, error });
       }
     }
+    failures.push(
+      ...(await new RevertFailedPreparationAfterRecoveryUseCase(
+        this.issueRepository,
+        this.issueCommentRepository,
+      ).run({
+        project,
+        issues,
+        workerProcessSnapshot,
+        allowedIssueAuthors: params.allowedIssueAuthors ?? null,
+        awaitingWorkspaceStatusOptionId: awaitingWorkspaceStatusOption.id,
+      })),
+    );
     if (failures.length > 0) {
       throw new AggregateError(
         failures.map((f) => f.error),
