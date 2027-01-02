@@ -285,6 +285,7 @@ test.describe('opening the saved list when the server connection stalls', () => 
           console.log(
             'CONSOLE_STALL_MEASURE',
             JSON.stringify({
+              configuration: configuration.name,
               pagePath,
               consoleCachedFirstNavigation: configuration.cachedFirstNavigation,
               measurements,
