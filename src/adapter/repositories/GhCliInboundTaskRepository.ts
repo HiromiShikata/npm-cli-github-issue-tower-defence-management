@@ -742,6 +742,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     string,
     Promise<SearchItem[]>
   >();
+  private readonly issueBodyEditsCache = new Map<
+    string,
+    Promise<IssueBodyEditsFetch>
+  >();
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
@@ -1849,7 +1853,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       GITHUB_LOOKUP_MAX_CONCURRENT_REQUESTS,
       async (lookup) => ({
         issueUrl: lookup.issueUrl,
-        bodyEdits: await this.issueBodyEditsOf(lookup.issueUrl),
+        bodyEdits: await this.cachedIssueBodyEditsOf(
+          lookup.issueUrl,
+          lookup.bodyEditsPage?.fetch.firstPageTotalCount ?? 0,
+        ),
       }),
       { stopLaunchingOnFailure: true },
     );
@@ -2129,6 +2136,19 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       needsFallback:
         value.totalCount > 1000 || oldest?.diff === null || oldest === null,
     };
+  }
+
+  private cachedIssueBodyEditsOf(
+    htmlUrl: string,
+    totalCount: number,
+  ): Promise<IssueBodyEditsFetch> {
+    const key = `${htmlUrl} ${totalCount}`;
+    const cached = this.issueBodyEditsCache.get(key);
+    if (cached !== undefined) return cached;
+    const fetched = this.issueBodyEditsOf(htmlUrl);
+    this.issueBodyEditsCache.set(key, fetched);
+    fetched.catch(() => this.issueBodyEditsCache.delete(key));
+    return fetched;
   }
 
   private async issueBodyEditsOf(

@@ -11,6 +11,7 @@ export class GitHubSearchPacer {
   private readonly sleepFunction: (milliseconds: number) => Promise<void>;
   private readonly intervalMilliseconds: number;
   private nextAllowedMilliseconds = 0;
+  private holdCount = 0;
 
   constructor(options: GitHubSearchPacerOptions = {}) {
     this.nowFunction = options.now ?? (() => Date.now());
@@ -34,6 +35,7 @@ export class GitHubSearchPacer {
 
   holdFor(milliseconds: number): void {
     if (milliseconds <= 0) return;
+    this.holdCount += 1;
     this.nextAllowedMilliseconds = Math.max(
       this.nextAllowedMilliseconds,
       this.now() + milliseconds,
@@ -41,13 +43,17 @@ export class GitHubSearchPacer {
   }
 
   async beforeRequest(): Promise<void> {
-    const currentMilliseconds = this.now();
-    const requestStartMilliseconds = Math.max(
-      currentMilliseconds,
-      this.nextAllowedMilliseconds,
-    );
-    this.nextAllowedMilliseconds =
-      requestStartMilliseconds + this.intervalMilliseconds;
-    await this.sleep(requestStartMilliseconds - currentMilliseconds);
+    let holdCountAtReservation: number;
+    do {
+      holdCountAtReservation = this.holdCount;
+      const currentMilliseconds = this.now();
+      const requestStartMilliseconds = Math.max(
+        currentMilliseconds,
+        this.nextAllowedMilliseconds,
+      );
+      this.nextAllowedMilliseconds =
+        requestStartMilliseconds + this.intervalMilliseconds;
+      await this.sleep(requestStartMilliseconds - currentMilliseconds);
+    } while (holdCountAtReservation !== this.holdCount);
   }
 }
