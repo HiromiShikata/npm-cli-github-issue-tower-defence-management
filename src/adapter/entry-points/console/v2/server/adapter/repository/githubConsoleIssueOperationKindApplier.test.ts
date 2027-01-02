@@ -99,7 +99,12 @@ const issue: Issue = {
   stateReason: null,
 };
 
-type IssueRepositoryFake = { [key in keyof IssueRepository]: jest.Mock };
+type IssueRepositoryFake = Omit<
+  { [key in keyof IssueRepository]: jest.Mock },
+  'createNewIssue'
+> & {
+  createNewIssue: jest.MockedFunction<IssueRepository['createNewIssue']>;
+};
 
 const createIssueRepositoryFake = (): IssueRepositoryFake => ({
   getProjectItemById: jest.fn(),
@@ -111,7 +116,12 @@ const createIssueRepositoryFake = (): IssueRepositoryFake => ({
   getIssueByUrl: jest.fn().mockResolvedValue(issue),
   getIssueByUrlForWritePreRead: jest.fn().mockResolvedValue(issue),
   getIssueBodyByUrl: jest.fn().mockResolvedValue(issue.body),
-  createNewIssue: jest.fn().mockResolvedValue(14),
+  createNewIssue: jest
+    .fn<
+      ReturnType<IssueRepository['createNewIssue']>,
+      Parameters<IssueRepository['createNewIssue']>
+    >()
+    .mockResolvedValue(14),
   searchIssue: jest.fn().mockResolvedValue([]),
   listIssuesCreatedSince: jest
     .fn()
@@ -422,6 +432,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
   it('rejects create task status without any GitHub write', async () => {
     const repository = createIssueRepositoryFake();
     const context = createContext(repository);
+    context.isRepositoryConfigured.mockReturnValue(undefined);
 
     await expect(
       createGitHubConsoleIssueOperationKindApplier(context).apply(
@@ -439,6 +450,274 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
     ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
     expect(repository.createNewIssue).not.toHaveBeenCalled();
     expect(repository.updateStatus).not.toHaveBeenCalled();
+  });
+
+  it('creates one task issue and returns its URL when issue writes are enabled', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.listIssuesCreatedSince.mockResolvedValue([]);
+    repository.createNewIssue.mockResolvedValue(14);
+    const context = createContext(repository);
+    context.isRepositoryConfigured.mockReturnValue(true);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        operation,
+      ),
+    ).resolves.toEqual({
+      kind: 'applied',
+      createdIssueUrl: 'https://github.com/example/repository/issues/14',
+    });
+    expect(repository.createNewIssue).toHaveBeenCalledTimes(1);
+    expect(repository.createNewIssue).toHaveBeenCalledWith(
+      'example',
+      'repository',
+      'Task from comment',
+      expect.stringContaining(marker),
+      expect.any(Array),
+      expect.any(Array),
+    );
+  });
+
+  it.each(['', '   '])(
+    'rejects a CreateTaskStatus with a blank title (%j) without creating an issue',
+    async (title) => {
+      const repository = createIssueRepositoryFake();
+      const context = createContext(repository);
+      const operation = createOperation(
+        'CreateTaskStatus',
+        {
+          kind: 'CreateTaskStatus',
+          nameWithOwner: 'example/repository',
+          title,
+        },
+        null,
+      );
+
+      await expect(
+        createGitHubConsoleIssueOperationKindApplier(context).apply(
+          'example',
+          operation,
+        ),
+      ).resolves.toEqual({
+        kind: 'rejected',
+        reason: 'operationNotApplicable',
+      });
+      expect(repository.listIssuesCreatedSince).not.toHaveBeenCalled();
+      expect(repository.createNewIssue).not.toHaveBeenCalled();
+    },
+  );
+
+  it('creates the V1 task body with the item URL, title, and blockquoted comment', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.listIssuesCreatedSince.mockResolvedValue([]);
+    const context = createContext(repository);
+    const createTaskStatusValue: Extract<
+      ConsoleOperationValue,
+      { kind: 'CreateTaskStatus' }
+    > = {
+      kind: 'CreateTaskStatus',
+      nameWithOwner: 'example/repository',
+      title: 'Task from comment',
+      commentBody: 'First line\nSecond line',
+      itemUrl: 'https://github.com/example/repository/issues/7',
+      itemTitle: 'Item title',
+    };
+    const operation = createOperation(
+      'CreateTaskStatus',
+      createTaskStatusValue,
+      null,
+    );
+
+    await createGitHubConsoleIssueOperationKindApplier(context).apply(
+      'example',
+      operation,
+    );
+
+    expect(repository.createNewIssue).toHaveBeenCalledWith(
+      'example',
+      'repository',
+      'Task from comment',
+      expect.stringContaining(
+        'https://github.com/example/repository/issues/7\n\nItem title\n\n\n\n\n\n> First line\n> Second line',
+      ),
+      expect.any(Array),
+      expect.any(Array),
+    );
+    expect(repository.createNewIssue.mock.calls[0]?.[3]).toContain(
+      'https://github.com/example/repository/issues/7\n\nItem title\n\n\n\n\n\n> First line\n> Second line\n' +
+        marker,
+    );
+  });
+
+  it('propagates a listIssuesCreatedSince failure without creating an issue', async () => {
+    const repository = createIssueRepositoryFake();
+    const error = new Error('list failed');
+    repository.listIssuesCreatedSince.mockRejectedValue(error);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(
+        createContext(repository),
+      ).apply('example', operation),
+    ).rejects.toBe(error);
+    expect(repository.createNewIssue).not.toHaveBeenCalled();
+  });
+
+  it('propagates a createNewIssue failure', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.listIssuesCreatedSince.mockResolvedValue([]);
+    const error = new Error('create failed');
+    repository.createNewIssue.mockRejectedValue(error);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(
+        createContext(repository),
+      ).apply('example', operation),
+    ).rejects.toBe(error);
+  });
+
+  it('reuses the marked task issue on a repeated operation instead of creating another issue', async () => {
+    const repository = createIssueRepositoryFake();
+    const createdIssueUrl = 'https://github.com/example/repository/issues/14';
+    repository.listIssuesCreatedSince.mockResolvedValue([
+      {
+        url: createdIssueUrl,
+        title: 'Task from comment',
+        number: '14',
+        body: `Task body\n${marker}`,
+      },
+    ]);
+    const context = createContext(repository);
+    context.isRepositoryConfigured.mockReturnValue(true);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        operation,
+      ),
+    ).resolves.toEqual({ kind: 'applied', createdIssueUrl });
+    expect(repository.createNewIssue).not.toHaveBeenCalled();
+  });
+
+  it('creates the task issue once when the same create operation is sent twice', async () => {
+    const repository = createIssueRepositoryFake();
+    const createdIssueUrl = 'https://github.com/example/repository/issues/14';
+    const createdIssues: Array<{
+      url: string;
+      title: string;
+      number: string;
+      body: string;
+    }> = [];
+    repository.listIssuesCreatedSince.mockImplementation(
+      async () => createdIssues,
+    );
+    repository.createNewIssue.mockImplementation(
+      async (_owner, _repo, title, body) => {
+        createdIssues.push({ url: createdIssueUrl, title, number: '14', body });
+        return 14;
+      },
+    );
+    const context = createContext(repository);
+    context.isRepositoryConfigured.mockReturnValue(true);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
+    const applier = createGitHubConsoleIssueOperationKindApplier(context);
+
+    const first = await applier.apply('example', operation);
+    const second = await applier.apply('example', operation);
+
+    expect(first).toEqual({ kind: 'applied', createdIssueUrl });
+    expect(second).toEqual(first);
+    expect(repository.createNewIssue).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejects task creation when issue writes are disabled', async () => {
+    const repository = createIssueRepositoryFake();
+    const context = createContext(repository);
+    context.isRepositoryConfigured.mockReturnValue(undefined);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        operation,
+      ),
+    ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
+    expect(repository.createNewIssue).not.toHaveBeenCalled();
+  });
+
+  it('rejects task creation when the target repository is not configured', async () => {
+    const repository = createIssueRepositoryFake();
+    const context = createContext(repository);
+    context.isRepositoryConfigured.mockReturnValue(false);
+    const operation = createOperation(
+      'CreateTaskStatus',
+      {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'example/repository',
+        title: 'Task from comment',
+      },
+      null,
+    );
+
+    await expect(
+      createGitHubConsoleIssueOperationKindApplier(context).apply(
+        'example',
+        operation,
+      ),
+    ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
+    expect(repository.createNewIssue).not.toHaveBeenCalled();
   });
 
   it.each(issueCases)(

@@ -18,6 +18,7 @@ const makeScreen = (options?: {
   story?: boolean;
   pullRequest?: PullRequestMergeStatus | null;
   files?: ChangedFile[];
+  issueOperationsEnabled?: boolean;
   repositoryNameWithOwner?: string;
 }): ScreenData => ({
   snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
@@ -87,9 +88,58 @@ const makeScreen = (options?: {
       }),
     ),
   },
+  ...(!Object.hasOwn(options ?? {}, 'issueOperationsEnabled')
+    ? {}
+    : { issueOperationsEnabled: options?.issueOperationsEnabled }),
 });
 
 describe('ProjectItemDetailView', () => {
+  it.each([
+    { issueOperationsEnabled: false, expectedActionCount: 0 },
+    { issueOperationsEnabled: true, expectedActionCount: 1 },
+  ])(
+    'renders the create-task action only when issue writes are enabled: $issueOperationsEnabled',
+    ({ issueOperationsEnabled, expectedActionCount }) => {
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ commentCount: 1, issueOperationsEnabled })}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          createdTaskUrls={[]}
+        />,
+      );
+
+      const rendered = document.createElement('div');
+      rendered.innerHTML = markup;
+      expect(
+        rendered.querySelectorAll('[data-action="CreateTaskStatus"]'),
+      ).toHaveLength(expectedActionCount);
+    },
+  );
+
+  it.each([
+    { issueOperationsEnabled: undefined, rendersNotice: false },
+    { issueOperationsEnabled: false, rendersNotice: false },
+    { issueOperationsEnabled: true, rendersNotice: true },
+  ])(
+    'renders created-task notices only when issue writes are enabled: $issueOperationsEnabled',
+    ({ issueOperationsEnabled, rendersNotice }) => {
+      const createdIssueUrl = 'https://github.com/example/repository/issues/14';
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ issueOperationsEnabled })}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          createdTaskUrls={[createdIssueUrl]}
+        />,
+      );
+
+      expect(markup.includes(createdIssueUrl)).toBe(rendersNotice);
+    },
+  );
+
   it.each([
     {
       name: 'emphasis containing an underscore',
@@ -184,7 +234,7 @@ describe('ProjectItemDetailView', () => {
           projectItemId="item"
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
-          notice={null}
+          createdTaskUrls={[]}
         />,
       );
       const renderedBody = document.createElement('div');
@@ -246,7 +296,7 @@ describe('ProjectItemDetailView', () => {
             projectItemId="item"
             foldSettings={{ oldestCount: 2, latestCount: 2 }}
             onSubmit={onSubmit}
-            notice={null}
+            createdTaskUrls={[]}
           />,
         );
       });
@@ -302,7 +352,7 @@ describe('ProjectItemDetailView', () => {
           projectItemId="item"
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
-          notice={null}
+          createdTaskUrls={[]}
         />,
       );
 
@@ -331,7 +381,7 @@ describe('ProjectItemDetailView', () => {
           projectItemId="item"
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
-          notice={null}
+          createdTaskUrls={[]}
         />,
       );
 
@@ -369,7 +419,7 @@ describe('ProjectItemDetailView', () => {
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
-        notice={null}
+        createdTaskUrls={[]}
       />,
     );
 
@@ -408,7 +458,7 @@ describe('ProjectItemDetailView', () => {
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
-        notice={null}
+        createdTaskUrls={[]}
       />,
     );
 
@@ -464,7 +514,7 @@ describe('ProjectItemDetailView', () => {
                 projectItemId="item"
                 foldSettings={{ oldestCount: 2, latestCount: 2 }}
                 onSubmit={async () => true}
-                notice={null}
+                createdTaskUrls={[]}
               />,
             );
             minimumMilliseconds = Math.min(
@@ -576,7 +626,7 @@ describe('ProjectItemDetailView', () => {
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
-        notice={null}
+        createdTaskUrls={[]}
       />,
     );
 
@@ -640,7 +690,7 @@ describe('ProjectItemDetailView', () => {
           projectItemId="item"
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
-          notice={null}
+          createdTaskUrls={[]}
         />,
       );
       const renderedBody = document.createElement('div');
@@ -681,7 +731,7 @@ describe('ProjectItemDetailView', () => {
         projectItemId="item"
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
-        notice={null}
+        createdTaskUrls={[]}
       />,
     );
     const container = document.createElement('div');

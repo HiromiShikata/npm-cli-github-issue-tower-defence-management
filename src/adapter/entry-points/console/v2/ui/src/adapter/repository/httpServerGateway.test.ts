@@ -281,6 +281,7 @@ describe('createHttpServerGateway readFullSnapshot', () => {
           updatedAt: new Date('2026-12-25T00:00:00.000Z'),
         },
       ],
+      defaultNameWithOwner: null,
     });
   });
 

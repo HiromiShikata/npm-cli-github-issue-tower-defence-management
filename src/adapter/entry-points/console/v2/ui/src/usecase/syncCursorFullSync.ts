@@ -38,7 +38,10 @@ export const syncCursorFullSync =
       result.projectItems,
       pendingOperations,
     );
-    await localStore.projectRepository.save(result.project);
+    await localStore.projectRepository.save({
+      ...result.project,
+      defaultNameWithOwner: result.defaultNameWithOwner,
+    });
     await localStore.storyRepository.replaceAll(pjcode, result.stories);
     await localStore.projectItemRepository.replaceAll(pjcode, projectItems);
     await localStore.syncCursorRepository.save({

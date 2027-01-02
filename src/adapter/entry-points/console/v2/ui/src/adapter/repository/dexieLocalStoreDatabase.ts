@@ -1,6 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import type {
   CommentRow,
+  CreatedTaskNoticeRow,
   PendingOperationRow,
   ProjectItemDetailRow,
   ProjectItemRow,
@@ -12,7 +13,7 @@ import type {
 } from './dexieLocalStoreMapping';
 
 export const V2_LOCAL_DATABASE_NAME = 'tdpm-console-v2';
-export const V2_LOCAL_DATABASE_VERSION = 2;
+export const V2_LOCAL_DATABASE_VERSION = 3;
 
 export class DexieLocalStoreDatabase extends Dexie {
   projects!: Table<ProjectRow, string>;
@@ -24,10 +25,11 @@ export class DexieLocalStoreDatabase extends Dexie {
   syncCursors!: Table<SyncCursorRow, string>;
   screenSnapshots!: Table<ScreenSnapshotRow, string>;
   projectPreparationLimitLists!: Table<ProjectPreparationLimitListRow, string>;
+  createdTaskNotices!: Table<CreatedTaskNoticeRow, [string, string]>;
 
   constructor(indexedDB: IDBFactory) {
     super(V2_LOCAL_DATABASE_NAME, { indexedDB });
-    this.version(V2_LOCAL_DATABASE_VERSION).stores({
+    this.version(2).stores({
       projects: 'pjcode',
       stories: '[pjcode+storyOptionId], pjcode',
       projectItems: '[pjcode+projectItemId], [pjcode+storyOptionId], pjcode',
@@ -38,6 +40,10 @@ export class DexieLocalStoreDatabase extends Dexie {
       syncCursors: 'pjcode',
       screenSnapshots: 'screenUrl',
       projectPreparationLimitLists: 'id',
+    });
+    this.version(V2_LOCAL_DATABASE_VERSION).stores({
+      createdTaskNotices:
+        '[pjcode+createdIssueUrl], [pjcode+projectItemId], pjcode',
     });
   }
 }

@@ -13,6 +13,7 @@ import {
   type ProjectItemDetailSubmitAction,
 } from '../../domain/projectItemDetailSubmitNotice';
 import { ProjectItemChangedFileDiff } from './ProjectItemChangedFileDiff';
+import { ProjectItemCreatedTaskNotice } from './ProjectItemCreatedTaskNotice';
 import {
   buildReferenceTitles,
   type ProjectItemMarkdownReferences,
@@ -26,7 +27,7 @@ export type ProjectItemDetailViewProps = {
   projectItemId: string;
   foldSettings: { oldestCount: number; latestCount: number };
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
-  notice: string | null;
+  createdTaskUrls: string[];
 };
 type AnnouncementAction =
   | ProjectItemDetailAction
@@ -71,11 +72,17 @@ const CommentPanel = ({
   comments,
   pendingComments,
   foldSettings,
+  onCreateTask,
+  canCreateTask,
+  hasDefaultRepository,
   references,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
+  onCreateTask: (comment: Comment) => void;
+  canCreateTask: boolean;
+  hasDefaultRepository: boolean;
   references: ProjectItemMarkdownReferences;
 }) => {
   const [expanded, setExpanded] = useState(false);
@@ -113,6 +120,16 @@ const CommentPanel = ({
             references={references}
             variant="comment"
           />
+          {canCreateTask ? (
+            <button
+              data-action="CreateTaskStatus"
+              type="button"
+              disabled={!hasDefaultRepository}
+              onClick={() => onCreateTask(comment)}
+            >
+              Task
+            </button>
+          ) : null}
         </article>
       ))}
       {!expanded && folded.isFolded
@@ -152,7 +169,7 @@ export const ProjectItemDetailView = ({
   projectItemId,
   foldSettings,
   onSubmit,
-  notice,
+  createdTaskUrls,
 }: ProjectItemDetailViewProps) => {
   const [showFields, setShowFields] = useState(false);
   const [showDangerousActions, setShowDangerousActions] = useState(false);
@@ -162,6 +179,8 @@ export const ProjectItemDetailView = ({
   const [comment, setComment] = useState('');
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [pendingComments, setPendingComments] = useState<Comment[]>([]);
+  const [taskComment, setTaskComment] = useState<Comment | null>(null);
+  const [taskTitle, setTaskTitle] = useState('');
   const comments = screen.itemDetail?.comments ?? [];
   const [descriptionExpanded, setDescriptionExpanded] = useState(
     comments.length === 0,
@@ -448,6 +467,16 @@ export const ProjectItemDetailView = ({
           comments={comments}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
+          onCreateTask={(selectedComment) => {
+            setTaskComment(selectedComment);
+            setTaskTitle('');
+          }}
+          canCreateTask={screen.issueOperationsEnabled === true}
+          hasDefaultRepository={
+            screen.defaultNameWithOwner !== null &&
+            screen.defaultNameWithOwner !== undefined &&
+            screen.defaultNameWithOwner !== ''
+          }
           references={markdownReferences}
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
@@ -481,8 +510,41 @@ export const ProjectItemDetailView = ({
         ))}
       </div>
       <div className="console-detail-dock">
-        {(notice ?? localNotice) ? (
-          <span role="status">{notice ?? localNotice}</span>
+        {screen.issueOperationsEnabled === true
+          ? createdTaskUrls.map((url) => (
+              <ProjectItemCreatedTaskNotice key={url} url={url} />
+            ))
+          : null}
+        {localNotice ? <span role="status">{localNotice}</span> : null}
+        {taskComment !== null ? (
+          <div role="dialog">
+            <label>
+              Task title
+              <input
+                aria-label="Task title"
+                value={taskTitle}
+                onChange={(event) => setTaskTitle(event.target.value)}
+              />
+            </label>
+            <button
+              type="button"
+              disabled={taskTitle.trim() === ''}
+              onClick={() => {
+                setTaskComment(null);
+                const action = {
+                  type: 'CreateTaskStatus',
+                  nameWithOwner: screen.defaultNameWithOwner ?? '',
+                  title: taskTitle,
+                  commentBody: taskComment?.body,
+                  itemUrl: detail.url,
+                  itemTitle: detail.title ?? item.title,
+                } as ProjectItemDetailSubmitAction;
+                void announce(action);
+              }}
+            >
+              Create task
+            </button>
+          </div>
         ) : null}
         <textarea
           placeholder="Leave a comment…"

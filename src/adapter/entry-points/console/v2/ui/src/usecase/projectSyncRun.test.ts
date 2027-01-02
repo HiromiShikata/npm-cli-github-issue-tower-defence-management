@@ -25,6 +25,37 @@ const snapshot = {
 };
 
 describe('projectSyncRun', () => {
+  it('keeps the created task notice when the background sync sends a queued create', async () => {
+    const localStore = createInMemoryLocalStore();
+    const clock = createInMemoryClock(new Date('2026-12-24T04:00:00Z'));
+    await localStore.pendingOperationRepository.save('p', {
+      ...operation,
+      operationId: 'operation-create',
+      kind: 'CreateTaskStatus' as const,
+      projectItemId: 'item-a',
+      value: { nameWithOwner: 'owner/repository', title: 'Offline task' },
+    } as never);
+    await localStore.syncCursorRepository.save({
+      pjcode: 'p',
+      revision: 1,
+      lastFullSyncAt: new Date('2026-12-24T01:00:00Z'),
+    });
+    const createdIssueUrl = 'https://github.com/owner/repository/issues/5';
+    const gateway = createInMemoryServerGateway({
+      submissions: [{ kind: 'applied', createdIssueUrl }],
+      changes: [{ kind: 'upToDate', latestRevision: 3 }],
+      snapshots: [snapshot],
+    });
+    await projectSyncRun({
+      localStore,
+      serverGateway: gateway,
+      clock,
+    })('p');
+    await expect(
+      localStore.createdTaskNoticeRepository.listByProjectItem('p', 'item-a'),
+    ).resolves.toEqual([{ projectItemId: 'item-a', createdIssueUrl }]);
+  });
+
   it('runs the send queue, patch, and full sync in order', async () => {
     const localStore = createInMemoryLocalStore();
     const clock = createInMemoryClock(new Date('2026-12-24T04:00:00Z'));

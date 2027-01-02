@@ -32,6 +32,7 @@ export type ServerFullSnapshotResult =
       project: Project;
       stories: Story[];
       projectItems: ProjectItem[];
+      defaultNameWithOwner?: string | null;
     }
   | { kind: 'unknownProject' };
 export class ServerGatewayContractError extends Error {
@@ -49,7 +50,7 @@ export class ServerOperationUnsupportedKindError extends ServerGatewayContractEr
 }
 
 export type ServerOperationSubmitResult =
-  | { kind: 'applied' }
+  | { kind: 'applied'; createdIssueUrl?: string }
   | { kind: 'rejected'; reason: string }
   | { kind: 'notReached' };
 export type ServerOperationSubmitInput = {

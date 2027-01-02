@@ -1,4 +1,6 @@
 import * as http from 'node:http';
+import * as fs from 'node:fs';
+import * as path from 'node:path';
 import {
   handleConsoleV2NodeHttpRequest,
   consoleV2WaitMilliseconds,
@@ -50,6 +52,9 @@ export type ConsoleHttpRequestListener = (
 export const consoleHttpRequestPathIsV2 = (pathname: string): boolean =>
   pathname === '/v2' || pathname.startsWith('/v2/');
 
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
 type ConsoleV2HostInput = {
   handleV1?: ConsoleHttpRequestListener;
   projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
@@ -59,6 +64,7 @@ type ConsoleV2HostInput = {
   v2: {
     accessToken: string;
     changeLogBaseDirectory: string | null;
+    consoleDataOutputDir?: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
     readLocalAttachment?: ConsoleV2LocalAttachmentReader;
@@ -80,6 +86,7 @@ type ConsoleV2HostInput = {
     resolveContentRepository?: (url: string) => IssueRepository;
     resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
+    issueOperationsEnabled?: boolean;
     attachmentRepository?: IssueAttachmentRepository;
     isRepositoryConfigured?: (owner: string, repository: string) => boolean;
     writeLogLine?: (line: string) => void;
@@ -235,21 +242,75 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     appendDependencies === null
       ? async () => ({ kind: 'unknownProject' as const })
       : consoleChangeLogReadFullSnapshot(appendDependencies, 1000);
+  const readDefaultNameWithOwner = (projectCode: string): string | null => {
+    if (
+      input.v2.consoleDataOutputDir === undefined ||
+      input.v2.consoleDataOutputDir === null
+    )
+      return null;
+    try {
+      const raw: unknown = JSON.parse(
+        fs.readFileSync(
+          path.join(
+            input.v2.consoleDataOutputDir,
+            projectCode,
+            'stories',
+            'list.json',
+          ),
+          'utf-8',
+        ),
+      );
+      return isRecord(raw) &&
+        typeof raw.defaultNameWithOwner === 'string' &&
+        raw.defaultNameWithOwner.length > 0
+        ? raw.defaultNameWithOwner
+        : null;
+    } catch (error: unknown) {
+      if (!(isRecord(error) && error.code === 'ENOENT')) {
+        const errorMessage =
+          error instanceof Error ? error.message : String(error);
+        console.error(
+          `[console-v2] failed to read stories cache for project ${projectCode}: ${errorMessage}`,
+        );
+      }
+      return null;
+    }
+  };
+  const readFullSnapshotWithDefault = async (projectCode: string) => {
+    const result = await readFullSnapshot(projectCode);
+    return result.kind === 'snapshot'
+      ? {
+          ...result,
+          defaultNameWithOwner: readDefaultNameWithOwner(projectCode),
+        }
+      : result;
+  };
   const v2Handler = createHandler({
     accessToken: input.v2.accessToken,
     resolveRepositoryToken: repositoryTokenResolverOf(
       input.v2.resolveGithubToken ?? null,
     ),
     readChangesAfter,
-    readFullSnapshot,
+    readFullSnapshot: readFullSnapshotWithDefault,
     streamPollIntervalMilliseconds: 1000,
     waitMilliseconds: consoleV2WaitMilliseconds,
     logError: input.v2.logError,
+    readProjectItemDetail: async (projectCode, projectItemId) => {
+      const result = await consoleProjectItemDetailRead({
+        projectItemLocator,
+        resolveContentRepository,
+      })(projectCode, projectItemId);
+      return result.kind === 'found'
+        ? {
+            ...result,
+            detail: {
+              ...result.detail,
+              issueOperationsEnabled: input.v2.issueOperationsEnabled,
+            },
+          }
+        : result;
+    },
     readLocalAttachment: input.v2.readLocalAttachment,
-    readProjectItemDetail: consoleProjectItemDetailRead({
-      projectItemLocator,
-      resolveContentRepository,
-    }),
     operationApply: createOperationApply(),
     ...(input.v2.listProjectCodes === undefined ||
     input.v2.resolveProject === undefined
@@ -328,6 +389,7 @@ export const createConsoleHttpRequestListener = (input: {
   v2: {
     accessToken: string;
     changeLogBaseDirectory: string | null;
+    consoleDataOutputDir?: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
     readLocalAttachment?: ConsoleV2LocalAttachmentReader;
@@ -353,6 +415,7 @@ export const createConsoleHttpRequestListener = (input: {
     resolveContentRepository?: (url: string) => IssueRepository;
     resolveUnqueuedContentRepository?: (url: string) => IssueRepository;
     issueRepository?: IssueRepository | null;
+    issueOperationsEnabled?: boolean;
     attachmentRepository?: IssueAttachmentRepository;
     isRepositoryConfigured?: (owner: string, repository: string) => boolean;
     writeLogLine?: (line: string) => void;

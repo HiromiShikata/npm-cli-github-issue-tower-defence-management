@@ -58,6 +58,7 @@ export const httpServerSnapshotBodySchema = z.object({
   project: httpServerProjectDtoSchema,
   stories: z.array(httpServerStoryDtoSchema),
   projectItems: z.array(httpServerProjectItemDtoSchema),
+  defaultNameWithOwner: z.string().nullable(),
 });
 
 export const httpServerChangeDtoSchema = z.discriminatedUnion('kind', [

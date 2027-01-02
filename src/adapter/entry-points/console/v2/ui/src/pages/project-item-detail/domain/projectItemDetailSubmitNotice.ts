@@ -2,7 +2,10 @@ import type { ScreenData } from '../../../usecase/screenData';
 import type { ProjectItemDetailAction } from './projectItemDetailActionView';
 
 export type ProjectItemDetailSubmitAction =
-  | ProjectItemDetailAction
+  | Exclude<ProjectItemDetailAction, { type: 'CreateTaskStatus' }>
+  | (Extract<ProjectItemDetailAction, { type: 'CreateTaskStatus' }> & {
+      createdIssueUrl?: string;
+    })
   | { type: 'SetAgent'; agentOptionId: string }
   | {
       type: 'AddReviewComment';
@@ -18,6 +21,7 @@ export const buildProjectItemDetailSubmitNotice = (
   isManualTriage = false,
 ): string | null => {
   if (action.type === 'SetAgent') return `Agent → ${action.agentOptionId}`;
+  if (action.type === 'CreateTaskStatus') return action.createdIssueUrl ?? null;
   if (action.type === 'AddReviewComment') return null;
   if (action.type === 'SubmitPullRequestReview') {
     if (action.action === 'approved & merged') return 'Approved & Merged';

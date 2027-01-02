@@ -36,7 +36,7 @@ export const ProjectItemDetailPage = () => {
       projectItemId={projectItemId}
       foldSettings={foldSettings}
       onSubmit={state.submit}
-      notice={state.notice}
+      createdTaskUrls={state.createdTaskUrls}
     />
   );
 };

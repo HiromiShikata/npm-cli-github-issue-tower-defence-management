@@ -40,6 +40,7 @@ export const screenDataReadLatest =
       items,
       pendingOperations,
       itemDetail,
+      project.defaultNameWithOwner,
     );
     await localStore.screenSnapshotRepository.save(screen);
     return { kind: 'read', screen };

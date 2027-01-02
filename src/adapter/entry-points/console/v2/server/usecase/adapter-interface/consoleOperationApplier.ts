@@ -12,7 +12,9 @@ export type ConsoleOperationApplier = {
 };
 
 export type ConsoleOperationApplicationState =
-  { kind: 'applied' } | { kind: 'notApplied' } | { kind: 'unreadable' };
+  | { kind: 'applied'; createdIssueUrl?: string }
+  | { kind: 'notApplied' }
+  | { kind: 'unreadable' };
 
 export type ConsoleOperationKindApplier = {
   kinds: readonly ConsoleOperationKindName[];

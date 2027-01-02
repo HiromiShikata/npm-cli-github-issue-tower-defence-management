@@ -360,6 +360,64 @@ const applyCreateIssue = async (
   }
 };
 
+const applyCreateTaskStatus = async (
+  context: GitHubConsoleOperationApplierContext,
+  operation: ConsoleOperation,
+  value: Extract<ConsoleOperationValue, { kind: 'CreateTaskStatus' }>,
+): Promise<string> => {
+  const isRepositoryConfigured = context.isRepositoryConfigured;
+  if (isRepositoryConfigured === undefined)
+    throw new OperationNotApplicableError();
+  const parts = value.nameWithOwner.split('/');
+  if (
+    parts.length !== 2 ||
+    parts[0] === '' ||
+    parts[1] === '' ||
+    !isRepositoryConfigured(parts[0], parts[1])
+  )
+    throw new OperationNotApplicableError();
+  const repository = context.resolveContentRepository(
+    `https://github.com/${value.nameWithOwner}/issues/0`,
+  );
+  const creator = await repository.getAuthenticatedUserLogin();
+  const title = value.title.trim().slice(0, 256);
+  if (title === '') throw new OperationNotApplicableError();
+  const matches = await repository.listIssuesCreatedSince({
+    owner: parts[0],
+    repositoryName: parts[1],
+    creator,
+    title,
+    actionId: operation.operationId,
+    createdNotBeforeMs: 0,
+  });
+  const marker = markerOf(operation);
+  const existing = matches.find((item) => item.body.includes(marker));
+  if (existing !== undefined) return existing.url;
+  const blockquote = (body: string | undefined): string =>
+    body === undefined
+      ? ''
+      : body
+          .split('\n')
+          .map((line) => `> ${line}`)
+          .join('\n');
+  const comment = blockquote(value.commentBody);
+  const body =
+    value.itemUrl !== undefined && value.itemTitle !== undefined
+      ? `${value.itemUrl}\n\n${value.itemTitle}\n\n\n\n\n\n${comment}`
+      : value.itemTitle !== undefined
+        ? `${value.itemTitle}\n\n\n\n\n\n${comment}`
+        : comment;
+  const number = await repository.createNewIssue(
+    parts[0],
+    parts[1],
+    title,
+    marked(body, operation),
+    [],
+    [],
+  );
+  return `https://github.com/${value.nameWithOwner}/issues/${number}`;
+};
+
 const applyOperation = async (
   context: GitHubConsoleOperationApplierContext,
   projectCode: string,
@@ -389,12 +447,12 @@ const applyOperation = async (
     return { kind: 'applied' };
   }
   if (kind === 'CreateTaskStatus') {
-    context.logError(
-      new Error(
-        `CreateTaskStatus rejected: the V2 server does not create the task yet (${projectCode})`,
-      ),
-    );
-    return rejected('operationNotApplicable');
+    if (value?.kind !== 'CreateTaskStatus')
+      throw new OperationNotApplicableError();
+    return {
+      kind: 'applied',
+      createdIssueUrl: await applyCreateTaskStatus(context, operation, value),
+    };
   }
   if (kind === 'CreateIssue' || kind === 'CreateWorkflowIssue') {
     if (value?.kind !== kind) throw new OperationNotApplicableError();
@@ -721,7 +779,37 @@ const readState = async (
 ): Promise<ConsoleOperationApplicationState> => {
   const value = operation.value;
   const kind = value?.kind ?? operation.kind;
-  if (kind === 'CreateTaskStatus') return { kind: 'notApplied' };
+  if (kind === 'CreateTaskStatus') {
+    if (value?.kind !== 'CreateTaskStatus')
+      throw new OperationNotApplicableError();
+    const parts = value.nameWithOwner.split('/');
+    const isRepositoryConfigured = context.isRepositoryConfigured;
+    if (
+      isRepositoryConfigured === undefined ||
+      parts.length !== 2 ||
+      parts[0] === '' ||
+      parts[1] === '' ||
+      !isRepositoryConfigured(parts[0], parts[1])
+    )
+      throw new OperationNotApplicableError();
+    const repository = context.resolveContentRepository(
+      `https://github.com/${value.nameWithOwner}/issues/0`,
+    );
+    const matches = await repository.listIssuesCreatedSince({
+      owner: parts[0],
+      repositoryName: parts[1],
+      creator: await repository.getAuthenticatedUserLogin(),
+      title: value.title.trim().slice(0, 256),
+      actionId: operation.operationId,
+      createdNotBeforeMs: 0,
+    });
+    const existing = matches.find((item) =>
+      item.body.includes(markerOf(operation)),
+    );
+    return existing !== undefined
+      ? { kind: 'applied', createdIssueUrl: existing.url }
+      : { kind: 'notApplied' };
+  }
   if (
     kind === 'ClientDiagnosticsBatch' ||
     (kind === 'Triage' &&
@@ -928,6 +1016,7 @@ export const createGitHubConsoleIssueOperationKindApplier: ConsoleOperationKindA
         if (error instanceof OperationNotApplicableError)
           return rejected('operationNotApplicable');
         context.logError(error);
+        if (operation.kind === 'CreateTaskStatus') throw error;
         return { kind: 'retryable', reason: 'githubRequestFailed' };
       }
     },

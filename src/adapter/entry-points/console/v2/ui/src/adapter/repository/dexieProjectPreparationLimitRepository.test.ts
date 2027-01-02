@@ -6,6 +6,7 @@ import type { ProjectPreparationLimitList } from '../../domain/ProjectPreparatio
 import {
   DexieLocalStoreDatabase,
   V2_LOCAL_DATABASE_NAME,
+  V2_LOCAL_DATABASE_VERSION,
 } from './dexieLocalStoreDatabase';
 import { createDexieProjectPreparationLimitRepository } from './dexieProjectPreparationLimitRepository';
 
@@ -59,10 +60,10 @@ describe('createDexieProjectPreparationLimitRepository', () => {
     );
   });
 
-  it('creates version 2 with the project preparation limit list table', async () => {
+  it('creates the current version with the project preparation limit list table', async () => {
     await database.open();
 
-    expect(database.verno).toBe(2);
+    expect(database.verno).toBe(V2_LOCAL_DATABASE_VERSION);
     expect(database.tables.map((table) => table.name)).toContain(
       'projectPreparationLimitLists',
     );
@@ -102,7 +103,7 @@ describe('createDexieProjectPreparationLimitRepository', () => {
       githubProjectUrl: 'https://github.com/example/project-a',
     });
     await expect(repository.load()).resolves.toBeNull();
-    expect(database.verno).toBe(2);
+    expect(database.verno).toBe(V2_LOCAL_DATABASE_VERSION);
     expect(database.name).toBe(V2_LOCAL_DATABASE_NAME);
   });
 });

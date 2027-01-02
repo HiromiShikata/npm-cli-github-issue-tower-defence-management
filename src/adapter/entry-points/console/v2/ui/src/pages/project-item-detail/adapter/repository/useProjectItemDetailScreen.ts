@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { browserScreenUrl } from '../../../../adapter/repository/browserScreenUrl';
 import { dexieOpenLocalStore } from '../../../../adapter/repository/dexieLocalStore';
+import { createHttpServerGateway } from '../../../../adapter/repository/httpServerGateway';
 import { createHttpServerProjectItemDetailGateway } from '../../../../adapter/repository/httpServerProjectItemDetailGateway';
 import { screenSnapshotSaveSubscribe } from '../../../../adapter/repository/screenSnapshotSaveEvents';
 import type { ProjectItem } from '../../../../domain/ProjectItem';
@@ -15,6 +16,10 @@ import {
   type PendingOperationDraft,
   pendingOperationCreate,
 } from '../../../../usecase/pendingOperationCreate';
+import {
+  type PendingOperationSendQueueResult,
+  pendingOperationSendQueue,
+} from '../../../../usecase/pendingOperationSendQueue';
 import { projectItemDetailSync } from '../../../../usecase/projectItemDetailSync';
 import type { ScreenData } from '../../../../usecase/screenData';
 import { screenSnapshotReload } from '../../../../usecase/screenSnapshotReload';
@@ -94,12 +99,59 @@ const buildDraft = (
   }
 };
 
-const createActionDraft = (
+const takeCreatedTaskUrls = async (
+  repositories: LocalStoreRepositories,
+  pjcode: string,
+  projectItemId: string,
+): Promise<string[]> => {
+  const notices =
+    await repositories.createdTaskNoticeRepository.listByProjectItem(
+      pjcode,
+      projectItemId,
+    );
+  await repositories.createdTaskNoticeRepository.deleteByProjectItem(
+    pjcode,
+    projectItemId,
+  );
+  return notices.map((notice) => notice.createdIssueUrl);
+};
+
+const sendCreatedTasks = async (
+  repositories: LocalStoreRepositories,
+  sendQueue: (
+    repositories: LocalStoreRepositories,
+  ) => Promise<PendingOperationSendQueueResult>,
+): Promise<void> => {
+  try {
+    await sendQueue(repositories);
+  } catch (caught) {
+    console.error(caught);
+  }
+};
+
+export const createActionDraft = (
   action: ProjectItemAction,
   item: ProjectItem,
   projectItemId: string,
   operationId: string,
 ): PendingOperationDraft => {
+  if (action.type === 'CreateTaskStatus')
+    return {
+      operationId,
+      projectItemId,
+      kind: 'CreateTaskStatus',
+      value: {
+        nameWithOwner: action.nameWithOwner,
+        title: action.title,
+        ...(action.commentBody === undefined
+          ? {}
+          : { commentBody: action.commentBody }),
+        ...(action.itemUrl === undefined ? {} : { itemUrl: action.itemUrl }),
+        ...(action.itemTitle === undefined
+          ? {}
+          : { itemTitle: action.itemTitle }),
+      },
+    };
   if (action.type === 'Comment')
     return {
       operationId,
@@ -177,13 +229,18 @@ export type ProjectItemDetailScreenState = {
   error: string | null;
   notFound: boolean;
   notReached: boolean;
-  notice: string | null;
+  createdTaskUrls: string[];
   submit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
 };
 
 export const useProjectItemDetailScreen = (
   pjcode: string,
   projectItemId: string,
+  dependencies: {
+    sendQueue?: (
+      repositories: LocalStoreRepositories,
+    ) => Promise<PendingOperationSendQueueResult>;
+  } = {},
 ): ProjectItemDetailScreenState => {
   const [screen, setScreen] = useState<ScreenData | null>(null);
   const [pendingReviewComments, setPendingReviewComments] = useState<
@@ -192,6 +249,7 @@ export const useProjectItemDetailScreen = (
   const [error, setError] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [notReached, setNotReached] = useState(false);
+  const [createdTaskUrls, setCreatedTaskUrls] = useState<string[]>([]);
   const [repositories, setRepositories] =
     useState<LocalStoreRepositories | null>(null);
   const mountedRef = useRef(true);
@@ -240,9 +298,27 @@ export const useProjectItemDetailScreen = (
           throw new Error(`Project ${pjcode} is not cached`);
         if (!active) return;
         setScreen(reloaded.screen);
+        if (reloaded.screen.issueOperationsEnabled === true)
+          setCreatedTaskUrls(
+            await takeCreatedTaskUrls(
+              store.repositories,
+              pjcode,
+              projectItemId,
+            ),
+          );
         const result = await projectItemDetailSync(
           createHttpServerProjectItemDetailGateway(fetch, readToken()),
           store.repositories,
+          (detail) =>
+            setScreen((current) =>
+              current === null
+                ? current
+                : {
+                    ...current,
+                    issueOperationsEnabled:
+                      detail.issueOperationsEnabled ?? false,
+                  },
+            ),
         )(pjcode, projectItemId);
         if (!active) return;
         if (result === 'found')
@@ -414,6 +490,29 @@ export const useProjectItemDetailScreen = (
               },
             },
       );
+      if (action.type === 'CreateTaskStatus') {
+        const sendQueue =
+          dependencies.sendQueue ??
+          ((localStore: LocalStoreRepositories) =>
+            pendingOperationSendQueue({
+              localStore,
+              serverGateway: createHttpServerGateway({
+                baseUrl: window.location.origin,
+                fetch,
+              }),
+              clock: { now: () => new Date() },
+            })(pjcode));
+        void sendCreatedTasks(repositories, sendQueue);
+        if (screen.issueOperationsEnabled === true) {
+          const createdUrls = await takeCreatedTaskUrls(
+            repositories,
+            pjcode,
+            projectItemId,
+          );
+          if (mountedRef.current && createdUrls.length > 0)
+            setCreatedTaskUrls(createdUrls);
+        }
+      }
       return true;
     } catch (caught) {
       const message =
@@ -429,7 +528,7 @@ export const useProjectItemDetailScreen = (
     error,
     notFound,
     notReached,
-    notice: null,
+    createdTaskUrls,
     submit,
   };
 };

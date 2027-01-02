@@ -66,6 +66,7 @@ export const pendingOperationScreenRedraw =
       items,
       pendingOperations,
       itemDetail,
+      project.defaultNameWithOwner,
     );
     await localStore.screenSnapshotRepository.save(screen);
     return screen;

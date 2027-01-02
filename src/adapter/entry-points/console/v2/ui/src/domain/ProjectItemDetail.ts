@@ -9,6 +9,7 @@ import type {
 } from './PullRequestContent';
 
 export type ProjectItemDetail = {
+  issueOperationsEnabled?: boolean;
   projectItemId: string;
   body: string;
   updatedAt: Date;

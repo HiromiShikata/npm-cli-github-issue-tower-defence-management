@@ -78,6 +78,7 @@ export type ConsoleV2SnapshotBody = {
   project: ConsoleProject;
   stories: ConsoleStory[];
   projectItems: ConsoleV2ProjectItemDto[];
+  defaultNameWithOwner?: string | null;
   generatedAt?: string;
 };
 
@@ -156,12 +157,14 @@ export const consoleV2SnapshotBodyOf = (snapshot: {
   project: ConsoleProject;
   stories: ConsoleStory[];
   projectItems: ConsoleProjectItem[];
+  defaultNameWithOwner?: string | null;
   generatedAt?: string;
 }): ConsoleV2SnapshotBody => ({
   latestRevision: snapshot.latestRevision,
   project: snapshot.project,
   stories: snapshot.stories,
   projectItems: snapshot.projectItems.map(consoleV2ProjectItemDtoOf),
+  defaultNameWithOwner: snapshot.defaultNameWithOwner ?? null,
   ...(snapshot.generatedAt === undefined
     ? {}
     : { generatedAt: snapshot.generatedAt }),

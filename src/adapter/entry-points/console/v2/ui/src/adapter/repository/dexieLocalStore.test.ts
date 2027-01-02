@@ -8,11 +8,16 @@ import type { ProjectItemDetail } from '../../domain/ProjectItemDetail';
 import type { Story } from '../../domain/Story';
 import type { SyncCursor } from '../../domain/SyncCursor';
 import type { PendingOperationValueOperation } from '../../usecase/adapter-interface/localPendingOperationRepository';
+import type {
+  ServerGateway,
+  ServerOperationSubmitResult,
+} from '../../usecase/adapter-interface/serverGateway';
 import { createInMemoryClock } from '../../usecase/inMemoryClock';
 import {
   type PendingOperationDraft,
   pendingOperationCreate,
 } from '../../usecase/pendingOperationCreate';
+import { pendingOperationSendQueue } from '../../usecase/pendingOperationSendQueue';
 import type { ScreenData } from '../../usecase/screenData';
 import { screenSnapshotRead } from '../../usecase/screenSnapshotRead';
 import { screenSnapshotReload } from '../../usecase/screenSnapshotReload';
@@ -99,6 +104,8 @@ const storyIds = (values: Story[]) =>
 
 let store: LocalStore;
 
+type ServerCallResolver = (result: ServerOperationSubmitResult) => void;
+
 describe('dexieLocalStore', () => {
   beforeEach(async () => {
     store = await dexieOpenLocalStore({ indexedDB: new IDBFactory() });
@@ -136,6 +143,46 @@ describe('dexieLocalStore', () => {
         clock: createInMemoryClock(),
       })({ pjcode: 'project-a', screenUrl: '/project-a/queued' }),
     ).resolves.toMatchObject({ kind: 'reloaded' });
+  });
+
+  it('saves, lists per project item, and deletes created task notices', async () => {
+    const notices = store.repositories.createdTaskNoticeRepository;
+    await notices.save('project-a', {
+      projectItemId: 'item-1',
+      createdIssueUrl: 'https://github.com/example/repository/issues/1',
+    });
+    await notices.save('project-a', {
+      projectItemId: 'item-1',
+      createdIssueUrl: 'https://github.com/example/repository/issues/2',
+    });
+    await notices.save('project-a', {
+      projectItemId: 'item-2',
+      createdIssueUrl: 'https://github.com/example/repository/issues/3',
+    });
+    await expect(
+      notices.listByProjectItem('project-a', 'item-1'),
+    ).resolves.toEqual([
+      {
+        projectItemId: 'item-1',
+        createdIssueUrl: 'https://github.com/example/repository/issues/1',
+      },
+      {
+        projectItemId: 'item-1',
+        createdIssueUrl: 'https://github.com/example/repository/issues/2',
+      },
+    ]);
+    await notices.deleteByProjectItem('project-a', 'item-1');
+    await expect(
+      notices.listByProjectItem('project-a', 'item-1'),
+    ).resolves.toEqual([]);
+    await expect(
+      notices.listByProjectItem('project-a', 'item-2'),
+    ).resolves.toEqual([
+      {
+        projectItemId: 'item-2',
+        createdIssueUrl: 'https://github.com/example/repository/issues/3',
+      },
+    ]);
   });
 
   it('loads and saves projects', async () => {
@@ -702,6 +749,84 @@ describe('dexieLocalStore', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('returns after saving the local submit state while the server send remains pending', async () => {
+    await store.repositories.projectRepository.save(project('project-a'));
+    await store.repositories.projectItemRepository.replaceAll('project-a', [
+      item('item-a'),
+    ]);
+    await store.repositories.screenSnapshotRepository.save(screen());
+
+    let serverCallResolved = false;
+    let resolveServerCallStarted: (() => void) | null = null;
+    const serverCallStarted = new Promise<void>((resolve) => {
+      resolveServerCallStarted = resolve;
+    });
+    let resolveServerCall: ServerCallResolver | undefined;
+    const serverCall = new Promise<ServerOperationSubmitResult>((resolve) => {
+      resolveServerCall = resolve;
+    });
+    const serverGateway: ServerGateway = {
+      readChangesAfter: vi.fn(),
+      readFullSnapshot: vi.fn(),
+      submitOperation: vi.fn(async () => {
+        resolveServerCallStarted?.();
+        const result = await serverCall;
+        serverCallResolved = true;
+        return result;
+      }),
+    };
+    const clock = createInMemoryClock(date('2026-12-24T00:00:09Z'));
+    const submitResult = await pendingOperationCreate({
+      localStore: store.repositories,
+      clock,
+    })({
+      pjcode: 'project-a',
+      screenUrl: '/projects/project-a/TodoByHuman',
+      itemDetailProjectItemId: 'item-a',
+      draft: {
+        operationId: 'submit-operation',
+        projectItemId: 'item-a',
+        kind: 'CreateTaskStatus',
+        value: {
+          nameWithOwner: 'example/repository',
+          title: 'Task from comment',
+        },
+      },
+    });
+
+    expect(submitResult.kind).toBe('created');
+    const savedScreen = await store.repositories.screenSnapshotRepository.load(
+      '/projects/project-a/TodoByHuman',
+    );
+    expect(savedScreen?.snapshot).toMatchObject({
+      screenUrl: '/projects/project-a/TodoByHuman',
+    });
+    expect(savedScreen?.items).toEqual([item('item-a')]);
+    expect(
+      await store.repositories.pendingOperationRepository.find(
+        'project-a',
+        'submit-operation',
+      ),
+    ).toMatchObject({ state: 'Queued' });
+
+    const sendPromise = pendingOperationSendQueue({
+      localStore: store.repositories,
+      serverGateway,
+      clock,
+    })('project-a');
+    await serverCallStarted;
+    expect(serverGateway.submitOperation).toHaveBeenCalledTimes(1);
+    expect(serverCallResolved).toBe(false);
+    expect(
+      await store.repositories.pendingOperationRepository.find(
+        'project-a',
+        'submit-operation',
+      ),
+    ).toMatchObject({ state: 'Sending' });
+
+    resolveServerCall?.({ kind: 'applied' });
+    await sendPromise;
+  });
   it('redraws a submit of a 1347-item board from a fixed set of local-store requests', async () => {
     const runSubmit = async () => {
       const transactions: string[] = [];

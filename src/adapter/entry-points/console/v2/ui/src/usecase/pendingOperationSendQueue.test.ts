@@ -186,6 +186,65 @@ describe('pendingOperationSendQueue', () => {
     ]);
   });
 
+  it('saves one created task notice per applied create operation in one flush', async () => {
+    const localStore = createInMemoryLocalStore();
+    await localStore.pendingOperationRepository.save(
+      'p',
+      operationWithValue('a', {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'owner/repository',
+        title: 'first',
+      }),
+    );
+    await localStore.pendingOperationRepository.save(
+      'p',
+      operationWithValue('b', {
+        kind: 'CreateTaskStatus',
+        nameWithOwner: 'owner/repository',
+        title: 'second',
+      }),
+    );
+    const gateway = createInMemoryServerGateway({
+      submissions: [
+        {
+          kind: 'applied',
+          createdIssueUrl: 'https://github.com/owner/repository/issues/1',
+        },
+        {
+          kind: 'applied',
+          createdIssueUrl: 'https://github.com/owner/repository/issues/2',
+        },
+      ],
+    });
+    await pendingOperationSendQueue({
+      localStore,
+      serverGateway: gateway,
+      clock: sendQueueClock,
+    })('p');
+    expect(
+      await localStore.createdTaskNoticeRepository.listByProjectItem(
+        'p',
+        'item-a',
+      ),
+    ).toEqual([
+      {
+        projectItemId: 'item-a',
+        createdIssueUrl: 'https://github.com/owner/repository/issues/1',
+      },
+    ]);
+    expect(
+      await localStore.createdTaskNoticeRepository.listByProjectItem(
+        'p',
+        'item-b',
+      ),
+    ).toEqual([
+      {
+        projectItemId: 'item-b',
+        createdIssueUrl: 'https://github.com/owner/repository/issues/2',
+      },
+    ]);
+  });
+
   it('resends interrupted Sending before queued operations and records gateway calls in order', async () => {
     const localStore = createInMemoryLocalStore();
     await localStore.pendingOperationRepository.save(

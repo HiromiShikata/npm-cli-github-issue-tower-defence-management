@@ -247,6 +247,7 @@ describe('consoleV2SnapshotBodyOf', () => {
       }),
     ).toEqual({
       latestRevision: 5,
+      defaultNameWithOwner: null,
       project: {
         pjcode: 'PROJECT-1',
         name: 'Project',

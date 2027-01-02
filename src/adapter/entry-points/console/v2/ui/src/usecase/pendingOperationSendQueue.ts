@@ -118,6 +118,14 @@ export const pendingOperationSendQueue = (
         if (applied.outcome !== 'Removed') {
           throw new Error('Pending operation transition invariant violated');
         }
+        if (result.createdIssueUrl !== undefined) {
+          if (operation.projectItemId === null)
+            throw new Error('Created task operation has no project item');
+          await localStore.createdTaskNoticeRepository.save(pjcode, {
+            projectItemId: operation.projectItemId,
+            createdIssueUrl: result.createdIssueUrl,
+          });
+        }
         await localStore.pendingOperationRepository.delete(
           pjcode,
           applied.operationId,

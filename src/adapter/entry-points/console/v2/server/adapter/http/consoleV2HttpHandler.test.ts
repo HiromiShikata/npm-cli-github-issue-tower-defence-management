@@ -465,6 +465,7 @@ describe('createConsoleV2HttpHandler snapshot route', () => {
     ).resolves.toEqual(
       jsonResponse(200, {
         latestRevision: 3,
+        defaultNameWithOwner: null,
         project,
         stories,
         projectItems: [item],
