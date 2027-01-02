@@ -2023,10 +2023,9 @@ describe('console attachment outbox', () => {
           executeWrite: executeWrite(),
         });
 
-        await expect(outbox.resolveText(draft(attachmentId))).resolves.toHaveProperty(
-          'text',
-          expected,
-        );
+        await expect(
+          outbox.resolveText(draft(attachmentId)),
+        ).resolves.toHaveProperty('text', expected);
       } finally {
         await rm(directory, { recursive: true, force: true });
       }
