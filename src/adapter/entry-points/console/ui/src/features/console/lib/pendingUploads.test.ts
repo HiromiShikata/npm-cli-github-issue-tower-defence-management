@@ -117,23 +117,21 @@ describe('claimPendingUploads', () => {
   });
 
   it('allocates the smallest unused display name across draft, pending, and received uploads', () => {
-    expect(uploadDisplayNameFor('image.png', 1)).toBe('image.png');
-    expect(uploadDisplayNameFor('image.png', 2)).toBe('image.png (2)');
+    const fileName = 'allocation-image.png';
+    expect(uploadDisplayNameFor(fileName, 1)).toBe(fileName);
+    expect(uploadDisplayNameFor(fileName, 2)).toBe(`${fileName} (2)`);
     registerPendingUploadBatch(
       'scope-allocation',
-      ['image.png'],
+      [fileName],
       new Promise<string>(() => undefined),
     );
-    expect(allocateUploadDisplayName('image.png', 'Draft')).toBe(
-      'image.png (2)',
+    expect(allocateUploadDisplayName(fileName, 'Draft')).toBe(
+      `${fileName} (2)`,
     );
-    expect(allocateUploadDisplayName('image.png', 'Draft')).toBe('image.png');
+    expect(allocateUploadDisplayName(fileName, 'Draft')).toBe(fileName);
     expect(
-      allocateUploadDisplayName(
-        'image.png',
-        uploadingPlaceholderFor('image.png'),
-      ),
-    ).toBe('image.png (2)');
+      allocateUploadDisplayName(fileName, uploadingPlaceholderFor(fileName)),
+    ).toBe(`${fileName} (2)`);
   });
 
   it('resolves legacy placeholders in occurrence order for same-name registrations', async () => {

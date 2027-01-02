@@ -4213,8 +4213,10 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
     operations.uploadAttachment = jest.fn(() => upload);
     const { getByLabelText, getByPlaceholderText } =
       renderIssueDetailForCommentDelivery({ operations });
-    const firstFile = new File(['first'], 'image.png', { type: 'image/png' });
-    const secondFile = new File(['second'], 'image.png', {
+    const firstFile = new File(['first'], 'batch-image.png', {
+      type: 'image/png',
+    });
+    const secondFile = new File(['second'], 'batch-image.png', {
       type: 'image/png',
     });
 
@@ -4224,7 +4226,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
 
     await waitFor(() => {
       expect(getByPlaceholderText('Leave a comment…')).toHaveValue(
-        '\n\n\n![uploading image.png]()\n![uploading image.png (2)]()\n',
+        '\n\n\n![uploading batch-image.png]()\n![uploading batch-image.png (2)]()\n',
       );
     });
 
