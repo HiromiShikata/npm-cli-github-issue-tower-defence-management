@@ -77,9 +77,6 @@ describe('shared operation retry socket', () => {
   const start = (actionId: string): ReturnType<SharedSend> =>
     send({ apiPath: '/api/triage', body: { actionId }, signal: abort.signal });
   beforeEach(() => {
-    // The module keeps the last connection start across tests. Each test's fake
-    // clock starts an hour after the previous one, so a start from an earlier
-    // test never falls inside the 2.5-second spacing of this one.
     clockEpoch += 3_600_000;
     jest.useFakeTimers({ now: clockEpoch });
     TestSocket.instances = [];
@@ -303,7 +300,6 @@ describe('shared operation retry socket', () => {
     reply(TestSocket.instances[0], null, 'only');
     await expect(only).resolves.toEqual({ statusCode: 200, payload: 'only' });
 
-    // The next connection starts 2.5 seconds after the previous start.
     await jest.advanceTimersByTimeAsync(
       operationSocket.CONSOLE_SOCKET_STAGGER_MS,
     );
@@ -404,7 +400,6 @@ describe('shared operation retry socket', () => {
     await jest.advanceTimersByTimeAsync(
       operationSocket.CONSOLE_SOCKET_STAGGER_MS,
     );
-    // The thrown socket is dropped: nothing is sent on it after the throw.
     expect(firstSocket.send).toHaveBeenCalledTimes(2);
     expect(TestSocket.instances).toHaveLength(2);
     const recovered = TestSocket.instances[1];

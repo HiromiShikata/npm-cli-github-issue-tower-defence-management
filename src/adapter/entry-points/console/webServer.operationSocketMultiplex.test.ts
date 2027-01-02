@@ -6,7 +6,6 @@ import {
   startConsoleE2eHarness,
 } from './ui/e2e/consoleTestHarness';
 
-// The ws type declaration in this repository omits the CLOSED constant.
 const WEBSOCKET_CLOSED_STATE = 3;
 
 describe('multiplexed operation WebSocket', () => {

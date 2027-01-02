@@ -3984,8 +3984,6 @@ const createOperationUpgradeHandler = (
             receipt?.finish();
           }
         })().catch(() => {
-          // Close without a reply, as the single-operation socket did, so the
-          // operation stays unconfirmed and the screen sends it again.
           ws.close(1011);
         });
       });

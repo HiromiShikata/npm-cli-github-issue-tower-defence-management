@@ -69,9 +69,6 @@ const sharedRequestForReply = (
     : undefined;
 };
 
-// The only place a shared socket ends. It removes the socket from every
-// shared reference and timer, and detaches its unanswered operations so they
-// are sent again on the next connection.
 const closeSharedSocket = (state: SharedSocketState): void => {
   if (state.closed) return;
   state.closed = true;
@@ -83,9 +80,6 @@ const closeSharedSocket = (state: SharedSocketState): void => {
   state.socket.close();
 };
 
-// An open socket is closed after a reply only when no unanswered operation was
-// sent on it. A connecting socket is never closed here; it is closed only when
-// no operation waits at all (see finishSharedRequest).
 const closeSharedSocketIfUnused = (state: SharedSocketState): void => {
   if (!state.open) return;
   if (
@@ -98,8 +92,6 @@ const closeSharedSocketIfUnused = (state: SharedSocketState): void => {
   closeSharedSocket(state);
 };
 
-// Milliseconds to wait before the next connection may start: 2.5 seconds after
-// the previous start. A clock that moved backwards is not a recent start.
 const sharedStartGapMs = (): number => {
   const elapsed = Date.now() - sharedLastConnectionStartedAt;
   return elapsed >= 0 && elapsed < CONSOLE_SOCKET_STAGGER_MS
