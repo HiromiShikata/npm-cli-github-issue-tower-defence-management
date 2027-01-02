@@ -102,6 +102,20 @@ describe('ResourceCache', () => {
     expect(fetcher).toHaveBeenCalledTimes(1);
   });
 
+  it('replaces an older cached detail when a newer background delivery arrives', async () => {
+    let response = 'older';
+    const fetcher = jest.fn(async () => response);
+    const cache = new ResourceCache<string>(fetcher);
+    await cache.load('k', 'u');
+    response = 'newer';
+
+    cache.prefetch('k', 'u');
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(cache.peek('k')).toBe('newer');
+  });
+
   it('does not start a second prefetch while one is in flight', async () => {
     const fetcher = jest.fn(() => new Promise<string>(() => {}));
     const cache = new ResourceCache(fetcher);

@@ -106,6 +106,33 @@ const removeFakeCaches = (): void => {
 };
 
 describe('useConsoleItemDetailData with a copy the sync stored later', () => {
+  it('uses a newer prefetched memory detail over an older resource cache copy while offline', async () => {
+    const newerMemoryComment: ConsoleComment = { ...newComment, body: 'newest' };
+    seedConsoleItemDetailMemory(
+      pullRequestItem.url,
+      'newest body',
+      [newerMemoryComment],
+      Date.parse('2026-12-22T00:00:00.000Z'),
+    );
+    const caches = buildCachesWithFailingNetwork();
+    caches.body.seed('o/r#1', 'older body');
+    caches.comments.seed('o/r#1', [oldComment]);
+
+    const { result } = renderHook(() =>
+      useConsoleItemDetailData(
+        caches,
+        pullRequestItem,
+        'todo-by-human',
+        'acme-newer-memory',
+      ),
+    );
+
+    await waitFor(() => {
+      expect(result.current.body).toBe('newest body');
+      expect(result.current.comments).toEqual([newerMemoryComment]);
+    });
+  });
+
   it('shows the newer synchronized comments over an older in-memory copy while offline', async () => {
     const pjcode = 'acme-newer-copy-offline';
     seedConsoleItemDetailMemory(pullRequestItem.url, 'old body', [oldComment]);
