@@ -42,7 +42,7 @@ export type ConsoleStatusChangeWiringOptions = {
   consoleDataOutputDir: string;
   resolveGithubToken?: ConsoleGithubTokenResolver | null;
   resolveIssueRepository?: ((url: string) => IssueRepository) | null;
-  resolveProjectItemRepository?:
+  resolveIssueRepositoryForProjectUrl?:
     ((projectUrl: string) => IssueRepository) | null;
   resolveProject?:
     ((pjcode: string) => Promise<{ project: Project } | null>) | null;
@@ -201,7 +201,7 @@ export const createConsoleStatusChangeWiring = (
     const repository =
       project === null
         ? undefined
-        : options.resolveProjectItemRepository?.(project.url);
+        : options.resolveIssueRepositoryForProjectUrl?.(project.url);
     if (repository === undefined || !isItemOutcomeReader(repository))
       throw new Error(`issue repository cannot read items of ${pjcode}`);
     const started = startRead();

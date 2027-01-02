@@ -100,7 +100,7 @@ describe('serveWeb project item repository wiring', () => {
 
     expect(startWebServerOptions).toBeDefined();
     const repository =
-      startWebServerOptions?.resolveProjectItemRepository?.(projectUrl);
+      startWebServerOptions?.resolveIssueRepositoryForProjectUrl?.(projectUrl);
     expect(repository).toBeDefined();
     expect(
       jest.mocked(ApiV3CheerioRestIssueRepository).mock.calls.at(-1)?.[7],

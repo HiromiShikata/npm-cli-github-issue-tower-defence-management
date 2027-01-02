@@ -2023,7 +2023,6 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     liveSessionSideband: liveSessionSidebandInstance,
     resolveIssueRepository,
     resolveIssueRepositoryForProjectUrl,
-    resolveProjectItemRepository: resolveIssueRepositoryForProjectUrl,
     resolveUnqueuedIssueRepository: resolveReadRotatingIssueRepository,
     resolveProject,
     isPjcodeConfigured,

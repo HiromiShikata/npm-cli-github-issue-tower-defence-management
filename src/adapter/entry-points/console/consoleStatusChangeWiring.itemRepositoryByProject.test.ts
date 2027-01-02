@@ -56,7 +56,7 @@ test('reads the item ids from the repository resolved by the configured project 
         issueUrlsResolved.push(url);
         return items;
       },
-      resolveProjectItemRepository: (projectUrl) => {
+      resolveIssueRepositoryForProjectUrl: (projectUrl) => {
         resolvedProjectUrls.push(projectUrl);
         return items;
       },
