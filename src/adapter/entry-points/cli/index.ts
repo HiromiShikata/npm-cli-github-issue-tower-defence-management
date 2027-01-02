@@ -349,6 +349,10 @@ const notifyFinishedSessionEndFlagsResolve = async (
     token: string;
     isTrustedAuthor: (author: string) => boolean;
   },
+  issueRepository: Pick<
+    IssueRepository,
+    'getIssueByUrl' | 'getLatestReopenedEventAt'
+  >,
 ): Promise<NotifyFinishedSessionEndFlags> => {
   const explicitSessionEndFlags: NotifyFinishedSessionEndFlags = {
     sessionErrorLine: options.sessionErrorLine ?? null,
@@ -362,11 +366,17 @@ const notifyFinishedSessionEndFlagsResolve = async (
   if (options.sessionLogFilePath === undefined) {
     return explicitSessionEndFlags;
   }
+  const issue = await issueRepository.getIssueByUrl(options.issueUrl);
+  const latestReopenedAt =
+    issue === null
+      ? null
+      : await issueRepository.getLatestReopenedEventAt(issue);
   const failureStreakBoundaryAt = failureCycleBoundaryAt({
     comments: await new GitHubIssueCommentRepository(
       boundary.token,
     ).getCommentsFromIssue({ url: options.issueUrl }),
     isTrustedAuthor: boundary.isTrustedAuthor,
+    latestReopenedAt,
   });
   const workerSessionEndClassification =
     await new WorkerSessionEndClassifyUseCase(
@@ -1178,17 +1188,7 @@ program
           .map((s) => s.trim())
           .filter(Boolean)
       : null;
-    const sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(
-      options,
-      {
-        token,
-        isTrustedAuthor: (author: string) =>
-          isAuthorAuthorizedForAutoStatusCheck(
-            author,
-            notifyAllowedIssueAuthors,
-          ),
-      },
-    );
+    let sessionEndFlags: NotifyFinishedSessionEndFlags | null = null;
 
     const notifyFleetConfigFilePath = resolveFleetConfigFilePath(
       options.fleetConfigFilePath ?? null,
@@ -1289,6 +1289,20 @@ program
           readTokenSource,
           createConsoleStatusChangeNotifier(config),
         );
+        if (sessionEndFlags === null) {
+          sessionEndFlags = await notifyFinishedSessionEndFlagsResolve(
+            options,
+            {
+              token,
+              isTrustedAuthor: (author: string) =>
+                isAuthorAuthorizedForAutoStatusCheck(
+                  author,
+                  notifyAllowedIssueAuthors,
+                ),
+            },
+            issueRepository,
+          );
+        }
         const issueCommentRepository = new GitHubIssueCommentRepository(
           token,
           localStorageCacheRepository,
