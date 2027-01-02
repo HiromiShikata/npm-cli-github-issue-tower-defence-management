@@ -10,9 +10,6 @@ const consoleUiRoot = path.join(
 );
 const consolePackageVersion = require('./package.json').version;
 
-// The only test that runs the real ffmpeg binary. It is excluded from the
-// backend project and run by the backend-ffmpeg-integration project, so the
-// shard jobs never install ffmpeg. Both projects read this one path.
 const ffmpegIntegrationTestFile =
   'src/adapter/repositories/videoAttachmentSplitter.integration.test.ts';
 
