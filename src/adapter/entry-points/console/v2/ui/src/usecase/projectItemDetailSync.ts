@@ -2,6 +2,10 @@ import type { LocalStoreRepositories } from './adapter-interface/localStoreRepos
 import type { ServerProjectItemDetailGateway } from './adapter-interface/serverProjectItemDetailGateway';
 
 const markdownImagePattern = /!\[[^\]]*\]\(([^)]+)\)/g;
+const githubContentHostPattern =
+  /^[a-z0-9][a-z0-9.-]*\.githubusercontent\.com$/;
+const legacyGithubAssetPath =
+  /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+\/assets\/[0-9]+\/[A-Za-z0-9_-]+$/;
 export const IMAGE_REQUEST_TIMEOUT_MILLISECONDS = 5000;
 const applicationOrigin = globalThis.location?.origin ?? 'http://localhost';
 
@@ -14,6 +18,22 @@ const bytesToBase64 = (bytes: Uint8Array): string => {
   return btoa(binary);
 };
 
+const isGitHubImageUrl = (value: string): boolean => {
+  let url: URL;
+  try {
+    url = new URL(value);
+  } catch {
+    return false;
+  }
+  if (url.protocol !== 'https:' || url.port !== '') return false;
+  if (url.hostname === 'github.com')
+    return (
+      url.pathname.startsWith('/user-attachments/') ||
+      legacyGithubAssetPath.test(url.pathname)
+    );
+  return githubContentHostPattern.test(url.hostname);
+};
+
 const cacheBodyImages = async (
   body: string,
   fetchRequest: typeof fetch,
@@ -21,8 +41,11 @@ const cacheBodyImages = async (
   const imageUrls = Array.from(body.matchAll(markdownImagePattern))
     .map((match) => match[1]?.trim())
     .filter((url): url is string => {
-      if (url?.startsWith('/') !== true || url.startsWith('//')) return false;
-      return new URL(url, applicationOrigin).origin === applicationOrigin;
+      if (url?.startsWith('/') === true) {
+        if (url.startsWith('//')) return false;
+        return new URL(url, applicationOrigin).origin === applicationOrigin;
+      }
+      return isGitHubImageUrl(url);
     });
   let cachedBody = body;
   const cachedImages = await Promise.all(
@@ -75,7 +98,12 @@ export const projectItemDetailSync =
       });
       await localStore.commentRepository.replaceForProjectItem(
         projectItemId,
-        result.comments,
+        await Promise.all(
+          result.comments.map(async (comment) => ({
+            ...comment,
+            body: await cacheBodyImages(comment.body, fetchRequest),
+          })),
+        ),
       );
     }
     if (result.kind === 'notFound') {
