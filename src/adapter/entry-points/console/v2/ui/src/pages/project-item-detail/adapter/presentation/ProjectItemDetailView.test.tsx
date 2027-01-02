@@ -88,7 +88,9 @@ const makeScreen = (options?: {
       }),
     ),
   },
-  issueOperationsEnabled: options?.issueOperationsEnabled ?? false,
+  ...(!Object.hasOwn(options ?? {}, 'issueOperationsEnabled')
+    ? {}
+    : { issueOperationsEnabled: options.issueOperationsEnabled }),
 });
 
 describe('ProjectItemDetailView', () => {
@@ -113,6 +115,28 @@ describe('ProjectItemDetailView', () => {
       expect(
         rendered.querySelectorAll('[data-action="CreateTaskStatus"]'),
       ).toHaveLength(expectedActionCount);
+    },
+  );
+
+  it.each([
+    { issueOperationsEnabled: undefined, rendersNotice: false },
+    { issueOperationsEnabled: false, rendersNotice: false },
+    { issueOperationsEnabled: true, rendersNotice: true },
+  ])(
+    'renders created-task notices only when issue writes are enabled: $issueOperationsEnabled',
+    ({ issueOperationsEnabled, rendersNotice }) => {
+      const createdIssueUrl = 'https://github.com/example/repository/issues/14';
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ issueOperationsEnabled })}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          createdTaskUrls={[createdIssueUrl]}
+        />,
+      );
+
+      expect(markup.includes(createdIssueUrl)).toBe(rendersNotice);
     },
   );
 

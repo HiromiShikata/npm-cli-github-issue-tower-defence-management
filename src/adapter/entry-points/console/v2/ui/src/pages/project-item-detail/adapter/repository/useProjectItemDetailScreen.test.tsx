@@ -35,43 +35,53 @@ const noticeRepositories = {
   },
 };
 
-const makeScreen = (body: string | null): ScreenData => ({
-  snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
-  project: {
-    pjcode: 'project',
-    name: 'Project',
-    githubProjectUrl: 'https://github.com/example/project',
-  },
-  stories: [],
-  rejectedOperationCount: 0,
-  items: [
-    {
-      projectItemId: 'item',
-      kind: 'Issue',
-      number: 1,
-      title: 'Item',
-      status: 'Todo by human',
-      storyOptionId: null,
-      agent: null,
-      nextActionDate: null,
-      nextActionHour: null,
-      updatedAt: new Date(0),
-      isClosed: false,
-      assigneeLogins: [],
-      dependedIssueUrls: [],
-      statusLabelTargetStatus: null,
-      hasStatusLabelMismatch: false,
+function makeScreen(
+  body: string | null,
+  ...issueOperationsEnabledArguments: [boolean?]
+): ScreenData {
+  const [issueOperationsEnabled] = issueOperationsEnabledArguments;
+  return {
+    snapshot: { screenUrl: '/', revision: 1, pinnedAt: new Date(0) },
+    project: {
+      pjcode: 'project',
+      name: 'Project',
+      githubProjectUrl: 'https://github.com/example/project',
     },
-  ],
-  itemDetail: {
-    projectItemId: 'item',
-    detail:
-      body === null
-        ? null
-        : { projectItemId: 'item', body, updatedAt: new Date(0) },
-    comments: [],
-  },
-});
+    stories: [],
+    rejectedOperationCount: 0,
+    items: [
+      {
+        projectItemId: 'item',
+        kind: 'Issue',
+        number: 1,
+        title: 'Item',
+        status: 'Todo by human',
+        storyOptionId: null,
+        agent: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        updatedAt: new Date(0),
+        isClosed: false,
+        assigneeLogins: [],
+        dependedIssueUrls: [],
+        statusLabelTargetStatus: null,
+        hasStatusLabelMismatch: false,
+      },
+    ],
+    itemDetail: {
+      projectItemId: 'item',
+      detail:
+        body === null
+          ? null
+          : { projectItemId: 'item', body, updatedAt: new Date(0) },
+      comments: [],
+    },
+    issueOperationsEnabled:
+      issueOperationsEnabledArguments.length < 1
+        ? false
+        : issueOperationsEnabled,
+  };
+}
 
 const Harness = ({
   children,
@@ -189,7 +199,7 @@ describe('useProjectItemDetailScreen', () => {
     });
     reload.mockReturnValue(async () => ({
       kind: 'reloaded',
-      screen: makeScreen('body'),
+      screen: makeScreen('body', true),
     }));
     sync.mockReturnValue(async () => 'found');
 
@@ -207,6 +217,45 @@ describe('useProjectItemDetailScreen', () => {
     await vi.waitFor(() => expect(container.textContent).toBe(createdIssueUrl));
     expect(listByProjectItem).toHaveBeenCalledWith('project', 'item');
     expect(deleteByProjectItem).toHaveBeenCalledWith('project', 'item');
+    root.unmount();
+  });
+
+  it('does not load or expose created task URLs when issue writes are false', async () => {
+    const issueOperationsEnabled = false;
+    const createdIssueUrl = 'https://github.com/example/repository/issues/9';
+    const listByProjectItem = vi.fn(async () => [
+      { projectItemId: 'item', createdIssueUrl },
+    ]);
+    const deleteByProjectItem = vi.fn(async () => undefined);
+    openStore.mockResolvedValue({
+      close: vi.fn(),
+      repositories: {
+        createdTaskNoticeRepository: {
+          listByProjectItem,
+          deleteByProjectItem,
+        },
+      },
+    });
+    reload.mockReturnValue(async () => ({
+      kind: 'reloaded',
+      screen: makeScreen('body', issueOperationsEnabled),
+    }));
+    sync.mockReturnValue(async () => 'found');
+
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    await act(async () => {
+      root.render(
+        <CreatedTaskUrlsHarness>
+          {(urls) => <output>{urls.join(',') || 'none'}</output>}
+        </CreatedTaskUrlsHarness>,
+      );
+    });
+
+    await vi.waitFor(() => expect(container.textContent).toBe('none'));
+    expect(listByProjectItem).not.toHaveBeenCalled();
+    expect(deleteByProjectItem).not.toHaveBeenCalled();
     root.unmount();
   });
 
