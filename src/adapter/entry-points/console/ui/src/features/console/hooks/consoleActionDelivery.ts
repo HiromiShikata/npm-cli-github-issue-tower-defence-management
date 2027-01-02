@@ -618,8 +618,7 @@ export const persistConsoleAction = (
         entry.id === action.id ? action : entry,
       ),
     );
-    if (replacedInFlight)
-      void deliverPersistedConsoleAction(action);
+    if (replacedInFlight) deliverPersistedConsoleActionInBackground(action);
     return;
   }
   savePersistedConsoleActions([...persistedActions, action]);
@@ -628,7 +627,7 @@ export const persistConsoleAction = (
     replaced.length > 0 &&
     !replaced.some((entry) => isConsoleActionInFlight(entry.id))
   )
-    void deliverPersistedConsoleAction(replaced[0]);
+    deliverPersistedConsoleActionInBackground(replaced[0]);
   if (replaced.length > 0) {
     const newerWrite = awaitPersistedConsoleAction(action.id);
     newerWrite.then(
@@ -666,7 +665,7 @@ export const persistConsoleAction = (
     );
   }
   if (replacedInFlight)
-    queueMicrotask(() => void deliverPersistedConsoleAction(action));
+    queueMicrotask(() => deliverPersistedConsoleActionInBackground(action));
 };
 
 export const persistConsoleActionAndWait = (
@@ -1505,6 +1504,23 @@ export type PersistedSubmitFlushOptions = {
 
 let submitKeepalive = false;
 
+const deliverPersistedConsoleActionInBackground = (
+  action: ConsoleOfflineQueuedAction,
+): void => {
+  void deliverPersistedConsoleAction(action).catch((cause: unknown) => {
+    if (cause instanceof ConsoleSubmitTimeoutError) {
+      void persistedSubmitQueue.flush().catch((flushCause: unknown) => {
+        console.error(
+          'Failed to continue the persisted console action send-timeout path:',
+          flushCause,
+        );
+      });
+      return;
+    }
+    console.error('Failed to deliver persisted console action:', cause);
+  });
+};
+
 const deliverUntilAnsweredOrOffline = async (
   action: ConsoleOfflineQueuedAction,
   returnWhenAccepted = false,
@@ -1714,14 +1730,6 @@ export const flushPersistedConsoleActions = async (
     resolvePersistedFlushCompletion = resolve;
   });
   try {
-    const firstPersistedProjectSettingsAction = persistedActions.find((action) =>
-      action.projectItemId.startsWith('project-settings:'),
-    );
-    if (
-      firstPersistedProjectSettingsAction !== undefined &&
-      !isConsoleActionInFlight(firstPersistedProjectSettingsAction.id)
-    )
-      void deliverPersistedConsoleAction(firstPersistedProjectSettingsAction);
     await refreshPersistedConsoleActions();
     for (const action of acceptedActions.values())
       startAcceptedActionPolling(action);
