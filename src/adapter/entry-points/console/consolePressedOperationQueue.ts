@@ -533,7 +533,12 @@ export const createConsolePressedOperationQueue = (params: {
           return response;
         }
         if (response.replayBody !== undefined) {
-          operation.body = { ...operation.body, ...response.replayBody };
+          operation.body = {
+            ...operation.body,
+            ...response.replayBody,
+            acceptedAt: operation.acceptedAt,
+            pressedAt: operation.pressedAt,
+          };
           entry.args[0] = operation;
           params.queue.update(entry);
         }

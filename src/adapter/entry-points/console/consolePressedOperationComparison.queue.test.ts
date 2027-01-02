@@ -653,6 +653,43 @@ describe('console pressed operation queue with a comparison', () => {
     });
   });
 
+  it('keeps the accepted and press times on a replayed delete-story body', async () => {
+    limited = false;
+    const bodies: Record<string, unknown>[] = [];
+    const queue = createFileRateLimitWriteQueue(
+      join(directory, 'replay-body.json'),
+    );
+    const pressed = createConsolePressedOperationQueue({
+      queue,
+      now: () => now,
+      log: () => undefined,
+      dispatch: async (_requestPath, body) => {
+        bodies.push({ ...body });
+        return {
+          statusCode: 200,
+          body: { ok: true },
+          replayBody: { marker: 'replayed' },
+          backgroundTask: Promise.reject(rateLimit()),
+        };
+      },
+    });
+    const pressedAt = '2026-12-29T23:30:00.000Z';
+    const response = await pressed.run('/api/deletestory', { pressedAt });
+    await response.backgroundTask?.catch(() => undefined);
+    release();
+    await pressed.resend();
+    await pressed.resend();
+
+    expect(bodies.length).toBeGreaterThanOrEqual(2);
+    expect(bodies[bodies.length - 1]).toEqual(
+      expect.objectContaining({
+        marker: 'replayed',
+        pressedAt,
+        acceptedAt: '2026-12-30T00:00:00.000Z',
+      }),
+    );
+  });
+
   it('records the owner press time, not the resend time, in the changed-item comment', async () => {
     const issueRepository = mock<IssueRepository>();
     issueRepository.getIssueByUrl.mockResolvedValue({
