@@ -30,16 +30,11 @@ describe('ConsoleCommentComposer same-name concurrent upload failure', () => {
   });
 
   it('keeps typed text when sending is refused', async () => {
-    const onSubmit = jest.fn(
-      async (): Promise<ConsoleComment> => {
-        throw new Error('sending refused');
-      },
-    );
+    const onSubmit = jest.fn(async (): Promise<ConsoleComment> => {
+      throw new Error('sending refused');
+    });
     const { getByPlaceholderText, getByRole, findByRole } = render(
-      <ConsoleCommentComposer
-        initiallyOpen
-        onSubmit={onSubmit}
-      />,
+      <ConsoleCommentComposer initiallyOpen onSubmit={onSubmit} />,
     );
     const textarea = getByPlaceholderText('Leave a comment…');
     fireEvent.change(textarea, { target: { value: 'Keep this typed text' } });
