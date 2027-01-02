@@ -869,7 +869,7 @@ const writeFixtureData = (
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions,
   relatedPullRequestBodyImage = false,
   offlineFirstListLayout = false,
-  secondProjectHasTodoByHumanItem: boolean,
+  secondProjectHasTodoByHumanItem = false,
 ): void => {
   for (const [tab, sourceItems] of Object.entries(
     consoleE2eTabItems(relatedPullRequestBodyImage),
