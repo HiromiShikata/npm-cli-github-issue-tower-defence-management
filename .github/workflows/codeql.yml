@@ -19,6 +19,7 @@ jobs:
       contents: read
     env:
       CODEQL_OVERLAY_DATABASE_MODE: none
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: false
     strategy:
       fail-fast: false
       matrix:
