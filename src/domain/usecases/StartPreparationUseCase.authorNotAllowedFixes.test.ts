@@ -56,18 +56,6 @@ const createSearchResult = (
   ...overrides,
 });
 
-const createTask = (overrides: Partial<Issue> = {}): Issue =>
-  createIssue({
-    url: taskUrl,
-    org: 'example-org',
-    repo: 'example-tasks',
-    number: 7,
-    title: 'Decide whether to handle: Disallowed Author Issue',
-    author: allowedAuthor,
-    body: `Source issue: ${sourceIssueUrl}`,
-    ...overrides,
-  });
-
 const setup = (sourceIssue: Issue = createIssue()) => {
   const harness = createHarness([]);
   const project: Project = {
@@ -294,21 +282,27 @@ describe('StartPreparationUseCase author-not-allowed handoff', () => {
     ).not.toHaveBeenCalled();
   });
 
-  it('creates exactly one task across two consecutive cycles after the fake board removes the source', async () => {
+  it('creates exactly one task across two consecutive cycles when the second cycle still lists the source', async () => {
     const sourceIssue = createIssue();
     const { harness } = setup(sourceIssue);
-    harness.issueRepository.get
-      .mockResolvedValueOnce(sourceIssue)
-      .mockResolvedValue(null);
+    const runCycle = () =>
+      run(harness, { allowedIssueAuthors: [allowedAuthor, creatorLogin] });
 
-    await run(harness, { allowedIssueAuthors: [allowedAuthor, creatorLogin] });
-    harness.issueRepository.getStoryObjectMap.mockResolvedValue(new Map());
-    await run(harness, { allowedIssueAuthors: [allowedAuthor, creatorLogin] });
+    await runCycle();
+    expect(harness.issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+
+    harness.issueRepository.searchIssues.mockResolvedValue([
+      createSearchResult(),
+    ]);
+    harness.issueRepository.getIssueBodyByUrl.mockResolvedValue(
+      `Source issue: ${sourceIssueUrl}`,
+    );
+    await runCycle();
 
     expect(harness.issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
     expect(
       harness.issueRepository.removeIssueFromProject,
-    ).toHaveBeenCalledTimes(1);
+    ).toHaveBeenCalledTimes(2);
   });
 
   it('does not process a removed issue again from the same cycle snapshot', async () => {
@@ -339,8 +333,8 @@ describe('StartPreparationUseCase author-not-allowed handoff', () => {
       project,
       sourceIssueUrl,
     );
-    expect(harness.issueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
-      1,
-    );
+    expect(
+      harness.issueRepository.removeIssueFromProject,
+    ).toHaveBeenCalledTimes(1);
   });
 });

@@ -40,6 +40,7 @@ describe('StartPreparationUseCase inbound-message label exception', () => {
       | 'searchIssues'
       | 'getAuthenticatedUserLogin'
       | 'closeIssueByUrl'
+      | 'getIssueBodyByUrl'
     > = {
       getStoryObjectMap: jest.fn(),
       getAllOpened: jest.fn(),
@@ -61,6 +62,7 @@ describe('StartPreparationUseCase inbound-message label exception', () => {
       searchIssues: jest.fn(),
       getAuthenticatedUserLogin: jest.fn(),
       closeIssueByUrl: jest.fn(),
+      getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
     };
     const localCommandRunner: LocalCommandRunner = {
       runCommand: jest.fn(),

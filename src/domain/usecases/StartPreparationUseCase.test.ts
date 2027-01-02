@@ -153,6 +153,7 @@ describe('StartPreparationUseCase', () => {
     mockIssueRepository.getAllOpened.mockResolvedValue([]);
     mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
     mockIssueRepository.getOpenPullRequest.mockResolvedValue(null);
+    mockIssueRepository.getIssueBodyByUrl.mockResolvedValue(null);
     mockIssueRepository.closePullRequest.mockResolvedValue(undefined);
     mockIssueRepository.deletePullRequestBranch.mockResolvedValue(undefined);
     mockIssueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
@@ -8195,7 +8196,6 @@ describe('StartPreparationUseCase', () => {
     const createdTaskUrl = `https://github.com/example-org/example-tasks/issues/${createdTaskNumber}`;
     const notAllowedAuthor = 'not-allowed-user';
     const allowedAuthor = 'testuser';
-    const writerLogin = 'example-writer';
 
     const notAllowedIssue = (overrides: Partial<Issue> = {}): Issue =>
       buildMockIssue({
@@ -8263,8 +8263,9 @@ describe('StartPreparationUseCase', () => {
       mockIssueRepository.removeIssueFromProject.mockResolvedValue(undefined);
       mockIssueRepository.searchIssues.mockResolvedValue([]);
       mockIssueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-        writerLogin,
+        allowedAuthor,
       );
+      mockIssueRepository.get.mockImplementation(async () => notAllowedIssue());
       mockIssueRepository.closeIssueByUrl.mockResolvedValue(undefined);
     });
 
@@ -8375,6 +8376,9 @@ describe('StartPreparationUseCase', () => {
       expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
 
       mockIssueRepository.searchIssues.mockResolvedValue([taskSearchResult()]);
+      mockIssueRepository.getIssueBodyByUrl.mockResolvedValue(
+        `Source issue: ${sourceIssueUrl}`,
+      );
 
       await runCycle();
 
@@ -8460,6 +8464,9 @@ describe('StartPreparationUseCase', () => {
         mockIssueRepository.searchIssues.mockResolvedValue([
           taskSearchResult(taskOverrides),
         ]);
+        mockIssueRepository.getIssueBodyByUrl.mockResolvedValue(
+          `Source issue: ${sourceIssueUrl}`,
+        );
 
         await runCycle();
 
@@ -8473,6 +8480,9 @@ describe('StartPreparationUseCase', () => {
     it('removes only, and creates no task, when an open task by an allowed author already exists', async () => {
       useIssues([notAllowedIssue()]);
       mockIssueRepository.searchIssues.mockResolvedValue([taskSearchResult()]);
+      mockIssueRepository.getIssueBodyByUrl.mockResolvedValue(
+        `Source issue: ${sourceIssueUrl}`,
+      );
 
       await runCycle();
 
@@ -11390,6 +11400,7 @@ describe('StartPreparationUseCase.getTokenConcurrentLimit', () => {
         searchIssues: jest.fn(),
         getAuthenticatedUserLogin: jest.fn(),
         closeIssueByUrl: jest.fn(),
+        getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
       },
       { runCommand: jest.fn(), spawnInteractive: jest.fn() },
       mockClaudeTokenUsageRepository,
@@ -11525,6 +11536,7 @@ describe('StartPreparationUseCase.run normalConcurrentLimit', () => {
       searchIssues: jest.fn(),
       getAuthenticatedUserLogin: jest.fn(),
       closeIssueByUrl: jest.fn(),
+      getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11631,6 +11643,7 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       searchIssues: jest.fn(),
       getAuthenticatedUserLogin: jest.fn(),
       closeIssueByUrl: jest.fn(),
+      getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11725,6 +11738,7 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       searchIssues: jest.fn(),
       getAuthenticatedUserLogin: jest.fn(),
       closeIssueByUrl: jest.fn(),
+      getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11822,6 +11836,7 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       searchIssues: jest.fn(),
       getAuthenticatedUserLogin: jest.fn(),
       closeIssueByUrl: jest.fn(),
+      getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11950,6 +11965,7 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
         searchIssues: jest.fn(),
         getAuthenticatedUserLogin: jest.fn(),
         closeIssueByUrl: jest.fn(),
+        getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
       };
       const mockLocalCommandRunner = {
         runCommand: jest
@@ -12053,6 +12069,7 @@ describe('StartPreparationUseCase.fetchSpawnCandidateBranchSources', () => {
         searchIssues: jest.fn(),
         getAuthenticatedUserLogin: jest.fn(),
         closeIssueByUrl: jest.fn(),
+        getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
         ...issueRepositoryOverrides,
       },
       { runCommand: jest.fn(), spawnInteractive: jest.fn() },
