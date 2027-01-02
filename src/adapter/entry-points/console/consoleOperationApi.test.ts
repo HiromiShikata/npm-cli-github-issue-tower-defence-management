@@ -15591,7 +15591,22 @@ describe('consoleOperationApi', () => {
           ),
         );
 
-      it('does not apply an older save after a restart, using the sequence record kept on disk', async () => {
+      it('returns 502 and writes nothing when no directory stores the save order', async () => {
+        const unconfigured = {
+          ...context,
+          consoleDataOutputDir: null,
+          consoleActionStoreDir: null,
+        };
+        const response = await handleProjectMaxPreparingUpdate(
+          unconfigured,
+          tokenOf,
+          saveBody('terminal-unconfigured', 1, 4),
+        );
+        expect(response.statusCode).toBe(502);
+        expect(writtenCounts()).toEqual([]);
+      });
+
+      it('does not apply an older save once the sequence record is on disk', async () => {
         const clientId = 'terminal-after-restart';
         writeAppliedProjectSettingsSequence(baseDir, 'acme', clientId, 5);
         const older = await handleProjectMaxPreparingUpdate(

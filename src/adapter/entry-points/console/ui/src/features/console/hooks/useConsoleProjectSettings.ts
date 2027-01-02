@@ -89,7 +89,8 @@ const readStoredProjectSettingsSaveOrder =
       if (raw === null) return null;
       const parsed: unknown = JSON.parse(raw);
       return isProjectSettingsSaveOrder(parsed) ? parsed : null;
-    } catch {
+    } catch (error) {
+      console.warn('failed to read the project settings save order', error);
       return null;
     }
   };
@@ -102,7 +103,8 @@ const writeStoredProjectSettingsSaveOrder = (
       PROJECT_SETTINGS_SAVE_ORDER_STORAGE_KEY,
       JSON.stringify(order),
     );
-  } catch {
+  } catch (error) {
+    console.warn('failed to store the project settings save order', error);
     memoryProjectSettingsSaveOrder = order;
   }
 };

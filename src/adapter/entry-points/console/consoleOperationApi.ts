@@ -6256,42 +6256,25 @@ type ProjectSettingsSaveOrder = {
 };
 
 const projectSettingsWriteChainByPjcode = new Map<string, Promise<void>>();
-const latestAppliedProjectSettingsSequenceByOrigin = new Map<string, number>();
+const projectSettingsSaveOrderDirOf = (
+  context: ConsoleOperationContext,
+): string | null =>
+  context.consoleActionStoreDir ?? context.consoleDataOutputDir ?? null;
 
 const readLatestAppliedProjectSettingsSequence = (
-  context: ConsoleOperationContext,
+  dir: string,
   pjcode: string,
   clientId: string,
 ): number | undefined =>
-  context.consoleDataOutputDir === null
-    ? latestAppliedProjectSettingsSequenceByOrigin.get(
-        `${clientId}\u0000${pjcode}`,
-      )
-    : readAppliedProjectSettingsSequence(
-        context.consoleDataOutputDir,
-        pjcode,
-        clientId,
-      );
+  readAppliedProjectSettingsSequence(dir, pjcode, clientId);
 
 const recordAppliedProjectSettingsSequence = (
-  context: ConsoleOperationContext,
+  dir: string,
   pjcode: string,
   clientId: string,
   sequence: number,
 ): void => {
-  if (context.consoleDataOutputDir === null) {
-    latestAppliedProjectSettingsSequenceByOrigin.set(
-      `${clientId}\u0000${pjcode}`,
-      sequence,
-    );
-    return;
-  }
-  writeAppliedProjectSettingsSequence(
-    context.consoleDataOutputDir,
-    pjcode,
-    clientId,
-    sequence,
-  );
+  writeAppliedProjectSettingsSequence(dir, pjcode, clientId, sequence);
 };
 
 type ProjectSettingsSaveOrderRead =
@@ -6400,9 +6383,15 @@ export const handleProjectMaxPreparingUpdate = async (
     projectSettingsWriteChainByPjcode.get(pjcode) ?? Promise.resolve();
   const write = previousWrite.then(
     async (): Promise<ConsoleOperationResponse> => {
-      if (order !== null) {
+      const saveOrderDir = projectSettingsSaveOrderDirOf(context);
+      if (order !== null && saveOrderDir === null) {
+        return badGateway(
+          'project settings save order store is not configured',
+        );
+      }
+      if (order !== null && saveOrderDir !== null) {
         const latestSequence = readLatestAppliedProjectSettingsSequence(
-          context,
+          saveOrderDir,
           pjcode,
           order.clientId,
         );
@@ -6417,9 +6406,13 @@ export const handleProjectMaxPreparingUpdate = async (
         projectOwner,
         count,
       );
-      if (response.statusCode === 200 && order !== null) {
+      if (
+        response.statusCode === 200 &&
+        order !== null &&
+        saveOrderDir !== null
+      ) {
         recordAppliedProjectSettingsSequence(
-          context,
+          saveOrderDir,
           pjcode,
           order.clientId,
           order.sequence,
