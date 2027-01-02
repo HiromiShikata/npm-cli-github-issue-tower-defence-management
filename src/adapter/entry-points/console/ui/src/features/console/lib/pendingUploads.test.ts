@@ -209,6 +209,62 @@ describe('claimPendingUploads', () => {
     ).resolves.toBe('![newer](https://example.test/newer.png)');
   });
 
+  it('maps two same-name received images to their placeholders in registration order when the later one settles first', async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
+    const releaseFirst = registerPendingUploadBatch(
+      'scope-settle-order',
+      ['pair.png'],
+      first.promise,
+    );
+    const releaseSecond = registerPendingUploadBatch(
+      'scope-settle-order',
+      ['pair.png'],
+      second.promise,
+    );
+    second.resolve(uploadedResult('![second](https://example.test/second.png)'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseSecond();
+    first.resolve(uploadedResult('![first](https://example.test/first.png)'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseFirst();
+    const placeholder = uploadingPlaceholderFor('pair.png');
+    await expect(
+      claimPendingUploads(
+        'scope-settle-order',
+        `${placeholder} then ${placeholder}`,
+      ).resolve(),
+    ).resolves.toBe(
+      '![first](https://example.test/first.png) then ![second](https://example.test/second.png)',
+    );
+  });
+
+  it('refuses one placeholder when two same-name uploads finished, instead of choosing one', async () => {
+    const first = deferred<string>();
+    const second = deferred<string>();
+    const releaseFirst = registerPendingUploadBatch(
+      'scope-two-finished',
+      ['twin.png'],
+      first.promise,
+    );
+    const releaseSecond = registerPendingUploadBatch(
+      'scope-two-finished',
+      ['twin.png'],
+      second.promise,
+    );
+    second.resolve(uploadedResult('![second](https://example.test/second.png)'));
+    first.resolve(uploadedResult('![first](https://example.test/first.png)'));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    releaseFirst();
+    releaseSecond();
+    expect(() =>
+      claimPendingUploads(
+        'scope-two-finished',
+        uploadingPlaceholderFor('twin.png'),
+      ),
+    ).toThrow('an earlier upload with this file name is still in progress');
+  });
+
   it('maps two placeholders with the same file name to their uploads in order', async () => {
     const first = deferred<string>();
     const second = deferred<string>();
