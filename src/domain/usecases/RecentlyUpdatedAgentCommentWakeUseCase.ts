@@ -49,6 +49,7 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
       readBoard: () => Promise<WaitingBoard | null>;
       listRecentComments: (
         repository: string,
+        sinceMs: number,
       ) => Promise<RecentComment[] | null>;
       allowedIssueAuthors: string[] | null;
       issueRepository: Pick<
@@ -119,7 +120,7 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
           startedMs - LOOKBACK_MILLISECONDS) - OVERLAP_MILLISECONDS;
       let comments: RecentComment[] | null;
       try {
-        comments = await listRecentComments(repository);
+        comments = await listRecentComments(repository, sinceMs);
       } catch (error) {
         logError(
           `listing agent comment wake candidates of ${repository} failed: ${messageOf(error)}`,

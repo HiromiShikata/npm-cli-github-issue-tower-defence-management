@@ -173,7 +173,7 @@ describe('serveWeb agent comment wake', () => {
     fetchSpy.mockClear();
 
     for (const project of startedProjects()) {
-      await project.listRecentComments('example-org/example-repo');
+      await project.listRecentComments('example-org/example-repo', 0);
     }
 
     expect(

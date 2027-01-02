@@ -886,4 +886,55 @@ describe('dexieLocalStore', () => {
     expect(outcome.result.screen.snapshot).toEqual(outcome.persisted?.snapshot);
     expect(outcome.persisted).toEqual(outcome.result.screen);
   }, 60000);
+  it('claims only a stored queued operation, once', async () => {
+    const repository = store.repositories.pendingOperationRepository;
+    await repository.save('project-a', operation('c', '2026-12-24T00:00:00Z'));
+    const sending: PendingOperationValueOperation = {
+      ...operation('c', '2026-12-24T00:00:00Z'),
+      state: 'Sending',
+    };
+
+    await expect(repository.claimQueued('project-a', sending)).resolves.toBe(
+      true,
+    );
+    await expect(repository.find('project-a', 'c')).resolves.toMatchObject({
+      state: 'Sending',
+    });
+    await expect(repository.claimQueued('project-a', sending)).resolves.toBe(
+      false,
+    );
+    await expect(
+      repository.claimQueued('project-a', {
+        ...sending,
+        operationId: 'missing',
+      }),
+    ).resolves.toBe(false);
+    await expect(repository.find('project-a', 'missing')).resolves.toBe(
+      undefined,
+    );
+  });
+
+  it('deletes only a stored queued operation and reports the other outcomes', async () => {
+    const repository = store.repositories.pendingOperationRepository;
+    await repository.save('project-a', operation('q', '2026-12-24T00:00:00Z'));
+    await repository.save('project-a', {
+      ...operation('s', '2026-12-24T00:00:01Z'),
+      state: 'Sending',
+    });
+
+    await expect(repository.deleteIfQueued('project-a', 'q')).resolves.toEqual({
+      kind: 'deleted',
+    });
+    await expect(repository.find('project-a', 'q')).resolves.toBe(undefined);
+    await expect(repository.deleteIfQueued('project-a', 's')).resolves.toEqual({
+      kind: 'refused',
+      from: 'Sending',
+    });
+    await expect(repository.find('project-a', 's')).resolves.toMatchObject({
+      state: 'Sending',
+    });
+    await expect(
+      repository.deleteIfQueued('project-a', 'none'),
+    ).resolves.toEqual({ kind: 'notFound' });
+  });
 });

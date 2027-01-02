@@ -1,3 +1,4 @@
+import * as fsPromises from 'node:fs/promises';
 import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -124,6 +125,37 @@ describe('NodeFileStatusSyncStateRepository', () => {
       pendingIssueUrls: [],
       statusByIssueUrl: {},
     });
+  });
+
+  test('keeps the previous state readable when a write fails after truncating the file', async () => {
+    const filePath = path.join(directory, 'sync-state.json');
+    const previousState: StatusTransitionSyncState = {
+      pendingIssueUrls: [urlOne],
+      statusByIssueUrl: {
+        [urlOne]: { status: 'Preparation', statusEnteredAt: null },
+      },
+    };
+    const repository = new NodeFileStatusSyncStateRepository(filePath);
+    await repository.write(previousState);
+    const actualWriteFile = fsPromises.writeFile;
+    const writeFileSpy = jest
+      .spyOn(fsPromises, 'writeFile')
+      .mockImplementation(async (file, _data, options) => {
+        await actualWriteFile(file, '{"pend', options);
+        throw new Error('write interrupted');
+      });
+
+    try {
+      await expect(
+        repository.write({ pendingIssueUrls: [urlTwo], statusByIssueUrl: {} }),
+      ).rejects.toThrow('write interrupted');
+      expect(await repository.read()).toEqual(previousState);
+      expect(await readFile(filePath, 'utf8')).toBe(
+        `${JSON.stringify(previousState, null, 2)}\n`,
+      );
+    } finally {
+      writeFileSpy.mockRestore();
+    }
   });
 
   test('read of a file that holds an empty pending list and no statuses returns both empty', async () => {

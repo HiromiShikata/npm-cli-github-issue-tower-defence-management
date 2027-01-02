@@ -23,6 +23,8 @@ const createRepository = (): LocalPendingOperationRepository & {
       saved.push({ pjcode, operation });
     },
     delete: async () => undefined,
+    claimQueued: async () => false,
+    deleteIfQueued: async () => ({ kind: 'notFound' }),
   };
 };
 
@@ -122,6 +124,8 @@ describe('projectPreparationLimitUpdate', () => {
         throw failure;
       },
       delete: async () => undefined,
+      claimQueued: async () => false,
+      deleteIfQueued: async () => ({ kind: 'notFound' }),
     };
 
     await expect(

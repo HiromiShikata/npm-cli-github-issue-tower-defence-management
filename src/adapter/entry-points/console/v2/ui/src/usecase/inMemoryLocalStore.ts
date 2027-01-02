@@ -4,7 +4,10 @@ import type { ProjectItem } from '../domain/ProjectItem';
 import type { ProjectItemDetail } from '../domain/ProjectItemDetail';
 import type { Story } from '../domain/Story';
 import type { SyncCursor } from '../domain/SyncCursor';
-import type { PendingOperationValueOperation } from './adapter-interface/localPendingOperationRepository';
+import type {
+  LocalPendingOperationRepository,
+  PendingOperationValueOperation,
+} from './adapter-interface/localPendingOperationRepository';
 import type { LocalStoreRepositories } from './adapter-interface/localStoreRepositories';
 import type { ScreenData } from './screenData';
 export const createInMemoryLocalStore = (): LocalStoreRepositories => {
@@ -27,7 +30,38 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
     }
     return value;
   };
+  const pendingOperationRepository: LocalPendingOperationRepository = {
+    listByProject: async (pjcode) =>
+      [...projectOperations(pjcode).values()].sort(
+        (a, b) =>
+          a.createdAt.getTime() - b.createdAt.getTime() ||
+          a.operationId.localeCompare(b.operationId),
+      ),
+    find: async (pjcode, id) => projectOperations(pjcode).get(id),
+    save: async (pjcode, operation) => {
+      projectOperations(pjcode).set(operation.operationId, operation);
+    },
+    claimQueued: async (pjcode, operation) => {
+      const stored = projectOperations(pjcode).get(operation.operationId);
+      if (stored?.state !== 'Queued') return false;
+      projectOperations(pjcode).set(operation.operationId, operation);
+      return true;
+    },
+    deleteIfQueued: async (pjcode, id) => {
+      const stored = projectOperations(pjcode).get(id);
+      if (stored === undefined) return { kind: 'notFound' };
+      if (stored.state !== 'Queued')
+        return { kind: 'refused', from: stored.state };
+      await pendingOperationRepository.delete(pjcode, id);
+      return { kind: 'deleted' };
+    },
+    delete: async (pjcode, id) => {
+      projectOperations(pjcode).delete(id);
+    },
+  };
+
   return {
+    pendingOperationRepository,
     projectRepository: {
       load: async (pjcode) => projects.get(pjcode),
       save: async (project) => {
@@ -74,21 +108,6 @@ export const createInMemoryLocalStore = (): LocalStoreRepositories => {
       listByProjectItem: async (id) => [...(comments.get(id) ?? [])],
       replaceForProjectItem: async (id, value) => {
         comments.set(id, [...value]);
-      },
-    },
-    pendingOperationRepository: {
-      listByProject: async (pjcode) =>
-        [...projectOperations(pjcode).values()].sort(
-          (a, b) =>
-            a.createdAt.getTime() - b.createdAt.getTime() ||
-            a.operationId.localeCompare(b.operationId),
-        ),
-      find: async (pjcode, id) => projectOperations(pjcode).get(id),
-      save: async (pjcode, operation) => {
-        projectOperations(pjcode).set(operation.operationId, operation);
-      },
-      delete: async (pjcode, id) => {
-        projectOperations(pjcode).delete(id);
       },
     },
     syncCursorRepository: {

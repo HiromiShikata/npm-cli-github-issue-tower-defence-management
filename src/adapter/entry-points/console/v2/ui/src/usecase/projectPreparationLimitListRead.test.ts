@@ -29,6 +29,8 @@ describe('projectPreparationLimitListRead', () => {
       find: async () => undefined,
       save: async () => undefined,
       delete: async () => undefined,
+      claimQueued: async () => false,
+      deleteIfQueued: async () => ({ kind: 'notFound' }),
     };
 
     await expect(
@@ -77,6 +79,8 @@ describe('projectPreparationLimitListRead', () => {
           find: async () => undefined,
           save: async () => undefined,
           delete: async () => undefined,
+          claimQueued: async () => false,
+          deleteIfQueued: async () => ({ kind: 'notFound' }),
         },
       })(),
     ).resolves.toEqual({
@@ -112,6 +116,8 @@ describe('projectPreparationLimitListRead', () => {
           find: async () => undefined,
           save: async () => undefined,
           delete: async () => undefined,
+          claimQueued: async () => false,
+          deleteIfQueued: async () => ({ kind: 'notFound' }),
         },
       })(),
     ).rejects.toBe(failure);
