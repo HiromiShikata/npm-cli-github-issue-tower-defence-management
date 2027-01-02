@@ -573,3 +573,205 @@ describe('parseRemoteSubagentFactsOutput legacy format', () => {
     ).toThrow('remote subagent facts are malformed');
   });
 });
+
+const LEGACY_REMOTE_SUBAGENT_FACTS_COMMAND = `for directory in "\${TDPM_PROC_DIR:-/proc}"/[0-9]*; do
+  [ -d "$directory" ] || continue
+  pid=\${directory##*/}
+  stat=$(cat "$directory/stat" 2>/dev/null) || continue
+  ppid=$(printf '%s\\n' "$stat" | sed 's/.*) //; s/^[^ ]* //; s/ .*//')
+  argv=$(cat "$directory/cmdline" 2>/dev/null) || continue
+  environment=$(cat "$directory/environ" 2>/dev/null || true)
+  first=$(cat "$directory/cmdline" | tr '\\0' '\\n' | sed -n '1p')
+  if [ "\${first##*/}" = claude ] && tr '\\0' '\\n' < "$directory/cmdline" | awk 'prev == "-p" && /^Take ownership of / { found = 1 } { prev = $0 } END { exit found ? 0 : 1 }'; then
+    issueUrl=$(tr '\\0' '\\n' < "$directory/cmdline" | awk 'prev == "-p" && /^Take ownership of / { sub(/^Take ownership of /, ""); print; exit } { prev = $0 }')
+    config=$(cat "$directory/environ" | tr '\\0' '\\n' | sed -n 's/^CLAUDE_CONFIG_DIR=//p')
+    home=$(cat "$directory/environ" | tr '\\0' '\\n' | sed -n 's/^HOME=//p')
+    [ -n "$config" ] || config="$home/.claude"
+    printf '%s\\t%s\\tclaude-worker\\t%s\\t-\\n' "$pid" "$ppid" "$issueUrl"
+    if ! cat "$directory/environ" >/dev/null 2>&1; then
+      printf '%s\\tmeta\\t!\\n' "$pid"
+      continue
+    fi
+    cwd=$(readlink "$directory/cwd" 2>/dev/null) || cwd=
+    btime=$(sed -n 's/^btime //p' "\${TDPM_PROC_DIR:-/proc}/stat" 2>/dev/null)
+    ticks=$(sed 's/.*) //' "$directory/stat" | awk '{ print $20 }')
+    if [ -z "$cwd" ] || [ -z "$btime" ] || [ -z "$ticks" ]; then printf '%s\\tmeta\\t!\\n' "$pid"; continue; fi
+    started=$(awk -v b="$btime" -v t="$ticks" 'BEGIN { print b + t / 100 }')
+    encodedCwd=$(printf '%s' "$cwd" | sed 's/[^A-Za-z0-9]/-/g')
+    project="$config/projects/$encodedCwd"
+    for sessionDirectory in "$project"/*; do
+      [ -d "$sessionDirectory/subagents" ] || continue
+      modified=$(stat -c %Y "$sessionDirectory.jsonl" 2>/dev/null) || continue
+      awk -v m="$modified" -v s="$started" 'BEGIN { exit !(m >= s) }' || continue
+      for meta in "$sessionDirectory/subagents"/*.meta.json; do
+        [ -f "$meta" ] || continue
+        encoded=$(base64 < "$meta" 2>/dev/null | tr -d '\\n') && [ -n "$encoded" ] || encoded='!'
+        printf '%s\\tmeta\\t%s\\n' "$pid" "$encoded"
+      done
+    done
+    continue
+  fi
+  
+if { [ "\${first##*/}" = node ] && cat "$directory/cmdline" | tr '\\0' '\\n' | sed -n '2p' | grep -q '/codex$' && [ "$(cat "$directory/cmdline" | tr '\\0' '\\n' | sed -n '3p')" = exec ]; } || { [ "\${first##*/}" = codex ] && [ "$(cat "$directory/cmdline" | tr '\\0' '\\n' | sed -n '2p')" = exec ]; }; then printf '%s\\t%s\\tcodex-launcher\\t-\\t-\\n' "$pid" "$ppid"; else printf '%s\\t%s\\tother\\t-\\t-\\n' "$pid" "$ppid"; fi; done`;
+
+const parityStatLine = (pid: string, comm: string, ppid: string): string =>
+  `${pid} (${comm}) S ${ppid} 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0`;
+
+const parityNulJoined = (values: string[]): Buffer =>
+  Buffer.from(values.map((value) => `${value}\0`).join(''));
+
+type ParityLayout = { root: string; proc: string; config: string };
+
+type ParityProcessFiles = {
+  stat?: string;
+  cmdline?: Buffer;
+  environ?: Buffer;
+  cwd?: string;
+};
+
+const makeParityLayout = (): ParityLayout => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-perl-parity-'));
+  const layout = {
+    root,
+    proc: path.join(root, 'proc'),
+    config: path.join(root, 'config'),
+  };
+  fs.mkdirSync(layout.proc, { recursive: true });
+  fs.mkdirSync(layout.config, { recursive: true });
+  fs.writeFileSync(path.join(layout.proc, 'stat'), 'cpu 0 0 0 0\nbtime 1000\n');
+  return layout;
+};
+
+const writeParityProcess = (
+  layout: ParityLayout,
+  pid: string,
+  files: ParityProcessFiles,
+): void => {
+  const directory = path.join(layout.proc, pid);
+  fs.mkdirSync(directory, { recursive: true });
+  if (files.stat !== undefined)
+    fs.writeFileSync(path.join(directory, 'stat'), files.stat);
+  if (files.cmdline !== undefined)
+    fs.writeFileSync(path.join(directory, 'cmdline'), files.cmdline);
+  if (files.environ !== undefined)
+    fs.writeFileSync(path.join(directory, 'environ'), files.environ);
+  if (files.cwd !== undefined)
+    fs.symlinkSync(files.cwd, path.join(directory, 'cwd'));
+};
+
+const runParityCommand = (
+  shell: string,
+  command: string,
+  procDirectory: string,
+  cwd?: string,
+): string =>
+  execFileSync(shell, ['-c', command], {
+    cwd,
+    env: {
+      PATH: process.env.PATH ?? '',
+      LC_ALL: 'C',
+      TDPM_PROC_DIR: procDirectory,
+    },
+    encoding: 'utf8',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+
+const parityScenarios: {
+  name: string;
+  setup: (layout: ParityLayout) => void;
+}[] = [
+  {
+    name: 'an empty command line is an other process',
+    setup: (layout) =>
+      writeParityProcess(layout, '13', {
+        stat: parityStatLine('13', 'kthreadd', '2'),
+        cmdline: Buffer.alloc(0),
+      }),
+  },
+  {
+    name: 'a Node process whose path is not a Codex path',
+    setup: (layout) =>
+      writeParityProcess(layout, '14', {
+        stat: parityStatLine('14', 'node', '1'),
+        cmdline: parityNulJoined(['node', '/opt/other', 'exec']),
+        environ: parityNulJoined([]),
+      }),
+  },
+  {
+    name: 'a claude process whose Take ownership argument does not follow -p',
+    setup: (layout) =>
+      writeParityProcess(layout, '15', {
+        stat: parityStatLine('15', 'claude', '1'),
+        cmdline: parityNulJoined(['claude', `Take ownership of ${ISSUE_A}`]),
+        environ: parityNulJoined([`CLAUDE_CONFIG_DIR=${layout.config}`]),
+      }),
+  },
+  {
+    name: 'a claude process with no Take ownership argument',
+    setup: (layout) =>
+      writeParityProcess(layout, '16', {
+        stat: parityStatLine('16', 'claude', '1'),
+        cmdline: parityNulJoined(['/usr/bin/claude', '-p', 'hello']),
+        environ: parityNulJoined([`CLAUDE_CONFIG_DIR=${layout.config}`]),
+      }),
+  },
+];
+
+describe('legacy shell output parity for the process kinds the new output keeps', () => {
+  it.each(
+    parityScenarios.flatMap((scenario) =>
+      ['sh', 'bash'].map((shell) => ({ ...scenario, shell })),
+    ),
+  )(
+    '$name under $shell prints the same bytes as the legacy shell command',
+    ({ setup, shell }) => {
+      const layout = makeParityLayout();
+      try {
+        setup(layout);
+        const expected = runParityCommand(
+          shell,
+          LEGACY_REMOTE_SUBAGENT_FACTS_COMMAND,
+          layout.proc,
+        );
+        const actual = runParityCommand(
+          shell,
+          REMOTE_SUBAGENT_FACTS_COMMAND,
+          layout.proc,
+        );
+        expect(actual).toBe(expected);
+        expect(actual).not.toBe('');
+      } finally {
+        fs.rmSync(layout.root, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it.each(['sh', 'bash'])(
+    'reads a TDPM_PROC_DIR of 0 as a relative directory name under %s, and still prints the worker line',
+    (shell) => {
+      const layout = makeParityLayout();
+      try {
+        writeParityProcess(layout, '10', {
+          stat: parityStatLine('10', 'claude', '1'),
+          cmdline: parityNulJoined([
+            'claude',
+            '-p',
+            `Take ownership of ${ISSUE_A}`,
+          ]),
+          environ: parityNulJoined([`CLAUDE_CONFIG_DIR=${layout.config}`]),
+          cwd: '/demo',
+        });
+        fs.renameSync(layout.proc, path.join(layout.root, '0'));
+        const actual = runParityCommand(
+          shell,
+          REMOTE_SUBAGENT_FACTS_COMMAND,
+          '0',
+          layout.root,
+        );
+        expect(actual).toContain('10\t1\tclaude-worker');
+      } finally {
+        fs.rmSync(layout.root, { recursive: true, force: true });
+      }
+    },
+  );
+});
