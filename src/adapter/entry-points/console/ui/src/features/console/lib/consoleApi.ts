@@ -435,13 +435,15 @@ export const isConsoleServerSideFailure = (cause: unknown): boolean =>
 
 type LocalCopy = { payload: unknown; asOf: number | null };
 
+const matchCachedResponse = async (url: string): Promise<Response | undefined> => {
+  if (!('caches' in globalThis)) return undefined;
+  const cache = await globalThis.caches.open(CONSOLE_API_CACHE_NAME);
+  return cache.match(url);
+};
+
 const matchLocalCopy = async (url: string): Promise<LocalCopy | undefined> => {
   const [cachedResult, storedResult] = await Promise.allSettled([
-    'caches' in globalThis
-      ? globalThis.caches
-          .open(CONSOLE_API_CACHE_NAME)
-          .then((cache) => cache.match(url))
-      : Promise.resolve(undefined),
+    matchCachedResponse(url),
     readStoredConsolePayload(url),
   ]);
   if (cachedResult.status === 'rejected')
