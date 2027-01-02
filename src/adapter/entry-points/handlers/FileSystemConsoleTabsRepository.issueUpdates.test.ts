@@ -361,6 +361,121 @@ describe('FileSystemConsoleTabsRepository issue updates', () => {
     ]);
   });
 
+  it('returns true without creating the write lock when no item changes', () => {
+    const listPath = path.join(directory, 'board', 'prs', 'list.json');
+    const lockPath = path.join(directory, 'board', '.console-list-write.lock');
+    fs.mkdirSync(path.dirname(listPath), { recursive: true });
+    const list = {
+      items: [
+        {
+          url: 'https://github.com/acme/one/issues/1',
+          updatedAt: '2026-12-28T00:01:00.000Z',
+          commentCount: 1,
+        },
+      ],
+    };
+    fs.writeFileSync(listPath, JSON.stringify(list));
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+    const openSync = jest.spyOn(fs, 'openSync');
+
+    try {
+      expect(
+        repository.patchIssueUpdates([
+          {
+            url: 'https://github.com/acme/one/issues/1',
+            updatedAt: new Date('2026-12-28T00:00:00Z'),
+            commentCount: 2,
+          },
+        ]),
+      ).toBe(true);
+      expect(
+        openSync.mock.calls.some(([filePath]) => String(filePath) === lockPath),
+      ).toBe(false);
+      expect(fs.existsSync(lockPath)).toBe(false);
+      expect(readJsonRecord(listPath)).toEqual(list);
+    } finally {
+      openSync.mockRestore();
+    }
+  });
+
+  it('returns true without taking a held lock when no item changes', () => {
+    const listPath = path.join(directory, 'board', 'prs', 'list.json');
+    const lockPath = path.join(directory, 'board', '.console-list-write.lock');
+    fs.mkdirSync(path.dirname(listPath), { recursive: true });
+    fs.writeFileSync(
+      listPath,
+      JSON.stringify({
+        items: [
+          {
+            url: 'https://github.com/acme/one/issues/1',
+            updatedAt: '2026-12-28T00:01:00.000Z',
+            commentCount: 1,
+          },
+        ],
+      }),
+    );
+    fs.writeFileSync(lockPath, 'live holder');
+    const repository = new FileSystemConsoleTabsRepository(directory, 'board');
+
+    expect(
+      repository.patchIssueUpdates([
+        {
+          url: 'https://github.com/acme/one/issues/1',
+          updatedAt: new Date('2026-12-28T00:00:00Z'),
+          commentCount: 2,
+        },
+      ]),
+    ).toBe(true);
+    expect(fs.readFileSync(lockPath, 'utf8')).toBe('live holder');
+  });
+
+  it('defers a move while a live write lock is held and applies it once the lock is free', () => {
+    jest.useFakeTimers();
+    const consoleError = jest.spyOn(console, 'error').mockImplementation();
+    try {
+      const listPath = path.join(directory, 'board', 'prs', 'list.json');
+      const queuedPath = path.join(directory, 'board', 'queued', 'list.json');
+      const lockPath = path.join(
+        directory,
+        'board',
+        '.console-list-write.lock',
+      );
+      fs.mkdirSync(path.dirname(listPath), { recursive: true });
+      fs.mkdirSync(path.dirname(queuedPath), { recursive: true });
+      const item = {
+        projectItemId: 'held',
+        url: 'https://github.com/acme/one/issues/1',
+        updatedAt: '2026-12-28T00:00:00.000Z',
+        commentCount: 1,
+      };
+      fs.writeFileSync(listPath, JSON.stringify({ items: [item] }));
+      fs.writeFileSync(queuedPath, JSON.stringify({ items: [] }));
+      fs.writeFileSync(lockPath, 'live holder');
+      const repository = new FileSystemConsoleTabsRepository(
+        directory,
+        'board',
+      );
+
+      repository.moveItemToQueuedTab('held', 'Todo');
+
+      expect(readJsonRecord(listPath).items).toEqual([item]);
+      expect(readJsonRecord(queuedPath).items).toEqual([]);
+      expect(consoleError).toHaveBeenCalled();
+
+      fs.unlinkSync(lockPath);
+      jest.advanceTimersByTime(5000);
+
+      expect(readJsonRecord(listPath).items).toEqual([item]);
+      expect(readJsonRecord(queuedPath).items).toEqual([
+        { ...item, status: 'Todo' },
+      ]);
+      expect(fs.existsSync(lockPath)).toBe(false);
+    } finally {
+      consoleError.mockRestore();
+      jest.useRealTimers();
+    }
+  });
+
   it('logs an unreadable watermark file and treats it as missing', () => {
     const file = path.join(directory, 'board', '.issue-update-watermarks.json');
     fs.mkdirSync(path.dirname(file), { recursive: true });

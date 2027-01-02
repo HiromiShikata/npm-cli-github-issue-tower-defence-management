@@ -1,3 +1,4 @@
+import path from 'path';
 import type { ConsoleOperationResponse } from './consolePressedOperationQueue';
 import { isRateLimitWaitAllowed } from '../../repositories/issue/githubRateLimitWaitPolicy';
 import type { Issue } from '../../../domain/entities/Issue';
@@ -59,7 +60,8 @@ import { removeItemFromConsoleLists } from '../handlers/FileSystemConsoleTabsRep
 import {
   ConsoleListsWriteLockUnavailableError,
   formatConsoleGeneratedAt,
-  withConsoleListsWriteLock,
+  markConsoleListsWriteLockHeld,
+  unmarkConsoleListsWriteLockHeld,
   writeConsoleLists,
 } from '../handlers/consoleListsWriter';
 import {
@@ -68,6 +70,10 @@ import {
 } from './consoleOwnerMoveStore';
 import { CONSOLE_LIST_TAB_NAMES } from './consoleTabNames';
 import { moveFieldOption } from '../../../domain/entities/FieldOptionMove';
+import {
+  deferConsoleWriteUntilLockIsFree,
+  hasPendingDeferredConsoleWritesFor,
+} from '../handlers/consoleDeferredWriteQueue';
 
 const isConsoleListTabName = (tab: string): tab is ConsoleListTabName =>
   CONSOLE_LIST_TAB_NAMES.some((knownTab) => knownTab === tab) ||
@@ -626,28 +632,46 @@ const projectItemReference = (
   stateReason: null,
 });
 
-const CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS = 5 * 1000;
-
 const applyConsoleOwnerListMove = (
   consoleDataOutputDir: string,
   pjcode: string,
   apply: () => void,
 ): void => {
-  try {
-    withConsoleListsWriteLock(consoleDataOutputDir, pjcode, apply);
-  } catch (error) {
-    if (!(error instanceof ConsoleListsWriteLockUnavailableError)) throw error;
-    console.error(`Deferred a console list move for ${pjcode}:`, error);
-    setTimeout(() => {
-      try {
-        applyConsoleOwnerListMove(consoleDataOutputDir, pjcode, apply);
-      } catch (retryError) {
-        console.error(
-          `Failed to apply a deferred console list move for ${pjcode}:`,
-          retryError,
-        );
-      }
-    }, CONSOLE_OWNER_LIST_MOVE_RETRY_DELAY_MS).unref();
+  let writeFailed = false;
+  let immediateError: unknown;
+  const outcome = deferConsoleWriteUntilLockIsFree({
+    queueKey: JSON.stringify([consoleDataOutputDir, pjcode]),
+    lockPath: path.join(
+      consoleDataOutputDir,
+      pjcode,
+      '.console-list-write.lock',
+    ),
+    write: apply,
+    onStillLocked: () =>
+      console.error(
+        `Deferred a console list move for ${pjcode}:`,
+        new ConsoleListsWriteLockUnavailableError(
+          path.join(consoleDataOutputDir, pjcode, '.console-list-write.lock'),
+        ),
+      ),
+    onError: (error) => {
+      writeFailed = true;
+      immediateError = error;
+      console.error(
+        `Failed to apply a deferred console list move for ${pjcode}:`,
+        error,
+      );
+    },
+  });
+  if (outcome === 'deferred') {
+    console.error(
+      `Deferred a console list move for ${pjcode}:`,
+      new ConsoleListsWriteLockUnavailableError(
+        path.join(consoleDataOutputDir, pjcode, '.console-list-write.lock'),
+      ),
+    );
+  } else if (writeFailed) {
+    throw immediateError;
   }
 };
 
@@ -4318,9 +4342,10 @@ const readIssuesForConsoleLists = async (
 
 // The settings come from the per-project config file, through the same
 // derivation the scheduled handler uses.
-export const createConsoleListsRebuilder =
-  (deps: ConsoleListsRebuilderDeps): ConsoleListsRebuilder =>
-  async (pjcode, project, options) => {
+export const createConsoleListsRebuilder = (
+  deps: ConsoleListsRebuilderDeps,
+): ConsoleListsRebuilder => {
+  const rebuild: ConsoleListsRebuilder = async (pjcode, project, options) => {
     if (deps.consoleProjectConfigDirectory === null) {
       throw new Error(
         'consoleProjectConfigDirectory is not configured, so the console lists cannot be rebuilt',
@@ -4369,27 +4394,64 @@ export const createConsoleListsRebuilder =
         `manager is not set in ${configFilePath}, so the console lists cannot be written`,
       );
     }
-    const written = writeConsoleLists({
-      consoleDataOutputDir: deps.consoleDataOutputDir,
-      pjcode,
-      assigneeLogin: settings.manager,
-      project: freshProject,
-      issues,
-      generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
-      refreshCachedList: options.refreshCachedList,
-      itemReadStartedAt: options.itemReadStartedAt,
-      workflowBlockerStoryName: settings.workflowBlockerStoryName,
-      consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
-      urlOfStoryView: settings.urlOfStoryView,
-      defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
-    });
-    if (!written) {
-      if (options.refreshCachedList)
+    const queueKey = JSON.stringify([deps.consoleDataOutputDir, pjcode]);
+    const writeLists = (): boolean =>
+      writeConsoleLists({
+        consoleDataOutputDir: deps.consoleDataOutputDir,
+        pjcode,
+        assigneeLogin: settings.manager,
+        project: freshProject,
+        issues,
+        generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
+        refreshCachedList: options.refreshCachedList,
+        itemReadStartedAt: options.itemReadStartedAt,
+        workflowBlockerStoryName: settings.workflowBlockerStoryName,
+        consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
+        urlOfStoryView: settings.urlOfStoryView,
+        defaultTaskNameWithOwner: settings.defaultTaskNameWithOwner,
+        onSkipped: (reason) => {
+          if (reason === 'invalid-input' || reason === 'stale') {
+            throw new Error(
+              `Console list write skipped for ${pjcode}: ${reason}`,
+            );
+          }
+        },
+      });
+    if (options.refreshCachedList) {
+      const written =
+        !hasPendingDeferredConsoleWritesFor(queueKey) && writeLists();
+      if (!written) {
         throw new Error(`Console list rewrite discarded for ${pjcode}`);
+      }
+      deps.updateProjectCacheEntry?.(pjcode, freshProject);
       return;
     }
+    const lockPath = path.join(
+      deps.consoleDataOutputDir,
+      pjcode,
+      '.console-list-write.lock',
+    );
+    let written = false;
+    const outcome = deferConsoleWriteUntilLockIsFree({
+      queueKey,
+      lockPath,
+      coalesceKey: 'rebuild',
+      write: () => {
+        written = writeLists();
+      },
+      onError: (error) =>
+        console.error(`Failed to write console lists for ${pjcode}:`, error),
+      onLockAcquired: () => markConsoleListsWriteLockHeld(lockPath),
+      onLockReleased: () => unmarkConsoleListsWriteLockHeld(lockPath),
+    });
+    if (outcome === 'deferred') {
+      return;
+    }
+    if (!written) return;
     deps.updateProjectCacheEntry?.(pjcode, freshProject);
   };
+  return rebuild;
+};
 
 export type ConsoleIssueCacheWarmDeps = {
   resolveProject: ConsoleProjectResolver;
