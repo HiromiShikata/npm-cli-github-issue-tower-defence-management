@@ -44,7 +44,9 @@ const jsonResponse = (status: number, payload: unknown): Response =>
   }) as Response;
 
 const uploadSucceeds = (body: Record<string, unknown>): Response => {
-  const files = body.files as { fileName: string }[];
+  const files = Array.isArray(body.files)
+    ? (body.files as { fileName: string }[])
+    : [{ fileName: String(body.fileName) }];
   return jsonResponse(200, {
     ok: true,
     results: files.map((file) => ({
@@ -62,6 +64,12 @@ const installNetwork = (
   global.fetch = jest.fn(
     async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
+      if (url === '/api/upload-chunk-status') {
+        return new Response('{}', {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
       const body = JSON.parse(String(init?.body ?? 'null')) as Record<
         string,
         unknown
