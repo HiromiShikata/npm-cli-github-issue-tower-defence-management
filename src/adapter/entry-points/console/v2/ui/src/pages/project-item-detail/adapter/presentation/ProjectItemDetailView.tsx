@@ -510,9 +510,11 @@ export const ProjectItemDetailView = ({
         ))}
       </div>
       <div className="console-detail-dock">
-        {createdTaskUrls.map((url) => (
-          <ProjectItemCreatedTaskNotice key={url} url={url} />
-        ))}
+        {screen.issueOperationsEnabled === true
+          ? createdTaskUrls.map((url) => (
+              <ProjectItemCreatedTaskNotice key={url} url={url} />
+            ))
+          : null}
         {localNotice ? <span role="status">{localNotice}</span> : null}
         {taskComment !== null ? (
           <div role="dialog">

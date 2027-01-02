@@ -298,9 +298,14 @@ export const useProjectItemDetailScreen = (
           throw new Error(`Project ${pjcode} is not cached`);
         if (!active) return;
         setScreen(reloaded.screen);
-        setCreatedTaskUrls(
-          await takeCreatedTaskUrls(store.repositories, pjcode, projectItemId),
-        );
+        if (reloaded.screen.issueOperationsEnabled === true)
+          setCreatedTaskUrls(
+            await takeCreatedTaskUrls(
+              store.repositories,
+              pjcode,
+              projectItemId,
+            ),
+          );
         const result = await projectItemDetailSync(
           createHttpServerProjectItemDetailGateway(fetch, readToken()),
           store.repositories,
@@ -316,7 +321,7 @@ export const useProjectItemDetailScreen = (
             ),
         )(pjcode, projectItemId);
         if (!active) return;
-        if (result === 'found')
+        if (result === 'found' && store.repositories.pendingOperationRepository)
           setPendingReviewComments(
             pendingReviewCommentsForProjectItem(
               await store.repositories.pendingOperationRepository.listByProject(
@@ -498,13 +503,15 @@ export const useProjectItemDetailScreen = (
               clock: { now: () => new Date() },
             })(pjcode));
         void sendCreatedTasks(repositories, sendQueue);
-        const createdUrls = await takeCreatedTaskUrls(
-          repositories,
-          pjcode,
-          projectItemId,
-        );
-        if (mountedRef.current && createdUrls.length > 0)
-          setCreatedTaskUrls(createdUrls);
+        if (screen.issueOperationsEnabled === true) {
+          const createdUrls = await takeCreatedTaskUrls(
+            repositories,
+            pjcode,
+            projectItemId,
+          );
+          if (mountedRef.current && createdUrls.length > 0)
+            setCreatedTaskUrls(createdUrls);
+        }
       }
       return true;
     } catch (caught) {
