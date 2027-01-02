@@ -16,6 +16,10 @@ export const buildInboundDistinctiveNamesPrompt = (
     ? [
         'The body is the caller transcript of a voicemail. Extract the shop, company, or organization names the caller gives, verbatim, not person names.',
         'When the caller names a shop or organization together with its branch, also output that combined name as one name.',
+        'When a greeting or other filler word is written right before a name, also output the name without that word.',
+        'When a shop or organization is named with its branch, also output the shop name alone and the branch name alone.',
+        'Do not output the name of the person or company the caller addresses the message to, or the name of the person who took the call.',
+        'Output only the name the caller gives as their own affiliation and the name of the subject matter.',
       ]
     : [];
   const instructions =

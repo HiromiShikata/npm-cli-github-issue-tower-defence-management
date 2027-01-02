@@ -284,7 +284,25 @@ describe('ProcessInboundMessagesUseCase call notice candidate order and name-onl
 
     const finalPrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
     expect(finalPrompt).toContain('issues/112 ');
-    expect(finalPrompt.match(/issues\/\d+ Sample Cleaning Store North task/g)).toHaveLength(10);
+    expect(
+      finalPrompt.match(/issues\/\d+ Sample Cleaning Store North task/g),
+    ).toHaveLength(10);
+  });
+
+  it('asks the repository for every match so that a late newest comment is not cut before ordering', async () => {
+    const fakes = fakesWith();
+    const tasks = manyNameTasks(11);
+    fakes.search.mockImplementation(
+      async (_scope: unknown, term: string, options?: { limit?: number }) =>
+        term === 'Sample Cleaning Store North'
+          ? tasks.slice(0, options?.limit ?? 10)
+          : [],
+    );
+
+    await execute(fakes);
+
+    const finalPrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
+    expect(finalPrompt).toContain('issues/112 ');
   });
 
   it('tells the judge that a shared name alone is not evidence of the same matter', async () => {
@@ -297,7 +315,7 @@ describe('ProcessInboundMessagesUseCase call notice candidate order and name-onl
 
     const finalPrompt = fakes.triage.mock.calls.at(-1)?.[0].prompt ?? '';
     expect(finalPrompt).toContain(
-      'a shared name alone is not evidence of the same matter; when the message states no matter and two or more candidates share a name, choose action for a new task',
+      'a shared name alone, or matched text that only records an earlier call from that name, is not evidence of the same matter; when the message states no matter and two or more candidates share a name, choose action for a new task',
     );
   });
 });
