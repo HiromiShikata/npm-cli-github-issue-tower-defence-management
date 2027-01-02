@@ -7,11 +7,13 @@ type IgnoredVuln = {
   reason: string;
 };
 
+const repositoryRoot = join(__dirname, '..');
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
 const readIgnoredVulns = (): IgnoredVuln[] => {
-  const text = readFileSync(join(__dirname, '..', 'osv-scanner.toml'), 'utf8');
+  const text = readFileSync(join(repositoryRoot, 'osv-scanner.toml'), 'utf8');
   return text
     .split('[[IgnoredVulns]]')
     .slice(1)
@@ -32,13 +34,21 @@ const readIgnoredVulns = (): IgnoredVuln[] => {
     });
 };
 
+const readJsonRecord = (relativePath: string): Record<string, unknown> => {
+  const raw: unknown = JSON.parse(
+    readFileSync(join(repositoryRoot, relativePath), 'utf8'),
+  );
+  if (!isRecord(raw)) {
+    throw new Error(`${relativePath} must be a JSON object`);
+  }
+  return raw;
+};
+
 const readLockfilePackages = (
   relativePath: string,
 ): Record<string, unknown> => {
-  const raw: unknown = JSON.parse(
-    readFileSync(join(__dirname, '..', relativePath), 'utf8'),
-  );
-  if (!isRecord(raw) || !isRecord(raw.packages)) {
+  const raw = readJsonRecord(relativePath);
+  if (!isRecord(raw.packages)) {
     throw new Error(`${relativePath} must declare a packages map`);
   }
   return raw.packages;
@@ -58,111 +68,58 @@ const isVulnerablePostcssSelectorParserVersion = (version: string): boolean =>
   (isVersionAtLeast(version, '4.0.0') && !isVersionAtLeast(version, '6.1.6')) ||
   (isVersionAtLeast(version, '7.0.0') && !isVersionAtLeast(version, '7.1.8'));
 
-const bundledAdvisoryIds = {
-  glob: ['GHSA-3g3m-2fjr-6pw4', 'GHSA-qxr8-q827-836c', 'GHSA-c6wh-w8c3-cv3g'],
-  minimatch: ['GHSA-c859-jr93-m5j4', 'GHSA-g3hv-75wg-m249'],
-  tar: [
-    'GHSA-25mm-r35j-6hgm',
-    'GHSA-343g-5v7x-x325',
-    'GHSA-3wwj-8j6r-q339',
-    'GHSA-4pf9-5fpx-xmr6',
-    'GHSA-5qxq-cgm8-6j7r',
-    'GHSA-6wwr-g865-f46r',
-    'GHSA-72fp-85cc-g945',
-    'GHSA-7c32-79xj-j3jp',
-    'GHSA-9239-v992-p74f',
-    'GHSA-98v3-7xjr-fg83',
-    'GHSA-9hmx-4f52-v64x',
-    'GHSA-ffhw-4r4q-5cwv',
-    'GHSA-gvrf-jx37-rjv5',
-    'GHSA-hqgx-p3r3-2cfg',
-    'GHSA-jmj2-9c5q-vw73',
-    'GHSA-mhqm-9wj8-w7r4',
-    'GHSA-mpg7-vg3p-wc3m',
-    'GHSA-p96f-8xj2-g85p',
-    'GHSA-ph3c-p786-j4rp',
-    'GHSA-qv2w-fc3h-pm27',
-    'GHSA-rgjp-p5j7-w36x',
-    'GHSA-wpwg-r92p-fjjh',
-    'GHSA-xm6h-2993-3ch9',
-  ],
-};
+const lockfiles = ['package-lock.json', 'scripts/typescript/package-lock.json'];
 
-describe('osv-scanner.toml ignores for copies bundled inside npm', () => {
-  const allBundledIds = Object.values(bundledAdvisoryIds).flat();
+describe('npm is replaced by an empty package that ships no bin', () => {
+  it('overrides npm with the local empty package lib/npm-stub', () => {
+    const pkg = readJsonRecord('package.json');
+    const overrides = isRecord(pkg.overrides) ? pkg.overrides : {};
 
-  it('lists 28 distinct bundled advisory ids', () => {
-    expect(new Set(allBundledIds).size).toBe(28);
+    expect(overrides.npm).toBe('file:./lib/npm-stub');
   });
 
-  it.each(allBundledIds)(
-    'ignores %s until 2027-01-06 with a reason naming the bundled npm copy',
-    (id) => {
-      const entries = readIgnoredVulns().filter((entry) => entry.id === id);
+  it('declares no bin and no dependencies in lib/npm-stub', () => {
+    const stub = readJsonRecord('lib/npm-stub/package.json');
 
-      expect(entries).toHaveLength(1);
-      expect(entries[0].ignoreUntil).toBe('2027-01-06');
-      expect(entries[0].reason).toContain('bundled');
-      expect(entries[0].reason).toContain('npm');
-    },
-  );
-
-  it.each(allBundledIds)(
-    'time-boxes the ignore of %s with a valid date',
-    (id) => {
-      const entry = readIgnoredVulns().find((e) => e.id === id);
-
-      expect(entry).toBeDefined();
-      expect(entry?.ignoreUntil).toMatch(/^\d{4}-\d{2}-\d{2}$/);
-      expect(Number.isNaN(Date.parse(`${entry?.ignoreUntil}T00:00:00Z`))).toBe(
-        false,
-      );
-    },
-  );
-
-  it.each(['GHSA-gcqx-w48m-w2h4', 'GHSA-fc5q-39xc-vjpf'])(
-    'keeps the existing ignore of %s until 2026-12-10',
-    (id) => {
-      const entries = readIgnoredVulns().filter((entry) => entry.id === id);
-
-      expect(entries).toHaveLength(1);
-      expect(entries[0].ignoreUntil).toBe('2026-12-10');
-    },
-  );
-});
-
-describe('osv-scanner.toml ignore for the bundled postcss-selector-parser copy', () => {
-  const postcssSelectorParserAdvisoryIds = ['GHSA-67xj-gfww-g738'];
-
-  it.each(postcssSelectorParserAdvisoryIds)(
-    'ignores %s until 2027-01-06 with a reason naming the bundled npm copy and its first fixed version',
-    (id) => {
-      const entries = readIgnoredVulns().filter((entry) => entry.id === id);
-
-      expect(entries).toHaveLength(1);
-      expect(entries[0].ignoreUntil).toBe('2027-01-06');
-      expect(entries[0].reason).toContain('bundled');
-      expect(entries[0].reason).toContain('npm');
-      expect(entries[0].reason).toContain('7.1.8');
-    },
-  );
-});
-
-describe('vulnerable postcss-selector-parser copies are only the bundled npm copy', () => {
-  const lockfiles = [
-    'package-lock.json',
-    'scripts/typescript/package-lock.json',
-  ];
+    expect(stub.bin).toBeUndefined();
+    expect(stub.dependencies).toBeUndefined();
+  });
 
   it.each(lockfiles)(
-    '%s has no vulnerable postcss-selector-parser copy outside node_modules/npm',
+    '%s has no installed copy of npm or of the packages npm bundles',
     (lockfile) => {
       const packages = readLockfilePackages(lockfile);
-      const outsideBundledNpm = Object.keys(packages)
-        .filter(
-          (key) =>
-            /(^|\/)node_modules\/postcss-selector-parser$/.test(key) &&
-            !key.startsWith('node_modules/npm/node_modules/'),
+      const npmEntries = Object.keys(packages).filter((key) =>
+        /(^|\/)node_modules\/npm(\/|$)/.test(key),
+      );
+      const installedCopies = npmEntries.filter((key) => {
+        const entry = packages[key];
+        return !(isRecord(entry) && entry.link === true);
+      });
+
+      expect(installedCopies).toEqual([]);
+    },
+  );
+});
+
+describe('osv-scanner.toml excludes no advisory of copies bundled inside npm', () => {
+  it('has no [[IgnoredVulns]] entry whose reason names npm', () => {
+    const npmEntries = readIgnoredVulns().filter((entry) =>
+      /\bnpm\b/.test(entry.reason),
+    );
+
+    expect(npmEntries).toEqual([]);
+  });
+});
+
+describe('vulnerable postcss-selector-parser copies are not outside npm', () => {
+  it.each(lockfiles)(
+    '%s has no vulnerable postcss-selector-parser copy',
+    (lockfile) => {
+      const packages = readLockfilePackages(lockfile);
+      const vulnerable = Object.keys(packages)
+        .filter((key) =>
+          /(^|\/)node_modules\/postcss-selector-parser$/.test(key),
         )
         .map((key) => {
           const entry = packages[key];
@@ -176,17 +133,12 @@ describe('vulnerable postcss-selector-parser copies are only the bundled npm cop
           isVulnerablePostcssSelectorParserVersion(version),
         );
 
-      expect(outsideBundledNpm).toEqual([]);
+      expect(vulnerable).toEqual([]);
     },
   );
 });
 
-describe('every non-bundled copy justifies ignoring the bundled npm advisories', () => {
-  const lockfiles = [
-    'package-lock.json',
-    'scripts/typescript/package-lock.json',
-  ];
-  const bundledPrefix = 'node_modules/npm/node_modules/';
+describe('every non-bundled copy is at or above the fixed version', () => {
   const minimumVersions = [
     { name: 'glob', minimum: '14.0.6' },
     { name: 'minimatch', minimum: '11.0.8' },
@@ -198,15 +150,11 @@ describe('every non-bundled copy justifies ignoring the bundled npm advisories',
       minimumVersions.map((m) => ({ lockfile, ...m })),
     ),
   )(
-    '$lockfile has no $name copy outside npm below $minimum',
+    '$lockfile has no $name copy below $minimum',
     ({ lockfile, name, minimum }) => {
       const packages = readLockfilePackages(lockfile);
       const outdated = Object.keys(packages)
-        .filter(
-          (key) =>
-            new RegExp(`(^|/)node_modules/${name}$`).test(key) &&
-            !key.startsWith(bundledPrefix),
-        )
+        .filter((key) => new RegExp(`(^|/)node_modules/${name}$`).test(key))
         .map((key) => {
           const entry = packages[key];
           const version =
