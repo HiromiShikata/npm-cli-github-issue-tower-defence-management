@@ -40,6 +40,26 @@ describe('ProjectItemMermaidDiagram', () => {
     expect(container.querySelector('svg')).toBeNull();
   });
 
+  it('keeps the Mermaid frame unreachable by keyboard and mouse inline and enlarged', async () => {
+    await act(async () => {
+      root.render(<ProjectItemMermaidDiagram code={'graph TD\nA-->B'} />);
+    });
+    await flush();
+    const frame = container.querySelector<HTMLIFrameElement>(
+      'iframe.console-mermaid-frame',
+    );
+    expect(frame?.getAttribute('tabindex')).toBe('-1');
+    expect(frame?.style.pointerEvents).toBe('none');
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button.console-mermaid-enlarge')
+        ?.click();
+    });
+    expect(frame?.getAttribute('tabindex')).toBe('-1');
+    expect(frame?.style.pointerEvents).toBe('none');
+  });
+
   it('shows the enlarged screen, zooms, and closes with Escape', async () => {
     await act(async () => {
       root.render(<ProjectItemMermaidDiagram code={'graph TD\nA-->B'} />);
