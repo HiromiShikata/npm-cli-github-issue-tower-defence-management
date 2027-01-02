@@ -29,12 +29,12 @@ const isSubagentEnded = (
         : evidence.toolResultIds;
     if (endedIds.has(subagent.toolUseId)) return true;
   }
-  if (
-    subagent.startedAtMs !== null &&
-    subagent.startedAtMs < workerStartedAtMs
-  )
+  if (subagent.startedAtMs !== null && subagent.startedAtMs < workerStartedAtMs)
     return true;
-  if (subagent.parentAgentId !== null && !visiting.has(subagent.parentAgentId)) {
+  if (
+    subagent.parentAgentId !== null &&
+    !visiting.has(subagent.parentAgentId)
+  ) {
     const parent = byAgentId.get(subagent.parentAgentId);
     if (parent !== undefined) {
       visiting.add(parent.agentId);
