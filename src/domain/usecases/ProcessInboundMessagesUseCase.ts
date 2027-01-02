@@ -3,6 +3,7 @@ import type {
   InboundMessage,
   InboundTaskCommentLookupFailure,
   InboundTriageJudgement,
+  SharedNameCommentExcerpt,
 } from '../entities/inboundMessage/InboundMessage';
 import type { InboundIngestProjectConfig } from '../entities/inboundMessage/InboundIngestConfig';
 import {
@@ -45,12 +46,15 @@ import {
   chunkInboundItems,
   INBOUND_TRIAGE_BATCH_MAX_MESSAGES,
   INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE,
+  latestCommentExcerptBeforeNoticeOf,
+  latestPreNoticeCommentMillisecondsOf,
   parseInboundTriageOutput,
   type InboundTriageBatchItem,
 } from '../services/inboundMessage/inboundTriage';
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   callerPhoneNumberSearchTermOf,
+  callNoticeTranscriptOf,
   caseNumberSearchTermsOf,
   isNotificationPlatformSenderOf,
   isOwnDomainSenderOf,
@@ -1628,16 +1632,33 @@ export class ProcessInboundMessagesUseCase {
     item: InboundTriageBatchItem;
     usage: InboundTriageUsage | null;
   }> {
+    const isCallNoticeWithTranscript =
+      isCallNoticeInboundMessage(message) &&
+      callNoticeTranscriptOf(message).trim() !== '';
     if (
       message.channel !== 'chat' &&
-      meetingNameOfInboundMessage(message) === null
+      meetingNameOfInboundMessage(message) === null &&
+      !isCallNoticeWithTranscript
     )
       return { item, usage: null };
-    const extraction = await this.dependencies.triageRepository.runTriage({
-      model,
-      prompt: buildInboundDistinctiveNamesPrompt(message),
-    });
-    const names = parseInboundDistinctiveNames(extraction.rawText, message);
+    let names: string[];
+    let extraction: Awaited<ReturnType<InboundTriageRepository['runTriage']>>;
+    try {
+      extraction = await this.dependencies.triageRepository.runTriage({
+        model,
+        prompt: buildInboundDistinctiveNamesPrompt(message),
+      });
+      names = parseInboundDistinctiveNames(extraction.rawText, message);
+    } catch (error) {
+      if (!isCallNoticeWithTranscript) throw error;
+      this.dependencies.errorSink?.(
+        new Error(
+          `Distinctive name extraction failed for call notice ${message.messageId}: ${error instanceof Error ? error.message : String(error)}`,
+          { cause: error },
+        ),
+      );
+      return { item, usage: null };
+    }
     const matchesByName = await Promise.all(
       names.map((name) =>
         this.dependencies.taskRepository.searchOpenTasksMentioning(
@@ -1647,54 +1668,112 @@ export class ProcessInboundMessagesUseCase {
             includeTitle: true,
             includeComments: true,
             includeCommentBodies: true,
-            ...(meetingNameOfInboundMessage(message) !== null
+            ...(meetingNameOfInboundMessage(message) !== null ||
+            isCallNoticeWithTranscript
               ? { limit: 1000 }
               : {}),
+            ...(isCallNoticeWithTranscript ? { ignoreWhitespace: true } : {}),
           },
         ),
       ),
     );
     const sharedNamesByUrl = new Map<string, string[]>();
+    const commentExcerptsByUrl = new Map<string, SharedNameCommentExcerpt[]>();
     for (const [nameIndex, matches] of matchesByName.entries()) {
       for (const match of matches) {
         const sharedNames = sharedNamesByUrl.get(match.issueUrl) ?? [];
         if (!sharedNames.includes(names[nameIndex]))
           sharedNames.push(names[nameIndex]);
         sharedNamesByUrl.set(match.issueUrl, sharedNames);
+        const excerpt = latestCommentExcerptBeforeNoticeOf(
+          isCallNoticeWithTranscript ? (match.commentRecords ?? []) : [],
+          names[nameIndex],
+          message.sentAtIso,
+        );
+        if (excerpt !== null)
+          commentExcerptsByUrl.set(match.issueUrl, [
+            ...(commentExcerptsByUrl.get(match.issueUrl) ?? []),
+            { name: names[nameIndex], excerpt },
+          ]);
       }
     }
     const candidates = item.candidates.map((candidate) => {
       const sharedNames = sharedNamesByUrl.get(candidate.issueUrl);
+      const sharedNameCommentExcerpts = commentExcerptsByUrl.get(
+        candidate.issueUrl,
+      );
       return sharedNames === undefined
         ? candidate
-        : { ...candidate, sharedNames };
+        : {
+            ...candidate,
+            sharedNames,
+            ...(sharedNameCommentExcerpts === undefined
+              ? {}
+              : { sharedNameCommentExcerpts }),
+          };
     });
     const addedIssueUrls = new Set(
       candidates.map((candidate) => candidate.issueUrl),
     );
     const appendedCandidates: CandidateTask[] = [];
-    const matchIndexes = matchesByName.map(() => 0);
-    let added = true;
-    while (added) {
-      added = false;
-      for (const [nameIndex, matches] of matchesByName.entries()) {
-        while (
-          matchIndexes[nameIndex] < matches.length &&
-          addedIssueUrls.has(matches[matchIndexes[nameIndex]].issueUrl)
+    if (isCallNoticeWithTranscript) {
+      const rankedMatches = matchesByName
+        .flatMap((matches, nameIndex) =>
+          matches.map((match) => ({
+            match,
+            latestMilliseconds: latestPreNoticeCommentMillisecondsOf(
+              match.commentRecords ?? [],
+              names[nameIndex],
+              message.sentAtIso,
+            ),
+          })),
         )
-          matchIndexes[nameIndex] += 1;
-        if (matchIndexes[nameIndex] >= matches.length) continue;
-        const match = matches[matchIndexes[nameIndex]];
-        matchIndexes[nameIndex] += 1;
+        .sort(
+          (left, right) => right.latestMilliseconds - left.latestMilliseconds,
+        )
+        .map(({ match }) => match);
+      for (const match of rankedMatches) {
+        if (addedIssueUrls.has(match.issueUrl)) continue;
         addedIssueUrls.add(match.issueUrl);
+        const appendedExcerpts = commentExcerptsByUrl.get(match.issueUrl);
         appendedCandidates.push({
           ...match,
           sharedNames: sharedNamesByUrl.get(match.issueUrl),
+          ...(appendedExcerpts === undefined
+            ? {}
+            : { sharedNameCommentExcerpts: appendedExcerpts }),
         });
-        added =
-          meetingNameOfInboundMessage(message) !== null ||
-          appendedCandidates.length < INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
-        if (!added) break;
+        if (
+          meetingNameOfInboundMessage(message) === null &&
+          appendedCandidates.length >= INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE
+        )
+          break;
+      }
+    } else {
+      const matchIndexes = matchesByName.map(() => 0);
+      let added = true;
+      while (added) {
+        added = false;
+        for (const [nameIndex, matches] of matchesByName.entries()) {
+          while (
+            matchIndexes[nameIndex] < matches.length &&
+            addedIssueUrls.has(matches[matchIndexes[nameIndex]].issueUrl)
+          )
+            matchIndexes[nameIndex] += 1;
+          if (matchIndexes[nameIndex] >= matches.length) continue;
+          const match = matches[matchIndexes[nameIndex]];
+          matchIndexes[nameIndex] += 1;
+          addedIssueUrls.add(match.issueUrl);
+          appendedCandidates.push({
+            ...match,
+            sharedNames: sharedNamesByUrl.get(match.issueUrl),
+          });
+          added =
+            meetingNameOfInboundMessage(message) !== null ||
+            appendedCandidates.length <
+              INBOUND_TRIAGE_CANDIDATES_MAX_PER_MESSAGE;
+          if (!added) break;
+        }
       }
     }
     const meetingName = meetingNameOfInboundMessage(message);

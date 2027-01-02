@@ -2237,7 +2237,10 @@ describe('GhCliInboundTaskRepository', () => {
       url: string;
       title: string;
       body: string | null;
-      comments: { totalCount: number; nodes: { body: string }[] };
+      comments: {
+        totalCount: number;
+        nodes: { body: string; createdAt: string }[];
+      };
     }) => ({
       content: {
         __typename: 'Issue',
@@ -2263,7 +2266,12 @@ describe('GhCliInboundTaskRepository', () => {
                   body: 'body two',
                   comments: {
                     totalCount: 1,
-                    nodes: [{ body: 'ordinary comment' }],
+                    nodes: [
+                      {
+                        body: 'ordinary comment',
+                        createdAt: '2026-12-19T00:00:00Z',
+                      },
+                    ],
                   },
                 }),
               ])
@@ -2276,9 +2284,13 @@ describe('GhCliInboundTaskRepository', () => {
                     comments: {
                       totalCount: 3,
                       nodes: [
-                        { body: 'ordinary comment' },
+                        {
+                          body: 'ordinary comment',
+                          createdAt: '2026-12-19T00:00:00Z',
+                        },
                         {
                           body: `${inboundHeader}\n\nInbound message body`,
+                          createdAt: '2026-12-19T00:01:00Z',
                         },
                       ],
                     },
@@ -2319,16 +2331,164 @@ describe('GhCliInboundTaskRepository', () => {
           title: 'First board task',
           body: 'body one',
           commentBodies: ['ordinary comment', 'overflow comment'],
+          commentRecords: [
+            {
+              createdAtIso: '2026-12-19T00:00:00Z',
+              body: 'ordinary comment',
+            },
+            {
+              createdAtIso: '2026-12-19T00:01:00Z',
+              body: `${inboundHeader}\n\nInbound message body`,
+            },
+            {
+              createdAtIso: '2026-12-19T00:02:00Z',
+              body: 'overflow comment',
+            },
+          ],
         },
         {
           issueUrl: 'https://github.com/example-org/other-repo/issues/52',
           title: 'Second board task',
           body: 'body two',
           commentBodies: ['ordinary comment'],
+          commentRecords: [
+            {
+              createdAtIso: '2026-12-19T00:00:00Z',
+              body: 'ordinary comment',
+            },
+          ],
         },
       ]);
       expect(boardCalls).toHaveLength(2);
       expect(boardCalls[1]).toContain('after=cursor-1');
+    });
+
+    it('gives each board task its comment creation times from the listing when every comment is listed', async () => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args))
+          return openBoardPageResult([
+            openBoardIssueNode({
+              url: 'https://github.com/example-org/other-repo/issues/61',
+              title: 'Board task with dated comments',
+              body: 'body sixty-one',
+              comments: {
+                totalCount: 2,
+                nodes: [
+                  {
+                    body: 'first dated comment',
+                    createdAt: '2026-12-20T09:00:00Z',
+                  },
+                  {
+                    body: 'second dated comment',
+                    createdAt: '2026-12-22T10:00:00Z',
+                  },
+                ],
+              },
+            }),
+          ]);
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      await expect(
+        new GhCliInboundTaskRepository(
+          { runCommand, spawnInteractive: () => undefined },
+          assigneeLogin,
+          undefined,
+          noWaitGitHubSearchPacer,
+        ).listOpenBoardTasks({
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        }),
+      ).resolves.toEqual([
+        {
+          issueUrl: 'https://github.com/example-org/other-repo/issues/61',
+          title: 'Board task with dated comments',
+          body: 'body sixty-one',
+          commentBodies: ['first dated comment', 'second dated comment'],
+          commentRecords: [
+            {
+              createdAtIso: '2026-12-20T09:00:00Z',
+              body: 'first dated comment',
+            },
+            {
+              createdAtIso: '2026-12-22T10:00:00Z',
+              body: 'second dated comment',
+            },
+          ],
+        },
+      ]);
+      expect(
+        runCommand.mock.calls.some(([, args]) =>
+          args.some((arg) => arg.endsWith('/comments')),
+        ),
+      ).toBe(false);
+    });
+
+    it('reuses the listed comment times when a whitespace-insensitive search returns a board-only match', async () => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args))
+          return openBoardPageResult([
+            openBoardIssueNode({
+              url: 'https://github.com/example-org/other-repo/issues/62',
+              title: 'Unrelated title',
+              body: 'Unrelated body',
+              comments: {
+                totalCount: 1,
+                nodes: [
+                  {
+                    body: 'Sample Cleaning Store North asked for a callback.',
+                    createdAt: '2026-12-22T10:00:00Z',
+                  },
+                ],
+              },
+            }),
+          ]);
+        if (isBoardRecentItemsCall(args))
+          return { stdout: emptyBoardPageStdout, stderr: '', exitCode: 0 };
+        if (args.includes('search/issues'))
+          return {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          };
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+
+      const tasks = await new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        assigneeLogin,
+        undefined,
+        noWaitGitHubSearchPacer,
+      ).searchOpenTasksMentioning(
+        {
+          taskRepository: 'o/r',
+          projectUrl: 'https://github.com/users/o/projects/7',
+        },
+        'SampleCleaningStoreNorth',
+        {
+          includeTitle: true,
+          includeComments: true,
+          includeCommentBodies: true,
+          ignoreWhitespace: true,
+        },
+      );
+
+      expect(tasks).toEqual([
+        expect.objectContaining({
+          issueUrl: 'https://github.com/example-org/other-repo/issues/62',
+          commentRecords: [
+            {
+              createdAtIso: '2026-12-22T10:00:00Z',
+              body: 'Sample Cleaning Store North asked for a callback.',
+            },
+          ],
+        }),
+      ]);
+      expect(
+        runCommand.mock.calls.some(([, args]) =>
+          args.some((arg) => arg.endsWith('/comments')),
+        ),
+      ).toBe(false);
     });
 
     it('fails instead of truncating when the open board has too many pages', async () => {
@@ -7503,5 +7663,192 @@ describe('GhCliInboundTaskRepository conversation record search in comments', ()
     expect(result.map((task) => task.issueUrl)).toEqual([
       'https://github.com/o/r/issues/38',
     ]);
+  });
+});
+
+describe('GhCliInboundTaskRepository whitespace-insensitive board match', () => {
+  const boardPage = {
+    stdout: JSON.stringify({
+      data: {
+        user: {
+          projectV2: {
+            items: {
+              pageInfo: { hasNextPage: false, endCursor: null },
+              nodes: [
+                {
+                  content: {
+                    __typename: 'Issue',
+                    url: 'https://github.com/example-org/example-tasks/issues/21',
+                    title: 'Sample Cleaning Store North follow-up',
+                    body: 'Older open task outside the recent window',
+                    state: 'OPEN',
+                    updatedAt: '2026-01-01T00:00:00Z',
+                    comments: { totalCount: 0, nodes: [] },
+                  },
+                },
+              ],
+            },
+          },
+        },
+      },
+    }),
+    stderr: '',
+    exitCode: 0,
+  };
+
+  it.each([
+    { name: 'default matching', ignoreWhitespace: undefined, expected: 0 },
+    {
+      name: 'whitespace-insensitive matching over the open board',
+      ignoreWhitespace: true,
+      expected: 1,
+    },
+  ])(
+    'finds an older open board task whose name spacing differs, with no search hit: $name',
+    async ({ ignoreWhitespace, expected }) => {
+      const runCommand = jest.fn(async (_program: string, args: string[]) => {
+        if (isBoardOpenItemsCall(args)) return boardPage;
+        if (isBoardRecentItemsCall(args))
+          return { stdout: emptyBoardPageStdout, stderr: '', exitCode: 0 };
+        if (args.includes('search/issues'))
+          return {
+            stdout: JSON.stringify({ total_count: 0, items: [] }),
+            stderr: '',
+            exitCode: 0,
+          };
+        return { stdout: '[]', stderr: '', exitCode: 0 };
+      });
+      const repository = new GhCliInboundTaskRepository(
+        { runCommand, spawnInteractive: () => undefined },
+        'hs-test-login',
+        undefined,
+        noWaitGitHubSearchPacer,
+      );
+
+      const tasks = await repository.searchOpenTasksMentioning(
+        {
+          taskRepository: 'example-org/example-tasks',
+          projectUrl: 'https://github.com/users/example-org/projects/7',
+        },
+        'SampleCleaningStoreNorth',
+        { includeTitle: true, includeComments: true, ignoreWhitespace },
+      );
+
+      expect(tasks).toHaveLength(expected);
+    },
+  );
+
+  const spacedSearchRunner = (options: {
+    searchItems: unknown[];
+    openBoardStdout: string;
+    recentItems: unknown[];
+  }) =>
+    jest.fn(async (_program: string, args: string[]) => {
+      if (isBoardOpenItemsCall(args))
+        return { stdout: options.openBoardStdout, stderr: '', exitCode: 0 };
+      if (isBoardRecentItemsCall(args))
+        return { stdout: emptyBoardPageStdout, stderr: '', exitCode: 0 };
+      if (args.includes('search/issues'))
+        return {
+          stdout: JSON.stringify({
+            total_count: options.searchItems.length,
+            items: options.searchItems,
+          }),
+          stderr: '',
+          exitCode: 0,
+        };
+      return {
+        stdout: JSON.stringify(options.recentItems),
+        stderr: '',
+        exitCode: 0,
+      };
+    });
+
+  const spacedSearchScope = {
+    taskRepository: 'example-org/example-tasks',
+    projectUrl: 'https://github.com/users/example-org/projects/7',
+  };
+
+  const spacedRepository = (
+    runCommand: ReturnType<typeof spacedSearchRunner>,
+  ) =>
+    new GhCliInboundTaskRepository(
+      { runCommand, spawnInteractive: () => undefined },
+      'hs-test-login',
+      undefined,
+      noWaitGitHubSearchPacer,
+    );
+
+  it('finds a search hit whose name spacing differs, only when ignoreWhitespace is set', async () => {
+    const runCommand = spacedSearchRunner({
+      searchItems: [
+        {
+          html_url: 'https://github.com/example-org/example-tasks/issues/8',
+          title: 'Sample Cleaning Store North task',
+          body: 'Sample Cleaning Store North follow-up',
+        },
+      ],
+      openBoardStdout: emptyBoardPageStdout,
+      recentItems: [],
+    });
+
+    const tasks = await spacedRepository(runCommand).searchOpenTasksMentioning(
+      spacedSearchScope,
+      'SampleCleaningStoreNorth',
+      { includeTitle: true, includeComments: true, ignoreWhitespace: true },
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([
+      'https://github.com/example-org/example-tasks/issues/8',
+    ]);
+  });
+
+  it('finds a recent open task whose name spacing differs, only when ignoreWhitespace is set', async () => {
+    const runCommand = spacedSearchRunner({
+      searchItems: [],
+      openBoardStdout: emptyBoardPageStdout,
+      recentItems: [
+        {
+          html_url: 'https://github.com/example-org/example-tasks/issues/30',
+          title: 'Sample Cleaning Store North recent follow-up',
+          state: 'open',
+          body: 'Recent task without a matching identifier',
+        },
+      ],
+    });
+
+    const tasks = await spacedRepository(runCommand).searchOpenTasksMentioning(
+      spacedSearchScope,
+      'SampleCleaningStoreNorth',
+      { includeTitle: true, includeComments: true, ignoreWhitespace: true },
+    );
+
+    expect(tasks.map((task) => task.issueUrl)).toEqual([
+      'https://github.com/example-org/example-tasks/issues/30',
+    ]);
+  });
+
+  it('keeps a board-only match ahead of ten search hits so the candidate cut does not drop it', async () => {
+    const searchItems = Array.from({ length: 10 }, (_, index) => ({
+      html_url: `https://github.com/example-org/example-tasks/issues/${100 + index}`,
+      title: `Sample Cleaning Store North task ${index + 1}`,
+      body: 'Sample Cleaning Store North shared follow-up',
+    }));
+    const runCommand = spacedSearchRunner({
+      searchItems,
+      openBoardStdout: boardPage.stdout,
+      recentItems: [],
+    });
+
+    const tasks = await spacedRepository(runCommand).searchOpenTasksMentioning(
+      spacedSearchScope,
+      'SampleCleaningStoreNorth',
+      { includeTitle: true, includeComments: true, ignoreWhitespace: true },
+    );
+
+    expect(tasks[0]?.issueUrl).toBe(
+      'https://github.com/example-org/example-tasks/issues/21',
+    );
+    expect(tasks).toHaveLength(10);
   });
 });

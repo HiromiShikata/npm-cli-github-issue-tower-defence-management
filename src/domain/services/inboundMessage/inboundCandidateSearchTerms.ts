@@ -32,6 +32,16 @@ export const isCallNoticeInboundMessage = (message: InboundMessage): boolean =>
   firstPhoneNumberOf(message) !== null &&
   /(?:着信|留守電)/.test(message.subject);
 
+const CALL_NOTICE_FOOTER_LINE_PATTERN =
+  /^[ \t]*(?:-{3,}|上記はスマート留守電)/m;
+
+export const callNoticeTranscriptOf = (message: InboundMessage): string => {
+  const footerIndex = message.body.search(CALL_NOTICE_FOOTER_LINE_PATTERN);
+  return footerIndex === -1
+    ? message.body
+    : message.body.slice(0, footerIndex).trimEnd();
+};
+
 const NUMERIC_PLATFORM_IDENTIFIER_TERMS_MAX_PER_MESSAGE = 3;
 
 const LABELED_PLATFORM_IDENTIFIER_PATTERN =

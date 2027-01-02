@@ -224,7 +224,7 @@ const boardOpenItemsQueryOf = (
     projectV2(number: $number) {
       items(first: 100, after: $after, query: "is:issue is:open") {
         pageInfo { hasNextPage endCursor }
-        nodes { content { __typename ... on Issue { url title body state updatedAt comments(last: 100) { totalCount nodes { body } } } } }
+        nodes { content { __typename ... on Issue { url title body state updatedAt comments(last: 100) { totalCount nodes { body createdAt } } } } }
       }
     }
   }
@@ -250,7 +250,7 @@ type BoardOpenItemsPage = {
   endCursor: string | null;
   issues: Array<
     BoardIssue & {
-      comments: { totalCount: number; bodies: string[] };
+      comments: { totalCount: number; records: SearchComment[] };
     }
   >;
 };
@@ -331,12 +331,13 @@ const boardOpenItemsPageOf = (
       !Array.isArray(comments.nodes)
     )
       throw unexpectedBoardResponseError('content.comments');
-    const bodies = comments.nodes.map((comment: unknown) =>
-      stringOf(
-        recordOf(comment, 'content.comments.nodes[]').body,
-        'comment.body',
-      ),
-    );
+    const records = comments.nodes.map((comment: unknown): SearchComment => {
+      const node = recordOf(comment, 'content.comments.nodes[]');
+      return {
+        body: stringOf(node.body, 'comment.body'),
+        createdAtIso: stringOf(node.createdAt, 'comment.createdAt'),
+      };
+    });
     return [
       {
         url: stringOf(issue.url, 'content.url'),
@@ -345,7 +346,7 @@ const boardOpenItemsPageOf = (
         state: stringOf(issue.state, 'content.state'),
         createdAt: '',
         updatedAt: stringOf(issue.updatedAt, 'content.updatedAt'),
-        comments: { totalCount: comments.totalCount, bodies },
+        comments: { totalCount: comments.totalCount, records },
       },
     ];
   });
@@ -661,13 +662,20 @@ const summaryOf = (body: string | null): string => {
     .slice(0, 200);
 };
 
+const withoutWhitespace = (text: string): string => text.replace(/\s+/g, '');
+
 const itemMentionsTerm = (
   item: SearchItem,
   term: string,
   searchInTitle: boolean,
   matchAsCounterpartyName = false,
+  ignoreWhitespace = false,
 ): boolean => {
   const matches = (text: string): boolean => {
+    if (ignoreWhitespace)
+      return withoutWhitespace(text)
+        .toLowerCase()
+        .includes(withoutWhitespace(term).toLowerCase());
     if (!matchAsCounterpartyName)
       return text.toLowerCase().includes(term.toLowerCase());
     if (/^[a-z0-9]+$/i.test(term))
@@ -691,6 +699,10 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     string,
     Promise<SearchItem[]>
   >();
+  private readonly openBoardTasksCache = new Map<
+    string,
+    Promise<CandidateTask[]>
+  >();
   constructor(
     private readonly commandRunner: LocalCommandRunner,
     private readonly assigneeLogin: string,
@@ -704,6 +716,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
 
   beginSearchCycle(): void {
     this.recentOpenIssueItemsCache.clear();
+    this.openBoardTasksCache.clear();
   }
 
   endSearchCycle(): void {}
@@ -778,6 +791,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
             options?.includeTitle === true,
             options?.includeInboundWrittenComments === true,
             options?.matchAsCounterpartyName === true,
+            options?.ignoreWhitespace === true,
           )
         : items;
     const recentItems = await this.recentOpenIssueItems(searchScope);
@@ -787,23 +801,60 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         term,
         options?.includeTitle === true,
         options?.matchAsCounterpartyName === true,
+        options?.ignoreWhitespace === true,
       ),
     );
-    const tasks = this.mergeCandidateTasks(recentMatches, filteredItems).slice(
-      0,
-      candidateLimit,
+    const searchedTasks = this.mergeCandidateTasks(
+      recentMatches,
+      filteredItems,
     );
+    const boardTasks =
+      options?.ignoreWhitespace === true
+        ? await this.openBoardTasksMentioningIgnoringWhitespace(
+            searchScope,
+            term,
+          )
+        : [];
+    const searchedUrls = new Set(searchedTasks.map((task) => task.issueUrl));
+    const tasks = [
+      ...boardTasks.filter((task) => !searchedUrls.has(task.issueUrl)),
+      ...searchedTasks,
+    ].slice(0, candidateLimit);
     if (options?.includeCommentBodies !== true) return tasks;
     return Promise.all(
       tasks.map(async (task) => {
-        const comments = await this.issueCommentsOf(task.issueUrl);
+        const comments =
+          task.commentRecords ?? (await this.issueCommentsOf(task.issueUrl));
         return {
           ...task,
           commentBodies: comments
             .map((comment) => comment.body)
             .filter((body) => !isInboundTaskCommentBody(body)),
+          commentRecords: comments.map((comment) => ({
+            createdAtIso: comment.createdAtIso,
+            body: comment.body,
+          })),
         };
       }),
+    );
+  }
+
+  private openBoardTasksMentioningIgnoringWhitespace(
+    searchScope: InboundTaskSearchScope,
+    term: string,
+  ): Promise<CandidateTask[]> {
+    let listing = this.openBoardTasksCache.get(searchScope.projectUrl);
+    if (listing === undefined) {
+      listing = this.listOpenBoardTasks(searchScope);
+      this.openBoardTasksCache.set(searchScope.projectUrl, listing);
+    }
+    const needle = withoutWhitespace(term).toLowerCase();
+    return listing.then((tasks) =>
+      tasks.filter((task) =>
+        [task.title, task.body ?? '', ...(task.commentBodies ?? [])].some(
+          (text) => withoutWhitespace(text).toLowerCase().includes(needle),
+        ),
+      ),
     );
   }
 
@@ -837,19 +888,21 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       }
       const pageResult = boardOpenItemsPageOf(result.stdout, board.ownerField);
       for (const issue of pageResult.issues) {
-        const commentBodies =
-          issue.comments.totalCount > issue.comments.bodies.length
-            ? (await this.issueCommentsOf(issue.url)).map(
-                (comment) => comment.body,
-              )
-            : issue.comments.bodies;
+        const commentRecords =
+          issue.comments.totalCount > issue.comments.records.length
+            ? await this.issueCommentsOf(issue.url)
+            : issue.comments.records;
         const task: CandidateTask = {
           issueUrl: issue.url,
           title: issue.title,
           ...(issue.body === null ? {} : { body: issue.body }),
-          commentBodies: commentBodies.filter(
-            (body) => !isInboundTaskCommentBody(body),
-          ),
+          commentBodies: commentRecords
+            .map((comment) => comment.body)
+            .filter((body) => !isInboundTaskCommentBody(body)),
+          commentRecords: commentRecords.map((comment) => ({
+            createdAtIso: comment.createdAtIso,
+            body: comment.body,
+          })),
         };
         tasks.push(task);
       }
@@ -1646,6 +1699,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchInTitle: boolean,
     includeInboundWrittenComments: boolean,
     matchAsCounterpartyName: boolean,
+    ignoreWhitespace = false,
   ): Promise<SearchItem[]> {
     return this.filterItemsMentioningAnyTerm(
       items,
@@ -1653,6 +1707,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
       searchInTitle,
       includeInboundWrittenComments,
       matchAsCounterpartyName,
+      ignoreWhitespace,
     );
   }
 
@@ -1662,12 +1717,19 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
     searchInTitle: boolean,
     includeInboundWrittenComments = false,
     matchAsCounterpartyName = false,
+    ignoreWhitespace = false,
   ): Promise<SearchItem[]> {
     const filteredItems: SearchItem[] = [];
     for (const item of items) {
       if (
         terms.some((term) =>
-          itemMentionsTerm(item, term, searchInTitle, matchAsCounterpartyName),
+          itemMentionsTerm(
+            item,
+            term,
+            searchInTitle,
+            matchAsCounterpartyName,
+            ignoreWhitespace,
+          ),
         )
       ) {
         filteredItems.push(item);
@@ -1685,6 +1747,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
                 term,
                 false,
                 matchAsCounterpartyName,
+                ignoreWhitespace,
               ),
             ),
         )

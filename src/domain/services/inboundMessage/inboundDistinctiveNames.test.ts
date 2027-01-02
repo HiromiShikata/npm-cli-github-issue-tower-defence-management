@@ -23,6 +23,129 @@ const message = (
 });
 
 describe('inbound distinctive names', () => {
+  describe('voicemail call notice', () => {
+    const footer =
+      '\n--------------------\n上記はスマート留守電によって音声を自動認識したものです。\n2026/12/25 17:31';
+    const callNotice = (transcript: string) =>
+      message(
+        '(09090458685)さんから留守電メッセージ(17:31)',
+        `${transcript}\n09090458685${footer}`,
+        'gmail',
+      );
+
+    it('tells the extractor to drop a greeting word written before the name and to output the name without it', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Hello, this is Sample Shop North calling back.'),
+      );
+
+      expect(prompt).toContain(
+        'When a greeting or other filler word is written right before a name, also output the name without that word.',
+      );
+    });
+
+    it('tells the extractor to output the shop name and the branch name separately as well', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Sample Shop North branch calling back.'),
+      );
+
+      expect(prompt).toContain(
+        'When a shop or organization is named with its branch, also output the shop name alone and the branch name alone.',
+      );
+    });
+
+    it('tells the extractor to skip the recipient named as the addressee of the message', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Please send it to Sample Recipient Office, thank you.'),
+      );
+
+      expect(prompt).toContain(
+        'Do not output the name of the person or company the caller addresses the message to, or the name of the person who took the call.',
+      );
+      expect(prompt).toContain(
+        'Output only the name the caller gives as their own affiliation and the proper name of the subject matter, such as a named shop, building, service or program.',
+      );
+    });
+
+    it('tells the extractor that a common noun for goods or work is not a name even when it is the subject of the call', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice(
+          'Calling about the display, the delivery will be next week.',
+        ),
+      );
+
+      expect(prompt).toContain(
+        'A common noun for a kind of goods or work, such as display, delivery or estimate in any language, is not a name even when it is the subject of the call.',
+      );
+      expect(prompt).not.toContain(
+        'Output only the name the caller gives as their own affiliation and the name of the subject matter.',
+      );
+    });
+
+    it('does not pass the service footer to the name extraction prompt', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Sample Cleaning Shop needs a callback.'),
+      );
+
+      expect(prompt).toContain('Sample Cleaning Shop needs a callback.');
+      expect(prompt).not.toContain('スマート留守電');
+      expect(prompt).not.toContain('---');
+    });
+
+    it('asks for the combined shop and branch name in the prompt', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice('Sample Cleaning Shop North branch needs a callback.'),
+      );
+
+      expect(prompt).toContain('also output that combined name as one name');
+    });
+
+    it('rejects a name that occurs only in the service footer', () => {
+      expect(
+        parseInboundDistinctiveNames(
+          JSON.stringify({ names: ['スマート留守電'] }),
+          callNotice('Caller said Sample Cleaning Shop needs a callback.'),
+        ),
+      ).toEqual([]);
+    });
+
+    it('accepts the combined shop and branch name when the transcript splits it', () => {
+      expect(
+        parseInboundDistinctiveNames(
+          JSON.stringify({
+            names: ['Sample Cleaning Shop North', 'Sample Cleaning Shop'],
+          }),
+          callNotice(
+            'Caller said Sample Cleaning\nShop North needs a callback.',
+          ),
+        ),
+      ).toEqual(['Sample Cleaning Shop North', 'Sample Cleaning Shop']);
+    });
+  });
+
+  it.each([
+    {
+      name: 'call notice accepts a transcript name split by a newline',
+      channel: 'gmail' as const,
+      subject: '着信 090-0000-0000',
+      body: 'Caller said Sample Cleaning Store\nNorth needs a callback.',
+      expected: ['Sample Cleaning Store North'],
+    },
+    {
+      name: 'chat keeps rejecting a name whose spacing differs from the message',
+      channel: 'chat' as const,
+      subject: 'Chat update',
+      body: 'Caller said Sample Cleaning Store\nNorth needs a callback.',
+      expected: [],
+    },
+  ])('$name', ({ channel, subject, body, expected }) => {
+    expect(
+      parseInboundDistinctiveNames(
+        JSON.stringify({ names: ['Sample Cleaning Store North'] }),
+        message(subject, body, channel),
+      ),
+    ).toEqual(expected);
+  });
+
   it.each([
     ['lowercase', 'name: surveyprotokey', ['surveyprotokey']],
     ['all-caps', 'product: ACMELEDGER', ['ACMELEDGER']],
