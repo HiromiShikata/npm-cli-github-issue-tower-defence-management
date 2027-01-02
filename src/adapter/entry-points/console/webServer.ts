@@ -137,6 +137,7 @@ import {
   isAllowedImageUrl,
   parseAllowedImageUrl,
 } from './consoleImageProxy';
+import { createImageWebpCache, type ImageWebpCache } from './consoleImageWebp';
 import {
   ATTACHMENT_KIND_REQUEST_PATH,
   ATTACHMENT_MEDIA_REQUEST_PATH,
@@ -744,6 +745,7 @@ export type WebServerOptions = {
   attachmentProbe?: AttachmentProbe;
   attachmentMediaFetcher?: AttachmentMediaFetcher;
   imageByteCache?: ImageByteCache;
+  imageWebpCache?: ImageWebpCache;
   issueRepository?: IssueRepository | null;
   liveSessionRepository?: LiveSessionRepository | null;
   liveSessionSideband?: LiveSessionSidebandConnector | null;
@@ -1066,10 +1068,20 @@ const handleImageProxy = async (
     sendJson(response, result.statusCode, { error: result.error });
     return;
   }
+  response.setHeader('Vary', 'Sec-Fetch-Dest');
+  const isTopLevelNavigation = request.headers['sec-fetch-dest'] === 'document';
+  const requestKind =
+    request.headers['x-console-prefetch-id'] === undefined
+      ? 'opened-screen'
+      : 'background-prefetch';
+  const served =
+    isTopLevelNavigation || options.imageWebpCache === undefined
+      ? result
+      : await options.imageWebpCache.serve(result, url, requestKind);
   const cacheControl = isImmutableImageUrl(url)
     ? 'private, max-age=31536000, immutable'
     : 'private, max-age=300';
-  const entityTag = computeImageEntityTag(result.body);
+  const entityTag = computeImageEntityTag(served.body);
   if (request.headers['if-none-match'] === entityTag) {
     response.writeHead(304, {
       'Cache-Control': cacheControl,
@@ -1087,12 +1099,12 @@ const handleImageProxy = async (
     const match = /^(\d*)-(\d*)$/.exec(range);
     if (match === null || (match[1] === '' && match[2] === '')) {
       response.writeHead(416, {
-        'Content-Range': `bytes */${result.body.length}`,
+        'Content-Range': `bytes */${served.body.length}`,
       });
       response.end();
       return;
     }
-    const total = result.body.length;
+    const total = served.body.length;
     const start =
       match[1] === ''
         ? Math.max(0, total - Number(match[2]))
@@ -1114,9 +1126,9 @@ const handleImageProxy = async (
       return;
     }
     end = Math.min(end, total - 1);
-    const body = result.body.subarray(start, end + 1);
+    const body = served.body.subarray(start, end + 1);
     response.writeHead(206, {
-      'Content-Type': result.contentType,
+      'Content-Type': served.contentType,
       'Content-Length': String(body.length),
       'Content-Range': `bytes ${start}-${end}/${total}`,
       'Accept-Ranges': 'bytes',
@@ -1130,7 +1142,7 @@ const handleImageProxy = async (
     return;
   }
   response.setHeader('Accept-Ranges', 'bytes');
-  sendImage(response, result.contentType, result.body, cacheControl, entityTag);
+  sendImage(response, served.contentType, served.body, cacheControl, entityTag);
 };
 
 const handleLocalAttachment = async (
@@ -3727,6 +3739,16 @@ export const createWebServer = (
     maxEntryBytes: 20 * 1024 * 1024,
     immutableTtlMs: 7 * 24 * 60 * 60 * 1000,
     mutableTtlMs: 5 * 60 * 1000,
+  });
+  options.imageWebpCache ??= createImageWebpCache({
+    cacheDir:
+      syncStateParent === null
+        ? null
+        : path.join(syncStateParent, 'console-image-webp'),
+    maxConcurrentConversions: 2,
+    maxCacheBytes: 512 * 1024 * 1024,
+    timeoutMs: 300,
+    prefetchTimeoutMs: 10_000,
   });
   resolveDuplicateSweeper(options);
   const drainState: DrainState = { draining: false, operations: new Set() };

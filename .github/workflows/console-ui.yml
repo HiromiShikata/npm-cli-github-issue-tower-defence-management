@@ -103,6 +103,8 @@ jobs:
               consoleTimerModeTurnOn.spec.ts
               consoleStoredImageDisplayTime.spec.ts
               consoleOfflineDirectDetailStoredCopy.spec.ts
+              consoleImageNewTab.spec.ts
+              consoleSlowLinkImageOpenLatency.spec.ts
           - shard: 5
             files: >-
               consoleCommentDiffPhoneWidth.spec.ts

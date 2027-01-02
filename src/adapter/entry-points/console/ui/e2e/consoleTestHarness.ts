@@ -31,6 +31,7 @@ import type {
 import { RECENT_COMMENT_BODIES_COUNT } from '../../../../repositories/issue/GraphqlProjectItemRepository';
 import { ConsoleAttachmentOutbox } from '../../consoleAttachmentOutbox';
 import { summarizeLastCommentBodies } from '../../consoleExecutiveSummary';
+import type { ImageWebpCache } from '../../consoleImageWebp';
 import type { ConsoleProjectBinding } from '../../consoleOperationApi';
 import {
   deleteProjectTimer,
@@ -2199,6 +2200,10 @@ export const startConsoleE2eHarness = async (options?: {
   consoleCachedFirstNavigationEnabled?: boolean;
   commentSync?: ConsoleE2eCommentSyncOptions;
   extraGithubIssues?: readonly Issue[];
+  imageFetcher?: (
+    url: string,
+  ) => Promise<{ status: number; contentType: string; body: Buffer }>;
+  imageWebpCache?: ImageWebpCache;
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
@@ -2367,7 +2372,8 @@ export const startConsoleE2eHarness = async (options?: {
 
   const serveImages =
     openedItemPriorityLoad !== undefined ||
-    options?.relatedPullRequestBodyImage === true;
+    options?.relatedPullRequestBodyImage === true ||
+    options?.imageFetcher !== undefined;
   const uiDistDir = path.resolve(__dirname, '..', '..', 'ui-dist');
 
   const project = buildE2eProject(projectStoryOptions);
@@ -2638,33 +2644,42 @@ export const startConsoleE2eHarness = async (options?: {
       issueAttachmentRepository: {
         uploadAttachment,
       },
-      imageFetcher: serveImages
-        ? async (_url: string, _headers: Record<string, string>) => {
-            const endImageFetch = load.beginImageFetch();
-            try {
-              imageReadsInFlight += 1;
-              if (options?.https === true) await imageReadsGate;
-              else
-                await new Promise<void>((resolve) =>
-                  setTimeout(resolve, imageResponseDelayMs.value),
-                );
-              return {
-                status: 200,
-                contentType: 'image/png',
-                body: Buffer.concat([
-                  ONE_PIXEL_PNG,
-                  Buffer.alloc(
-                    (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
-                      ONE_PIXEL_PNG.length,
-                  ),
-                ]),
-              };
-            } finally {
-              imageReadsInFlight -= 1;
-              endImageFetch();
+      imageFetcher:
+        options?.imageFetcher === undefined && serveImages
+          ? async (_url: string, _headers: Record<string, string>) => {
+              const endImageFetch = load.beginImageFetch();
+              try {
+                imageReadsInFlight += 1;
+                if (options?.https === true) await imageReadsGate;
+                else
+                  await new Promise<void>((resolve) =>
+                    setTimeout(resolve, imageResponseDelayMs.value),
+                  );
+                return {
+                  status: 200,
+                  contentType: 'image/png',
+                  body: Buffer.concat([
+                    ONE_PIXEL_PNG,
+                    Buffer.alloc(
+                      (openedItemPriorityLoad?.imageBytes ?? 200 * 1024) -
+                        ONE_PIXEL_PNG.length,
+                    ),
+                  ]),
+                };
+              } finally {
+                imageReadsInFlight -= 1;
+                endImageFetch();
+              }
             }
-          }
-        : undefined,
+          : options?.imageFetcher === undefined
+            ? undefined
+            : async (url: string) => {
+                if (options.imageFetcher === undefined) {
+                  throw new Error('imageFetcher is not configured');
+                }
+                return options.imageFetcher(url);
+              },
+      imageWebpCache: options?.imageWebpCache,
       attachmentMediaFetcher: serveImages
         ? async (_url: string, _headers: Record<string, string>) => {
             const endImageFetch = load.beginImageFetch();

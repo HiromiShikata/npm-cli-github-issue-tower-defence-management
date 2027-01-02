@@ -159,6 +159,7 @@
     "marked-emoji": "3.0.0",
     "mermaid": "12.4.1",
     "playwright": "1.66.1",
+    "sharp": "0.35.6",
     "web-push": "3.6.7",
     "ws": "8.23.4",
     "yaml": "^2.9.1"
