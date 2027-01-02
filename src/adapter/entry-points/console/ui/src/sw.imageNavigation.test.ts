@@ -87,15 +87,12 @@ describe('service worker image navigation', () => {
     });
     const harness = createHarness(stored);
     harness.fetch.mockRejectedValue(new Error('offline'));
-    const event = dispatch(
-      harness,
-      {
-        headers: { get: () => null },
-        method: 'GET',
-        mode: 'navigate',
-        url: requestUrl,
-      },
-    );
+    const event = dispatch(harness, {
+      headers: { get: () => null },
+      method: 'GET',
+      mode: 'navigate',
+      url: requestUrl,
+    });
     await expect(event.respondWith.mock.calls[0]?.[0]).resolves.toBe(stored);
     expect(harness.cache.put).not.toHaveBeenCalled();
   });
