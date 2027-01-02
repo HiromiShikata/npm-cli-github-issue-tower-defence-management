@@ -2060,7 +2060,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
         kind: 'IssueRename',
         newTitle: 'Renamed',
         previousTitle: 'Issue',
-      } as unknown as ConsoleOperationValue);
+      });
       const result = await createGitHubConsoleIssueOperationKindApplier(
         createContext(repository),
       ).apply('example', operation);
@@ -2087,7 +2087,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       kind: 'IssueBodyUpdate',
       body: requestedBody,
       previousBody,
-    } as unknown as ConsoleOperationValue);
+    });
     const applier = createGitHubConsoleIssueOperationKindApplier(
       createContext(repository),
     );
@@ -2146,7 +2146,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
         kind: 'IssueBodyUpdate',
         body,
         previousBody,
-      } as unknown as ConsoleOperationValue);
+      });
       await expect(
         createGitHubConsoleIssueOperationKindApplier(
           createContext(repository),
@@ -2176,7 +2176,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       commentId: '1',
       body: '- [x] comment task',
       previousBody: '- [ ] comment task',
-    } as unknown as ConsoleOperationValue);
+    });
     await expect(
       createGitHubConsoleIssueOperationKindApplier(
         createContext(repository),

@@ -94,7 +94,7 @@ const checkboxLines = (source: string): CheckboxLine[] => {
         if (trimmed.startsWith(fence)) fence = null;
         return;
       }
-      const opening = /^(\`{3,}|~{3,})/.exec(trimmed);
+      const opening = /^(`{3,}|~{3,})/.exec(trimmed);
       if (opening !== null) {
         fence = opening[1];
         return;

@@ -91,7 +91,7 @@ describe('ProjectItemMarkdown block elements', () => {
       container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
     );
     expect(boxes).toHaveLength(3);
-    boxes.forEach((box) => box.click());
+    for (const box of boxes) box.click();
     expect(toggles).toEqual([0, 1, 2]);
   });
 
