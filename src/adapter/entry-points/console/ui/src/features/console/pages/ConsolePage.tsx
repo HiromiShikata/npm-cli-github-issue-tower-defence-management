@@ -30,6 +30,7 @@ import {
 import { ConsoleUnwrittenOperationsBar } from '../components/operations/ConsoleUnwrittenOperationsBar';
 import {
   CREATE_TASK_WITH_ATTACHMENTS_PATH,
+  discardHeldAttachmentsUnlessReferenced,
   loadUnsettledConsoleActions,
   setAttachmentTaskDeliverer,
   subscribeConsoleActionDelivered,
@@ -151,6 +152,7 @@ import {
   subscribeConsoleCreateTaskDelivered,
 } from '../logic/consoleCreateTaskDelivered';
 import { isDependedIssueSubmissionAction } from '../logic/consoleDependedIssueSubmission';
+import { prefetchConsoleProjectSettings } from '../logic/consoleProjectSettings';
 import { consoleStoryEntriesWithClosedOverlay } from '../logic/consoleStoryClosedOverlay';
 import {
   CONSOLE_STORY_HIDE_ARCHIVED_STORAGE_KEY,
@@ -982,6 +984,9 @@ export const ConsolePage = () => {
   );
 
   const projectSettings = useConsoleProjectSettings(pjcodes);
+  useEffect(() => {
+    void prefetchConsoleProjectSettings(pjcodes);
+  }, [pjcodes]);
   const awaitingOwnerListVisibilitySettings =
     useConsoleAwaitingOwnerListVisibilitySettings(projectSettings.isOpen);
   const commentFoldSettings = useConsoleCommentFoldSettings(
@@ -3655,7 +3660,7 @@ export const ConsolePage = () => {
             <button
               type="button"
               className="console-tab-settings-button"
-              aria-label="Open max settings"
+              aria-label="Open settings"
               onClick={projectSettings.open}
             >
               ⚙
@@ -4031,7 +4036,7 @@ export const ConsolePage = () => {
                     console.error(error);
                   }
                   try {
-                    await attachmentBlobStore.deleteAttachments(heldId);
+                    await discardHeldAttachmentsUnlessReferenced([heldId]);
                   } catch (error: unknown) {
                     console.error(error);
                   }

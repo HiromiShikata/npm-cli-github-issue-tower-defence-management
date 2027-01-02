@@ -2902,6 +2902,173 @@ describe('consoleOperationApi', () => {
       expect(issueRepository.updateStatus).not.toHaveBeenCalled();
     });
 
+    it('approve_and_merge checks the pressed task item Status, not the pull request Status, and merges when the task is still Awaiting Owner', async () => {
+      const taskUrl = 'https://github.com/o/r/issues/7';
+      const prUrl = 'https://github.com/o/r/pull/1';
+      issueRepository.getAllIssues.mockResolvedValue({
+        issues: [
+          {
+            ...issue,
+            itemId: 'PVTI_task_merge',
+            url: taskUrl,
+            isPr: false,
+          },
+        ],
+        project,
+        cacheUsed: false,
+      });
+      issueRepository.findRelatedOpenPRs.mockResolvedValue([
+        {
+          url: prUrl,
+          branchName: null,
+          createdAt: new Date(0),
+          isDraft: false,
+          isConflicted: false,
+          mergeable: 'MERGEABLE',
+          isPassedAllCiJob: true,
+          isCiStateSuccess: true,
+          isResolvedAllReviewComments: true,
+          isBranchOutOfDate: false,
+          missingRequiredCheckNames: [],
+          reviewDecision: null,
+          ciStatusAvailability: 'AVAILABLE',
+        },
+      ]);
+      issueRepository.getIssueByUrl.mockImplementation((url: string) =>
+        Promise.resolve(
+          url === taskUrl
+            ? { ...issue, url: taskUrl, status: 'Awaiting Owner' }
+            : { ...issue, url: prUrl, status: null },
+        ),
+      );
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl,
+        projectItemId: 'PVTI_task_merge',
+        expectedStatusName: 'Awaiting Owner',
+      });
+      expect(response.statusCode).toBe(200);
+      expect(issueRepository.mergePullRequest).toHaveBeenCalled();
+    });
+
+    it('approve_and_merge rejects with the Status-changed 400 when the pressed task item Status differs, even though the pull request has no Status', async () => {
+      const taskUrl = 'https://github.com/o/r/issues/7';
+      const prUrl = 'https://github.com/o/r/pull/1';
+      issueRepository.getAllIssues.mockResolvedValue({
+        issues: [
+          {
+            ...issue,
+            itemId: 'PVTI_task_moved',
+            url: taskUrl,
+            isPr: false,
+          },
+        ],
+        project,
+        cacheUsed: false,
+      });
+      issueRepository.findRelatedOpenPRs.mockResolvedValue([
+        {
+          url: prUrl,
+          branchName: null,
+          createdAt: new Date(0),
+          isDraft: false,
+          isConflicted: false,
+          mergeable: 'MERGEABLE',
+          isPassedAllCiJob: true,
+          isCiStateSuccess: true,
+          isResolvedAllReviewComments: true,
+          isBranchOutOfDate: false,
+          missingRequiredCheckNames: [],
+          reviewDecision: null,
+          ciStatusAvailability: 'AVAILABLE',
+        },
+      ]);
+      issueRepository.getIssueByUrl.mockImplementation((url: string) =>
+        Promise.resolve(
+          url === taskUrl
+            ? { ...issue, url: taskUrl, status: 'Todo' }
+            : { ...issue, url: prUrl, status: null },
+        ),
+      );
+      const response = await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl,
+        projectItemId: 'PVTI_task_moved',
+        expectedStatusName: 'Awaiting Owner',
+      });
+      expect(response.statusCode).toBe(400);
+      expect(errorMessageOf(response.body)).toContain(
+        'Status changed since this action was queued',
+      );
+      expect(issueRepository.mergePullRequest).not.toHaveBeenCalled();
+    });
+
+    it('approve_and_merge on a conflicted pull request does not overwrite a task item whose live Status is Preparation', async () => {
+      const taskUrl = 'https://github.com/o/r/issues/7';
+      const prUrl = 'https://github.com/o/r/pull/1';
+      issueRepository.getOpenPullRequest.mockResolvedValue({
+        url: prUrl,
+        branchName: null,
+        createdAt: new Date(0),
+        isDraft: false,
+        isConflicted: true,
+        mergeable: 'CONFLICTING',
+        isPassedAllCiJob: true,
+        isCiStateSuccess: true,
+        isResolvedAllReviewComments: true,
+        isBranchOutOfDate: false,
+        missingRequiredCheckNames: [],
+        reviewDecision: null,
+        ciStatusAvailability: 'AVAILABLE',
+      });
+      issueRepository.getAllIssues.mockResolvedValue({
+        issues: [
+          {
+            ...issue,
+            itemId: 'PVTI_task_conflict_prep',
+            url: taskUrl,
+            isPr: false,
+          },
+        ],
+        project,
+        cacheUsed: false,
+      });
+      issueRepository.findRelatedOpenPRs.mockResolvedValue([
+        {
+          url: prUrl,
+          branchName: null,
+          createdAt: new Date(0),
+          isDraft: false,
+          isConflicted: true,
+          mergeable: 'CONFLICTING',
+          isPassedAllCiJob: true,
+          isCiStateSuccess: true,
+          isResolvedAllReviewComments: true,
+          isBranchOutOfDate: false,
+          missingRequiredCheckNames: [],
+          reviewDecision: null,
+          ciStatusAvailability: 'AVAILABLE',
+        },
+      ]);
+      issueRepository.getIssueByUrl.mockImplementation((url: string) =>
+        Promise.resolve(
+          url === taskUrl
+            ? { ...issue, url: taskUrl, status: 'Preparation' }
+            : { ...issue, url: prUrl, status: null },
+        ),
+      );
+      await handleReview(context, {
+        pjcode: 'acme',
+        action: 'approve_and_merge',
+        prUrl,
+        projectItemId: 'PVTI_task_conflict_prep',
+        expectedStatusName: 'Awaiting Owner',
+      });
+      expect(issueRepository.updateStatus).not.toHaveBeenCalled();
+    });
+
     it('approve_and_merge returns the required-checks 400 before the stale-Status rejection when the live Status differs and a required check is not green', async () => {
       issueRepository.getIssueByUrl.mockResolvedValue({
         ...issue,

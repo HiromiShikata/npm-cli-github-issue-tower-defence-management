@@ -1,17 +1,41 @@
 import http from 'node:http';
+import { once } from 'node:events';
 import { readBoundedRequestBody } from '../../../../../../http/boundedRequestBody';
 import {
   isClientDisconnect,
   logClientDisconnect,
 } from '../../../../../../http/clientDisconnect';
-import type {
-  ConsoleV2HttpRequest,
-  ConsoleV2HttpResponse,
-} from './consoleV2HttpRequest';
 import {
   consoleV2AccessTokenMatches,
   consoleV2AccessTokenPresented,
 } from './consoleV2AccessToken';
+import type {
+  ConsoleV2HttpRequest,
+  ConsoleV2HttpResponse,
+} from './consoleV2HttpRequest';
+
+const writeStreamToResponse = async (
+  body: ReadableStream<Uint8Array>,
+  response: http.ServerResponse,
+): Promise<void> => {
+  const reader = body.getReader();
+  const cancelOnClose = (): void => {
+    void reader.cancel();
+  };
+  response.once('close', cancelOnClose);
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done || response.destroyed) break;
+      if (!response.write(chunk.value)) {
+        await Promise.race([once(response, 'drain'), once(response, 'close')]);
+      }
+    }
+    response.end();
+  } finally {
+    response.off('close', cancelOnClose);
+  }
+};
 
 export const consoleV2WaitMilliseconds = (
   milliseconds: number,
@@ -102,6 +126,16 @@ export const handleConsoleV2NodeHttpRequest = async (
         'content-type': 'text/plain; charset=utf-8',
       });
       response.end(result.body);
+      return;
+    }
+    if (result.kind === 'bytes') {
+      response.writeHead(result.statusCode, result.headers);
+      response.end(Buffer.from(result.body));
+      return;
+    }
+    if (result.kind === 'stream') {
+      response.writeHead(result.statusCode, result.headers);
+      await writeStreamToResponse(result.body, response);
       return;
     }
     const streamController = new AbortController();
