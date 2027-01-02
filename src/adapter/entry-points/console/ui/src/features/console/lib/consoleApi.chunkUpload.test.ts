@@ -1,0 +1,137 @@
+import {
+  uploadConsoleAttachmentFile,
+  uploadHeldAttachmentsInText,
+} from '../hooks/heldAttachments';
+
+const chunkBytes = 262144;
+const itemUrl = 'https://github.com/example/repository/issues/1';
+
+type RecordValue = Record<string, unknown>;
+
+const isRecord = (value: unknown): value is RecordValue =>
+  value !== null && typeof value === 'object' && !Array.isArray(value);
+
+const response = (status: number, body: unknown): Response =>
+  new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+
+const attachmentText = (name: string, id: string): string =>
+  `![held upload ${name}](held-attachment:${id})`;
+
+const makeFile = (name: string): File => {
+  const bytes = new Uint8Array(chunkBytes + 1);
+  const file = new File([bytes], name);
+  Object.defineProperty(file, 'arrayBuffer', {
+    value: async () => bytes.buffer,
+  });
+  return file;
+};
+
+describe('held attachment chunk resend', () => {
+  it('resends only the unwritten part of the second image and the third image', async () => {
+    const first = makeFile('first.png');
+    const second = makeFile('second.png');
+    const third = makeFile('third.png');
+    const files = new Map([
+      ['first', first],
+      ['second', second],
+      ['third', third],
+    ]);
+    const stored = new Map<string, { receivedBytes: number; completed: boolean }>();
+    const chunkRequests: Array<{ uploadKey: string; offset: number; size: number }> = [];
+    let cut = false;
+    const originalFetchDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+    const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const path = String(input);
+      const bodyValue: unknown = JSON.parse(String(init?.body));
+      if (!isRecord(bodyValue)) throw new Error('request body is not an object');
+      if (path === '/api/upload') return response(404, { error: 'not found' });
+      const uploadKey = bodyValue.uploadKey;
+      const totalBytes = bodyValue.totalBytes;
+      if (typeof uploadKey !== 'string' || typeof totalBytes !== 'number') {
+        throw new Error('missing upload identity');
+      }
+      const state = stored.get(uploadKey) ?? { receivedBytes: 0, completed: false };
+      stored.set(uploadKey, state);
+      const name = files.get(uploadKey);
+      if (name === undefined) throw new Error(`unknown upload key ${uploadKey}`);
+      const link = `![${name.name}](https://github.com/example/${name.name})`;
+      if (path === '/api/upload-chunk-status') {
+        return response(200, {
+          ok: true,
+          receivedBytes: state.receivedBytes,
+          result: state.completed ? { markdown: link } : null,
+        });
+      }
+      if (path !== '/api/upload-chunk') throw new Error(`unexpected path ${path}`);
+      const offset = bodyValue.offset;
+      const encoded = bodyValue.contentBase64;
+      if (typeof offset !== 'number' || typeof encoded !== 'string') {
+        throw new Error('missing chunk fields');
+      }
+      const bytes = Buffer.from(encoded, 'base64');
+      chunkRequests.push({ uploadKey, offset, size: bytes.length });
+      if (offset !== state.receivedBytes) {
+        return response(200, { ok: true, receivedBytes: state.receivedBytes, result: null });
+      }
+      state.receivedBytes += bytes.length;
+      if (uploadKey === 'second' && !cut) {
+        cut = true;
+        throw new TypeError('connection cut after server write');
+      }
+      if (state.receivedBytes === totalBytes) {
+        state.completed = true;
+        return response(200, { ok: true, receivedBytes: state.receivedBytes, result: { markdown: link } });
+      }
+      return response(200, { ok: true, receivedBytes: state.receivedBytes, result: null });
+    };
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      writable: true,
+      value: fakeFetch,
+    });
+    const store = {
+      putAttachments: jest.fn(),
+      loadAttachments: jest.fn(async (id: string) => {
+        const file = files.get(id);
+        if (file === undefined) throw new Error(`missing ${id}`);
+        return [file];
+      }),
+      deleteAttachments: jest.fn(),
+    };
+    const text = [
+      attachmentText('first.png', 'first'),
+      attachmentText('second.png', 'second'),
+      attachmentText('third.png', 'third'),
+    ].join('\n');
+    const uploadFile = uploadConsoleAttachmentFile('project', itemUrl);
+    try {
+      await expect(
+        uploadHeldAttachmentsInText({ text, store, uploadFile }),
+      ).rejects.toThrow('connection cut');
+      const result = await uploadHeldAttachmentsInText({ text, store, uploadFile });
+      expect(result.text).toBe([
+        '![first.png](https://github.com/example/first.png)',
+        '![second.png](https://github.com/example/second.png)',
+        '![third.png](https://github.com/example/third.png)',
+      ].join('\n'));
+      expect(chunkRequests).toEqual([
+        { uploadKey: 'first', offset: 0, size: chunkBytes },
+        { uploadKey: 'first', offset: chunkBytes, size: 1 },
+        { uploadKey: 'second', offset: 0, size: chunkBytes },
+        { uploadKey: 'second', offset: chunkBytes, size: 1 },
+        { uploadKey: 'third', offset: 0, size: chunkBytes },
+        { uploadKey: 'third', offset: chunkBytes, size: 1 },
+      ]);
+      expect(result.text.match(/https:\/\/github\.com\/example\/[^)]+/g)).toHaveLength(3);
+    } finally {
+      if (originalFetchDescriptor === undefined) {
+        Reflect.deleteProperty(globalThis, 'fetch');
+      } else {
+        Object.defineProperty(globalThis, 'fetch', originalFetchDescriptor);
+      }
+    }
+  });
+});

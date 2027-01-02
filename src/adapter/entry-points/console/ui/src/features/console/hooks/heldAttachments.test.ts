@@ -191,6 +191,21 @@ describe('uploadHeldAttachmentsInText filename escaping', () => {
 });
 
 describe('uploadHeldAttachmentsInText', () => {
+  it('passes each held marker to the upload callback as its upload key', async () => {
+    const store = createFakeStore();
+    const file = new File(['1'], 'first.png', { type: 'image/png' });
+    store.stored.set('held-key', [file]);
+    const uploadFile = jest.fn(async () => uploadedMarkdown(file));
+
+    await uploadHeldAttachmentsInText({
+      text: heldAttachmentMarkdown(file.name, 'held-key'),
+      store,
+      uploadFile,
+    });
+
+    expect(uploadFile).toHaveBeenCalledWith(file, 'held-key');
+  });
+
   it('replaces every held placeholder with the uploaded markdown in order', async () => {
     const store = createFakeStore();
     const first = new File(['1'], 'first.png', { type: 'image/png' });

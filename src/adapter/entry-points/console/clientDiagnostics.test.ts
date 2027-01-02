@@ -54,6 +54,24 @@ const payloadOf = (line: string): unknown => {
 };
 
 describe('parseClientDiagnosticBatch', () => {
+  test('accepts resend failure attachment diagnostics without file names or text', () => {
+    const result = parseClientDiagnosticBatch({
+      events: [
+        {
+          ...baseEvent,
+          type: 'submit_resend_failed',
+          failedStage: 'attachment_upload',
+          attachmentByteSize: 524288,
+          attachmentReceivedBytes: 262144,
+          attachmentsSentCount: 1,
+          attachmentsTotalCount: 3,
+        },
+      ],
+    });
+
+    expect(result.ok).toBe(true);
+  });
+
   test.each([
     ['accepts a minimal event', { events: [baseEvent] }, true],
     [
