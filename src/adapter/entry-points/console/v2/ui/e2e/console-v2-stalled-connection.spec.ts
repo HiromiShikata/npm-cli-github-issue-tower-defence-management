@@ -1,4 +1,10 @@
-import { expect, type Page, test } from '@playwright/test';
+import {
+  expect,
+  type Page,
+  type Request as PlaywrightRequest,
+  type Route,
+  test,
+} from '@playwright/test';
 
 const projectCode = 'fictional-project';
 const projectItemId = 'fictional-issue';
@@ -214,53 +220,254 @@ test('shows stored list, detail, comments, image, and settings during a stalled 
   ).toBeVisible({ timeout: 2000 });
 });
 
-test('stores and retries one operation with one idempotent application during a stall', async ({
-  context,
-  page,
-}) => {
-  await primeShell(page);
-  await seedStoredData(page);
-  await context.route('**/*', () => neverAnswer());
-  const operationHeaders: string[] = [];
-  const appliedKeys = new Set<string>();
-  let operationAttempts = 0;
-  await context.route(
-    `**/v2/api/projects/${projectCode}/operations`,
-    async (route) => {
-      operationAttempts += 1;
-      const key = route.request().headers()['idempotency-key'] ?? '';
-      operationHeaders.push(key);
-      if (operationAttempts === 1) {
-        await neverAnswer();
-        return;
-      }
-      appliedKeys.add(key);
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ kind: 'applied' }),
-      });
+const apiRoutePattern = '**/v2/api/**';
+const snapshotPath = `/v2/api/projects/${projectCode}/snapshot`;
+const detailPath = `/v2/api/projects/${projectCode}/items/${projectItemId}/detail`;
+const statusSequence = ['Awaiting Workspace', 'Blocked', 'Todo by human'];
+const latencyCases = [
+  { name: 'normal latency', answeredRoundTripMilliseconds: 0 },
+  { name: 'a 2 second round trip', answeredRoundTripMilliseconds: 2000 },
+];
+const fixtureUpdatedAt = '2026-12-25T00:00:00.000Z';
+
+const fixtureProject = {
+  pjcode: projectCode,
+  name: 'Fictional Project',
+  githubProjectUrl: 'https://github.com/example/fictitious',
+  assigneeLogin: assigneeLogin,
+  statusOptions: [
+    { name: 'Awaiting Workspace', color: 'GREEN' },
+    { name: 'Blocked', color: 'RED' },
+    { name: 'Todo by human', color: 'YELLOW' },
+  ],
+  agentOptions: [],
+};
+
+const fixtureStory = {
+  storyOptionId: 'fictional-story',
+  name: 'Fictional story',
+  color: 'BLUE',
+  description: 'Stored story',
+  order: 0,
+};
+
+const fixtureItem = (status: string) => ({
+  projectItemId: projectItemId,
+  kind: 'Issue',
+  number: 42,
+  title: 'Stored task title',
+  status,
+  storyOptionId: 'fictional-story',
+  agent: null,
+  nextActionDate: null,
+  nextActionHour: null,
+  updatedAt: fixtureUpdatedAt,
+  isClosed: false,
+  assigneeLogins: [assigneeLogin],
+  dependedIssueUrls: [],
+  statusLabelTargetStatus: null,
+  hasStatusLabelMismatch: false,
+});
+
+const fixtureDetail = {
+  projectItemId: projectItemId,
+  url: 'https://github.com/example/fictitious/issues/42',
+  title: 'Stored task title',
+  body: 'Stored body',
+  labels: ['stored-label'],
+  state: 'open',
+  stateReason: null,
+  comments: [
+    {
+      commentId: 'stored-comment',
+      author: assigneeLogin,
+      body: 'Stored comment',
+      createdAt: fixtureUpdatedAt,
     },
-  );
-  await page.evaluate(() => localStorage.setItem('tdpm-console-v2-sync', 'on'));
-  await page.goto(taskAddress, {
-    waitUntil: 'domcontentloaded',
-    timeout: 2000,
-  });
-  await page
-    .getByRole('button', { name: 'Awaiting Workspace', exact: true })
-    .click();
-  await expect
-    .poll(() => readPendingOperations(page), { timeout: 2000 })
-    .toHaveLength(1);
-  await expect
-    .poll(() => operationAttempts, { timeout: 20000 })
-    .toBeGreaterThan(1);
-  expect(operationHeaders).toHaveLength(operationAttempts);
-  expect(operationHeaders[0]).toBe(operationHeaders[1]);
-  expect(operationHeaders[0]).not.toBe('');
-  expect(appliedKeys.size).toBe(1);
-  await expect(
-    page.getByText('Status → Awaiting Workspace', { exact: true }),
-  ).toBeVisible({ timeout: 2000 });
+  ],
+  crossReferences: [],
+  pullRequest: null,
+  relatedPullRequests: [],
+  updatedAt: fixtureUpdatedAt,
+};
+
+type FakeResponse = { status: number; body: unknown };
+type FakeRoute = {
+  method: string;
+  pattern: RegExp;
+  respond: (url: URL, request: PlaywrightRequest) => FakeResponse;
+};
+
+const delay = (milliseconds: number) =>
+  new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
+
+// The project server as the app sees it. Each applied operation is one GitHub
+// change; a repeated idempotency key is answered without a second change.
+const createFakeProjectServer = (answeredRoundTripMilliseconds: number) => {
+  const appliedOperationKeys = new Set<string>();
+  const appliedStatuses: string[] = [];
+  const servedPaths: string[] = [];
+  const latestRevision = () => 1 + appliedStatuses.length;
+  const currentStatus = () =>
+    appliedStatuses[appliedStatuses.length - 1] ?? 'Todo by human';
+  const fakeRoutes: FakeRoute[] = [
+    {
+      method: 'GET',
+      pattern: /\/snapshot$/,
+      respond: () => ({
+        status: 200,
+        body: {
+          latestRevision: latestRevision(),
+          project: fixtureProject,
+          stories: [fixtureStory],
+          projectItems: [fixtureItem(currentStatus())],
+        },
+      }),
+    },
+    {
+      method: 'GET',
+      pattern: /\/changes$/,
+      respond: (url) => {
+        const cursor = Number(url.searchParams.get('cursor'));
+        const entries = appliedStatuses
+          .map((status, index) => ({
+            revision: index + 2,
+            change: { kind: 'upsert', projectItem: fixtureItem(status) },
+          }))
+          .filter((entry) => entry.revision > cursor);
+        return {
+          status: 200,
+          body:
+            cursor === latestRevision()
+              ? { kind: 'upToDate', latestRevision: latestRevision() }
+              : { kind: 'changes', latestRevision: latestRevision(), entries },
+        };
+      },
+    },
+    {
+      method: 'GET',
+      pattern: /\/items\/[^/]+\/detail$/,
+      respond: () => ({ status: 200, body: fixtureDetail }),
+    },
+    {
+      method: 'GET',
+      pattern: /\/stream$/,
+      respond: () => ({ status: 404, body: { error: 'streamUnavailable' } }),
+    },
+    {
+      method: 'POST',
+      pattern: /\/operations$/,
+      respond: (_url, request) => {
+        const key = request.headers()['idempotency-key'] ?? '';
+        const operation: { value: { statusName: string } } =
+          request.postDataJSON();
+        const isFirstDelivery = !appliedOperationKeys.has(key);
+        appliedOperationKeys.add(key);
+        appliedStatuses.push(
+          ...(isFirstDelivery ? [operation.value.statusName] : []),
+        );
+        return { status: 200, body: { kind: 'applied' } };
+      },
+    },
+  ];
+  const answer = async (route: Route) => {
+    const request = route.request();
+    const url = new URL(request.url());
+    servedPaths.push(`${request.method()} ${url.pathname}`);
+    const match = fakeRoutes.find(
+      (candidate) =>
+        candidate.method === request.method() &&
+        candidate.pattern.test(url.pathname),
+    );
+    const response: FakeResponse =
+      match === undefined
+        ? { status: 404, body: { error: 'unknownPath' } }
+        : match.respond(url, request);
+    await delay(answeredRoundTripMilliseconds);
+    await route.fulfill({
+      status: response.status,
+      contentType: 'application/json',
+      body: JSON.stringify(response.body),
+    });
+  };
+  return { answer, appliedStatuses, servedPaths };
+};
+
+test.describe('stalled connection with stored lists and queued operations', () => {
+  test.setTimeout(180000);
+  for (const latencyCase of latencyCases) {
+    test(`queues three operations during a stall and delivers each once at ${latencyCase.name}`, async ({
+      context,
+      page,
+    }) => {
+      const fakeServer = createFakeProjectServer(
+        latencyCase.answeredRoundTripMilliseconds,
+      );
+      await context.route(apiRoutePattern, fakeServer.answer);
+      await primeShell(page);
+      await page.goto(tabAddress, {
+        waitUntil: 'domcontentloaded',
+        timeout: 3000,
+      });
+      await expect(
+        page.getByText('Stored task title', { exact: true }),
+      ).toBeVisible({ timeout: 30000 });
+      await page.goto(taskAddress, {
+        waitUntil: 'domcontentloaded',
+        timeout: 3000,
+      });
+      await expect(
+        page.getByRole('heading', {
+          name: 'Stored task title #42',
+          exact: true,
+        }),
+      ).toBeVisible({ timeout: 30000 });
+      await expect
+        .poll(() => fakeServer.servedPaths, { timeout: 30000 })
+        .toEqual(
+          expect.arrayContaining([`GET ${snapshotPath}`, `GET ${detailPath}`]),
+        );
+
+      const stall = () => neverAnswer();
+      await context.route(apiRoutePattern, stall);
+      await page.goto(taskAddress, {
+        waitUntil: 'domcontentloaded',
+        timeout: 3000,
+      });
+      await expect(
+        page.getByRole('heading', {
+          name: 'Stored task title #42',
+          exact: true,
+        }),
+      ).toBeVisible({ timeout: 3000 });
+      for (const statusName of statusSequence) {
+        await page
+          .getByRole('button', { name: statusName, exact: true })
+          .click();
+        await expect(
+          page.getByText(`Status → ${statusName}`, { exact: true }),
+        ).toBeVisible({ timeout: 3000 });
+      }
+      await expect
+        .poll(() => readPendingOperations(page), { timeout: 3000 })
+        .toHaveLength(3);
+      expect(fakeServer.appliedStatuses).toEqual([]);
+
+      await context.unroute(apiRoutePattern, stall);
+      await expect
+        .poll(() => readPendingOperations(page), { timeout: 30000 })
+        .toHaveLength(0);
+      const changes: {
+        entries: Array<{ change: { projectItem: { status: string } } }>;
+      } = await page.evaluate(async (seededProjectCode) => {
+        const response = await fetch(
+          `/v2/api/projects/${seededProjectCode}/changes?cursor=1`,
+        );
+        return response.json();
+      }, projectCode);
+      expect(
+        changes.entries.map((entry) => entry.change.projectItem.status).sort(),
+      ).toEqual([...statusSequence].sort());
+    });
+  }
 });

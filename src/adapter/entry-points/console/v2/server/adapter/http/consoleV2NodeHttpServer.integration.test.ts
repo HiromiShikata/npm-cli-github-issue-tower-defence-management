@@ -679,6 +679,138 @@ describe('real file-backed console V2 HTTP integration', () => {
     expect(operationApplier.apply).toHaveBeenCalledTimes(1);
   });
 
+  it('applies two overlapping operation POSTs with one idempotency key once and answers both with the same result', async () => {
+    const fakeItems: ConsoleProjectItem[] = [
+      {
+        projectItemId: 'item-1',
+        kind: 'Issue',
+        number: 1,
+        title: 'Example item',
+        status: 'Todo',
+        storyOptionId: null,
+        agent: null,
+        nextActionDate: null,
+        nextActionHour: null,
+        updatedAt: '2026-12-24T00:00:00.000Z',
+        isClosed: false,
+        assigneeLogins: [],
+        dependedIssueUrls: [],
+        statusLabelTargetStatus: null,
+        hasStatusLabelMismatch: false,
+      },
+    ];
+    const fileSystem = createNodeFsConsoleDurableFileSystem();
+    const changeLogRepository = createNodeFsConsoleChangeLogRepository({
+      baseDirectory: temporaryDirectory,
+      fileSystem,
+    });
+    const projectItemRecordRepository =
+      createNodeFsConsoleProjectItemRecordRepository({
+        baseDirectory: temporaryDirectory,
+        fileSystem,
+      });
+    const operationLedgerRepository =
+      createNodeFsConsoleOperationLedgerRepository({
+        baseDirectory: temporaryDirectory,
+        fileSystem,
+      });
+    const projectItemSource: ConsoleProjectItemSource = {
+      readCurrent: jest.fn().mockResolvedValue({
+        kind: 'found',
+        projectItems: fakeItems,
+      }),
+    };
+    const append = consoleChangeLogAppendProjectItemChanges(
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      10,
+    );
+    await expect(append('example-project')).resolves.toMatchObject({
+      kind: 'appended',
+      latestRevision: 1,
+    });
+
+    const operationApplier: ConsoleOperationDispatcher = {
+      supports: () => true,
+      readApplicationState: jest.fn().mockResolvedValue({ kind: 'notApplied' }),
+      apply: jest
+        .fn<Promise<ConsoleOperationOutcome>, [string, ConsoleOperation]>()
+        .mockImplementation(async () => {
+          await new Promise((resolve) => setTimeout(resolve, 300));
+          fakeItems[0] = {
+            ...fakeItems[0],
+            status: 'Done',
+            updatedAt: '2026-12-25T00:00:00.000Z',
+          };
+          return { kind: 'applied' };
+        }),
+    };
+    const operationApply = consoleOperationApply({
+      operationApplier,
+      operationLedgerRepository,
+      projectItemSource,
+      changeLogRepository,
+    });
+    const readFullSnapshot = consoleChangeLogReadFullSnapshot(
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      10,
+    );
+    const readChangesAfter = consoleChangeLogReadChangesAfter(
+      { changeLogRepository, projectItemRecordRepository, projectItemSource },
+      10,
+    );
+    const handler = createConsoleV2HttpHandler({
+      accessToken: 'secret-token',
+      readChangesAfter,
+      readFullSnapshot,
+      streamPollIntervalMilliseconds: 10,
+      waitMilliseconds: consoleV2WaitMilliseconds,
+      logError: jest.fn(),
+      operationApply,
+    });
+    server = createConsoleV2NodeHttpServer({
+      handle: handler,
+      logError: jest.fn(),
+      accessToken: 'secret-token',
+    });
+    const port = await listen(server);
+    const body = JSON.stringify({
+      kind: 'Status',
+      projectItemId: 'item-1',
+      value: { kind: 'Status', statusName: 'Done', commentBody: null },
+    });
+    const post = () =>
+      request(
+        port,
+        '/v2/api/projects/example-project/operations',
+        'POST',
+        {
+          authorization: 'Bearer secret-token',
+          'x-pv-token': 'secret-token',
+          'idempotency-key': 'operation-1',
+          'content-type': 'application/json',
+          'content-length': String(Buffer.byteLength(body)),
+        },
+        body,
+      );
+
+    const [first, second] = await Promise.all([post(), post()]);
+    expect(first).toMatchObject({
+      statusCode: 200,
+      body: '{"kind":"applied"}',
+    });
+    expect(second).toMatchObject({
+      statusCode: 200,
+      body: '{"kind":"applied"}',
+    });
+    expect(operationApplier.apply).toHaveBeenCalledTimes(1);
+    const changesAfterOverlap = await request(
+      port,
+      '/v2/api/projects/example-project/changes?cursor=1&k=secret-token',
+    );
+    expect(changesAfterOverlap.body).toContain('"revision":2');
+    expect(changesAfterOverlap.body).not.toContain('"revision":3');
+  });
+
   it('uses the idempotency-key header and same-origin cookie authentication for operation POSTs', async () => {
     const operationApply = jest
       .fn<Promise<{ kind: 'applied' }>, [string, ConsoleOperation]>()
