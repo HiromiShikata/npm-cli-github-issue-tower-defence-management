@@ -109,15 +109,16 @@ test('shows stored list, detail, comments, image, and settings during a stalled 
             request.onsuccess = () => {
               const database = request.result;
               const getRequest = database
-                .transaction('projects', 'readonly')
-                .objectStore('projects')
+                .transaction('projectItems', 'readonly')
+                .objectStore('projectItems')
                 .getAll();
               getRequest.onsuccess = () => {
                 database.close();
                 resolve(
                   getRequest.result.some(
-                    (row: { pjcode?: string }) =>
-                      row.pjcode === seededProjectCode,
+                    (row: { pjcode?: string; title?: string }) =>
+                      row.pjcode === seededProjectCode &&
+                      row.title === 'Stored task title',
                   ),
                 );
               };
@@ -380,15 +381,16 @@ test.describe('stalled connection with stored lists and queued operations', () =
                 request.onsuccess = () => {
                   const database = request.result;
                   const getRequest = database
-                    .transaction('projects', 'readonly')
-                    .objectStore('projects')
+                    .transaction('projectItems', 'readonly')
+                    .objectStore('projectItems')
                     .getAll();
                   getRequest.onsuccess = () => {
                     database.close();
                     resolve(
                       getRequest.result.some(
-                        (row: { pjcode?: string }) =>
-                          row.pjcode === seededProjectCode,
+                        (row: { pjcode?: string; title?: string }) =>
+                          row.pjcode === seededProjectCode &&
+                          row.title === 'Stored task title',
                       ),
                     );
                   };
