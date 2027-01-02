@@ -6,6 +6,8 @@ import type { FieldOption, Project } from '../../../domain/entities/Project';
 import { readConsoleTabListJson } from './FileSystemConsoleTabsRepository';
 import {
   applyAcceptedStoryOptionsToStoredLists,
+  clearAcceptedStoryWritePending,
+  markAcceptedStoryWritePending,
   writeConsoleLists,
 } from './consoleListsWriter';
 
@@ -309,6 +311,28 @@ describe('accepted story options are protected from older list builds', () => {
       'Story Two',
     ]);
   });
+  it('skips a build that read before a pending accepted write and builds again once the mark is cleared', () => {
+    const lockPath = path.join(
+      outputDirectory,
+      'example',
+      '.console-list-write.lock',
+    );
+    markAcceptedStoryWritePending(lockPath, 1_000);
+    const build = () =>
+      writeConsoleLists({
+        consoleDataOutputDir: outputDirectory,
+        pjcode: 'example',
+        assigneeLogin: 'owner',
+        project: projectWithStories(originalStories),
+        issues: [issue(originalStories[0])],
+        generatedAt: '2026-01-02T00:00:05.000Z',
+        projectReadStartedAtMs: 999,
+      });
+    expect(build()).toBe(false);
+    clearAcceptedStoryWritePending(lockPath, 1_000);
+    expect(build()).toBe(true);
+  });
+
   it('skips a build whose project read started before the accepted write even when its generatedAt is later', () => {
     expect(
       applyAcceptedStoryOptionsToStoredLists(

@@ -61,6 +61,8 @@ import {
   ConsoleListsWriteLockUnavailableError,
   applyAcceptedStoryOptionsToStoredLists,
   applyAcceptedStoryOptionsWithLockHeld,
+  clearAcceptedStoryWritePending,
+  markAcceptedStoryWritePending,
   formatConsoleGeneratedAt,
   markConsoleListsWriteLockHeld,
   unmarkConsoleListsWriteLockHeld,
@@ -4565,27 +4567,35 @@ const finishStoryWrite = async (
       acceptedAtMs,
     );
     if (acceptedStoryOptionsResult === 'lock-unavailable') {
+      const lockPath = path.join(
+        consoleDataOutputDir,
+        pjcode,
+        '.console-list-write.lock',
+      );
+      markAcceptedStoryWritePending(lockPath, acceptedAtMs);
       deferConsoleWriteUntilLockIsFree({
         queueKey: JSON.stringify([consoleDataOutputDir, pjcode]),
-        lockPath: path.join(
-          consoleDataOutputDir,
-          pjcode,
-          '.console-list-write.lock',
-        ),
+        lockPath,
         write: () => {
-          applyAcceptedStoryOptionsWithLockHeld(
-            consoleDataOutputDir,
-            pjcode,
-            stories,
-            acceptedAtMs,
-          );
+          try {
+            applyAcceptedStoryOptionsWithLockHeld(
+              consoleDataOutputDir,
+              pjcode,
+              stories,
+              acceptedAtMs,
+            );
+          } finally {
+            clearAcceptedStoryWritePending(lockPath, acceptedAtMs);
+          }
         },
-        onError: (error) =>
+        onError: (error) => {
+          clearAcceptedStoryWritePending(lockPath, acceptedAtMs);
           console.error(
             'Failed to store the accepted story order for pjcode:',
             pjcode,
             error,
-          ),
+          );
+        },
       });
     } else if (acceptedStoryOptionsResult !== 'stored') {
       console.error(

@@ -20,6 +20,7 @@ import {
 } from './consoleOperationApi';
 import { readConsoleTabListJson } from '../handlers/FileSystemConsoleTabsRepository';
 import { writeConsoleLists } from '../handlers/consoleListsWriter';
+import { waitForDeferredConsoleWrites } from '../handlers/consoleDeferredWriteQueue';
 
 const stories = (suffix = ''): FieldOption[] => [
   { id: 'a', name: `Alpha${suffix}`, color: 'BLUE', description: 'a' },
@@ -180,10 +181,12 @@ describe('story writes update stored lists before replying', () => {
   );
 
   it('answers ok without failing when the stored-list lock is held', async () => {
-    fs.writeFileSync(
-      path.join(outputDirectory, 'acme', '.console-list-write.lock'),
-      'held',
+    const lockPath = path.join(
+      outputDirectory,
+      'acme',
+      '.console-list-write.lock',
     );
+    fs.writeFileSync(lockPath, 'held');
     const response = await handleStoryColor(context(), {
       pjcode: 'acme',
       storyOptionId: 'a',
@@ -191,6 +194,16 @@ describe('story writes update stored lists before replying', () => {
       nameWithOwner: 'acme/repo',
     });
     expect(response.statusCode).toBe(200);
+    fs.unlinkSync(lockPath);
+    await waitForDeferredConsoleWrites();
+    const stored = readConsoleTabListJson(
+      path.join(outputDirectory, 'acme', 'stories', 'list.json'),
+    );
+    expect(stored?.storyOptions).toEqual([
+      { ...stories()[0], color: 'PINK' },
+      stories()[1],
+    ]);
+    expect(stored?.storyOrder).toEqual(['Alpha', 'Beta']);
   });
 
   it('answers ok and logs when the stored stories list is missing', async () => {

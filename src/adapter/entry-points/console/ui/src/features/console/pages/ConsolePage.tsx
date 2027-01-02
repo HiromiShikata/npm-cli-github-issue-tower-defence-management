@@ -2776,7 +2776,7 @@ export const ConsolePage = () => {
         ) {
           return previous;
         }
-        return Date.parse(fresh.generatedAt) >= Date.parse(previous.generatedAt)
+        return Date.parse(fresh.generatedAt) > Date.parse(previous.generatedAt)
           ? null
           : previous;
       });

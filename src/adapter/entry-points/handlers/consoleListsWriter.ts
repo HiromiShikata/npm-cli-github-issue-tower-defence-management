@@ -506,6 +506,30 @@ export const applyAcceptedStoryOptionsWithLockHeld = (
 const generatedAtMsOf = (generatedAt: string): number =>
   Date.parse(generatedAt);
 
+const pendingAcceptedStoryWriteAtMsByLockPath = new Map<string, number>();
+
+export const markAcceptedStoryWritePending = (
+  lockPath: string,
+  acceptedAtMs: number,
+): void => {
+  pendingAcceptedStoryWriteAtMsByLockPath.set(
+    lockPath,
+    Math.max(
+      acceptedAtMs,
+      pendingAcceptedStoryWriteAtMsByLockPath.get(lockPath) ?? acceptedAtMs,
+    ),
+  );
+};
+
+export const clearAcceptedStoryWritePending = (
+  lockPath: string,
+  acceptedAtMs: number,
+): void => {
+  if (pendingAcceptedStoryWriteAtMsByLockPath.get(lockPath) === acceptedAtMs) {
+    pendingAcceptedStoryWriteAtMsByLockPath.delete(lockPath);
+  }
+};
+
 const newestGeneratedAtMsOnDisk = (
   consoleDataOutputDir: string,
   pjcode: string,
@@ -702,13 +726,18 @@ export const writeConsoleListsWithLockHeld = (
     params.onSkipped?.('stale');
     return false;
   }
-  const acceptedWriteAtMs = acceptedStoryWriteAtMsOnDisk(
+  const lockPath = path.join(
     consoleDataOutputDir,
     pjcode,
+    '.console-list-write.lock',
+  );
+  const acceptedWriteAtMs = Math.max(
+    acceptedStoryWriteAtMsOnDisk(consoleDataOutputDir, pjcode) ?? -Infinity,
+    pendingAcceptedStoryWriteAtMsByLockPath.get(lockPath) ?? -Infinity,
   );
   const inputReadAtMs =
     params.projectReadStartedAtMs ?? generatedAtMsOf(generatedAt);
-  if (acceptedWriteAtMs !== null && inputReadAtMs < acceptedWriteAtMs) {
+  if (Number.isFinite(acceptedWriteAtMs) && inputReadAtMs < acceptedWriteAtMs) {
     params.onSkipped?.('stale');
     return false;
   }
