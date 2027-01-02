@@ -11,6 +11,7 @@ export type InboundServeConfig = {
       waitMinutes: number;
     };
     mailboxAddress: string;
+    forwardingAddresses?: string[];
     topicName: string;
     subscriptionName: string;
     serviceAccountKeyFilePath: string;
@@ -73,6 +74,23 @@ const consumedCodeNotice = (
     waitMinutes: value.waitMinutes,
   };
 };
+const forwardingAddresses = (
+  r: Record<string, unknown>,
+): string[] | undefined => {
+  const value = r.forwardingAddresses;
+  if (value === undefined) return undefined;
+  const isNonEmptyStringArray = (items: unknown): items is string[] =>
+    Array.isArray(items) &&
+    items.every(
+      (entry): entry is string =>
+        typeof entry === 'string' && entry.trim() !== '',
+    );
+  if (!isNonEmptyStringArray(value))
+    throw new Error(
+      'forwardingAddresses must be an array of non-empty strings',
+    );
+  return value;
+};
 const dmarcAggregateAllPassSkip = (r: Record<string, unknown>): boolean => {
   if (r.dmarcAggregateAllPassSkip === undefined) return false;
   if (typeof r.dmarcAggregateAllPassSkip !== 'boolean')
@@ -131,6 +149,9 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
         ? {}
         : { consumedCodeNotice: consumedCodeNotice(gmail) }),
       mailboxAddress: str(gmail, 'mailboxAddress', 'gmail'),
+      ...(forwardingAddresses(gmail) === undefined
+        ? {}
+        : { forwardingAddresses: forwardingAddresses(gmail) }),
       topicName: str(gmail, 'topicName', 'gmail'),
       subscriptionName: str(gmail, 'subscriptionName', 'gmail'),
       serviceAccountKeyFilePath: str(
@@ -181,4 +202,33 @@ export const parseInboundServeConfig = (raw: unknown): InboundServeConfig => {
       ? {}
       : { calendarDecline: calendarDecline(raw.calendarDecline) }),
   };
+};
+
+/**
+ * The addresses whose forwarded SMS is trusted: the receiving mailbox
+ * followed by the configured gmail.forwardingAddresses.
+ */
+export const inboundOwnMailboxAddressesOf = (gmail: {
+  mailboxAddress: string;
+  forwardingAddresses?: readonly string[];
+}): string[] => [gmail.mailboxAddress, ...(gmail.forwardingAddresses ?? [])];
+
+/**
+ * Reads the same list from a raw configuration document. Returns an empty
+ * list when the serve section or the mailbox address is absent.
+ */
+export const inboundOwnMailboxAddressesOfConfigDocument = (
+  document: unknown,
+): string[] => {
+  if (!record(document) || !record(document.inboundMessageIngest)) return [];
+  const serve = document.inboundMessageIngest.serve;
+  if (!record(serve) || !record(serve.gmail)) return [];
+  const mailboxAddress = serve.gmail.mailboxAddress;
+  if (typeof mailboxAddress !== 'string') return [];
+  const forwardingAddresses = Array.isArray(serve.gmail.forwardingAddresses)
+    ? serve.gmail.forwardingAddresses.filter(
+        (entry): entry is string => typeof entry === 'string',
+      )
+    : [];
+  return inboundOwnMailboxAddressesOf({ mailboxAddress, forwardingAddresses });
 };

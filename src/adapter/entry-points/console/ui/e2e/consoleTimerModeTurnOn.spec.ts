@@ -43,7 +43,8 @@ test.describe('console timer mode turn-on', () => {
     harness = await startConsoleE2eHarness();
   });
 
-  test.afterEach(async () => {
+  test.afterEach(async ({ page }) => {
+    await page.unrouteAll({ behavior: 'wait' });
     await harness.stop();
   });
 

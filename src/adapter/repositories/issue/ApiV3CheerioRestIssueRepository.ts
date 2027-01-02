@@ -1601,6 +1601,7 @@ export class ApiV3CheerioRestIssueRepository
       createdAt: new Date(item.createdAt || '2000-01-01'),
       updatedAt: new Date(item.updatedAt),
       author: item.author,
+      authorIsBot: item.authorIsBot,
       closingIssueReferenceUrls: item.closingIssueReferenceUrls,
       plainCrossRepoIssueReferenceUrls: item.plainCrossRepoIssueReferenceUrls,
       agent,

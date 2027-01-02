@@ -555,6 +555,42 @@ describe('HandleScheduledEventUseCase', () => {
       );
     });
 
+    it('should pass defaultTaskNameWithOwner from startPreparation to the start-preparation use case', async () => {
+      const mockProject = mock<Project>();
+      mockIssueRepository.getAllIssues.mockResolvedValue({
+        issues: [mock<Issue>()],
+        project: mockProject,
+        cacheUsed: false,
+      });
+      mockStartPreparationUseCase.run.mockResolvedValue({
+        rotationOrder: null,
+      });
+      await useCase.run({
+        projectName: 'test-project',
+        org: 'test-org',
+        projectUrl: 'https://github.com/test-org/test-project',
+        manager: 'test-manager',
+        workingReport: {
+          repo: 'test-repo',
+          members: ['member1'],
+          spreadsheetUrl: 'https://docs.google.com/spreadsheets/test',
+        },
+        urlOfStoryView: 'https://github.com/test-org/test-project/issues',
+        disabled: false,
+        startPreparation: {
+          defaultAgentName: 'chore',
+          configFilePath: '/path/to/config.yml',
+          maximumPreparingIssuesCount: null,
+          defaultTaskNameWithOwner: 'example-org/decision-tasks',
+        },
+      });
+      expect(mockStartPreparationUseCase.run).toHaveBeenCalledWith(
+        expect.objectContaining({
+          defaultTaskNameWithOwner: 'example-org/decision-tasks',
+        }),
+      );
+    });
+
     it('should pass null defaultAgentName to agentDesignationLabelAdoptUseCase when startPreparation is not configured', async () => {
       const mockProject = mock<Project>();
       const mockIssues = [mock<Issue>()];
