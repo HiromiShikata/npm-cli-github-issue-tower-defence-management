@@ -107,6 +107,7 @@ describe('writeMachineStatus', () => {
     const written = readJson(path.join(dir, 'machine-status.json'));
     const expected: MachineStatusFile = {
       memPct: 55,
+      memAvailableMiB: 0,
       cpuPct: 60,
       diskPct: 90,
       load: [1.5, 0.8, 0.4],
@@ -124,6 +125,22 @@ describe('writeMachineStatus', () => {
       workerToolCallCount: 0,
     };
     expect(written).toEqual(expected);
+  });
+
+  it('writes available memory MiB from the host metrics repository', async () => {
+    const { repository } = buildHostMetricsRepository(procDirectory);
+
+    await writeMachineStatus({
+      dashboardDataDir: dir,
+      allIssuesCacheDir: null,
+      hostMetricsRepository: repository,
+      workerLogDirectory,
+      now: new Date('2026-06-26T12:00:00.000Z'),
+    });
+
+    expect(readJson(path.join(dir, 'machine-status.json'))).toMatchObject({
+      memAvailableMiB: 0,
+    });
   });
 
   it('writes worker CPU and tool call metrics using the supplied log directory', async () => {

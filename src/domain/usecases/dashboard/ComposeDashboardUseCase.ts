@@ -33,6 +33,7 @@ export type ComposeDashboardDisk = {
 
 export type ComposeDashboardMachineStatus = {
   memPct: number | null;
+  memAvailableMiB?: number | null;
   cpuPct: number | null;
   diskPct: number | null;
   disks?: ComposeDashboardDisk[] | null;
@@ -59,6 +60,7 @@ export type ComposeDashboardRemoteMachine = {
   name: string;
   reachable: boolean;
   memPct: number | null;
+  memAvailableMiB?: number | null;
   cpuPct: number | null;
   diskPct: number | null;
   load: [number, number, number] | null;
@@ -155,6 +157,8 @@ const RUNQUEUE_YELLOW_DRAIN_MS = 5000;
 const RUNQUEUE_RED_DRAIN_MS = 10000;
 const PERCENT_YELLOW_LIMIT = 80;
 const PERCENT_RED_LIMIT = 90;
+const MEMORY_AVAILABLE_YELLOW_LIMIT_MIB = 10240;
+const MEMORY_AVAILABLE_RED_LIMIT_MIB = 5120;
 const RUNQUEUE_STALENESS_LIMIT_MS = 5000;
 
 const padEnd = (value: string, width: number, fill: string): string => {
@@ -319,9 +323,10 @@ export const formatMachineStatusLines = (
     name: string,
     values: Array<number | string | null>,
     statusMark: string | null,
+    memAvailableMiB: number | null,
   ): string => {
     const percentValues = [
-      values[MACHINE_MEMORY_INDEX],
+      ...(memAvailableMiB === null ? [values[MACHINE_MEMORY_INDEX]] : []),
       values[MACHINE_DISK_INDEX],
       values[MACHINE_SYSTEM_DISK_INDEX],
     ];
@@ -336,13 +341,17 @@ export const formatMachineStatusLines = (
         : null;
     const red =
       statusMark === null &&
-      (hasPercentAtLeast(PERCENT_RED_LIMIT) ||
+      ((memAvailableMiB !== null
+        ? memAvailableMiB < MEMORY_AVAILABLE_RED_LIMIT_MIB
+        : hasPercentAtLeast(PERCENT_RED_LIMIT)) ||
         (queueDrainTimeMs !== null &&
           queueDrainTimeMs >= RUNQUEUE_RED_DRAIN_MS));
     const yellow =
       statusMark === null &&
       !red &&
-      (hasPercentAtLeast(PERCENT_YELLOW_LIMIT) ||
+      ((memAvailableMiB !== null
+        ? memAvailableMiB < MEMORY_AVAILABLE_YELLOW_LIMIT_MIB
+        : hasPercentAtLeast(PERCENT_YELLOW_LIMIT)) ||
         (queueDrainTimeMs !== null &&
           queueDrainTimeMs >= RUNQUEUE_YELLOW_DRAIN_MS));
     const statusDot = statusMark ?? (red ? '🔴' : yellow ? '🟡' : '🟢');
@@ -393,7 +402,12 @@ export const formatMachineStatusLines = (
         ];
   const lines = [
     header,
-    formatRow(rowNames[0], mainValues, machineStatus === null ? '🔴' : null),
+    formatRow(
+      rowNames[0],
+      mainValues,
+      machineStatus === null ? '🔴' : null,
+      machineStatus?.memAvailableMiB ?? null,
+    ),
   ];
   for (const [index, remote] of remoteRows.entries()) {
     const capturedAtMs = remote.capturedAtMs ?? null;
@@ -429,7 +443,14 @@ export const formatMachineStatusLines = (
       : remote.reachable
         ? null
         : '🔴';
-    lines.push(formatRow(rowNames[index + 1], remoteValues, remoteStatusMark));
+    lines.push(
+      formatRow(
+        rowNames[index + 1],
+        remoteValues,
+        remoteStatusMark,
+        remote.memAvailableMiB ?? null,
+      ),
+    );
   }
   return lines;
 };

@@ -20,6 +20,32 @@ describe('readRemoteMachineStatus', () => {
     fs.rmSync(dataDir, { recursive: true, force: true });
   });
 
+  it.each([
+    { name: 'missing', value: undefined },
+    { name: 'non-numeric', value: 'unavailable' },
+  ])('normalizes $name memAvailableMiB to null', ({ value }) => {
+    fs.writeFileSync(
+      path.join(dataDir, 'remote-machine-status.json'),
+      JSON.stringify({
+        machines: [
+          {
+            name: 'worker-a',
+            reachable: true,
+            memPct: 1,
+            cpuPct: 2,
+            diskPct: 3,
+            load: [4, 5, 6],
+            memAvailableMiB: value,
+          },
+        ],
+      }),
+    );
+
+    expect(readRemoteMachineStatus(dataDir)).toMatchObject([
+      { name: 'worker-a', memAvailableMiB: null },
+    ]);
+  });
+
   it('returns null for a missing or malformed status file', () => {
     expect(readRemoteMachineStatus(dataDir)).toBeNull();
     fs.writeFileSync(
@@ -62,6 +88,7 @@ describe('readRemoteMachineStatus', () => {
         name: 'worker-a',
         reachable: true,
         memPct: 23,
+        memAvailableMiB: null,
         cpuPct: 61,
         diskPct: 69,
         diskWaitProcessCount: 7,
@@ -76,6 +103,7 @@ describe('readRemoteMachineStatus', () => {
         name: 'worker-b',
         reachable: false,
         memPct: null,
+        memAvailableMiB: null,
         cpuPct: 0,
         diskPct: null,
         diskWaitProcessCount: null,
@@ -117,6 +145,7 @@ describe('readRemoteMachineStatus', () => {
         name: 'worker-a',
         reachable: true,
         memPct: 1,
+        memAvailableMiB: null,
         cpuPct: 2,
         diskPct: 3,
         diskWaitProcessCount: 4,

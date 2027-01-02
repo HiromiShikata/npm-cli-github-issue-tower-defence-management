@@ -160,6 +160,7 @@ describe('remote machine status writer parsing', () => {
   it('parses remote metrics sections using the repository helper contract', () => {
     expect(parseRemoteMetricsOutput(workerMetricsOutput)).toEqual({
       memPct: 25,
+      memAvailableMiB: 0,
       cpuPct: 60,
       diskPct: 80,
       diskWaitProcessCount: 7,
@@ -171,6 +172,10 @@ describe('remote machine status writer parsing', () => {
       runqueue: { epochSeconds: 1798455643, minPerCpu: 0, avgPerCpu: 30.41 },
       ioPressureSome60: 32.95,
     });
+  });
+
+  it('parses available memory MiB from the meminfo section', () => {
+    expect(parseRemoteMetricsOutput(metricsOutput).memAvailableMiB).toBe(0);
   });
 
   it('parses remote subagent facts into per-issue-URL counts', () => {
@@ -338,6 +343,7 @@ describe('writeRemoteMachineStatus', () => {
           name: 'worker-a',
           reachable: true,
           memPct: 25,
+          memAvailableMiB: 0,
           cpuPct: 60,
           diskPct: 80,
           diskWaitProcessCount: 7,
@@ -749,6 +755,39 @@ describe('writeRemoteMachineStatus', () => {
       'remote machine worker-a could not be measured: connection refused',
     );
     expect(runner).toHaveBeenCalledTimes(3);
+  });
+
+  it('writes available memory MiB for a successful measurement and null for a failed entry', async () => {
+    dashboardDataDir = makeTempDirectory();
+    workerHostsPath = makeTempFile(
+      'hosts:\n  - name: worker-a\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n  - name: worker-b\n    address: 192.0.2.10\n    port: 2222\n    user: worker-user\n',
+    );
+    const reportError = jest.fn<void, [string]>();
+    const runner = jest
+      .fn()
+      .mockResolvedValueOnce(metricsOutput)
+      .mockResolvedValueOnce(factsOutput)
+      .mockRejectedValueOnce(new Error('connection refused'));
+
+    await writeRemoteMachineStatus({
+      dashboardDataDir,
+      workerHostsPath,
+      workerLogDirectory: makeTempDirectory(),
+      runRemoteCommand: runner,
+      reportError,
+      now: new Date('2026-11-25T00:00:00.000Z'),
+    });
+
+    const written = parseStatusFile(
+      fs.readFileSync(
+        path.join(dashboardDataDir, 'remote-machine-status.json'),
+        'utf8',
+      ),
+    );
+    expect(written.machines).toMatchObject([
+      { name: 'worker-a', memAvailableMiB: 0 },
+      { name: 'worker-b', memAvailableMiB: null },
+    ]);
   });
 
   it('captures each host when its metrics command settles for runqueue age checks', async () => {
