@@ -8,6 +8,10 @@ import {
   type Response,
 } from '@playwright/test';
 import {
+  type StoryReorderPressEventEntry,
+  selectStoryReorderClickProcessingMs,
+} from '../src/lib/storyReorderPressMeasurement';
+import {
   type ConsoleE2eProductionScaleTaskDetailOptions,
   type ConsoleE2eSyncWriteGate,
   getConsoleE2eProductionScaleTaskSignatures,
@@ -30,6 +34,13 @@ const PRODUCTION_SCALE_TASK_DETAIL: ConsoleE2eProductionScaleTaskDetailOptions =
   };
 
 const IN_FLIGHT_PRESS_COUNT = 20;
+
+type StoryReorderPressMeasurementResult = {
+  domMs: number;
+  paintMs: number;
+  clickTimeStamp: number;
+  clickEntries: StoryReorderPressEventEntry[];
+};
 
 const seedProject = (
   consoleDataOutputDir: string,
@@ -107,7 +118,8 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
       ) => Promise<{
         domMs: number;
         paintMs: number;
-        processingMs: number;
+        clickTimeStamp: number;
+        clickEntries: StoryReorderPressEventEntry[];
       }>;
     };
     state.measureStoryReorder = (storyName) =>
@@ -121,19 +133,18 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
         const initial = rows();
         const initialIndex = initial.indexOf(storyName);
         let clickTime = 0;
-        const clickProcessingEntries: Array<{
-          startTime: number;
-          processingMs: number;
-        }> = [];
+        const clickEntries: StoryReorderPressEventEntry[] = [];
         const recordClickEntry = (entry: PerformanceEntry) => {
           if (entry.name !== 'click') return;
           const eventEntry = entry as PerformanceEntry & {
             processingStart: number;
             processingEnd: number;
           };
-          clickProcessingEntries.push({
+          clickEntries.push({
+            name: eventEntry.name,
             startTime: eventEntry.startTime,
-            processingMs: eventEntry.processingEnd - eventEntry.processingStart,
+            processingStart: eventEntry.processingStart,
+            processingEnd: eventEntry.processingEnd,
           });
         };
         const eventTimingObserver = new PerformanceObserver((list) => {
@@ -147,27 +158,18 @@ const installPressMeasurement = async (page: import('@playwright/test').Page) =>
         const finish = () => {
           const domMs = performance.now() - clickTime;
           requestAnimationFrame(() =>
-            setTimeout(() => {
+            requestAnimationFrame(() => {
               const paintAt = performance.now();
               for (const entry of eventTimingObserver.takeRecords())
                 recordClickEntry(entry);
               eventTimingObserver.disconnect();
-              const nearestClickEntry = clickProcessingEntries.reduce(
-                (nearest, entry) =>
-                  Math.abs(entry.startTime - clickTime) <
-                  Math.abs(nearest.startTime - clickTime)
-                    ? entry
-                    : nearest,
-                { startTime: Number.POSITIVE_INFINITY, processingMs: 0 },
-              );
               resolve({
                 domMs,
                 paintMs: paintAt - clickTime,
-                processingMs: Number.isFinite(nearestClickEntry.startTime)
-                  ? nearestClickEntry.processingMs
-                  : 0,
+                clickTimeStamp: clickTime,
+                clickEntries,
               });
-            }, 0),
+            }),
           );
         };
         const observer = new MutationObserver(() => {
@@ -247,7 +249,7 @@ const measurePress = async (
           measureStoryReorder: (
             value: string,
             direction: 'up' | 'down',
-          ) => Promise<StoryReorderMeasurement>;
+          ) => Promise<StoryReorderPressMeasurementResult>;
         }
       ).measureStoryReorder;
       return measure(name, moveDirection);
@@ -270,7 +272,16 @@ const measurePress = async (
     await button.click();
   }
   const result = await promise;
-  return result;
+  const processingMs = selectStoryReorderClickProcessingMs({
+    entries: result.clickEntries,
+    clickTimeStamp: result.clickTimeStamp,
+    paintMs: result.paintMs,
+  });
+  return {
+    domMs: result.domMs,
+    paintMs: result.paintMs,
+    processingMs,
+  };
 };
 
 const expectMeasurementsUnder100Ms = (
