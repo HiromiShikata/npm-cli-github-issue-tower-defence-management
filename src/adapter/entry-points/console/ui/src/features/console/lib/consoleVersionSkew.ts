@@ -140,25 +140,48 @@ export type ConsoleReloadGate = {
 };
 
 export const createConsoleReloadGate = (
-  reload: (serverVersion: string) => void,
+  reload: (serverVersion: string) => void | boolean | Promise<boolean>,
 ): ConsoleReloadGate => {
   let busyCount = 0;
   let unsentInputActive = false;
   let reloadRequested = false;
   let requestedServerVersion = '';
   let reloaded = false;
+  let reloadPending = false;
+  let reloadPendingTimeout: ReturnType<typeof setTimeout> | null = null;
   const isPageHidden = (): boolean =>
     typeof document !== 'undefined' && document.visibilityState === 'hidden';
   const tryReload = (): void => {
     if (
       reloadRequested &&
       !reloaded &&
+      !reloadPending &&
       busyCount === 0 &&
       !unsentInputActive &&
       isPageHidden()
     ) {
-      reloaded = true;
-      reload(requestedServerVersion);
+      const result = reload(requestedServerVersion);
+      if (result === undefined) {
+        reloaded = true;
+        return;
+      }
+      if (typeof result === 'boolean') {
+        reloaded = true;
+        return;
+      }
+      reloadPending = true;
+      reloadPendingTimeout = setTimeout(() => {
+        reloadPending = false;
+        reloadPendingTimeout = null;
+      }, 20000);
+      void result.then((done) => {
+        if (reloadPendingTimeout !== null) {
+          clearTimeout(reloadPendingTimeout);
+          reloadPendingTimeout = null;
+        }
+        reloadPending = false;
+        reloaded = done;
+      });
     }
   };
   if (typeof document !== 'undefined') {
