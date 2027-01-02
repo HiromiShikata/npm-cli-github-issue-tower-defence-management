@@ -101,14 +101,21 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await expect(page.locator('.console-composer-input')).toBeVisible();
 };
 
+const setTabRowSlotDisplay = (page: Page, display: string) =>
+  page.evaluate((value) => {
+    for (const slot of document.querySelectorAll<HTMLElement>(
+      '.console-tab-version-slot',
+    )) {
+      slot.style.display = value;
+    }
+  }, display);
+
 const measureMainLayout = async (page: Page): Promise<LayoutMeasurement> => {
-  const style = await page.addStyleTag({
-    content: '.console-tab-version-slot { display: none !important; }',
-  });
+  await setTabRowSlotDisplay(page, 'none');
   try {
     return await measureLayout(page);
   } finally {
-    await style.evaluate((element) => element.parentNode?.removeChild(element));
+    await setTabRowSlotDisplay(page, '');
   }
 };
 
