@@ -27,7 +27,9 @@ describe('console cached-first navigation configuration', () => {
     { yaml: 'consoleCachedFirstNavigationEnabled: false', expected: false },
   ])('parses $yaml', ({ yaml, expected }) => {
     expect(load(yaml)).toEqual(
-      expect.objectContaining({ consoleCachedFirstNavigationEnabled: expected }),
+      expect.objectContaining({
+        consoleCachedFirstNavigationEnabled: expected,
+      }),
     );
   });
 

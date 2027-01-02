@@ -1,5 +1,8 @@
 import { MessageChannel, MessagePort } from 'node:worker_threads';
-import type { FakeFetchRequest, SwHarness } from './sw.cachedFirstNavigation.testHarness';
+import type {
+  FakeFetchRequest,
+  SwHarness,
+} from './sw.cachedFirstNavigation.testHarness';
 import {
   createFetchEvent,
   createSwHarness,
@@ -10,7 +13,8 @@ import {
 } from './sw.cachedFirstNavigation.testHarness';
 
 Object.assign(globalThis, { MessageChannel, MessagePort });
-const { Response: UndiciResponse } = require('undici') as typeof import('undici');
+const { Response: UndiciResponse } =
+  require('undici') as typeof import('undici');
 type UndiciResponse = import('undici').Response;
 
 describe('sw.js cached-first navigation contract', () => {
@@ -350,34 +354,33 @@ it('clones a first-visit network response before its body is read', async () => 
   ]);
   expect(operationOrder).not.toContain('body-read');
 });
-  it('serves the saved screen while a never-answering connection refresh remains pending', async () => {
-    const harness = createSwHarness({ consoleCachedFirstNavigation: true });
-    const documentReferencing = (hash: string): string =>
-      `<!doctype html><script src="/assets/index-${hash}.js"></script>`;
-    harness.seedCacheEntry(
-      SHELL_CACHE_NAME,
-      '/',
-      new UndiciResponse(documentReferencing('NEWHASH1')),
-    );
-    harness.mockFetch.mockReturnValue(new Promise(() => undefined));
+it('serves the saved screen while a never-answering connection refresh remains pending', async () => {
+  const harness = createSwHarness({ consoleCachedFirstNavigation: true });
+  const documentReferencing = (hash: string): string =>
+    `<!doctype html><script src="/assets/index-${hash}.js"></script>`;
+  harness.seedCacheEntry(
+    SHELL_CACHE_NAME,
+    '/',
+    new UndiciResponse(documentReferencing('NEWHASH1')),
+  );
+  harness.mockFetch.mockReturnValue(new Promise(() => undefined));
 
-    const event = createFetchEvent(
-      {
-        method: 'GET',
-        url: `${ORIGIN}/projects/umino/queued`,
-        mode: 'navigate',
-      },
-      [],
-    );
-    harness.listeners.fetch?.(event);
-    const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
-    await flushMicrotasks();
+  const event = createFetchEvent(
+    {
+      method: 'GET',
+      url: `${ORIGIN}/projects/umino/queued`,
+      mode: 'navigate',
+    },
+    [],
+  );
+  harness.listeners.fetch?.(event);
+  const served: UndiciResponse = await event.respondWith.mock.calls[0][0];
+  await flushMicrotasks();
 
-    expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
-    expect(harness.mockFetch).toHaveBeenCalledTimes(1);
-    expect(event.waitUntil).toHaveBeenCalledTimes(1);
-  });
-
+  expect(await served.text()).toContain('/assets/index-NEWHASH1.js');
+  expect(harness.mockFetch).toHaveBeenCalledTimes(1);
+  expect(event.waitUntil).toHaveBeenCalledTimes(1);
+});
 
 describe('sw.js cached-first navigation refresh (design N1)', () => {
   const OLD_BUNDLE = '/assets/old.js';
@@ -715,7 +718,12 @@ const { Response } = require('undici') as typeof import('undici');
 
 const source = fs.readFileSync(path.join(__dirname, '../public/sw.js'), 'utf8');
 type Request = { method: string; url: string; mode: string };
-type Cache = { store: Map<string, unknown>; match: jest.Mock; put: jest.Mock; keys: jest.Mock };
+type Cache = {
+  store: Map<string, unknown>;
+  match: jest.Mock;
+  put: jest.Mock;
+  keys: jest.Mock;
+};
 
 type Harness = {
   fetch: jest.Mock;
@@ -723,10 +731,15 @@ type Harness = {
   event: { request: Request; respondWith: jest.Mock; waitUntil: jest.Mock };
 };
 
-const createHarness = (flag: boolean | undefined, cachedShell?: unknown): Harness => {
+const createHarness = (
+  flag: boolean | undefined,
+  cachedShell?: unknown,
+): Harness => {
   const cache: Cache = {
     store: new Map(cachedShell === undefined ? [] : [['/', cachedShell]]),
-    match: jest.fn((key: Request | string) => Promise.resolve(cache.store.get(typeof key === 'string' ? key : key.url))),
+    match: jest.fn((key: Request | string) =>
+      Promise.resolve(cache.store.get(typeof key === 'string' ? key : key.url)),
+    ),
     put: jest.fn((key: Request | string, response: Response) => {
       cache.store.set(typeof key === 'string' ? key : key.url, response);
       return Promise.resolve();
@@ -744,28 +757,44 @@ const createHarness = (flag: boolean | undefined, cachedShell?: unknown): Harnes
     addEventListener: (name: string, handler: (event: unknown) => void) => {
       if (name === 'fetch') vmContext.fetchHandler = handler;
     },
-    __CONSOLE_FEATURE_FLAGS__: flag === undefined ? undefined : { consoleCachedFirstNavigation: flag },
+    __CONSOLE_FEATURE_FLAGS__:
+      flag === undefined ? undefined : { consoleCachedFirstNavigation: flag },
   } as Record<string, unknown> & { fetchHandler?: (event: unknown) => void };
-  const vmContext = vm.createContext({ self, caches: { open: jest.fn(async () => cache), match: cache.match }, fetch, Response, URL, console, setTimeout, clearTimeout });
+  const vmContext = vm.createContext({
+    self,
+    caches: { open: jest.fn(async () => cache), match: cache.match },
+    fetch,
+    Response,
+    URL,
+    console,
+    setTimeout,
+    clearTimeout,
+  });
   vm.runInContext(source, vmContext);
   vmContext.fetchHandler?.(event);
   return { fetch, cache, event };
 };
 
 describe('cached-first console navigation', () => {
-  it.each([undefined, false])('uses the network first when the flag is %s', async (flag) => {
-    const network = new Response('network response');
-    const harness = createHarness(flag, new Response('saved shell'));
-    harness.fetch.mockResolvedValue(network);
-    const served = await harness.event.respondWith.mock.calls[0][0] as Response;
-    await expect(served.text()).resolves.toBe('network response');
-    expect(harness.cache.match).not.toHaveBeenCalledWith('/');
-  });
+  it.each([undefined, false])(
+    'uses the network first when the flag is %s',
+    async (flag) => {
+      const network = new Response('network response');
+      const harness = createHarness(flag, new Response('saved shell'));
+      harness.fetch.mockResolvedValue(network);
+      const served = (await harness.event.respondWith.mock
+        .calls[0][0]) as Response;
+      await expect(served.text()).resolves.toBe('network response');
+      expect(harness.cache.match).not.toHaveBeenCalledWith('/');
+    },
+  );
 
   it('answers from the saved shell and starts a background refresh when enabled', async () => {
     const savedShell = new Response('saved shell');
     const harness = createHarness(true, savedShell);
-    await expect(harness.event.respondWith.mock.calls[0][0]).resolves.toBe(savedShell);
+    await expect(harness.event.respondWith.mock.calls[0][0]).resolves.toBe(
+      savedShell,
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
     expect(harness.event.waitUntil).toHaveBeenCalledTimes(1);
     expect(harness.fetch).toHaveBeenCalledWith('/', { cache: 'no-store' });

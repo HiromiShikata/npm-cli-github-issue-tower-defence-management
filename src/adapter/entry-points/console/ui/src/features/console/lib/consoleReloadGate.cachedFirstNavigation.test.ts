@@ -5,13 +5,18 @@ type Reply = { updated: boolean; current: boolean };
 type Controller = { postMessage: jest.Mock };
 
 const installMeta = (value: string | null): void => {
-  document.head.innerHTML = value === null ? '' : `<meta name="console-feature-flags" content='${value}'>`;
+  document.head.innerHTML =
+    value === null
+      ? ''
+      : `<meta name="console-feature-flags" content='${value}'>`;
 };
 
 const installController = (reply: Reply): Controller => {
   const controller: Controller = {
     postMessage: jest.fn((_message: unknown, transfer: unknown[]) => {
-      (transfer[0] as { postMessage: (value: Reply) => void }).postMessage(reply);
+      (transfer[0] as { postMessage: (value: Reply) => void }).postMessage(
+        reply,
+      );
     }),
   };
   Object.defineProperty(navigator, 'serviceWorker', {
@@ -54,9 +59,9 @@ describe('console reload gate without cached-first metadata', () => {
       gate.requestReload('9.9.9');
       await new Promise((resolve) => setTimeout(resolve, 50));
       expect(controller.postMessage).not.toHaveBeenCalled();
-      expect(window.sessionStorage.getItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY)).toBe(
-        `${__CONSOLE_BUNDLE_VERSION__}->9.9.9`,
-      );
+      expect(
+        window.sessionStorage.getItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY),
+      ).toBe(`${__CONSOLE_BUNDLE_VERSION__}->9.9.9`);
     },
   );
 
@@ -67,9 +72,9 @@ describe('console reload gate without cached-first metadata', () => {
     await new Promise((resolve) => setTimeout(resolve, 50));
     gate.requestReload('9.9.9');
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(window.sessionStorage.getItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY)).toBe(
-      `${__CONSOLE_BUNDLE_VERSION__}->9.9.9`,
-    );
+    expect(
+      window.sessionStorage.getItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY),
+    ).toBe(`${__CONSOLE_BUNDLE_VERSION__}->9.9.9`);
   });
 });
 
@@ -84,9 +89,9 @@ describe('console reload gate with cached-first metadata', () => {
       { type: 'refresh-console-shell' },
       expect.any(Array),
     );
-    expect(window.sessionStorage.getItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY)).toBe(
-      `${__CONSOLE_BUNDLE_VERSION__}->9.9.9`,
-    );
+    expect(
+      window.sessionStorage.getItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY),
+    ).toBe(`${__CONSOLE_BUNDLE_VERSION__}->9.9.9`);
   });
 
   it('does not reload when the refreshed shell is not current', async () => {
@@ -95,10 +100,11 @@ describe('console reload gate with cached-first metadata', () => {
     const gate = await loadGate();
     gate.requestReload('9.9.9');
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(window.sessionStorage.getItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY)).toBeNull();
+    expect(
+      window.sessionStorage.getItem(VERSION_RELOAD_ATTEMPT_STORAGE_KEY),
+    ).toBeNull();
   });
 });
-
 
 type RefreshReply = { updated: boolean; current: boolean };
 type ReplyPort = { postMessage: (message: unknown) => void; close: () => void };
@@ -170,8 +176,7 @@ describe('consoleReloadGate asks the controlling shell before a version reload',
   });
 
   it('uses the cached-first path when consoleCachedFirstNavigation is enabled', async () => {
-    document.head.innerHTML =
-      `<meta name="console-feature-flags" content='{"consoleCachedFirstNavigation":true}'>`;
+    document.head.innerHTML = `<meta name="console-feature-flags" content='{"consoleCachedFirstNavigation":true}'>`;
     installServiceWorkerController(
       replyingController({ updated: false, current: false }),
     );

@@ -13,7 +13,6 @@ type GlobalWithMessaging = {
 
 import { Response as UndiciResponse } from 'undici';
 
-
 const swSourceCode = fs.readFileSync(
   path.join(__dirname, '../public/sw.js'),
   'utf-8',

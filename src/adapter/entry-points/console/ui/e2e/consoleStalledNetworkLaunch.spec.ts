@@ -216,7 +216,10 @@ const measureLaunchConditions = async ({
       .locator('.console-item-row')
       .first()
       .waitFor({ state: 'visible', timeout: remainingBudgetMs })
-      .then(() => true, () => false);
+      .then(
+        () => true,
+        () => false,
+      );
     const launchMs = Date.now() - startedAt;
     const expected = expectedConditions[condition];
     expect(screenShown).toBe(expected.screenShown);
@@ -337,15 +340,19 @@ for (const pagePath of pagePaths) {
         await navigator.serviceWorker.ready;
       });
       relay.setMode('stall');
-      await page.goto(
-        new URL(pagePath, `http://127.0.0.1:${relay.port}`).href,
-        { waitUntil: 'commit', timeout: LAUNCH_BUDGET_MS },
-      ).catch(() => undefined);
+      await page
+        .goto(new URL(pagePath, `http://127.0.0.1:${relay.port}`).href, {
+          waitUntil: 'commit',
+          timeout: LAUNCH_BUDGET_MS,
+        })
+        .catch(() => undefined);
       await expect(page.locator('.console-item-row').first()).toBeVisible({
         timeout: LAUNCH_BUDGET_MS,
       });
       await page.locator('.console-item-row').first().click();
-      await expect(page.locator('.console-panel-toggle', { hasText: 'Description' })).toBeVisible();
+      await expect(
+        page.locator('.console-panel-toggle', { hasText: 'Description' }),
+      ).toBeVisible();
       await page
         .locator('.console-panel-toggle', { hasText: 'Description' })
         .click();
