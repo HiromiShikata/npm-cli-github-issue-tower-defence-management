@@ -23,6 +23,7 @@
     "console-ui:build-storybook": "storybook build -c src/adapter/entry-points/console/ui/.storybook -o src/adapter/entry-points/console/ui/storybook-static",
     "test": "jest --selectProjects backend console-ui",
     "test:live-project-items": "jest --selectProjects backend-live-integration",
+    "test:ffmpeg-integration": "jest --selectProjects backend-ffmpeg-integration",
     "test:related": "jest --onlyChanged --passWithNoTests",
     "prepare": "true"
   },
