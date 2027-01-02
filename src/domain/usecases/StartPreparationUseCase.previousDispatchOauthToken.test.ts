@@ -523,13 +523,13 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
         })),
       ).toEqual(
         title === 'the previous token is no longer registered'
-          ? [{ token: TOKEN_A, concurrentLimit: 6 }]
+          ? [{ token: TOKEN_A, concurrentLimit: 5 }]
           : title === 'the previous token reservation is denied'
             ? [
                 { token: TOKEN_B, concurrentLimit: 6 },
-                { token: TOKEN_A, concurrentLimit: 6 },
+                { token: TOKEN_A, concurrentLimit: 5 },
               ]
-            : [{ token: TOKEN_A, concurrentLimit: 6 }],
+            : [{ token: TOKEN_A, concurrentLimit: 5 }],
       );
       const notKeptLog = `Did not keep previous dispatch token for ${SESSION_NAME} (${previousTokenFingerprint}): ${reason}.`;
       expect(consoleLog).toHaveBeenCalledWith(notKeptLog);
@@ -705,7 +705,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
         },
       },
       expectedToken: TOKEN_A,
-      expectedConcurrentLimit: 6,
+      expectedConcurrentLimit: 5,
     },
     {
       title: 'keeps the previous token at the normal concurrent limit',
@@ -739,7 +739,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
         },
       },
       expectedToken: TOKEN_A,
-      expectedConcurrentLimit: 6,
+      expectedConcurrentLimit: 5,
     },
     {
       title: 'falls back when the five-hour limit is rejected',
@@ -756,7 +756,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
         },
       },
       expectedToken: TOKEN_A,
-      expectedConcurrentLimit: 6,
+      expectedConcurrentLimit: 5,
     },
     {
       title: 'falls back when the weekly limit is rejected',
@@ -772,7 +772,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
         },
       },
       expectedToken: TOKEN_A,
-      expectedConcurrentLimit: 6,
+      expectedConcurrentLimit: 5,
     },
     {
       title: 'falls back when the previous dispatch is outside the window',
@@ -789,7 +789,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
         },
       },
       expectedToken: TOKEN_A,
-      expectedConcurrentLimit: 6,
+      expectedConcurrentLimit: 5,
     },
     {
       title: 'falls back when the previous token is blocked',
@@ -806,7 +806,7 @@ describe('StartPreparationUseCase previous dispatch OAuth token preference', () 
         },
       },
       expectedToken: TOKEN_A,
-      expectedConcurrentLimit: 6,
+      expectedConcurrentLimit: 5,
     },
   ])(
     '$title',
