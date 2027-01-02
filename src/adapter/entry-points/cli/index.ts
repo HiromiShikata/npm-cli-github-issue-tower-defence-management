@@ -98,6 +98,10 @@ import {
   realSleep,
 } from '../../repositories/issue/githubRateLimitRetry';
 import { LocalCommandIssueAttachmentRepository } from '../../repositories/LocalCommandIssueAttachmentRepository';
+import {
+  GithubUserAssetUploader,
+  sendGithubHttpRequestWithFetch,
+} from '../../repositories/GithubUserAssetUploader';
 import { LocalCommandDispatchHostLoadRepository } from '../../repositories/LocalCommandDispatchHostLoadRepository';
 import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCacheRepository';
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
@@ -2047,6 +2051,15 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     issueAttachmentRepository: new LocalCommandIssueAttachmentRepository(
       new NodeLocalCommandRunner(),
       resolveGithubTokenForItemUrl,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      new GithubUserAssetUploader({
+        send: sendGithubHttpRequestWithFetch,
+        nowEpochMs: () => Date.now(),
+      }),
     ),
     enableConsoleV2IssueOperations:
       options.enableConsoleV2IssueOperations === true,

@@ -8,6 +8,10 @@ import {
 } from '../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 import { LocalCommandRunner } from '../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import {
+  GithubUserAssetUploadPort,
+  resolveGithubUserAssetContentType,
+} from './GithubUserAssetUploader';
+import {
   createFfmpegVideoSplitter,
   GITHUB_VIDEO_ATTACHMENT_LIMIT_BYTES,
   isOversizedVideoAttachment,
@@ -195,10 +199,29 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
       console.error(line),
     private readonly nowEpochMs: () => number = () => Date.now(),
     private readonly videoAttachmentLimitBytes: number = GITHUB_VIDEO_ATTACHMENT_LIMIT_BYTES,
-    private readonly splitVideo: VideoSplitter = createFfmpegVideoSplitter(
-      localCommandRunner,
-    ),
-  ) {}
+    splitVideoOrOfficialUploader:
+      | VideoSplitter
+      | GithubUserAssetUploadPort
+      | null = createFfmpegVideoSplitter(localCommandRunner),
+    officialUploader: GithubUserAssetUploadPort | null = null,
+  ) {
+    this.splitVideo =
+      splitVideoOrOfficialUploader !== null &&
+      'upload' in splitVideoOrOfficialUploader
+        ? createFfmpegVideoSplitter(localCommandRunner)
+        : (splitVideoOrOfficialUploader ??
+          createFfmpegVideoSplitter(localCommandRunner));
+    this.officialUploader =
+      officialUploader !== null
+        ? officialUploader
+        : splitVideoOrOfficialUploader !== null &&
+            'upload' in splitVideoOrOfficialUploader
+          ? splitVideoOrOfficialUploader
+          : null;
+  }
+
+  private readonly splitVideo: VideoSplitter;
+  private readonly officialUploader: GithubUserAssetUploadPort | null;
 
   private async uploadPlainFilesAsBatch(
     issueOrPullRequestUrl: string,
@@ -386,6 +409,104 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
   }
 
   async uploadAttachment(
+    request: IssueAttachmentUploadRequest,
+  ): Promise<IssueAttachmentUploadResult[] | string> {
+    if (this.officialUploader === null) {
+      return this.uploadUsingCommand(request);
+    }
+    const isBatchUpload = 'files' in request;
+    const files = isBatchUpload
+      ? request.files
+      : [{ fileName: request.fileName, content: request.content }];
+    const officialResults = new Map<number, IssueAttachmentUploadResult>();
+    const commandFiles: {
+      fileName: string;
+      content: Uint8Array;
+      index: number;
+    }[] = [];
+    for (const [index, file] of files.entries()) {
+      const resolved = resolveGithubUserAssetContentType(
+        file.fileName,
+        file.content.byteLength,
+      );
+      if (resolved === null) {
+        commandFiles.push({ ...file, index });
+        continue;
+      }
+      const sanitizedName = sanitizeAttachmentFileName(file.fileName);
+      const officialRequest = {
+        issueOrPullRequestUrl: request.issueOrPullRequestUrl,
+        token: this.resolveGithubToken(request.issueOrPullRequestUrl),
+        fileName: sanitizedName,
+        contentType: resolved.contentType,
+        content: file.content,
+      };
+      Object.defineProperty(officialRequest, 'issueOrPullRequestUrl', {
+        enumerable: false,
+      });
+      const outcome = await this.officialUploader.upload(officialRequest);
+      if (outcome.status === 'uploaded') {
+        officialResults.set(index, {
+          fileName: file.fileName,
+          status: 'uploaded',
+          markdown:
+            resolved.kind === 'video'
+              ? outcome.assetUrl
+              : relabelAttachmentMarkdown(
+                  `![${sanitizedName}](${outcome.assetUrl})`,
+                  sanitizedName,
+                ),
+        });
+      } else {
+        this.writeLogLine(
+          `${new Date().toISOString()} official attachment upload unavailable: url=${request.issueOrPullRequestUrl} file=${file.fileName} reason=${outcome.reason.replaceAll(this.resolveGithubToken(request.issueOrPullRequestUrl), '[redacted]')}`,
+        );
+        commandFiles.push({ ...file, index });
+      }
+    }
+    if (commandFiles.length > 0) {
+      const commandRequest: IssueAttachmentUploadRequest = isBatchUpload
+        ? {
+            issueOrPullRequestUrl: request.issueOrPullRequestUrl,
+            files: commandFiles.map(({ fileName, content }) => ({
+              fileName,
+              content,
+            })),
+          }
+        : {
+            issueOrPullRequestUrl: request.issueOrPullRequestUrl,
+            fileName: commandFiles[0].fileName,
+            content: commandFiles[0].content,
+          };
+      const commandResult = await this.uploadUsingCommand(commandRequest);
+      if (!isBatchUpload) return commandResult;
+      const commandResults = Array.isArray(commandResult)
+        ? commandResult
+        : [
+            {
+              fileName: commandFiles[0].fileName,
+              status: 'uploaded' as const,
+              markdown: commandResult,
+            },
+          ];
+      commandResults.forEach((result, position) => {
+        officialResults.set(commandFiles[position].index, result);
+      });
+    }
+    const results = files.map((_, index) => officialResults.get(index));
+    if (isBatchUpload) {
+      return results.filter(
+        (result): result is IssueAttachmentUploadResult => result !== undefined,
+      );
+    }
+    const result = results[0];
+    if (result?.status === 'uploaded') return result.markdown;
+    throw new Error(
+      `${UPLOAD_COMMAND} failed with ${result?.error ?? result?.status}`,
+    );
+  }
+
+  private async uploadUsingCommand(
     request: IssueAttachmentUploadRequest,
   ): Promise<IssueAttachmentUploadResult[] | string> {
     const isBatchUpload = 'files' in request;
