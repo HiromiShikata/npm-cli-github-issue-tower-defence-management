@@ -1714,8 +1714,11 @@ const buildActionableCounts = (
     todoByHumanCounts[pjcode] =
       todoByHumanListCount ?? row?.consoleTodoByHumanCount ?? 0;
     const prsListCount = readConsoleTabListItemCount(options, pjcode, 'prs');
-    awaitingOwnerCounts[pjcode] =
-      prsListCount ?? row?.consoleAwaitingOwnerCount ?? 0;
+    if (prsListCount !== null) {
+      awaitingOwnerCounts[pjcode] = prsListCount;
+    } else if (options.consoleDataOutputDir === null) {
+      awaitingOwnerCounts[pjcode] = row?.consoleAwaitingOwnerCount ?? 0;
+    }
   }
   return {
     todoByHumanCounts,

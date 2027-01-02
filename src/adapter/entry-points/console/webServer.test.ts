@@ -1997,6 +1997,45 @@ describe('webServer integration', () => {
     },
   );
 
+  it('leaves the awaiting-owner count unknown instead of using the dashboard row when the prs list is missing', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-projects-'));
+    const dashboardDataDir = path.join(tmpDir, 'dashboard');
+    const consoleDataOutputDir = path.join(tmpDir, 'console');
+    fs.mkdirSync(path.join(dashboardDataDir, 'projects'), { recursive: true });
+    fs.mkdirSync(path.join(consoleDataOutputDir, 'acme'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dashboardDataDir, 'projects', 'acme.json'),
+      JSON.stringify({
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 4,
+      }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir,
+      dashboardProjectNames: ['acme'],
+      port: 0,
+    });
+    try {
+      const response = await requestServer(
+        server,
+        `/api/projects?k=${testToken}`,
+      );
+      const responseBody = parseJsonBody(response.body);
+      if (!isActionableCountsResponse(responseBody)) {
+        throw new Error('expected actionable counts in the projects response');
+      }
+      expect(responseBody.actionableCounts.awaitingOwnerCounts).toEqual({});
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   it('uses an empty prs list instead of the dashboard row for awaiting-owner counts', async () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-projects-'));
     const dashboardDataDir = path.join(tmpDir, 'dashboard');
