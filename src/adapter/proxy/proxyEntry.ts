@@ -124,6 +124,7 @@ const startProxy = (
           });
           upstreamResponse.on('end', () => {
             const body = Buffer.concat(inspectedChunks).toString('utf8');
+            const statusCode = upstreamResponse.statusCode ?? 0;
             try {
               const limits = parseModelRateLimitsFromBody(body);
               writeModelRateLimit(token, limits);
@@ -131,9 +132,10 @@ const startProxy = (
               console.error('Failed to write model rate limit cache:', error);
             }
             if (
-              body.includes(
-                'Your organization has disabled Claude subscription access for Claude Code',
-              ) ||
+              ((statusCode < 200 || statusCode >= 300) &&
+                body.includes(
+                  'Your organization has disabled Claude subscription access for Claude Code',
+                )) ||
               (upstreamResponse.statusCode === 403 && isPermissionError(body))
             ) {
               try {
