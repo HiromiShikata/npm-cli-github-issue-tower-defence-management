@@ -13,7 +13,9 @@ import {
 let harness: ConsoleE2eHarness;
 
 test.beforeAll(async () => {
-  harness = await startConsoleE2eHarness();
+  harness = await startConsoleE2eHarness({
+    secondProjectHasTodoByHumanItem: false,
+  });
 });
 
 test.afterAll(async () => {

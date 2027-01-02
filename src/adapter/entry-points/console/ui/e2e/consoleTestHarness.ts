@@ -2206,6 +2206,7 @@ export const startConsoleE2eHarness = async (options?: {
   }[];
   holdUploadAttachment?: boolean;
   secondProjectAwaitingOwnerItemTitle?: string;
+  secondProjectHasTodoByHumanItem?: boolean;
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions;
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
   holdReorderStoryWrites?: boolean;
@@ -2220,13 +2221,16 @@ export const startConsoleE2eHarness = async (options?: {
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
+  const secondProjectHasTodoByHumanItem =
+    options?.secondProjectHasTodoByHumanItem ??
+    options?.secondProjectAwaitingOwnerItemTitle === undefined;
   writeFixtureData(
     consoleDataOutputDir,
     options?.offlineNeverOpenedTaskDetail,
     options?.productionScaleTaskDetail,
     options?.relatedPullRequestBodyImage === true,
     options?.offlineFirstListLayout === true,
-    options?.secondProjectAwaitingOwnerItemTitle === undefined,
+    secondProjectHasTodoByHumanItem,
   );
   const productionScale = options?.productionScaleTaskDetail;
   const projectStoryOptions =
@@ -2364,7 +2368,7 @@ export const startConsoleE2eHarness = async (options?: {
       dep: 0,
       blocker: 0,
       consoleTodoByHumanCount:
-        secondProjectAwaitingOwnerItemTitle === undefined ? 1 : 0,
+        secondProjectHasTodoByHumanItem ? 1 : 0,
       consoleAwaitingOwnerCount:
         secondProjectAwaitingOwnerItemTitle === undefined ? 0 : 1,
     }),
