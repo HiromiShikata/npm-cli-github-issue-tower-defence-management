@@ -225,7 +225,7 @@ const runPreparation = (useCase: StartPreparationUseCase) =>
     normalConcurrentLimit: NORMAL_CONCURRENT_LIMIT,
   });
 
-const previousRecord = (token: string, ageSeconds = 3600) => ({
+const previousRecord = (token: string, ageSeconds = 1800) => ({
   tokenFingerprint: FINGERPRINT_BY_TOKEN[token],
   lastDispatchEndedAtEpochSeconds: Math.floor(Date.now() / 1000) - ageSeconds,
 });
