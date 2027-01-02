@@ -6,6 +6,9 @@ import {
   startConsoleE2eHarness,
 } from './ui/e2e/consoleTestHarness';
 
+// The ws type declaration in this repository omits the CLOSED constant.
+const WEBSOCKET_CLOSED_STATE = 3;
+
 describe('multiplexed operation WebSocket', () => {
   const originalRead = fs.readFileSync;
   beforeEach(() => {
@@ -166,6 +169,26 @@ describe('multiplexed operation WebSocket', () => {
       socket.send(JSON.stringify(envelope('next')));
       await waitFor(2);
       expect(messages[1].requestId).toBe('next');
+    } finally {
+      await cleanup();
+    }
+  });
+  it('closes without a reply when the server throws while running an operation', async () => {
+    const { socket, messages, cleanup } = await setup();
+    try {
+      const infoSpy = jest.spyOn(console, 'info').mockImplementationOnce(() => {
+        throw new Error('forced failure after the operation ran');
+      });
+      socket.send(JSON.stringify(envelope('boom')));
+      for (
+        let index = 0;
+        index < 100 && socket.readyState !== WEBSOCKET_CLOSED_STATE;
+        index += 1
+      )
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(socket.readyState).toBe(WEBSOCKET_CLOSED_STATE);
+      expect(infoSpy).toHaveBeenCalledTimes(1);
+      expect(messages).toHaveLength(0);
     } finally {
       await cleanup();
     }

@@ -45,8 +45,13 @@ class TestSocket {
 describe('operation delivery on fresh connections', () => {
   const originalFetch = globalThis.fetch;
   const originalSocket = globalThis.WebSocket;
+  let clockEpoch = Date.now();
   beforeEach(() => {
-    jest.useFakeTimers();
+    // The socket module keeps the last connection start across tests. Each
+    // test's fake clock starts an hour after the previous one, so a start from
+    // an earlier test never falls inside the 2.5-second spacing of this one.
+    clockEpoch += 3_600_000;
+    jest.useFakeTimers({ now: clockEpoch });
     TestSocket.instances = [];
     globalThis.WebSocket = TestSocket as unknown as typeof WebSocket;
     globalThis.fetch = jest.fn(

@@ -3984,8 +3984,9 @@ const createOperationUpgradeHandler = (
             receipt?.finish();
           }
         })().catch(() => {
-          reply(500, { error: 'internal server error' });
-          if (requestId === undefined) ws.close(1011);
+          // Close without a reply, as the single-operation socket did, so the
+          // operation stays unconfirmed and the screen sends it again.
+          ws.close(1011);
         });
       });
     });

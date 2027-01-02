@@ -73,10 +73,15 @@ const reply = (
 describe('shared operation retry socket', () => {
   const original = globalThis.WebSocket;
   let abort: AbortController;
+  let clockEpoch = Date.now();
   const start = (actionId: string): ReturnType<SharedSend> =>
     send({ apiPath: '/api/triage', body: { actionId }, signal: abort.signal });
   beforeEach(() => {
-    jest.useFakeTimers();
+    // The module keeps the last connection start across tests. Each test's fake
+    // clock starts an hour after the previous one, so a start from an earlier
+    // test never falls inside the 2.5-second spacing of this one.
+    clockEpoch += 3_600_000;
+    jest.useFakeTimers({ now: clockEpoch });
     TestSocket.instances = [];
     globalThis.WebSocket = TestSocket as unknown as typeof WebSocket;
     abort = new AbortController();
@@ -235,7 +240,6 @@ describe('shared operation retry socket', () => {
       await jest.advanceTimersByTimeAsync(2500);
     }
 
-    window.dispatchEvent(new Event('online'));
     await jest.advanceTimersByTimeAsync(0);
 
     expect(TestSocket.instances).toHaveLength(7);
@@ -259,7 +263,6 @@ describe('shared operation retry socket', () => {
     }
     expect(TestSocket.instances).toHaveLength(6);
 
-    window.dispatchEvent(new Event('online'));
     await jest.advanceTimersByTimeAsync(2500);
 
     expect(TestSocket.instances).toHaveLength(7);
@@ -280,7 +283,6 @@ describe('shared operation retry socket', () => {
 
     await jest.advanceTimersByTimeAsync(10000);
     const socketCountBeforeRecovery = TestSocket.instances.length;
-    window.dispatchEvent(new Event('online'));
     await jest.advanceTimersByTimeAsync(5000);
 
     expect(TestSocket.instances.length).toBeGreaterThan(
@@ -301,6 +303,8 @@ describe('shared operation retry socket', () => {
     reply(TestSocket.instances[0], null, 'only');
     await expect(only).resolves.toEqual({ statusCode: 200, payload: 'only' });
 
+    // The next connection starts 2.5 seconds after the previous start.
+    await jest.advanceTimersByTimeAsync(operationSocket.CONSOLE_SOCKET_STAGGER_MS);
     const first = start('first');
     const second = start('second');
     const unsent = TestSocket.instances[1];
@@ -338,5 +342,80 @@ describe('shared operation retry socket', () => {
       statusCode: 200,
       payload: 'second',
     });
+  });
+  it('keeps a connecting socket open while an operation still waits when another socket gets a reply', async () => {
+    const first = start('first');
+    const firstSocket = TestSocket.instances[0];
+    firstSocket.emit('open', new Event('open'));
+    await jest.advanceTimersByTimeAsync(operationSocket.CONSOLE_SOCKET_STAGGER_MS);
+    expect(TestSocket.instances).toHaveLength(2);
+    const connecting = TestSocket.instances[1];
+    const second = start('second');
+    reply(firstSocket, envelope(firstSocket, 0).requestId, 'first');
+    await expect(first).resolves.toEqual({ statusCode: 200, payload: 'first' });
+    expect(connecting.close).not.toHaveBeenCalled();
+    connecting.emit('open', new Event('open'));
+    expect(connecting.send).toHaveBeenCalledTimes(1);
+    reply(connecting, envelope(connecting, 0).requestId, 'second');
+    await expect(second).resolves.toEqual({ statusCode: 200, payload: 'second' });
+  });
+
+  it('starts the next connection immediately once the open timeout passes 2.5 seconds after the previous start', async () => {
+    const result = start('late');
+    void result.catch(() => undefined);
+    expect(TestSocket.instances).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(operationSocket.CONSOLE_SOCKET_OPEN_TIMEOUT_MS);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(TestSocket.instances).toHaveLength(2);
+  });
+
+  it('waits until 2.5 seconds after the previous start when a connection closes early', async () => {
+    const result = start('early');
+    void result.catch(() => undefined);
+    await jest.advanceTimersByTimeAsync(1000);
+    TestSocket.instances[0].emit('close', new Event('close'));
+    await jest.advanceTimersByTimeAsync(operationSocket.CONSOLE_SOCKET_STAGGER_MS - 1000 - 1);
+    expect(TestSocket.instances).toHaveLength(1);
+    await jest.advanceTimersByTimeAsync(1);
+    expect(TestSocket.instances).toHaveLength(2);
+  });
+
+  it('reconnects and sends the operation when sending on the open socket throws', async () => {
+    const warm = start('warm');
+    void warm.catch(() => undefined);
+    const firstSocket = TestSocket.instances[0];
+    firstSocket.emit('open', new Event('open'));
+    firstSocket.send.mockImplementationOnce(() => {
+      throw new Error('socket closed');
+    });
+    const result = start('after-throw');
+    void result.catch(() => undefined);
+    await jest.advanceTimersByTimeAsync(operationSocket.CONSOLE_SOCKET_STAGGER_MS);
+    // The thrown socket is dropped: nothing is sent on it after the throw.
+    expect(firstSocket.send).toHaveBeenCalledTimes(2);
+    expect(TestSocket.instances).toHaveLength(2);
+    const recovered = TestSocket.instances[1];
+    recovered.emit('open', new Event('open'));
+    const sentActionIds = recovered.send.mock.calls.map(
+      (call) => JSON.parse(call[0]).body.actionId,
+    );
+    expect(sentActionIds).toContain('after-throw');
+    reply(recovered, envelope(recovered, sentActionIds.indexOf('after-throw')).requestId, 'after-throw');
+    await expect(result).resolves.toEqual({ statusCode: 200, payload: 'after-throw' });
+  });
+
+  it('resends an operation whose socket closed without a reply, instead of settling it', async () => {
+    const result = start('unanswered');
+    const settled = jest.fn();
+    result.then(settled, settled);
+    TestSocket.instances[0].emit('open', new Event('open'));
+    TestSocket.instances[0].emit('close', new Event('close'));
+    await jest.advanceTimersByTimeAsync(operationSocket.CONSOLE_SOCKET_STAGGER_MS);
+    expect(settled).not.toHaveBeenCalled();
+    const recovered = TestSocket.instances[1];
+    recovered.emit('open', new Event('open'));
+    expect(JSON.parse(recovered.send.mock.calls[0][0]).body.actionId).toBe('unanswered');
+    reply(recovered, envelope(recovered, 0).requestId, 'unanswered');
+    await expect(result).resolves.toEqual({ statusCode: 200, payload: 'unanswered' });
   });
 });

@@ -26,6 +26,7 @@ type SharedSocketState = {
   open: boolean;
   closed: boolean;
   createdAt: number;
+  openTimer?: ReturnType<typeof setTimeout>;
   firstRequest?: SharedSocketRequest;
 };
 
@@ -34,6 +35,7 @@ const sharedSockets = new Set<SharedSocketState>();
 let sharedConnecting: SharedSocketState | undefined;
 let sharedSendChannel: SharedSocketState | undefined;
 let sharedConnectionTimer: ReturnType<typeof setTimeout> | undefined;
+let sharedLastConnectionStartedAt = Number.NEGATIVE_INFINITY;
 let sharedRequestSequence = 0;
 
 const sharedSocketIsVisible = (): boolean =>
@@ -67,18 +69,42 @@ const sharedRequestForReply = (
     : undefined;
 };
 
+// The only place a shared socket ends. It removes the socket from every
+// shared reference and timer, and detaches its unanswered operations so they
+// are sent again on the next connection.
+const closeSharedSocket = (state: SharedSocketState): void => {
+  if (state.closed) return;
+  state.closed = true;
+  clearTimeout(state.openTimer);
+  sharedSockets.delete(state);
+  if (sharedConnecting === state) sharedConnecting = undefined;
+  if (sharedSendChannel === state) sharedSendChannel = undefined;
+  for (const request of sharedRequests) request.sentOn.delete(state.socket);
+  state.socket.close();
+};
+
+// An open socket is closed after a reply only when no unanswered operation was
+// sent on it. A connecting socket is never closed here; it is closed only when
+// no operation waits at all (see finishSharedRequest).
 const closeSharedSocketIfUnused = (state: SharedSocketState): void => {
+  if (!state.open) return;
   if (
-    !state.closed &&
-    !sharedRequests.some(
+    sharedRequests.some(
       (request) =>
         request.sentOn.has(state.socket) && sharedRequestIsPending(request),
     )
-  ) {
-    state.closed = true;
-    if (sharedSendChannel === state) sharedSendChannel = undefined;
-    state.socket.close();
-  }
+  )
+    return;
+  closeSharedSocket(state);
+};
+
+// Milliseconds to wait before the next connection may start: 2.5 seconds after
+// the previous start. A clock that moved backwards is not a recent start.
+const sharedStartGapMs = (): number => {
+  const elapsed = Date.now() - sharedLastConnectionStartedAt;
+  return elapsed >= 0 && elapsed < CONSOLE_SOCKET_STAGGER_MS
+    ? CONSOLE_SOCKET_STAGGER_MS - elapsed
+    : 0;
 };
 
 const scheduleSharedConnection = (): void => {
@@ -92,7 +118,7 @@ const scheduleSharedConnection = (): void => {
   sharedConnectionTimer = setTimeout(() => {
     sharedConnectionTimer = undefined;
     startSharedConnection();
-  }, CONSOLE_SOCKET_STAGGER_MS);
+  }, sharedStartGapMs());
 };
 
 const finishSharedRequest = (
@@ -111,13 +137,10 @@ const finishSharedRequest = (
     clearTimeout(sharedConnectionTimer);
     sharedConnectionTimer = undefined;
   }
-  if (sharedRequests.length === 0 && sharedConnecting !== undefined) {
-    const connecting = sharedConnecting;
-    sharedConnecting = undefined;
-    connecting.closed = true;
-    connecting.socket.close();
-  }
-  for (const state of sharedSockets) closeSharedSocketIfUnused(state);
+  if (sharedRequests.length === 0 && sharedConnecting !== undefined)
+    closeSharedSocket(sharedConnecting);
+  for (const state of [...sharedSockets]) closeSharedSocketIfUnused(state);
+  if (sharedSendChannel === undefined) scheduleSharedConnection();
 };
 
 const sendSharedRequest = (
@@ -144,8 +167,8 @@ const sendSharedRequest = (
       }
     }, CONSOLE_SOCKET_STAGGER_MS);
   } catch {
-    state.closed = true;
-    state.socket.close();
+    closeSharedSocket(state);
+    scheduleSharedConnection();
   }
 };
 
@@ -156,12 +179,8 @@ const sendPendingOnSharedChannel = (): void => {
 };
 
 const handleSharedSocketClose = (state: SharedSocketState): void => {
-  for (const request of sharedRequests)
-    if (sharedRequestIsPending(request)) request.sentOn.delete(state.socket);
   if (state.closed) return;
-  state.closed = true;
-  if (sharedConnecting === state) sharedConnecting = undefined;
-  if (sharedSendChannel === state) sharedSendChannel = undefined;
+  closeSharedSocket(state);
   scheduleSharedConnection();
 };
 
@@ -173,6 +192,10 @@ const startSharedConnection = (): void => {
     typeof WebSocket === 'undefined'
   )
     return;
+  if (sharedStartGapMs() > 0) {
+    scheduleSharedConnection();
+    return;
+  }
   let socket: WebSocket;
   try {
     const url = new URL('/api/operations/ws', window.location.href);
@@ -188,18 +211,17 @@ const startSharedConnection = (): void => {
     closed: false,
     createdAt: Date.now(),
   };
+  sharedLastConnectionStartedAt = state.createdAt;
   sharedSockets.add(state);
   sharedConnecting = state;
-  const openTimer = setTimeout(() => {
+  state.openTimer = setTimeout(() => {
     if (!state.open && !state.closed) {
-      state.closed = true;
-      if (sharedConnecting === state) sharedConnecting = undefined;
-      socket.close();
+      closeSharedSocket(state);
       scheduleSharedConnection();
     }
   }, CONSOLE_SOCKET_OPEN_TIMEOUT_MS);
   socket.onopen = () => {
-    clearTimeout(openTimer);
+    clearTimeout(state.openTimer);
     if (state.closed) return;
     state.open = true;
     if (sharedConnecting === state) sharedConnecting = undefined;
@@ -243,26 +265,8 @@ const onSharedVisibilityChange = (): void => {
   }
 };
 
-const onSharedOnline = (): void => {
-  if (sharedSocketIsVisible()) {
-    if (
-      sharedConnecting !== undefined &&
-      Date.now() - sharedConnecting.createdAt >= CONSOLE_SOCKET_HEDGE_DELAY_MS
-    ) {
-      const connecting = sharedConnecting;
-      sharedConnecting = undefined;
-      connecting.closed = true;
-      connecting.socket.close();
-    }
-    sendPendingOnSharedChannel();
-    scheduleSharedConnection();
-  }
-};
-
 if (typeof document !== 'undefined')
   document.addEventListener('visibilitychange', onSharedVisibilityChange);
-if (typeof window !== 'undefined')
-  window.addEventListener('online', onSharedOnline);
 
 export const sendConsoleOperationOverSharedSocket = (input: {
   apiPath: string;
