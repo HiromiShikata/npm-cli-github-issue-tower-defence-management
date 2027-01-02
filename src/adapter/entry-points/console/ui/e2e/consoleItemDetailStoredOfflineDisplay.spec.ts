@@ -261,10 +261,15 @@ const expectDetailShownWithoutLoading = async (
 const installDetailTiming = (page: Page, expectedComment: string) =>
   page.addInitScript(
     ({ expectedComment: comment }) => {
-      const timing = { startAt: performance.now(), shownAt: null as number | null };
+      const timing = {
+        startAt: performance.now(),
+        shownAt: null as number | null,
+      };
       Object.assign(window, { consoleDetailTiming: timing });
       const visibleDetailContainsExpectedComment = (): boolean => {
-        for (const detail of document.querySelectorAll('.console-detail-body')) {
+        for (const detail of document.querySelectorAll(
+          '.console-detail-body',
+        )) {
           const style = getComputedStyle(detail);
           const box = detail.getBoundingClientRect();
           if (
@@ -294,7 +299,10 @@ const installDetailTiming = (page: Page, expectedComment: string) =>
         'click',
         (event) => {
           const target = event.target;
-          if (target instanceof Element && target.closest('.console-item-row')) {
+          if (
+            target instanceof Element &&
+            target.closest('.console-item-row')
+          ) {
             timing.startAt = performance.now();
           }
         },
@@ -311,10 +319,13 @@ const installDetailTiming = (page: Page, expectedComment: string) =>
   );
 
 const expectDetailTimingWithin200Ms = async (page: Page): Promise<void> => {
-  const timing = await page.evaluate(() =>
-    (window as unknown as Window & {
-      consoleDetailTiming: { startAt: number; shownAt: number | null };
-    }).consoleDetailTiming,
+  const timing = await page.evaluate(
+    () =>
+      (
+        window as unknown as Window & {
+          consoleDetailTiming: { startAt: number; shownAt: number | null };
+        }
+      ).consoleDetailTiming,
   );
   expect(timing.shownAt).not.toBeNull();
   expect((timing.shownAt ?? Infinity) - timing.startAt).toBeLessThan(200);
@@ -476,9 +487,9 @@ for (const updated of [false, true]) {
         }
         if (route === 'list') {
           await page.evaluate((title) => {
-            const row = [...document.querySelectorAll('.console-item-row')].find(
-              (candidate) => candidate.textContent?.includes(title),
-            );
+            const row = [
+              ...document.querySelectorAll('.console-item-row'),
+            ].find((candidate) => candidate.textContent?.includes(title));
             row?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
           }, PR_TITLE);
         }
