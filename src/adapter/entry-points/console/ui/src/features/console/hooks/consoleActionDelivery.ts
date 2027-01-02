@@ -376,8 +376,7 @@ const refreshPersistedConsoleActions = async (): Promise<void> => {
       const storedIds = new Set(stored.map((action) => action.id));
       const notYetDurable = persistedActions.filter(
         (action) =>
-          !storedIds.has(action.id) &&
-          committedWriteByActionId.has(action.id),
+          !storedIds.has(action.id) && committedWriteByActionId.has(action.id),
       );
       persistedActions = [
         ...stored.filter((action) => !acceptedActions.has(action.id)),
@@ -604,14 +603,13 @@ export const persistConsoleAction = (
     replacedInFlight =
       replacedInFlightEntries.length > 0 || persistedFlushInProgress;
   }
-  const replaced =
-    action.projectItemId.startsWith('project-settings:')
-      ? existing.filter(
-          (entry) =>
-            entry.projectItemId === action.projectItemId &&
-            entry.id !== action.id,
-        )
-      : [];
+  const replaced = action.projectItemId.startsWith('project-settings:')
+    ? existing.filter(
+        (entry) =>
+          entry.projectItemId === action.projectItemId &&
+          entry.id !== action.id,
+      )
+    : [];
   if (existing.some((entry) => entry.id === action.id)) {
     savePersistedConsoleActions(
       persistedActions.map((entry) =>

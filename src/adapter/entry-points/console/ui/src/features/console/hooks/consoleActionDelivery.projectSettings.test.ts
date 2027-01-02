@@ -129,8 +129,9 @@ describe('project settings action delivery', () => {
     const realPutAction = durableSubmitQueueStore.putAction.bind(
       durableSubmitQueueStore,
     );
-    jest.spyOn(durableSubmitQueueStore, 'putAction').mockImplementation(
-      async (queuedAction) => {
+    jest
+      .spyOn(durableSubmitQueueStore, 'putAction')
+      .mockImplementation(async (queuedAction) => {
         if (queuedAction.id === older.id) {
           await olderWrite;
         }
@@ -138,8 +139,7 @@ describe('project settings action delivery', () => {
           throw new Error('IndexedDB unavailable');
         }
         await realPutAction(queuedAction);
-      },
-    );
+      });
     const olderPersistence = persistConsoleActionAndWait(older);
     await Promise.resolve();
     await expect(persistConsoleActionAndWait(newer)).rejects.toThrow(
