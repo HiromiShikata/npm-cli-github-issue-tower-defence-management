@@ -512,15 +512,9 @@ describe('webServer pure helpers', () => {
 
     it.each([
       {
-        name: 'a revoked current token with a replaced header token',
-        headerToken: previousToken,
+        name: 'a revoked current token alone',
+        headerToken: currentToken,
         cookieToken: null,
-        revokedConsoleAccessTokenSha256: [sha256Hex(currentToken)],
-      },
-      {
-        name: 'a revoked current token with a replaced cookie token',
-        headerToken: undefined,
-        cookieToken: previousToken,
         revokedConsoleAccessTokenSha256: [sha256Hex(currentToken)],
       },
       {
@@ -797,6 +791,13 @@ describe('previous console access token web server behavior', () => {
     overrides: Partial<{
       previousAccessToken: PreviousConsoleAccessToken | null;
       previousAccessTokens?: PreviousConsoleAccessToken[];
+      consoleAccessTokenReplacementRecord?: {
+        currentTokenSha256: string | null;
+        replacedTokens: {
+          tokenSha256: string;
+          replacedAt: Date;
+        }[];
+      };
       dashboardDir: string | null;
       dashboardDataDir: string | null;
       dashboardProjectNames: string[];
@@ -814,6 +815,8 @@ describe('previous console access token web server behavior', () => {
         ? previousAccessToken
         : overrides.previousAccessToken,
     previousAccessTokens: overrides.previousAccessTokens,
+    consoleAccessTokenReplacementRecord:
+      overrides.consoleAccessTokenReplacementRecord,
   });
 
   it.each([
@@ -1463,6 +1466,70 @@ describe('previous console access token web server behavior', () => {
       },
     );
 
+    it('accepts a live replacement-record token beside a revoked current token over HTTPS without handoff', async () => {
+      const consoleInfoSpy = jest
+        .spyOn(console, 'info')
+        .mockImplementation(() => {});
+      const response = responseFor();
+      try {
+        await handleWebRequest(
+          {
+            ...optionsFor({ previousAccessToken: null }),
+            consoleAccessTokenReplacementRecord: replacementRecord(),
+            revokedConsoleAccessTokenSha256: [sha256Hex(currentToken)],
+          },
+          requestFor(`/api/timersettings?k=${currentToken}`, {
+            [CONSOLE_TOKEN_HEADER]: previousToken,
+          }),
+          response,
+          true,
+        );
+
+        expect(response.writeHead).not.toHaveBeenCalledWith(
+          401,
+          expect.anything(),
+        );
+        expect(response.setHeader).not.toHaveBeenCalledWith(
+          'Set-Cookie',
+          expect.anything(),
+        );
+        expect(response.setHeader).not.toHaveBeenCalledWith(
+          CONSOLE_CURRENT_ACCESS_TOKEN_HEADER,
+          expect.anything(),
+        );
+        expect(consoleInfoSpy).toHaveBeenCalledTimes(1);
+        expect(consoleInfoSpy.mock.calls[0]?.[0]).toEqual(
+          expect.stringContaining(
+            'consoleAuth: accepted replaced access token from record path=/api/timersettings via=header',
+          ),
+        );
+      } finally {
+        consoleInfoSpy.mockRestore();
+      }
+    });
+
+    it('rejects the same revoked-current and replacement-record request over plain HTTP', async () => {
+      const response = responseFor();
+
+      await handleWebRequest(
+        {
+          ...optionsFor({ previousAccessToken: null }),
+          consoleAccessTokenReplacementRecord: replacementRecord(),
+          revokedConsoleAccessTokenSha256: [sha256Hex(currentToken)],
+        },
+        requestFor(`/api/timersettings?k=${currentToken}`, {
+          [CONSOLE_TOKEN_HEADER]: previousToken,
+        }),
+        response,
+        false,
+      );
+
+      expect(response.writeHead).toHaveBeenCalledWith(
+        401,
+        expect.objectContaining({ 'Cache-Control': 'no-store' }),
+      );
+    });
+
     it('does not hand off a cookie on the root redirect for a record-only token', async () => {
       const response = responseFor();
       await handleWebRequest(
@@ -1502,6 +1569,67 @@ describe('previous console access token web server behavior', () => {
         currentToken,
       );
     });
+
+    it.each<{
+      name: string;
+      requestPath: string;
+      headers: Record<string, string>;
+    }>([
+      {
+        name: 'replacement record in the query and configured previous token in the header',
+        requestPath: '/api/timersettings?k=record-only-order-token',
+        headers: { [CONSOLE_TOKEN_HEADER]: 'configured-order-previous-token' },
+      },
+      {
+        name: 'replacement record in the header and configured previous token in the cookie',
+        requestPath: '/api/timersettings',
+        headers: {
+          [CONSOLE_TOKEN_HEADER]: 'record-only-order-token',
+          cookie: `${CONSOLE_TOKEN_COOKIE}=configured-order-previous-token`,
+        },
+      },
+    ])(
+      'hands off when a configured previous token follows a record-only token in $name',
+      async ({ requestPath, headers }) => {
+        const response = responseFor();
+
+        await handleWebRequest(
+          {
+            ...optionsFor({
+              previousAccessToken: {
+                token: 'configured-order-previous-token',
+                expiresAt: new Date('2099-01-01T00:00:00.000Z'),
+              },
+            }),
+            consoleAccessTokenReplacementRecord: {
+              currentTokenSha256: sha256Hex(currentToken),
+              replacedTokens: [
+                {
+                  tokenSha256: sha256Hex('record-only-order-token'),
+                  replacedAt: new Date('2026-12-24T01:02:03.456Z'),
+                },
+              ],
+            },
+          },
+          requestFor(requestPath, headers),
+          response,
+          true,
+        );
+
+        expect(response.writeHead).not.toHaveBeenCalledWith(
+          401,
+          expect.anything(),
+        );
+        expect(response.setHeader).toHaveBeenCalledWith(
+          'Set-Cookie',
+          buildTokenCookie(currentToken, true),
+        );
+        expect(response.setHeader).toHaveBeenCalledWith(
+          CONSOLE_CURRENT_ACCESS_TOKEN_HEADER,
+          currentToken,
+        );
+      },
+    );
   });
 
   it('rejects an expired previous token', async () => {

@@ -218,6 +218,35 @@ describe('authorizeConsoleV2Request', () => {
     expect(logged).not.toContain(sha256Hex(recordOnlyToken));
   });
 
+  it('accepts a live record-only token beside a revoked current token over HTTPS', () => {
+    const recordAcceptance = jest.fn();
+    const accepted = authorizeConsoleV2Request(
+      optionsOf({
+        revoked: [sha256Hex(currentToken)],
+        recordAcceptance,
+      }),
+      true,
+      requestOf(`?k=${currentToken}`, { 'x-pv-token': recordOnlyToken }),
+    );
+
+    expect(accepted).toBe(true);
+    expect(recordAcceptance).toHaveBeenCalledWith(sha256Hex(recordOnlyToken));
+    const logged = infoSpy.mock.calls
+      .map((call: unknown[]) => String(call[0]))
+      .join('\n');
+    expect(logged).toContain('accepted replaced access token from record');
+  });
+
+  it('rejects a live record-only token beside a revoked current token over plain HTTP', () => {
+    expect(
+      authorizeConsoleV2Request(
+        optionsOf({ revoked: [sha256Hex(currentToken)] }),
+        false,
+        requestOf(`?k=${currentToken}`, { 'x-pv-token': recordOnlyToken }),
+      ),
+    ).toBe(false);
+  });
+
   it('does not record an acceptance for the current token', () => {
     const recordAcceptance = jest.fn();
     authorizeConsoleV2Request(
