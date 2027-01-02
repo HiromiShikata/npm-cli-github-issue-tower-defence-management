@@ -142,10 +142,22 @@ const FIELD_SPECS: Record<
   },
   online: { kind: 'boolean', maxLength: 0 },
   failedStage: { kind: 'failedStage', maxLength: 0 },
-  attachmentByteSize: { kind: 'count', maxLength: 10_000_000_000 },
-  attachmentReceivedBytes: { kind: 'count', maxLength: 10_000_000_000 },
-  attachmentsSentCount: { kind: 'count', maxLength: 100_000 },
-  attachmentsTotalCount: { kind: 'count', maxLength: 100_000 },
+  attachmentByteSize: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.attachmentByteSize,
+  },
+  attachmentReceivedBytes: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.attachmentReceivedBytes,
+  },
+  attachmentsSentCount: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.attachmentsSentCount,
+  },
+  attachmentsTotalCount: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.attachmentsTotalCount,
+  },
 };
 
 export type ClientDiagnosticBatchParseResult =
