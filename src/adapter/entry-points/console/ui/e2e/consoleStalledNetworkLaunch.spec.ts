@@ -209,7 +209,7 @@ const measureLaunchConditions = async ({
     });
     await launchPromise.catch(() => undefined);
     const remainingBudgetMs = Math.max(
-      0,
+      1,
       LAUNCH_BUDGET_MS - (Date.now() - startedAt),
     );
     const screenShown = await launchPage
