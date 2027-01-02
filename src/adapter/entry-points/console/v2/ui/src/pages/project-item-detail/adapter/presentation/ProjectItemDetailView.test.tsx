@@ -861,8 +861,9 @@ describe('ProjectItemDetailView editing affordances', () => {
       '<li class="console-markdown-task-item"><input disabled="" type="checkbox">folded task</li>',
     );
     expect(
-      foldedCommentList?.querySelector<HTMLInputElement>('input[type="checkbox"]')
-        ?.disabled,
+      foldedCommentList?.querySelector<HTMLInputElement>(
+        'input[type="checkbox"]',
+      )?.disabled,
     ).toBe(true);
   });
 
