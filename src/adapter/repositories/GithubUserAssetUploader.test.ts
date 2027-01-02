@@ -67,6 +67,10 @@ describe('resolveGithubUserAssetContentType', () => {
 });
 
 describe('GithubUserAssetUploader', () => {
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
   it('uploads bytes with the official request shape', async () => {
     const recorder = requestRecorder([
       response(200, JSON.stringify({ id: 12345 })),
@@ -203,5 +207,78 @@ describe('GithubUserAssetUploader', () => {
     const result = await new GithubUserAssetUploader({ send: recorder.send, nowEpochMs: () => 1_000 }).upload({ issueOrPullRequestUrl: 'https://github.com/owner/repo', token, fileName: 'a.png', contentType: 'image/png', content: bytes });
     expect(result).toEqual({ status: 'unavailable', reason: expect.any(String), retryNotBeforeEpochMs: null });
     expect(recorder.requests).toHaveLength(0);
+  });
+
+  it.each([
+    ['image', 'image/png', 'a.png', 60_000, 59_999],
+    ['video', 'video/mp4', 'a.mp4', 300_000, 299_999],
+  ])('times out a %s upload at its configured limit', async (_kind, contentType, fileName, timeoutMs, pendingMs) => {
+    jest.useFakeTimers();
+    const send = async (request: GithubUserAssetHttpRequest): Promise<GithubUserAssetHttpResponse> => {
+      if (request.method === 'GET') return response(200, JSON.stringify({ id: 55 }));
+      return new Promise(() => {});
+    };
+    const uploader = new GithubUserAssetUploader({
+      send,
+      nowEpochMs: () => 1_000,
+    });
+
+    let settled = false;
+    const resultPromise = uploader.upload({ issueOrPullRequestUrl: issueUrl, token, fileName, contentType, content: bytes });
+    resultPromise.then(() => {
+      settled = true;
+    });
+    await jest.advanceTimersByTimeAsync(pendingMs);
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(timeoutMs - pendingMs);
+    const result = await resultPromise;
+
+    expect(result.status).toBe('unavailable');
+    expect(result.retryNotBeforeEpochMs).toBeNull();
+    expect(result.reason.length).toBeGreaterThan(0);
+    expect(result.reason).not.toContain(token);
+  });
+
+  it('times out repository lookup after the configured limit', async () => {
+    jest.useFakeTimers();
+    const uploader = new GithubUserAssetUploader({
+      send: async () => new Promise<GithubUserAssetHttpResponse>(() => {}),
+      nowEpochMs: () => 1_000,
+    });
+
+    let settled = false;
+    const resultPromise = uploader.upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes });
+    resultPromise.then(() => {
+      settled = true;
+    });
+    await jest.advanceTimersByTimeAsync(9_999);
+    expect(settled).toBe(false);
+    await jest.advanceTimersByTimeAsync(1);
+
+    const result = await resultPromise;
+    expect(result.status).toBe('unavailable');
+    expect(result.retryNotBeforeEpochMs).toBeNull();
+    expect(result.reason.length).toBeGreaterThan(0);
+  });
+
+  it('uploads an image that completes before its configured limit', async () => {
+    jest.useFakeTimers();
+    const send = async (request: GithubUserAssetHttpRequest): Promise<GithubUserAssetHttpResponse> => {
+      if (request.method === 'GET') return response(200, JSON.stringify({ id: 55 }));
+      return new Promise((resolve) => {
+        setTimeout(() => resolve(response(201, JSON.stringify({ url: 'https://assets/fast' }))), 59_000);
+      });
+    };
+    const options = {
+      send,
+      nowEpochMs: () => 1_000,
+      timeouts: { repositoryLookupMs: 10_000, imageUploadMs: 60_000, videoUploadMs: 300_000 },
+    };
+    const uploader = new GithubUserAssetUploader(options);
+
+    const resultPromise = uploader.upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes });
+    await jest.advanceTimersByTimeAsync(59_000);
+
+    await expect(resultPromise).resolves.toEqual({ status: 'uploaded', assetUrl: 'https://assets/fast' });
   });
 });
