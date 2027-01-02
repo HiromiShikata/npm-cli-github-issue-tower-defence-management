@@ -37,6 +37,7 @@ const DETAIL_BODY = '.console-detail-body:visible';
 
 const startHarnessWithStoredDetail = () =>
   startConsoleE2eHarness({
+    holdAllResponses: true,
     itemBody: STORED_BODY,
     commentSync: {
       itemUrl: CONSOLE_E2E_AWAITING_OWNER_PR_URL,
@@ -358,3 +359,76 @@ test('a task updated just now shows its newly delivered detail offline when open
     await harness.stop();
   }
 });
+
+for (const updated of [false, true]) {
+  for (const route of ['list', 'direct URL', 'reload'] as const) {
+    test(`${updated ? 'an updated' : 'a never-opened'} task shows stored detail from ${route} while the connection never responds within 200 ms`, async ({
+      page,
+    }) => {
+      const harness = await startHarnessWithStoredDetail();
+      try {
+        await page.addInitScript(() => {
+          Object.assign(window, {
+            consoleDetailProgramStartedAt: performance.now(),
+          });
+        });
+        startRealDetailWriter(harness);
+        await waitForWrittenDetail(harness, STORED_COMMENT);
+        await page
+          .goto(harness.appUrl, { waitUntil: 'commit' })
+          .catch(() => undefined);
+        await expect(page.locator('.console-tab').first()).toBeVisible({
+          timeout: 10_000,
+        });
+        await waitForSyncedDetail(page, PROJECT_ITEM_ID, -1);
+        if (updated) {
+          harness.addServerComment(UPDATED_COMMENT);
+          startRealDetailWriter(harness);
+          await waitForWrittenDetail(harness, UPDATED_COMMENT);
+          await waitForDeviceStoredDetailText(page, UPDATED_COMMENT);
+          await page.reload();
+          await waitForSyncedDetail(page, PROJECT_ITEM_ID, -1);
+        }
+        harness.setHoldAllResponses(true);
+        const itemUrl = `${harness.appUrl}#item/${encodeURIComponent(PROJECT_ITEM_ID)}`;
+        if (route === 'direct URL') {
+          await page
+            .goto(itemUrl, { waitUntil: 'domcontentloaded' })
+            .catch(() => undefined);
+        }
+        if (route === 'reload') {
+          await page
+            .goto(itemUrl, { waitUntil: 'domcontentloaded' })
+            .catch(() => undefined);
+          await page.reload({ waitUntil: 'domcontentloaded' }).catch(() => undefined);
+        }
+        const startedAt =
+          route === 'list'
+            ? await page.evaluate(() => performance.now())
+            : await page.evaluate(
+                () =>
+                  (
+                    window as Window & {
+                      consoleDetailProgramStartedAt?: number;
+                    }
+                  ).consoleDetailProgramStartedAt ?? performance.now(),
+              );
+        if (route === 'list') {
+          await page
+            .locator('.console-tab', { hasText: 'Awaiting Owner' })
+            .click({ noWaitAfter: true });
+          await page
+            .locator('.console-item-row', { hasText: PR_TITLE })
+            .click({ noWaitAfter: true });
+        }
+        await expectDetailShownWithoutLoading(
+          page,
+          updated ? UPDATED_COMMENT : STORED_COMMENT,
+        );
+        expect((await page.evaluate(() => performance.now())) - startedAt).toBeLessThan(200);
+      } finally {
+        await harness.stop();
+      }
+    });
+  }
+}
