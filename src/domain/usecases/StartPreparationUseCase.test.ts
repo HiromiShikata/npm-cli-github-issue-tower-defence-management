@@ -8405,17 +8405,104 @@ describe('StartPreparationUseCase', () => {
       mockIssueRepository.searchIssues
         .mockResolvedValueOnce([])
         .mockResolvedValue([taskSearchResult()]);
-      mockIssueRepository.removeIssueFromProject
-        .mockResolvedValueOnce(undefined)
-        .mockRejectedValueOnce(new Error('Issue not found in project'));
 
       await runCycle();
-      await expect(runCycle()).rejects.toThrow('Issue not found in project');
+      mockIssueRepository.get.mockImplementation(async (url: string) =>
+        url === sourceIssueUrl
+          ? null
+          : buildMockIssue({
+              url,
+              status: 'Awaiting Workspace',
+              dependedIssueUrls: [],
+            }),
+      );
+      await runCycle();
 
       expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
       expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.searchIssues).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
+        1,
+      );
       expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
       expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the source is already off the board in a cycle that reads a stale cache', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.get.mockResolvedValue(null);
+
+      await runCycle();
+
+      expect(mockIssueRepository.searchIssues).not.toHaveBeenCalled();
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
+    });
+
+    it('keeps the source on the board and rethrows the add error when closing the created task also fails', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.addIssueToProject.mockRejectedValueOnce(
+        new Error('add failed'),
+      );
+      mockIssueRepository.closeIssueByUrl.mockRejectedValueOnce(
+        new Error('close failed'),
+      );
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      await expect(runCycle()).rejects.toThrow('add failed');
+
+      expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(createdTaskUrl),
+        expect.any(Error),
+      );
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('adds an orphaned writer-account task to the board before removing the source', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.searchIssues.mockResolvedValue([
+        taskSearchResult({ author: writerLogin }),
+      ]);
+      mockIssueRepository.get.mockImplementation(async (url: string) =>
+        url === createdTaskUrl
+          ? null
+          : buildMockIssue({
+              url,
+              status: 'Awaiting Workspace',
+              dependedIssueUrls: [],
+            }),
+      );
+
+      await runCycle();
+
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledWith(
+        expect.anything(),
+        createdTaskUrl,
+      );
+      const addOrder =
+        mockIssueRepository.addIssueToProject.mock.invocationCallOrder[0];
+      const removeOrder =
+        mockIssueRepository.removeIssueFromProject.mock.invocationCallOrder[0];
+      expect(addOrder).toBeLessThan(removeOrder);
+    });
+
+    it('does not add a writer-account task that is already on the board', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.searchIssues.mockResolvedValue([
+        taskSearchResult({ author: writerLogin }),
+      ]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledWith(
+        expect.anything(),
+        sourceIssueUrl,
+      );
     });
 
     it.each([

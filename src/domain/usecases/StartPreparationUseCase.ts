@@ -47,7 +47,10 @@ import {
 import { ensureAgentOptionAndGetId } from './ensureAgentOptionAndGetId';
 import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
 import { issueReactivationTriggerIsPending } from './issueReactivationTriggerIsPending';
-import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
+import {
+  issueSnapshotStalenessCheck,
+  liveIssueFetchOrEvictFromProjectCache,
+} from './issueSnapshotStalenessCheck';
 import { hasAgentReportPrefix } from './isAgentReportBody';
 import {
   DEFAULT_SELECTION_WEIGHT,
@@ -608,39 +611,80 @@ export class StartPreparationUseCase {
   }): Promise<void> => {
     const { issue, project, taskRepository, manager, allowedIssueAuthors } =
       input;
+    const liveIssue = await liveIssueFetchOrEvictFromProjectCache({
+      issueRepository: this.issueRepository,
+      project,
+      snapshotIssue: issue,
+      skippedWriteDescription: 'the author-not-allowed hand-off',
+    });
+    if (liveIssue === null) {
+      return;
+    }
     if (issue.authorIsBot !== true) {
-      const existingTaskUrl = await this.findOpenTaskForSourceIssue(
+      await this.ensureTaskForAuthorNotAllowedIssue({
         issue,
+        project,
         taskRepository,
+        manager,
         allowedIssueAuthors,
-      );
-      if (existingTaskUrl === null) {
-        const taskNumber = await this.issueRepository.createNewIssue(
-          taskRepository.owner,
-          taskRepository.repo,
-          `Decide whether to handle: ${issue.title}`,
-          buildAuthorNotAllowedTaskBody(issue),
-          [manager],
-          [],
-        );
-        const taskUrl = `https://github.com/${taskRepository.owner}/${taskRepository.repo}/issues/${taskNumber}`;
-        try {
-          await this.issueRepository.addIssueToProject(project, taskUrl);
-        } catch (addError) {
-          await this.issueRepository.closeIssueByUrl(taskUrl, 'not_planned');
-          throw addError;
-        }
-      }
+      });
     }
     await this.issueRepository.removeIssueFromProject(project, issue.url);
     await this.issueRepository.removeIssueFromProjectCache(project.id, issue);
+  };
+
+  private ensureTaskForAuthorNotAllowedIssue = async (input: {
+    issue: Issue;
+    project: Project;
+    taskRepository: TaskRepositoryName;
+    manager: string;
+    allowedIssueAuthors: string[];
+  }): Promise<void> => {
+    const { issue, project, taskRepository, manager, allowedIssueAuthors } =
+      input;
+    const existingTask = await this.findOpenTaskForSourceIssue(
+      issue,
+      taskRepository,
+      allowedIssueAuthors,
+    );
+    if (existingTask === null) {
+      const taskNumber = await this.issueRepository.createNewIssue(
+        taskRepository.owner,
+        taskRepository.repo,
+        `Decide whether to handle: ${issue.title}`,
+        buildAuthorNotAllowedTaskBody(issue),
+        [manager],
+        [],
+      );
+      const taskUrl = `https://github.com/${taskRepository.owner}/${taskRepository.repo}/issues/${taskNumber}`;
+      try {
+        await this.issueRepository.addIssueToProject(project, taskUrl);
+      } catch (addError) {
+        try {
+          await this.issueRepository.closeIssueByUrl(taskUrl, 'not_planned');
+        } catch (closeError) {
+          console.error(
+            `Could not close the task ${taskUrl} after adding it to the project failed; it stays open off the board.`,
+            closeError,
+          );
+        }
+        throw addError;
+      }
+      return;
+    }
+    if (
+      existingTask.writtenByWriter &&
+      (await this.issueRepository.get(existingTask.url, project)) === null
+    ) {
+      await this.issueRepository.addIssueToProject(project, existingTask.url);
+    }
   };
 
   private findOpenTaskForSourceIssue = async (
     issue: Issue,
     taskRepository: TaskRepositoryName,
     allowedIssueAuthors: string[],
-  ): Promise<string | null> => {
+  ): Promise<{ url: string; writtenByWriter: boolean } | null> => {
     const searchedIssues = await this.issueRepository.searchIssues(
       `repo:${taskRepository.owner}/${taskRepository.repo} is:issue is:open in:body "${issue.url}"`,
     );
@@ -656,7 +700,13 @@ export class StartPreparationUseCase {
             allowedIssueAuthors,
           )),
     );
-    return match?.url ?? null;
+    if (match === undefined) {
+      return null;
+    }
+    return {
+      url: match.url,
+      writtenByWriter: match.author === writerLogin,
+    };
   };
 
   private moveDisabledStoryIssueToIcebox = async (
