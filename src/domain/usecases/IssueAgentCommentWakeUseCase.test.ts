@@ -676,3 +676,44 @@ describe('IssueAgentCommentWakeUseCase wake claim', () => {
     });
   });
 });
+
+describe('IssueAgentCommentWakeUseCase candidate failure report', () => {
+  it('reports the failed candidate with its error before the aggregate error is thrown', async () => {
+    const readFailure = new Error('comment read refused');
+    const onCandidateFailed = jest.fn<
+      void,
+      [{ issueUrl: string; error: unknown }]
+    >();
+    const useCase = new IssueAgentCommentWakeUseCase({
+      issueRepository: {
+        get: jest
+          .fn()
+          .mockImplementation((url: string) =>
+            Promise.resolve(createIssue({ url })),
+          ),
+        removeIssueFromProjectCache: jest.fn().mockResolvedValue(undefined),
+        updateStatus: jest.fn().mockResolvedValue(undefined),
+        clearProjectField: jest.fn().mockResolvedValue(undefined),
+      },
+      issueCommentRepository: {
+        getCommentsFromIssue: jest.fn().mockRejectedValue(readFailure),
+        createComment: jest.fn().mockResolvedValue(undefined),
+      },
+      nowMs: () => Date.parse('2026-12-29T12:00:00Z'),
+      onCandidateFailed,
+    });
+
+    await expect(
+      useCase.run({
+        project: createProject(),
+        issues: [createIssue()],
+        allowedIssueAuthors: ALLOWED_ISSUE_AUTHORS,
+      }),
+    ).rejects.toThrow(/failed to wake 1 issue/);
+    expect(onCandidateFailed).toHaveBeenCalledTimes(1);
+    expect(onCandidateFailed).toHaveBeenCalledWith({
+      issueUrl: ISSUE_URL,
+      error: readFailure,
+    });
+  });
+});
