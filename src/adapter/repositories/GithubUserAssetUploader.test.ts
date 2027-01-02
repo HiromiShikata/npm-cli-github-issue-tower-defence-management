@@ -1,0 +1,207 @@
+import {
+  GITHUB_USER_ASSET_UPLOAD_ENDPOINT,
+  GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES,
+  GITHUB_USER_ASSET_VIDEO_LIMIT_BYTES,
+  GithubUserAssetHttpRequest,
+  GithubUserAssetHttpResponse,
+  GithubUserAssetUploader,
+  resolveGithubUserAssetContentType,
+} from './GithubUserAssetUploader';
+
+const token = 'ghs_testtoken_value_0123456789';
+const issueUrl = 'https://github.com/owner/repo/issues/7';
+const bytes = new Uint8Array([1, 2, 3]);
+
+const response = (
+  status: number,
+  bodyText: string,
+  headers: Record<string, string> = {},
+): GithubUserAssetHttpResponse => ({ status, bodyText, headers });
+
+const requestRecorder = (
+  responses: GithubUserAssetHttpResponse[],
+): { requests: GithubUserAssetHttpRequest[]; send: (request: GithubUserAssetHttpRequest) => Promise<GithubUserAssetHttpResponse> } => {
+  const requests: GithubUserAssetHttpRequest[] = [];
+  return {
+    requests,
+    send: async (request) => {
+      requests.push(request);
+      return responses.shift() ?? response(500, 'unexpected response');
+    },
+  };
+};
+
+describe('resolveGithubUserAssetContentType', () => {
+  it.each([
+    ['image.png', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES, { contentType: 'image/png', kind: 'image' }],
+    ['image.jpg', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES, { contentType: 'image/jpeg', kind: 'image' }],
+    ['image.jpeg', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES, { contentType: 'image/jpeg', kind: 'image' }],
+    ['image.gif', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES, { contentType: 'image/gif', kind: 'image' }],
+    ['image.webp', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES, { contentType: 'image/webp', kind: 'image' }],
+    ['image.svg', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES, { contentType: 'image/svg+xml', kind: 'image' }],
+    ['image.PNG', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES, { contentType: 'image/png', kind: 'image' }],
+    ['video.mp4', GITHUB_USER_ASSET_VIDEO_LIMIT_BYTES, { contentType: 'video/mp4', kind: 'video' }],
+    ['video.mov', GITHUB_USER_ASSET_VIDEO_LIMIT_BYTES, { contentType: 'video/quicktime', kind: 'video' }],
+    ['video.webm', GITHUB_USER_ASSET_VIDEO_LIMIT_BYTES, { contentType: 'video/webm', kind: 'video' }],
+  ])('accepts %s at its inclusive boundary', (fileName, size, expected) => {
+    expect(resolveGithubUserAssetContentType(fileName, size)).toEqual(expected);
+  });
+
+  it.each([
+    ['image.png', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES + 1],
+    ['image.jpg', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES + 1],
+    ['image.jpeg', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES + 1],
+    ['image.gif', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES + 1],
+    ['image.webp', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES + 1],
+    ['image.svg', GITHUB_USER_ASSET_IMAGE_LIMIT_BYTES + 1],
+    ['video.mp4', GITHUB_USER_ASSET_VIDEO_LIMIT_BYTES + 1],
+    ['video.mov', GITHUB_USER_ASSET_VIDEO_LIMIT_BYTES + 1],
+    ['video.webm', GITHUB_USER_ASSET_VIDEO_LIMIT_BYTES + 1],
+  ])('refuses %s above its limit', (fileName, size) => {
+    expect(resolveGithubUserAssetContentType(fileName, size)).toBeNull();
+  });
+
+  it.each(['file.pdf', 'file.zip', 'file.exe'])('refuses unsupported %s', (fileName) => {
+    expect(resolveGithubUserAssetContentType(fileName, 1)).toBeNull();
+  });
+});
+
+describe('GithubUserAssetUploader', () => {
+  it('uploads bytes with the official request shape', async () => {
+    const recorder = requestRecorder([
+      response(200, JSON.stringify({ id: 12345 })),
+      response(201, JSON.stringify({ url: 'https://github.com/user-attachments/assets/a' })),
+    ]);
+    const uploader = new GithubUserAssetUploader({ send: recorder.send, nowEpochMs: () => 1_700_000_000_000 });
+
+    const result = await uploader.upload({
+      issueOrPullRequestUrl: issueUrl,
+      token,
+      fileName: 'photo.png',
+      contentType: 'image/png',
+      content: bytes,
+    });
+
+    expect(result).toEqual({ status: 'uploaded', assetUrl: 'https://github.com/user-attachments/assets/a' });
+    expect(recorder.requests).toHaveLength(2);
+    expect(recorder.requests[1].method).toBe('POST');
+    const postUrl = new URL(recorder.requests[1].url);
+    expect(postUrl.origin + postUrl.pathname).toBe(GITHUB_USER_ASSET_UPLOAD_ENDPOINT);
+    expect(postUrl.searchParams.get('name')).toBe('photo.png');
+    expect(postUrl.searchParams.get('content_type')).toBe('image/png');
+    expect(postUrl.searchParams.get('repository_id')).toBe('12345');
+    expect(recorder.requests[1].headers).toEqual({
+      authorization: `token ${token}`,
+      accept: 'application/vnd.github+json',
+      'content-type': 'application/octet-stream',
+    });
+    expect(recorder.requests[1].body).toEqual(bytes);
+  });
+
+  it('caches repository id across uploads', async () => {
+    const recorder = requestRecorder([
+      response(200, JSON.stringify({ id: 55 })),
+      response(201, JSON.stringify({ url: 'https://assets/one' })),
+      response(201, JSON.stringify({ url: 'https://assets/two' })),
+    ]);
+    const uploader = new GithubUserAssetUploader({ send: recorder.send, nowEpochMs: () => 1000 });
+
+    await uploader.upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes });
+    await uploader.upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'b.png', contentType: 'image/png', content: bytes });
+
+    expect(recorder.requests.filter((request) => request.method === 'GET')).toHaveLength(1);
+    expect(new URL(recorder.requests[1].url).searchParams.get('repository_id')).toBe('55');
+    expect(new URL(recorder.requests[2].url).searchParams.get('repository_id')).toBe('55');
+  });
+
+  it('holds after retry-after seconds and resumes at the boundary', async () => {
+    let now = 10_000;
+    const recorder = requestRecorder([
+      response(200, JSON.stringify({ id: 55 })),
+      response(429, 'busy', { 'retry-after': '7' }),
+      response(201, JSON.stringify({ url: 'https://assets/again' })),
+    ]);
+    const uploader = new GithubUserAssetUploader({ send: recorder.send, nowEpochMs: () => now });
+    const request = { issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes };
+
+    const first = await uploader.upload(request);
+    expect(first).toEqual({ status: 'unavailable', reason: expect.any(String), retryNotBeforeEpochMs: 17_000 });
+    now = 16_999;
+    expect(await uploader.upload(request)).toEqual({ status: 'unavailable', reason: expect.any(String), retryNotBeforeEpochMs: 17_000 });
+    now = 17_000;
+    expect((await uploader.upload(request)).status).toBe('uploaded');
+    expect(recorder.requests.filter((entry) => entry.method === 'POST')).toHaveLength(2);
+  });
+
+  it.each([
+    ['retry-after HTTP date', { 'retry-after': new Date(25_000).toUTCString() }, 25_000],
+    ['x-ratelimit-reset epoch seconds', { 'x-ratelimit-reset': '30' }, 30_000],
+  ])('uses the hold time from %s', async (_name, headers, expected) => {
+    const recorder = requestRecorder([response(200, JSON.stringify({ id: 55 })), response(429, 'busy', headers)]);
+    const uploader = new GithubUserAssetUploader({ send: recorder.send, nowEpochMs: () => 20_000 });
+    const result = await uploader.upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes });
+    expect(result).toEqual({ status: 'unavailable', reason: expect.any(String), retryNotBeforeEpochMs: expected });
+  });
+
+  it('uses a one hour hold when 429 has no time header', async () => {
+    let now = 20_000;
+    const recorder = requestRecorder([response(200, JSON.stringify({ id: 55 })), response(429, 'busy'), response(201, JSON.stringify({ url: 'https://assets/again' }))]);
+    const uploader = new GithubUserAssetUploader({ send: recorder.send, nowEpochMs: () => now });
+    const request = { issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes };
+    expect(await uploader.upload(request)).toEqual({ status: 'unavailable', reason: expect.any(String), retryNotBeforeEpochMs: 3_620_000 });
+    now = 3_619_999;
+    await uploader.upload(request);
+    expect(recorder.requests.filter((entry) => entry.method === 'POST')).toHaveLength(1);
+    now = 3_620_000;
+    await uploader.upload(request);
+    expect(recorder.requests.filter((entry) => entry.method === 'POST')).toHaveLength(2);
+  });
+
+  it.each([
+    [404, 'not found'],
+    [422, 'invalid'],
+    [500, 'server error'],
+  ])('falls back without a hold for HTTP %s', async (status, body) => {
+    const recorder = requestRecorder([response(200, JSON.stringify({ id: 55 })), response(status, body)]);
+    const uploader = new GithubUserAssetUploader({ send: recorder.send, nowEpochMs: () => 1_000 });
+    expect(await uploader.upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes })).toEqual({ status: 'unavailable', reason: expect.any(String), retryNotBeforeEpochMs: null });
+    expect(recorder.requests.filter((entry) => entry.method === 'POST')).toHaveLength(1);
+  });
+
+  it.each([
+    ['non-JSON body', response(200, 'not json')],
+    ['missing url', response(201, JSON.stringify({}))],
+    ['empty url', response(201, JSON.stringify({ url: '' }))],
+  ])('falls back without a hold for %s', async (_name, uploadResponse) => {
+    const recorder = requestRecorder([response(200, JSON.stringify({ id: 55 })), uploadResponse]);
+    const uploader = new GithubUserAssetUploader({ send: recorder.send, nowEpochMs: () => 1_000 });
+    expect((await uploader.upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes })).retryNotBeforeEpochMs).toBeNull();
+    expect(recorder.requests.filter((entry) => entry.method === 'POST')).toHaveLength(1);
+  });
+
+  it('redacts the token from thrown, response, and repository lookup failures', async () => {
+    const thrown = new GithubUserAssetUploader({ send: async (request) => {
+      if (request.method === 'GET') return response(200, JSON.stringify({ id: 55 }));
+      throw new Error(`request failed with ${token}`);
+    }, nowEpochMs: () => 1_000 });
+    const thrownResult = await thrown.upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes });
+    expect(thrownResult).toEqual({ status: 'unavailable', reason: expect.stringContaining('[redacted]'), retryNotBeforeEpochMs: null });
+    expect(JSON.stringify(thrownResult)).not.toContain(token);
+
+    const bodyRecorder = requestRecorder([response(200, JSON.stringify({ id: 55 })), response(500, `failure ${token}`)]);
+    const bodyResult = await new GithubUserAssetUploader({ send: bodyRecorder.send, nowEpochMs: () => 1_000 }).upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes });
+    expect(JSON.stringify(bodyResult)).not.toContain(token);
+    expect(JSON.stringify(bodyResult)).toContain('[redacted]');
+
+    const lookupResult = await new GithubUserAssetUploader({ send: async () => response(500, `lookup ${token}`), nowEpochMs: () => 1_000 }).upload({ issueOrPullRequestUrl: issueUrl, token, fileName: 'a.png', contentType: 'image/png', content: bytes });
+    expect(JSON.stringify(lookupResult)).not.toContain(token);
+    expect(JSON.stringify(lookupResult)).toContain('[redacted]');
+  });
+
+  it('refuses an unsupported URL without sending', async () => {
+    const recorder = requestRecorder([]);
+    const result = await new GithubUserAssetUploader({ send: recorder.send, nowEpochMs: () => 1_000 }).upload({ issueOrPullRequestUrl: 'https://github.com/owner/repo', token, fileName: 'a.png', contentType: 'image/png', content: bytes });
+    expect(result).toEqual({ status: 'unavailable', reason: expect.any(String), retryNotBeforeEpochMs: null });
+    expect(recorder.requests).toHaveLength(0);
+  });
+});
