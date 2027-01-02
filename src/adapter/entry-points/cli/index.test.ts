@@ -132,9 +132,13 @@ jest.mock('../../repositories/issue/RestIssueRepository', () => ({
 jest.mock('../../repositories/issue/GraphqlProjectItemRepository', () => ({
   GraphqlProjectItemRepository: jest.fn().mockImplementation(() => ({})),
 }));
+const mockGetIssueByUrl = jest.fn();
+const mockGetLatestReopenedEventAt = jest.fn();
 jest.mock('../../repositories/issue/ApiV3CheerioRestIssueRepository', () => ({
   ApiV3CheerioRestIssueRepository: jest.fn().mockImplementation(() => ({
     getCachedProject: jest.fn().mockResolvedValue(null),
+    getIssueByUrl: mockGetIssueByUrl,
+    getLatestReopenedEventAt: mockGetLatestReopenedEventAt,
   })),
 }));
 const mockRunCommand = jest.fn<
@@ -3749,6 +3753,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       const writeStoredWorkerSessionFailureStreak = (
         terminalReason: string,
         consecutiveFailureCount: number,
+        lastFailureAtEpochMs?: number,
       ): void => {
         fs.mkdirSync(path.dirname(workerSessionFailureStreakFilePath()), {
           recursive: true,
@@ -3759,6 +3764,9 @@ ${removedSettingName}: 'claude-sonnet-4-6'
             issueUrl: workerSessionIssueUrl,
             terminalReason,
             consecutiveFailureCount,
+            ...(lastFailureAtEpochMs === undefined
+              ? {}
+              : { lastFailureAtEpochMs }),
           }),
         );
       };
@@ -4084,6 +4092,125 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           terminalReason: 'blocking_limit',
           consecutiveFailureCount: 1,
         });
+      });
+
+      it('passes the comment-derived failure boundary when the issue has not been reopened', async () => {
+        const failedPreparationCommentAt = new Date(
+          '2026-12-30T00:00:00.000Z',
+        );
+        writeConfig({ ...defaultConfig, allowedIssueAuthors: 'owner' });
+        writeStoredWorkerSessionFailureStreak(
+          'api_error',
+          2,
+          failedPreparationCommentAt.getTime() - 1,
+        );
+        const mockRun = jest.fn().mockResolvedValue(undefined);
+        useNotifyRun(mockRun);
+        (global.fetch as jest.Mock).mockImplementation(
+          async (input: RequestInfo | URL) => {
+            if (String(input).includes('/comments?')) {
+              return new Response(
+                JSON.stringify([
+                  {
+                    id: 1,
+                    user: { login: 'owner' },
+                    body: 'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.',
+                    created_at: failedPreparationCommentAt.toISOString(),
+                    updated_at: failedPreparationCommentAt.toISOString(),
+                  },
+                ]),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+              );
+            }
+            return new Response(
+              JSON.stringify({
+                data: { organization: { projectV2: { readme: null } } },
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          },
+        );
+        mockGetLatestReopenedEventAt.mockResolvedValue(null);
+        mockGetIssueByUrl.mockResolvedValue(null);
+
+        try {
+          await program.parseAsync(
+            notifyFinishedArgv([
+              '--sessionLogFilePath',
+              writeWorkerSessionLog([overloadedEndingLine]),
+            ]),
+          );
+
+          expect(mockRun).toHaveBeenCalledWith(
+            expect.objectContaining({ moveToFailedPreparation: false }),
+          );
+          expect(readStoredWorkerSessionFailureStreak()).toEqual(
+            expect.objectContaining({ consecutiveFailureCount: 1 }),
+          );
+        } finally {
+          mockRun.mockReset();
+        }
+      });
+
+      it('starts the failure boundary at an owner reopen without a comment', async () => {
+        const failedPreparationCommentAt = new Date(
+          '2026-12-30T00:00:00.000Z',
+        );
+        const reopenedAt = new Date('2026-12-31T00:00:00.000Z');
+        writeConfig({ ...defaultConfig, allowedIssueAuthors: 'owner' });
+        writeStoredWorkerSessionFailureStreak(
+          'api_error',
+          2,
+          reopenedAt.getTime() - 1,
+        );
+        const mockRun = jest.fn().mockResolvedValue(undefined);
+        useNotifyRun(mockRun);
+        (global.fetch as jest.Mock).mockImplementation(
+          async (input: RequestInfo | URL) => {
+            if (String(input).includes('/comments?')) {
+              return new Response(
+                JSON.stringify([
+                  {
+                    id: 1,
+                    user: { login: 'owner' },
+                    body: 'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.',
+                    created_at: failedPreparationCommentAt.toISOString(),
+                    updated_at: failedPreparationCommentAt.toISOString(),
+                  },
+                ]),
+                { status: 200, headers: { 'Content-Type': 'application/json' } },
+              );
+            }
+            return new Response(
+              JSON.stringify({
+                data: { organization: { projectV2: { readme: null } } },
+              }),
+              { status: 200, headers: { 'Content-Type': 'application/json' } },
+            );
+          },
+        );
+        const reopenedIssue = { url: workerSessionIssueUrl };
+        mockGetIssueByUrl.mockResolvedValue(reopenedIssue);
+        mockGetLatestReopenedEventAt.mockResolvedValue(reopenedAt);
+
+        try {
+          await program.parseAsync(
+            notifyFinishedArgv([
+              '--sessionLogFilePath',
+              writeWorkerSessionLog([overloadedEndingLine]),
+            ]),
+          );
+
+          expect(mockGetIssueByUrl).toHaveBeenCalledWith(workerSessionIssueUrl);
+          expect(mockGetLatestReopenedEventAt).toHaveBeenCalledWith(
+            reopenedIssue,
+          );
+          expect(mockRun).toHaveBeenCalledWith(
+            expect.objectContaining({ moveToFailedPreparation: false }),
+          );
+        } finally {
+          mockRun.mockReset();
+        }
       });
 
       it('does not pass promptTooLongOnResume for the same log when --sessionWasResumed is absent', async () => {
