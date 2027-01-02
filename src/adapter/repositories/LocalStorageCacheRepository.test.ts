@@ -8,6 +8,8 @@ import {
 import { localStorageCacheBaseDirectory } from './localStorageCacheDirectory';
 import { LocalStorageRepository } from './LocalStorageRepository';
 
+const realMessageChannel = globalThis.MessageChannel;
+
 describe('LocalStorageCacheRepository', () => {
   let localStorageRepository: jest.Mocked<LocalStorageRepository>;
   let repository: LocalStorageCacheRepository;
@@ -548,7 +550,15 @@ describe('LocalStorageCacheRepository', () => {
       buildTrackedLock();
       localStorageRepository.statMtimeMs.mockReturnValue(1_000);
       const fakeSleep: Sleep = jest.fn(async () => {
-        await Promise.resolve();
+        await new Promise<void>((resolve) => {
+          const channel = new realMessageChannel();
+          channel.port1.onmessage = () => {
+            channel.port1.close();
+            channel.port2.close();
+            resolve();
+          };
+          channel.port2.postMessage(undefined);
+        });
       });
       const fakeNow = () => 1_050;
       const order: string[] = [];
@@ -566,6 +576,13 @@ describe('LocalStorageCacheRepository', () => {
         order.push('second-start');
         return 'second-result';
       });
+      const waitForInvocation = async (fn: jest.Mock, name: string) => {
+        for (let attempt = 0; attempt < 1_000; attempt += 1) {
+          if (fn.mock.calls.length > 0) return;
+          await Promise.resolve();
+        }
+        throw new Error(`Timed out waiting for ${name} to be called`);
+      };
 
       const firstCall = repository.withLock(
         'same-key',
@@ -580,9 +597,7 @@ describe('LocalStorageCacheRepository', () => {
         fakeNow,
       );
 
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      await waitForInvocation(first, 'first');
       expect(second).not.toHaveBeenCalled();
 
       resolveFirst();
@@ -777,19 +792,22 @@ describe('LocalStorageCacheRepository', () => {
         });
         return 'takeover-result';
       });
+      const waitForInvocation = async (fn: jest.Mock, name: string) => {
+        for (let attempt = 0; attempt < 1_000; attempt += 1) {
+          if (fn.mock.calls.length > 0) return;
+          await Promise.resolve();
+        }
+        throw new Error(`Timed out waiting for ${name} to be called`);
+      };
 
       const slowHolderCall = repository.withLock('race-key', slowHolderFn);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      await waitForInvocation(slowHolderFn, 'slowHolderFn');
       expect(slowHolderFn).toHaveBeenCalled();
       const tokenWrittenBySlowHolder = lockFileContents.get(lockPath);
       expect(tokenWrittenBySlowHolder).toBeDefined();
 
       const takeoverCall = repository.withLock('race-key', takeoverFn);
-      await Promise.resolve();
-      await Promise.resolve();
-      await Promise.resolve();
+      await waitForInvocation(takeoverFn, 'takeoverFn');
       expect(takeoverFn).toHaveBeenCalled();
       const tokenWrittenByTakeover = lockFileContents.get(lockPath);
       expect(tokenWrittenByTakeover).toBeDefined();
