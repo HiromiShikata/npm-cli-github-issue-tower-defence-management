@@ -30,8 +30,9 @@ describe('StartPreparationUseCase.run isolates per-issue REST failures', () => {
     strangerIssue.author = 'stranger';
     harness.issueRepository.searchIssues.mockResolvedValue([]);
     harness.issueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-      'example-writer',
+      'testuser',
     );
+    harness.issueRepository.getIssueBodyByUrl.mockResolvedValue(null);
     harness.issueRepository.createNewIssue.mockImplementation(async () => {
       throw rateLimitError(strangerIssue.url);
     });

@@ -1698,6 +1698,33 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       );
     });
 
+    it('should pass defaultTaskNameWithOwner from config file', async () => {
+      writeConfig({
+        ...defaultConfig,
+        defaultTaskNameWithOwner: 'owner/repo',
+      });
+
+      const mockRun = jest.fn().mockResolvedValue({ rotationOrder: null });
+      jest.mocked(StartPreparationUseCase).mockImplementation(function (
+        this: StartPreparationUseCase,
+      ) {
+        this.run = mockRun;
+        return this;
+      });
+
+      await program.parseAsync([
+        'node',
+        'test',
+        'startDaemon',
+        '--configFilePath',
+        configFilePath,
+      ]);
+
+      expect(mockRun).toHaveBeenCalledWith(
+        expect.objectContaining({ defaultTaskNameWithOwner: 'owner/repo' }),
+      );
+    });
+
     it('should pass maximumPreparingIssuesCount from config file', async () => {
       const configWithCount = {
         ...defaultConfig,

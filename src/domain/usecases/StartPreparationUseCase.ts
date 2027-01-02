@@ -47,10 +47,7 @@ import {
 import { ensureAgentOptionAndGetId } from './ensureAgentOptionAndGetId';
 import { isAuthorAuthorizedForAutoStatusCheck } from './isAuthorAuthorizedForAutoStatusCheck';
 import { issueReactivationTriggerIsPending } from './issueReactivationTriggerIsPending';
-import {
-  issueSnapshotStalenessCheck,
-  liveIssueFetchOrEvictFromProjectCache,
-} from './issueSnapshotStalenessCheck';
+import { issueSnapshotStalenessCheck } from './issueSnapshotStalenessCheck';
 import { hasAgentReportPrefix } from './isAgentReportBody';
 import {
   DEFAULT_SELECTION_WEIGHT,
@@ -181,6 +178,7 @@ export class StartPreparationUseCase {
       | 'searchIssues'
       | 'getAuthenticatedUserLogin'
       | 'closeIssueByUrl'
+      | 'getIssueBodyByUrl'
     >,
     private readonly localCommandRunner: LocalCommandRunner,
     private readonly claudeTokenUsageRepository: ClaudeTokenUsageRepository,
@@ -611,13 +609,37 @@ export class StartPreparationUseCase {
   }): Promise<void> => {
     const { issue, project, taskRepository, manager, allowedIssueAuthors } =
       input;
-    const liveIssue = await liveIssueFetchOrEvictFromProjectCache({
+    const staleness = await issueSnapshotStalenessCheck({
       issueRepository: this.issueRepository,
       project,
       snapshotIssue: issue,
+      checkedFieldNames: ['state', 'status', 'isClosed'],
       skippedWriteDescription: 'the author-not-allowed hand-off',
     });
-    if (liveIssue === null) {
+    if (staleness.type !== 'current') {
+      return;
+    }
+    if (issue.authorIsBot !== true) {
+      const creatorLogin =
+        await this.issueRepository.getAuthenticatedUserLogin();
+      if (
+        !isAuthorAuthorizedForAutoStatusCheck(creatorLogin, allowedIssueAuthors)
+      ) {
+        console.warn(
+          `Skipping the author-not-allowed hand-off for ${issue.url} because the task creator ${creatorLogin} is not on the allowed author list.`,
+        );
+        return;
+      }
+    }
+    const liveIssue = staleness.liveIssue;
+    if (
+      liveIssue.state !== 'OPEN' ||
+      liveIssue.isClosed ||
+      isAuthorAuthorizedForAutoStatusCheck(
+        liveIssue.author,
+        allowedIssueAuthors,
+      )
+    ) {
       return;
     }
     if (issue.authorIsBot !== true) {
@@ -672,41 +694,36 @@ export class StartPreparationUseCase {
       }
       return;
     }
-    if (
-      existingTask.writtenByWriter &&
-      (await this.issueRepository.get(existingTask.url, project)) === null
-    ) {
-      await this.issueRepository.addIssueToProject(project, existingTask.url);
-    }
   };
 
   private findOpenTaskForSourceIssue = async (
     issue: Issue,
     taskRepository: TaskRepositoryName,
     allowedIssueAuthors: string[],
-  ): Promise<{ url: string; writtenByWriter: boolean } | null> => {
+  ): Promise<string | null> => {
     const searchedIssues = await this.issueRepository.searchIssues(
       `repo:${taskRepository.owner}/${taskRepository.repo} is:issue is:open in:body "${issue.url}"`,
     );
-    const writerLogin = await this.issueRepository.getAuthenticatedUserLogin();
-    const match = searchedIssues.find(
-      (searched) =>
-        searched.isPr !== true &&
+    for (const searched of searchedIssues) {
+      if (searched.isPr === true || searched.url === issue.url) {
+        continue;
+      }
+      const body = await this.issueRepository.getIssueBodyByUrl(searched.url);
+      if (
         searched.state === 'OPEN' &&
-        searched.url !== issue.url &&
-        (searched.author === writerLogin ||
-          isAuthorAuthorizedForAutoStatusCheck(
-            searched.author,
-            allowedIssueAuthors,
-          )),
-    );
-    if (match === undefined) {
-      return null;
+        isAuthorAuthorizedForAutoStatusCheck(
+          searched.author,
+          allowedIssueAuthors,
+        ) &&
+        body !== null &&
+        body
+          .split(/\r?\n/)
+          .some((line) => line === `Source issue: ${issue.url}`)
+      ) {
+        return searched.url;
+      }
     }
-    return {
-      url: match.url,
-      writtenByWriter: match.author === writerLogin,
-    };
+    return null;
   };
 
   private moveDisabledStoryIssueToIcebox = async (
@@ -1059,8 +1076,10 @@ export class StartPreparationUseCase {
       const taskRepository = parseTaskRepositoryNameWithOwner(
         params.defaultTaskNameWithOwner ?? null,
       );
+      const handedOffIssueUrls = new Set<string>();
       for (const issue of spawnCandidateIssues) {
         if (runningIssueUrls.has(issue.url)) continue;
+        if (handedOffIssueUrls.has(issue.url)) continue;
         const exclusionReason = this.spawnCandidateExclusionReasonOf(
           issue,
           allowedIssueAuthors,
@@ -1069,6 +1088,7 @@ export class StartPreparationUseCase {
           minimumIssueAgeMs,
         );
         if (exclusionReason !== 'authorNotAllowed') continue;
+        handedOffIssueUrls.add(issue.url);
         if (taskRepository === null) {
           console.warn(
             `defaultTaskNameWithOwner is not set or malformed; author-not-allowed issue ${issue.url} is left on the board unchanged.`,

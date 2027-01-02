@@ -153,6 +153,7 @@ describe('StartPreparationUseCase', () => {
     mockIssueRepository.getAllOpened.mockResolvedValue([]);
     mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
     mockIssueRepository.getOpenPullRequest.mockResolvedValue(null);
+    mockIssueRepository.getIssueBodyByUrl.mockResolvedValue(null);
     mockIssueRepository.closePullRequest.mockResolvedValue(undefined);
     mockIssueRepository.deletePullRequestBranch.mockResolvedValue(undefined);
     mockIssueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
@@ -8195,7 +8196,6 @@ describe('StartPreparationUseCase', () => {
     const createdTaskUrl = `https://github.com/example-org/example-tasks/issues/${createdTaskNumber}`;
     const notAllowedAuthor = 'not-allowed-user';
     const allowedAuthor = 'testuser';
-    const writerLogin = 'example-writer';
 
     const notAllowedIssue = (overrides: Partial<Issue> = {}): Issue =>
       buildMockIssue({
@@ -8263,24 +8263,10 @@ describe('StartPreparationUseCase', () => {
       mockIssueRepository.removeIssueFromProject.mockResolvedValue(undefined);
       mockIssueRepository.searchIssues.mockResolvedValue([]);
       mockIssueRepository.getAuthenticatedUserLogin.mockResolvedValue(
-        writerLogin,
+        allowedAuthor,
       );
+      mockIssueRepository.get.mockImplementation(async () => notAllowedIssue());
       mockIssueRepository.closeIssueByUrl.mockResolvedValue(undefined);
-    });
-
-    it('counts an open task created by the writer account as already handed off, even when that account is not in the allowed list', async () => {
-      useIssues([notAllowedIssue()]);
-      mockIssueRepository.searchIssues.mockResolvedValue([
-        taskSearchResult({ author: writerLogin }),
-      ]);
-
-      await runCycle();
-
-      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
-      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledWith(
-        expect.anything(),
-        sourceIssueUrl,
-      );
     });
 
     it('closes the created task and keeps the source issue on the board when adding the task to the board fails', async () => {
@@ -8390,6 +8376,9 @@ describe('StartPreparationUseCase', () => {
       expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
 
       mockIssueRepository.searchIssues.mockResolvedValue([taskSearchResult()]);
+      mockIssueRepository.getIssueBodyByUrl.mockResolvedValue(
+        `Source issue: ${sourceIssueUrl}`,
+      );
 
       await runCycle();
 
@@ -8461,50 +8450,6 @@ describe('StartPreparationUseCase', () => {
       consoleErrorSpy.mockRestore();
     });
 
-    it('adds an orphaned writer-account task to the board before removing the source', async () => {
-      useIssues([notAllowedIssue()]);
-      mockIssueRepository.searchIssues.mockResolvedValue([
-        taskSearchResult({ author: writerLogin }),
-      ]);
-      mockIssueRepository.get.mockImplementation(async (url: string) =>
-        url === createdTaskUrl
-          ? null
-          : buildMockIssue({
-              url,
-              status: 'Awaiting Workspace',
-              dependedIssueUrls: [],
-            }),
-      );
-
-      await runCycle();
-
-      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
-      expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledWith(
-        expect.anything(),
-        createdTaskUrl,
-      );
-      const addOrder =
-        mockIssueRepository.addIssueToProject.mock.invocationCallOrder[0];
-      const removeOrder =
-        mockIssueRepository.removeIssueFromProject.mock.invocationCallOrder[0];
-      expect(addOrder).toBeLessThan(removeOrder);
-    });
-
-    it('does not add a writer-account task that is already on the board', async () => {
-      useIssues([notAllowedIssue()]);
-      mockIssueRepository.searchIssues.mockResolvedValue([
-        taskSearchResult({ author: writerLogin }),
-      ]);
-
-      await runCycle();
-
-      expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
-      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledWith(
-        expect.anything(),
-        sourceIssueUrl,
-      );
-    });
-
     it.each([
       {
         name: 'author is not on the allowed list',
@@ -8519,6 +8464,9 @@ describe('StartPreparationUseCase', () => {
         mockIssueRepository.searchIssues.mockResolvedValue([
           taskSearchResult(taskOverrides),
         ]);
+        mockIssueRepository.getIssueBodyByUrl.mockResolvedValue(
+          `Source issue: ${sourceIssueUrl}`,
+        );
 
         await runCycle();
 
@@ -8532,6 +8480,9 @@ describe('StartPreparationUseCase', () => {
     it('removes only, and creates no task, when an open task by an allowed author already exists', async () => {
       useIssues([notAllowedIssue()]);
       mockIssueRepository.searchIssues.mockResolvedValue([taskSearchResult()]);
+      mockIssueRepository.getIssueBodyByUrl.mockResolvedValue(
+        `Source issue: ${sourceIssueUrl}`,
+      );
 
       await runCycle();
 
@@ -11449,6 +11400,7 @@ describe('StartPreparationUseCase.getTokenConcurrentLimit', () => {
         searchIssues: jest.fn(),
         getAuthenticatedUserLogin: jest.fn(),
         closeIssueByUrl: jest.fn(),
+        getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
       },
       { runCommand: jest.fn(), spawnInteractive: jest.fn() },
       mockClaudeTokenUsageRepository,
@@ -11584,6 +11536,7 @@ describe('StartPreparationUseCase.run normalConcurrentLimit', () => {
       searchIssues: jest.fn(),
       getAuthenticatedUserLogin: jest.fn(),
       closeIssueByUrl: jest.fn(),
+      getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11690,6 +11643,7 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       searchIssues: jest.fn(),
       getAuthenticatedUserLogin: jest.fn(),
       closeIssueByUrl: jest.fn(),
+      getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11784,6 +11738,7 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       searchIssues: jest.fn(),
       getAuthenticatedUserLogin: jest.fn(),
       closeIssueByUrl: jest.fn(),
+      getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11881,6 +11836,7 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       searchIssues: jest.fn(),
       getAuthenticatedUserLogin: jest.fn(),
       closeIssueByUrl: jest.fn(),
+      getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -12009,6 +11965,7 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
         searchIssues: jest.fn(),
         getAuthenticatedUserLogin: jest.fn(),
         closeIssueByUrl: jest.fn(),
+        getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
       };
       const mockLocalCommandRunner = {
         runCommand: jest
@@ -12112,6 +12069,7 @@ describe('StartPreparationUseCase.fetchSpawnCandidateBranchSources', () => {
         searchIssues: jest.fn(),
         getAuthenticatedUserLogin: jest.fn(),
         closeIssueByUrl: jest.fn(),
+        getIssueBodyByUrl: jest.fn().mockResolvedValue(null),
         ...issueRepositoryOverrides,
       },
       { runCommand: jest.fn(), spawnInteractive: jest.fn() },
