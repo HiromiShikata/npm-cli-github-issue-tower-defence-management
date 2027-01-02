@@ -31,7 +31,8 @@ test('opens and saves console settings offline, then delivers the value after re
     const shownAt = await page.evaluate(() => performance.now());
     const pressedAt = await page.evaluate(
       () =>
-        (window as unknown as { settingsPressedAt?: number }).settingsPressedAt as number,
+        (window as unknown as { settingsPressedAt?: number })
+          .settingsPressedAt as number,
     );
     expect(shownAt - pressedAt).toBeLessThan(200);
 
