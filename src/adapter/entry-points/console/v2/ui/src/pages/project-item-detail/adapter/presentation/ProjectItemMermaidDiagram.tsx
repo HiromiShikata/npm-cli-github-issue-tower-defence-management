@@ -57,6 +57,8 @@ export const ProjectItemMermaidDiagram = ({
   });
   const [isEnlarged, setIsEnlarged] = useState(false);
   const [scale, setScale] = useState(PROJECT_ITEM_MERMAID_ZOOM_MIN_SCALE);
+  const isEnlargedRef = useRef(isEnlarged);
+  isEnlargedRef.current = isEnlarged;
 
   const clearResponseTimer = useCallback(() => {
     if (responseTimerRef.current !== null) {
@@ -82,7 +84,12 @@ export const ProjectItemMermaidDiagram = ({
       setRenderState({ status: 'failed' });
     }, MERMAID_FRAME_RESPONSE_TIMEOUT_MS);
     frameWindow.postMessage(
-      { type: 'render', requestId, code: codeRef.current, fillWidth: false },
+      {
+        type: 'render',
+        requestId,
+        code: codeRef.current,
+        fillWidth: isEnlargedRef.current,
+      },
       '*',
     );
   }, [clearResponseTimer]);
@@ -144,6 +151,7 @@ export const ProjectItemMermaidDiagram = ({
   const frame = (
     <iframe
       ref={frameRef}
+      key={isEnlarged ? 'enlarged' : 'inline'}
       className="console-mermaid-frame"
       title="Mermaid diagram"
       sandbox="allow-scripts"
