@@ -12,7 +12,7 @@ export const CONSOLE_PUSH_NOTIFICATION_BODY =
   'Open the console to see the lists.';
 
 type ConsoleSyncNotificationRegistration = {
-  getNotifications: (options: {
+  getNotifications?: (options: {
     tag: string;
   }) => Promise<ReadonlyArray<{ close: () => void }>>;
 };
@@ -20,6 +20,7 @@ type ConsoleSyncNotificationRegistration = {
 export const closeConsoleSyncNotifications = async (
   registration: ConsoleSyncNotificationRegistration,
 ): Promise<void> => {
+  if (registration.getNotifications === undefined) return;
   const notifications = await registration.getNotifications({
     tag: CONSOLE_PUSH_NOTIFICATION_TAG,
   });
