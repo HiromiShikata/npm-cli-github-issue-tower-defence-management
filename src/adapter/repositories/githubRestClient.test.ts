@@ -3,6 +3,7 @@ import {
   sanitizeRestPath,
   extractRestCallSite,
 } from './githubRestClient';
+import { readGithubRateLimitObservation } from './githubRateLimitObservation';
 
 const getFirstConsoleLogArg = (spy: jest.SpyInstance): string => {
   const calls: unknown = spy.mock.calls;
@@ -225,5 +226,120 @@ describe('githubRestClient', () => {
       expect(loggedMs).toBeGreaterThanOrEqual(before);
       expect(loggedMs).toBeLessThanOrEqual(after);
     });
+  });
+
+  it('records response rate-limit observations per App token and resource', () => {
+    const cases: Array<{
+      name: string;
+      token: string;
+      headers: Record<string, string>;
+      expectedBucket: 'core' | 'graphql';
+      expectedObservation: { remaining: number; resetAtMs: number } | null;
+      readAtMs: number;
+      omitToken?: boolean;
+      afterResetAtMs?: number;
+    }> = [
+      {
+        name: 'records a core observation',
+        token: 'core-token-unique',
+        headers: {
+          'x-ratelimit-resource': 'core',
+          'x-ratelimit-remaining': '1234',
+          'x-ratelimit-reset': '1700000100',
+        },
+        expectedBucket: 'core' as const,
+        expectedObservation: { remaining: 1234, resetAtMs: 1700000100000 },
+        readAtMs: 1700000000000,
+      },
+      {
+        name: 'records a graphql observation',
+        token: 'graphql-token-unique',
+        headers: {
+          'x-ratelimit-resource': 'graphql',
+          'x-ratelimit-remaining': '5678',
+          'x-ratelimit-reset': '1700000200',
+        },
+        expectedBucket: 'graphql' as const,
+        expectedObservation: { remaining: 5678, resetAtMs: 1700000200000 },
+        readAtMs: 1700000000000,
+      },
+      {
+        name: 'does not record without an App token',
+        token: 'no-token-unique',
+        headers: {
+          'x-ratelimit-resource': 'core',
+          'x-ratelimit-remaining': '1234',
+          'x-ratelimit-reset': '1700000100',
+        },
+        expectedBucket: 'core' as const,
+        expectedObservation: null,
+        readAtMs: 1700000000000,
+        omitToken: true,
+      },
+      {
+        name: 'does not record an other resource',
+        token: 'other-resource-token-unique',
+        headers: {
+          'x-ratelimit-resource': 'other',
+          'x-ratelimit-remaining': '1234',
+          'x-ratelimit-reset': '1700000100',
+        },
+        expectedBucket: 'core' as const,
+        expectedObservation: null,
+        readAtMs: 1700000000000,
+      },
+      {
+        name: 'does not record when reset is missing',
+        token: 'missing-reset-token-unique',
+        headers: {
+          'x-ratelimit-resource': 'core',
+          'x-ratelimit-remaining': '1234',
+        },
+        expectedBucket: 'core' as const,
+        expectedObservation: null,
+        readAtMs: 1700000000000,
+      },
+      {
+        name: 'expires an observation at the reset time',
+        token: 'expiry-token-unique',
+        headers: {
+          'x-ratelimit-resource': 'core',
+          'x-ratelimit-remaining': '42',
+          'x-ratelimit-reset': '1700000100',
+        },
+        expectedBucket: 'core' as const,
+        expectedObservation: { remaining: 42, resetAtMs: 1700000100000 },
+        readAtMs: 1700000099999,
+        afterResetAtMs: 1700000100000,
+      },
+    ];
+
+    for (const testCase of cases) {
+      logGithubRestRateLimit({
+        headers: new Headers(testCase.headers),
+        method: 'GET',
+        path: '/rate-limit-test',
+        caller: 'githubRestClient.test',
+        ...(testCase.omitToken ? {} : { token: testCase.token }),
+      });
+
+      expect(
+        readGithubRateLimitObservation(
+          testCase.token,
+          testCase.expectedBucket,
+          testCase.readAtMs,
+        ),
+      ).toEqual(testCase.expectedObservation);
+
+      if (testCase.afterResetAtMs !== undefined) {
+        expect(
+          readGithubRateLimitObservation(
+            testCase.token,
+            testCase.expectedBucket,
+            testCase.afterResetAtMs,
+          ),
+        ).toBeNull();
+      }
+    }
   });
 });
