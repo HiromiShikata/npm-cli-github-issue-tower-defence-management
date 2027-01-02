@@ -203,7 +203,10 @@ describe('GraphqlProjectItemRepository', () => {
                         body: 'body',
                         createdAt: '2024-01-01T00:00:00Z',
                         updatedAt: '2024-01-01T00:00:00Z',
-                        author: { __typename: authorType, login: 'example-app' },
+                        author: {
+                          __typename: authorType,
+                          login: 'example-app',
+                        },
                         labels: { nodes: [] },
                         assignees: { nodes: [] },
                       },
