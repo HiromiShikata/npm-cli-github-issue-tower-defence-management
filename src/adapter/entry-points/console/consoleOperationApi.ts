@@ -1372,12 +1372,7 @@ type PostedTextResult<T> = {
   targets: AttachmentWriteTarget[];
 };
 
-type AttachmentWriteTarget =
-  | PostedTextTarget
-  | {
-      kind: 'issueBody';
-      awaitingPostedText?: boolean;
-    };
+type AttachmentWriteTarget = PostedTextTarget;
 
 const registerAttachmentWrite = async (
   context: ConsoleOperationContext,
@@ -1402,21 +1397,6 @@ const registerAttachmentWrite = async (
           ...(target.id === undefined ? {} : { reviewId: target.id }),
           commentBodyUpdateFromOutbox: true,
           commentBody: text,
-        },
-        attachmentIds,
-      );
-    }
-    if (target.kind === 'issueBody') {
-      const write = held
-        ? outbox.holdWrite.bind(outbox)
-        : outbox.deferWrite.bind(outbox);
-      return await write(
-        '/api/issuebody',
-        {
-          issueUrl,
-          issueBodyUpdateFromOutbox: true,
-          awaitingPostedText: target.awaitingPostedText,
-          body: text,
         },
         attachmentIds,
       );
@@ -3741,19 +3721,15 @@ const handleCreateIssueImpl = async (
       ? `${title}\n\n${issueBody}`
       : title
     : issueBody;
-  const issueBodyResolution =
-    context.attachmentOutbox === undefined
-      ? { ids: [], pending: false, text: effectiveBody }
-      : await context.attachmentOutbox.resolveText(effectiveBody);
 
   const proxyUrl = `https://github.com/${nameWithOwner}/issues/0`;
   const issueRepository = context.resolveIssueRepository(proxyUrl);
   const actionId = isNonEmptyString(body.actionId) ? body.actionId : null;
   const createdBody =
     actionId === null
-      ? issueBodyResolution.text
-      : issueBodyResolution.text.length > 0
-        ? `${issueBodyResolution.text}\n${createActionMarkerLine(actionId)}`
+      ? effectiveBody
+      : effectiveBody.length > 0
+        ? `${effectiveBody}\n${createActionMarkerLine(actionId)}`
         : createActionMarkerLine(actionId);
   const priorBody = context.priorAttempt?.body;
   const priorIssueUrl =
@@ -4131,29 +4107,6 @@ const handleCreateIssueImpl = async (
     };
   }
   let issueUrl = issueUrlResult;
-  if (
-    context.attachmentOutbox !== undefined &&
-    issueBodyResolution.ids.length > 0 &&
-    (issueBodyResolution.pending || pendingIntent !== null)
-  ) {
-    try {
-      await context.attachmentOutbox.deferWrite(
-        '/api/issuebody',
-        {
-          issueUrl,
-          issueBodyUpdateFromOutbox: true,
-          body: createdBody,
-        },
-        issueBodyResolution.ids,
-      );
-    } catch (error) {
-      console.error(
-        '[console-operation-api] failed to register a deferred attachment update:',
-        { issueUrl, target: { kind: 'issue' } },
-        error,
-      );
-    }
-  }
 
   const completedSteps = new Set(
     priorBody !== undefined && Array.isArray(priorBody.completedSteps)
@@ -6277,73 +6230,13 @@ export const handleIssueBodyUpdate = async (
     return repositoryFailure;
   }
   const issueRepository = context.resolveIssueRepository(issueUrl);
-  const issueForWrite = await readIssueForWritePreRead(
-    issueRepository,
-    issueUrl,
-  );
-  let currentIssue = issueForWrite;
-  if (issueForWrite === null || currentIssue === null) {
+  const issue = await readIssueForWritePreRead(issueRepository, issueUrl);
+  if (issue === null) {
     return { statusCode: 404, body: { error: 'issue not found' } };
   }
-  const outbox = context.attachmentOutbox;
-  const attachmentIds =
-    body.issueBodyUpdateFromOutbox === true && Array.isArray(body.attachmentIds)
-      ? body.attachmentIds.filter((id): id is string => typeof id === 'string')
-      : [];
-  if (body.issueBodyUpdateFromOutbox === true && outbox !== undefined) {
-    await outbox.resolveTextAfterUploads(
-      attachmentReferenceText(attachmentIds),
-      1_000,
-    );
-    const rereadIssue = await issueRepository.getIssueByUrl(issueUrl, {
-      bypassCache: true,
-    });
-    if (rereadIssue === null) {
-      return { statusCode: 404, body: { error: 'issue not found' } };
-    }
-    currentIssue = rereadIssue;
-    if (!hasPendingAttachmentLine(currentIssue.body, attachmentIds)) {
-      if (body.awaitingPostedText === true)
-        return {
-          statusCode: 409,
-          body: { ok: false, error: 'posted text not applied yet' },
-        };
-      return ok();
-    }
-  }
-  const resolution =
-    outbox === undefined
-      ? { ids: [], pending: false, text: newBody }
-      : body.issueBodyUpdateFromOutbox === true
-        ? await outbox.resolveText(currentIssue.body)
-        : await outbox.resolveText(newBody);
-  const postedText = resolution.text;
-  const updateResult =
-    body.issueBodyUpdateFromOutbox === true
-      ? await runWithOwnerSeen({ body: currentIssue.body }, () =>
-          issueRepository.updateIssueBody(issueForWrite, postedText),
-        )
-      : await postTextWithAttachmentUpdates(
-          context,
-          issueUrl,
-          postedText,
-          [{ kind: 'issueBody' }],
-          async () => {
-            const result = await runWithOwnerSeen(
-              { body: currentIssue.body },
-              () => issueRepository.updateIssueBody(issueForWrite, postedText),
-            );
-            return {
-              result,
-              targets: [
-                {
-                  kind: 'issueBody',
-                  awaitingPostedText: isQueuedRateLimitWriteResult(result),
-                },
-              ],
-            };
-          },
-        );
+  const updateResult = await runWithOwnerSeen({ body: issue.body }, () =>
+    issueRepository.updateIssueBody(issue, newBody),
+  );
   return isQueuedRateLimitWriteResult(updateResult)
     ? { statusCode: 200, body: { ok: true, queued: true } }
     : ok();

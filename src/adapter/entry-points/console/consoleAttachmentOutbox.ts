@@ -22,7 +22,7 @@ type AttachmentRecord = {
 };
 type DeferredWrite = {
   id: string;
-  path: '/api/comment' | '/api/triage' | '/api/review' | '/api/issuebody';
+  path: '/api/comment' | '/api/triage' | '/api/review';
   body: Record<string, unknown>;
   attachmentIds: string[];
   attempt: number;
@@ -63,8 +63,7 @@ const isDeferredWrite = (value: unknown): value is DeferredWrite =>
   typeof value.id === 'string' &&
   (value.path === '/api/comment' ||
     value.path === '/api/triage' ||
-    value.path === '/api/review' ||
-    value.path === '/api/issuebody') &&
+    value.path === '/api/review') &&
   isRecord(value.body) &&
   Array.isArray(value.attachmentIds) &&
   value.attachmentIds.every((id) => typeof id === 'string') &&
