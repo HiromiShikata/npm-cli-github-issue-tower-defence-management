@@ -208,6 +208,21 @@ const notifyConsoleActionQueueChanged = (): void => {
   for (const listener of consoleActionQueueChangedListeners) listener();
 };
 
+const consoleReplayRequestedListeners = new Set<() => void>();
+
+export const subscribeConsoleReplayRequested = (
+  listener: () => void,
+): (() => void) => {
+  consoleReplayRequestedListeners.add(listener);
+  return () => {
+    consoleReplayRequestedListeners.delete(listener);
+  };
+};
+
+export const requestConsoleReplay = (): void => {
+  for (const listener of consoleReplayRequestedListeners) listener();
+};
+
 export type PersistedSubmitFailureHandler = (
   action: ConsoleOfflineQueuedAction,
   cause: unknown,

@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react';
 import * as consoleApi from '../lib/consoleApi';
 import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
+import * as consoleActionDelivery from './consoleActionDelivery';
 import { useConsoleProjectSettings } from './useConsoleProjectSettings';
 
 jest.mock('../lib/consoleApi', () => ({
@@ -224,6 +225,123 @@ describe('useConsoleProjectSettings', () => {
     expect(result.current.isOpen).toBe(false);
     expect(result.current.isSaving).toBe(false);
     expect(window.location.hash).toBe('');
+  });
+
+  it('assigns a distinct action id to each save so the second value is executed', async () => {
+    localStorage.setItem(
+      'console-project-settings',
+      JSON.stringify({ acme: 3 }),
+    );
+    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '4'));
+    await act(async () => result.current.save());
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '5'));
+    await act(async () => result.current.save());
+    const actionIds = queueMock.mock.calls.map(([action]) => action.id);
+    expect(actionIds).toHaveLength(2);
+    expect(actionIds[0]).not.toBe(actionIds[1]);
+  });
+
+  it('starts delivery within two seconds when an online save is made', async () => {
+    const replaySpy = jest
+      .spyOn(consoleActionDelivery, 'requestConsoleReplay')
+      .mockImplementation(() => undefined);
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
+    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '4'));
+    await act(async () => result.current.save());
+    expect(replaySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the terminal identifier and an increasing sequence with each save', async () => {
+    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '4'));
+    await act(async () => result.current.save());
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '5'));
+    await act(async () => result.current.save());
+    const bodies = queueMock.mock.calls.map(
+      ([action]) =>
+        action.requestBody as { clientId: string; sequence: number },
+    );
+    expect(bodies).toHaveLength(2);
+    const [first, second] = bodies;
+    expect(first?.clientId).toEqual(expect.any(String));
+    expect(second?.clientId).toBe(first?.clientId);
+    expect(second?.sequence).toBe((first?.sequence ?? 0) + 1);
+  });
+
+  it('keeps the sequence increasing when the terminal cannot store it', async () => {
+    window.localStorage.setItem(
+      'console-project-settings-save-order',
+      JSON.stringify({ clientId: 'terminal-unstorable', sequence: 1 }),
+    );
+    const originalSetItem = Storage.prototype.setItem;
+    const setItemSpy = jest
+      .spyOn(Storage.prototype, 'setItem')
+      .mockImplementation(function (this: Storage, key: string, value: string) {
+        if (key === 'console-project-settings-save-order') {
+          throw new Error('storage unavailable');
+        }
+        originalSetItem.call(this, key, value);
+      });
+    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '4'));
+    await act(async () => result.current.save());
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '5'));
+    await act(async () => result.current.save());
+    setItemSpy.mockRestore();
+    const bodies = queueMock.mock.calls.map(
+      ([action]) =>
+        action.requestBody as { clientId: string; sequence: number },
+    );
+    expect(bodies).toHaveLength(2);
+    const [first, second] = bodies;
+    expect(second?.clientId).toBe(first?.clientId);
+    expect(second?.sequence).toBeGreaterThan(first?.sequence ?? 0);
+  });
+  it('keeps only the newest unsent save of a project in the queue', async () => {
+    jest
+      .spyOn(consoleActionDelivery, 'flushPersistedConsoleActions')
+      .mockResolvedValue('drained');
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: false,
+    });
+    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '4'));
+    await act(async () => result.current.save());
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '5'));
+    await act(async () => result.current.save());
+    const unsent = consoleActionDelivery
+      .loadUnsettledConsoleActions()
+      .filter((action) => action.projectItemId === 'project-settings:acme');
+    expect(unsent).toHaveLength(1);
+    expect(unsent[0]?.requestBody.maximumPreparingIssuesCount).toBe(5);
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
   });
 
   it('save skips projects with empty or invalid values', async () => {

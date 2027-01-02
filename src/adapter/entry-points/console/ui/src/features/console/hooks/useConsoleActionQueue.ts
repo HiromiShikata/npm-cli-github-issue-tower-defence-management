@@ -72,6 +72,7 @@ import {
   setPersistedSubmitFailureHandler,
   subscribeConsoleActionDelivered,
   subscribeConsoleActionQueueChanged,
+  subscribeConsoleReplayRequested,
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
@@ -1322,7 +1323,11 @@ export const useConsoleActionQueue = (
     window.addEventListener('online', onWindowOnline);
     window.addEventListener('pagehide', deliverPending);
     document.addEventListener('visibilitychange', onVisibilityChange);
+    const unsubscribeReplayRequested = subscribeConsoleReplayRequested(() =>
+      replayRef.current(),
+    );
     return () => {
+      unsubscribeReplayRequested();
       unsubscribeRetryResponse();
       window.removeEventListener('online', onWindowOnline);
       window.removeEventListener('pagehide', deliverPending);
