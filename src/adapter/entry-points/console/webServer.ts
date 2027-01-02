@@ -84,7 +84,10 @@ import {
   resolveFleetConfigFilePath,
 } from '../cli/fleetConfig';
 import type { ConsoleTimeTrackingSelectionConfig } from '../cli/projectConfig';
-import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
+import {
+  FileSystemConsoleTabsRepository,
+  readConsoleTabListJson,
+} from '../handlers/FileSystemConsoleTabsRepository';
 import {
   resolveCacheDirectory,
   resolveTokenListJsonPath,
@@ -1663,6 +1666,22 @@ type ProjectActionableCounts = {
   errors?: Record<string, string>;
 };
 
+const readPrsListItemCount = (
+  options: WebServerOptions,
+  pjcode: string,
+): number | null => {
+  if (options.consoleDataOutputDir === null) {
+    return null;
+  }
+  const list = readConsoleTabListJson(
+    path.join(options.consoleDataOutputDir, pjcode, 'prs', 'list.json'),
+  );
+  if (list === null || !Array.isArray(list.items)) {
+    return null;
+  }
+  return list.items.length;
+};
+
 const buildActionableCounts = (
   options: WebServerOptions,
 ): ProjectActionableCounts | null => {
@@ -1686,7 +1705,9 @@ const buildActionableCounts = (
       continue;
     }
     todoByHumanCounts[pjcode] = row?.consoleTodoByHumanCount ?? 0;
-    awaitingOwnerCounts[pjcode] = row?.consoleAwaitingOwnerCount ?? 0;
+    const prsListCount = readPrsListItemCount(options, pjcode);
+    awaitingOwnerCounts[pjcode] =
+      prsListCount ?? row?.consoleAwaitingOwnerCount ?? 0;
   }
   return {
     todoByHumanCounts,
