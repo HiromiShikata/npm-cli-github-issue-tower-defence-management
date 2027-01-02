@@ -7,6 +7,17 @@ const COMMAND_FINISHED_LINE_PATTERN =
   /^(?:Claude|Codex) command finished with exit code: (\d+)$/;
 const WORKER_SCOPE_FINISHED_LINE_PATTERN =
   /^Worker scope .+ ended with exit code (\d+)$/;
+const AW_LOG_START_STAMP_PATTERN =
+  /_(\d{4})(\d{2})(\d{2})_(\d{2})(\d{2})(\d{2})(?:\.log)?$/;
+
+export const launchStartedAtOfAwLogPath = (logPath: string): Date | null => {
+  const match = AW_LOG_START_STAMP_PATTERN.exec(logPath);
+  if (match === null) return null;
+  const [year, month, day, hour, minute, second] = match
+    .slice(1)
+    .map((part) => Number(part));
+  return new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+};
 
 export const isSignalTerminatedSessionLog = (
   lines: readonly string[],
@@ -25,17 +36,26 @@ export const isSignalTerminatedSessionLog = (
   });
 };
 
-export const isSignalTerminatedSession = async (
+export type SignalTerminationCheck = {
+  signalTerminated: boolean;
+  // Start of the newest aw log's launch, read from the log file name; null when the name has no start stamp.
+  launchStartedAt: Date | null;
+};
+
+export const checkSignalTerminatedSession = async (
   issue: Pick<Issue, 'org' | 'repo' | 'number'>,
   localCommandRunner: LocalCommandRunner,
   awLogDirectoryPath: string | null,
-): Promise<boolean> => {
+): Promise<SignalTerminationCheck> => {
   const newestLogPath = await findNewestAwLog(
     issue,
     localCommandRunner,
     awLogDirectoryPath,
   );
-  if (newestLogPath === null) return false;
+  if (newestLogPath === null) {
+    return { signalTerminated: false, launchStartedAt: null };
+  }
+  const launchStartedAt = launchStartedAtOfAwLogPath(newestLogPath);
   const commandFinishedLines = await localCommandRunner.runCommand('grep', [
     '-E',
     '^(Claude|Codex) command finished with exit code: [0-9]+$',
@@ -50,9 +70,14 @@ export const isSignalTerminatedSession = async (
     );
   }
   if (commandFinishedLines.exitCode === 0) {
-    return isSignalTerminatedSessionLog(
-      commandFinishedLines.stdout.split(/\r?\n/).filter((line) => line !== ''),
-    );
+    return {
+      signalTerminated: isSignalTerminatedSessionLog(
+        commandFinishedLines.stdout
+          .split(/\r?\n/)
+          .filter((line) => line !== ''),
+      ),
+      launchStartedAt,
+    };
   }
   const tail = await localCommandRunner.runCommand('tail', [
     '-n',
@@ -64,5 +89,21 @@ export const isSignalTerminatedSession = async (
       `isSignalTerminatedSession: could not read ${newestLogPath}: ${tail.stderr.trim()}`,
     );
   }
-  return isSignalTerminatedSessionLog(tail.stdout.split(/\r?\n/));
+  return {
+    signalTerminated: isSignalTerminatedSessionLog(tail.stdout.split(/\r?\n/)),
+    launchStartedAt,
+  };
 };
+
+export const isSignalTerminatedSession = async (
+  issue: Pick<Issue, 'org' | 'repo' | 'number'>,
+  localCommandRunner: LocalCommandRunner,
+  awLogDirectoryPath: string | null,
+): Promise<boolean> =>
+  (
+    await checkSignalTerminatedSession(
+      issue,
+      localCommandRunner,
+      awLogDirectoryPath,
+    )
+  ).signalTerminated;

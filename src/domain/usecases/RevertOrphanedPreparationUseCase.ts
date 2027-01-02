@@ -38,7 +38,7 @@ import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
 import { isOrphanedWorkerProcess } from './isOrphanedWorkerProcess';
 import { createWorkerProcessSnapshot } from './workerProcessSnapshot';
 import { isRefusedLaunchAttempt } from './isRefusedLaunchAttempt';
-import { isSignalTerminatedSession } from './isSignalTerminatedSession';
+import { checkSignalTerminatedSession } from './isSignalTerminatedSession';
 import { stripConsoleElapsedTimeLine } from './consoleElapsedTimeComment';
 import { resolveAwaitingOwnerWrite } from './resolveAwaitingOwnerWrite';
 import { ConsoleTabsRepository } from './adapter-interfaces/ConsoleTabsRepository';
@@ -220,14 +220,15 @@ export class RevertOrphanedPreparationUseCase {
             ),
           latestReopenedAt,
         });
-        if (
-          outcome === 'reject' &&
-          (await isSignalTerminatedSession(
-            issue,
-            this.localCommandRunner,
-            params.awLogDirectoryPath ?? null,
-          ))
-        ) {
+        const signalCheck =
+          outcome === 'reject'
+            ? await checkSignalTerminatedSession(
+                issue,
+                this.localCommandRunner,
+                params.awLogDirectoryPath ?? null,
+              )
+            : null;
+        if (signalCheck !== null && signalCheck.signalTerminated) {
           const interruptedFailure = nextDispatchFailureOf(
             {
               comments,
@@ -240,7 +241,9 @@ export class RevertOrphanedPreparationUseCase {
             },
             'interrupted',
           );
-          const launchEndedAt = new Date();
+          // The interrupted end of this launch is deduplicated against comments
+          // written after the launch started, so a later launch's end is not suppressed.
+          const launchStartedAt = signalCheck.launchStartedAt;
           if (
             failedPreparationStatusOption &&
             interruptedFailure.count >= params.thresholdForAutoReject
@@ -253,7 +256,7 @@ export class RevertOrphanedPreparationUseCase {
             await this.createCommentWithDedup(
               issue,
               `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
-              launchEndedAt,
+              launchStartedAt,
             );
             continue;
           }
@@ -265,7 +268,7 @@ export class RevertOrphanedPreparationUseCase {
           await this.createCommentWithDedup(
             issue,
             SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
-            launchEndedAt,
+            launchStartedAt,
           );
           continue;
         }

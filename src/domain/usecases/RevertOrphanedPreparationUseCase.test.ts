@@ -2637,7 +2637,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
       projectUrl: 'https://github.com/user/repo',
       preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
       thresholdForAutoReject: 3,
-      allowedIssueAuthors: ['bot', 'umino-bot'],
+      allowedIssueAuthors: ['bot', 'tdpm-bot'],
     });
 
     expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
@@ -2703,7 +2703,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
       projectUrl: 'https://github.com/user/repo',
       preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
       thresholdForAutoReject: 3,
-      allowedIssueAuthors: ['bot', 'umino-bot'],
+      allowedIssueAuthors: ['bot', 'tdpm-bot'],
       awLogDirectoryPath: '/home/user/logs-aw',
     });
 
@@ -2716,6 +2716,99 @@ describe('RevertOrphanedPreparationUseCase', () => {
     expect(mockIssueCommentRepository.createComment.mock.calls[0][1]).toContain(
       'Moved to Failed Preparation.',
     );
+  });
+
+  describe('interrupted end of one launch is counted once', () => {
+    const toAwLogStamp = (date: Date): string => {
+      const iso = date.toISOString();
+      return `${iso.slice(0, 10).replace(/-/g, '')}_${iso.slice(11, 19).replace(/:/g, '')}`;
+    };
+    const setUpInterruptedIssue = (launchStartedAt: Date) => {
+      const interruptedIssue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/12',
+        status: 'Preparation',
+        org: 'user',
+        repo: 'repo',
+        number: 12,
+      });
+      mockIssueRepository.getAllIssues.mockResolvedValue({
+        project: mockProject,
+        issues: [interruptedIssue],
+        cacheUsed: false,
+      });
+      const logPath = `/home/user/logs-aw/user_repo_12_${toAwLogStamp(launchStartedAt)}.log`;
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string, args: string[]) => {
+          if (program === 'sh' && args[1]?.includes('pgrep'))
+            return { stdout: '', stderr: '', exitCode: 1 };
+          if (program === 'grep')
+            return { stdout: '', stderr: '', exitCode: 1 };
+          if (program === 'tail')
+            return {
+              stdout: 'Worker scope unit ended with exit code 143\n',
+              stderr: '',
+              exitCode: 0,
+            };
+          return { stdout: `${logPath}\n`, stderr: '', exitCode: 0 };
+        },
+      );
+      return interruptedIssue;
+    };
+    const interruptedComment = (createdAt: Date) => ({
+      author: 'bot',
+      content: SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+      createdAt,
+      updatedAt: createdAt,
+    });
+
+    it('does not post the interrupted end again when the notify path already posted it for the same launch', async () => {
+      const now = Date.now();
+      const launchStartedAt = new Date(
+        Math.floor((now - 10 * 60 * 1000) / 1000) * 1000,
+      );
+      setUpInterruptedIssue(launchStartedAt);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        interruptedComment(new Date(now - 5 * 60 * 1000)),
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+        thresholdForAutoReject: 3,
+        allowedIssueAuthors: ['bot', 'tdpm-bot'],
+        awLogDirectoryPath: '/home/user/logs-aw',
+      });
+
+      expect(
+        mockIssueCommentRepository.createComment.mock.calls.filter(
+          (call) => call[1] === SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        ),
+      ).toHaveLength(0);
+    });
+
+    it('posts the interrupted end of this launch when an identical end of an earlier launch was posted within two hours', async () => {
+      const now = Date.now();
+      const launchStartedAt = new Date(
+        Math.floor((now - 10 * 60 * 1000) / 1000) * 1000,
+      );
+      setUpInterruptedIssue(launchStartedAt);
+      mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+        interruptedComment(new Date(now - 30 * 60 * 1000)),
+      ]);
+
+      await useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+        thresholdForAutoReject: 3,
+        allowedIssueAuthors: ['bot', 'tdpm-bot'],
+        awLogDirectoryPath: '/home/user/logs-aw',
+      });
+
+      expect(mockIssueCommentRepository.createComment).toHaveBeenCalledTimes(1);
+      expect(mockIssueCommentRepository.createComment.mock.calls[0][1]).toBe(
+        SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+      );
+    });
   });
 
   it('posts the Failed Preparation reason again in a new cycle when the same reason was posted before the cycle boundary', async () => {
@@ -2772,7 +2865,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
       projectUrl: 'https://github.com/user/repo',
       preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
       thresholdForAutoReject: 3,
-      allowedIssueAuthors: ['bot', 'umino-bot'],
+      allowedIssueAuthors: ['bot', 'tdpm-bot'],
       awLogDirectoryPath: '/home/user/logs-aw',
     });
 
@@ -2827,7 +2920,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
             exitCode: 0,
           };
         return {
-          stdout: '/home/user/logs-aw/user_repo_12_20261227_101814\n',
+          stdout: `/home/user/logs-aw/user_repo_12_${new Date(now - 10 * 60 * 1000).toISOString().slice(0, 19).replace(/[-:]/g, '').replace('T', '_')}\n`,
           stderr: '',
           exitCode: 0,
         };
@@ -2838,7 +2931,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
       projectUrl: 'https://github.com/user/repo',
       preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
       thresholdForAutoReject: 10,
-      allowedIssueAuthors: ['bot', 'umino-bot'],
+      allowedIssueAuthors: ['bot', 'tdpm-bot'],
       awLogDirectoryPath: '/home/user/logs-aw',
     });
 
@@ -3425,7 +3518,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         projectUrl: 'https://github.com/user/repo',
         preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
         thresholdForAutoReject: 3,
-        allowedIssueAuthors: ['bot', 'umino-bot'],
+        allowedIssueAuthors: ['bot', 'tdpm-bot'],
       });
 
       expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
@@ -5414,7 +5507,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         thresholdForAutoReject,
         awLogDirectoryPath: logDirectory,
         awLogStaleThresholdMinutes: 30,
-        allowedIssueAuthors: ['bot', 'umino-bot'],
+        allowedIssueAuthors: ['bot', 'tdpm-bot'],
       });
     };
 
@@ -5490,7 +5583,7 @@ describe('RevertOrphanedPreparationUseCase', () => {
         },
       });
       const priorRejection = (content: string): Comment => ({
-        author: 'umino-bot',
+        author: 'tdpm-bot',
         content,
         createdAt: new Date(),
         updatedAt: new Date(),
