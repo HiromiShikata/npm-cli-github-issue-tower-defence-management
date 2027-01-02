@@ -467,9 +467,6 @@ const parseTimestampMs = (text: string): number | null => {
   return Number.isNaN(ms) ? null : ms;
 };
 
-// Mirrors the local repository: a finished subagent is kept, an unfinished one
-// whose transcript vanished is dropped, and an unfinished one keeps the first
-// timestamp of its transcript as its start. Null means the metadata is unreadable.
 const workerSessionsOf = (
   sessionIds: string[],
   details: RemoteFactsDetails,

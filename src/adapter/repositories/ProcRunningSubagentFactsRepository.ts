@@ -32,9 +32,6 @@ const parsedRecordOf = (line: string): unknown => {
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-// A tool result is a `tool_result` content block of a message. Any other object
-// that happens to hold a `tool_use_id` key (for example a structured tool
-// payload) does not end a subagent.
 const toolResultIdsOf = (record: Record<string, unknown>): string[] => {
   const message = record.message;
   if (!isRecord(message) || !Array.isArray(message.content)) return [];
@@ -50,10 +47,6 @@ const toolResultIdsOf = (record: Record<string, unknown>): string[] => {
   return ids;
 };
 
-// A task notification is a whole message: a record-level `content` string, a
-// message `content` string, or a direct `text` block of a message. A tag that
-// appears inside a tool output (a `tool_result` block) is quoted text, not a
-// notification, so it does not end a subagent.
 const notificationTextsOf = (record: Record<string, unknown>): string[] => {
   const texts: string[] = [];
   if (typeof record.content === 'string') texts.push(record.content);
@@ -93,10 +86,6 @@ const collectLineEvidence = (
   for (const id of notificationIdsOf(record)) evidence.notificationIds.add(id);
 };
 
-// Evidence is only ever looked up for the tool use ids of the subagents of the
-// session. A line that names none of them cannot change the result, so only the
-// lines that hold one of those ids are located (by a plain substring search, no
-// split into lines) and parsed.
 const TAIL_CONTEXT_BYTES = 64 * 1024;
 const BACKWARD_CHUNK_BYTES = 1024 * 1024;
 
@@ -117,8 +106,6 @@ const readBytes = (fd: number, start: number, end: number): Buffer => {
   return buffer.subarray(0, filled);
 };
 
-// The byte offset of the last occurrence of `needle`, searched from the end of
-// the file backwards, or -1. The search reads only as far back as the match.
 const lastOffsetOf = (fd: number, size: number, needle: Buffer): number => {
   let end = size;
   while (end > 0) {
@@ -162,10 +149,6 @@ const withOpenFile = <T>(
   }
 };
 
-// A tool result or a notification for one of `ids` is written after the
-// `tool_use` that launched it, so the search starts at the earliest launch. An
-// id whose launch is not in this file reads the whole file, which is exact.
-// Returns false when the file is missing.
 const collectTranscriptEvidence = (
   filePath: string,
   ids: readonly string[],
@@ -291,7 +274,6 @@ export class ProcRunningSubagentFactsRepository {
     }
   };
 
-  // Reads one session once; every worker that holds the session shares the result.
   private readSession = (
     projectDirectory: string,
     session: string,

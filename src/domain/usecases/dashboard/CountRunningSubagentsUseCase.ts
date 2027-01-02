@@ -165,9 +165,6 @@ export type RunningSubagentCounts = {
   unattributedCodexPids: number[];
 };
 
-// Fills `unfinishedClaudeSubagentCount` of every worker whose subagent sessions
-// were read, so that a session held by several workers is counted once, for the
-// worker that owns each subagent.
 export const withOwnedClaudeCounts = (facts: ProcessFact[]): ProcessFact[] => {
   const snapshots: WorkerSubagentSnapshot[] = [];
   for (const fact of facts)
