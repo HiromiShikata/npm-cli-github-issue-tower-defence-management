@@ -43,6 +43,10 @@ const backoffMs = (attempt: number): number =>
   Math.min(30_000 * 2 ** Math.max(0, attempt - 1), 3_600_000);
 const PROCESS_DUE_UPLOAD_WAIT_MS = 1_000;
 const placeholderPattern = /server-attachment:([0-9a-f-]+)/g;
+const pendingLinePattern =
+  /\(attachment upload pending: ([^\n]+?); image will be attached later\)<!-- server-attachment:([0-9a-f-]+) -->/g;
+const legacyPendingLinePattern =
+  /\(attachment upload pending: ([^\n]+?); image will be attached later; server-attachment:([0-9a-f-]+)\)/g;
 const isAttachmentRecord = (value: unknown): value is AttachmentRecord =>
   isRecord(value) &&
   typeof value.id === 'string' &&
@@ -71,6 +75,18 @@ const isSuccess = (response: ConsoleOperationResponse): boolean =>
   response.statusCode < 300 &&
   isRecord(response.body) &&
   response.body.ok !== false;
+const isNotFound = (response: ConsoleOperationResponse): boolean =>
+  response.statusCode === 404;
+const isCommentNotFound = (response: ConsoleOperationResponse): boolean =>
+  isNotFound(response) &&
+  isRecord(response.body) &&
+  response.body.error === 'comment not found';
+const isReviewNotFound = (response: ConsoleOperationResponse): boolean =>
+  isNotFound(response) &&
+  isRecord(response.body) &&
+  response.body.error === 'review not found';
+const failedAttachmentNotice = (fileName: string): string =>
+  `(attachment upload failed: ${fileName})`;
 
 export class ConsoleAttachmentOutbox {
   private readonly directory: string;
@@ -82,6 +98,7 @@ export class ConsoleAttachmentOutbox {
   >();
   private readonly backgroundUploads = new Set<Promise<unknown>>();
   private readonly writeInFlight = new Set<string>();
+  private readonly heldWriteIds = new Set<string>();
   private processing: Promise<void> | null = null;
   private rerunRequested = false;
   private retryDependencies: Dependencies | null = null;
@@ -173,7 +190,6 @@ export class ConsoleAttachmentOutbox {
     return this.listEntries(this.writeDirectory(), isDeferredWrite);
   }
   private async removeAttachment(attachment: AttachmentRecord): Promise<void> {
-    await fs.rm(this.attachmentPath(attachment.id), { force: true });
     await fs.rm(attachment.filePath, { force: true });
   }
   public async readAttachment(
@@ -341,20 +357,36 @@ export class ConsoleAttachmentOutbox {
   ): unknown {
     if (typeof value === 'string')
       return value
+        .replace(pendingLinePattern, (match, fileName: string, id: string) => {
+          const attachment = byId.get(id);
+          return attachment === undefined
+            ? failedAttachmentNotice(fileName)
+            : (attachment.markdown ?? match);
+        })
+        .replace(
+          legacyPendingLinePattern,
+          (match, fileName: string, id: string) => {
+            const attachment = byId.get(id);
+            return attachment === undefined
+              ? failedAttachmentNotice(fileName)
+              : (attachment.markdown ?? match);
+          },
+        )
         .replace(
           /!?\[[^\]]+\]\(server-attachment:([0-9a-f-]+)\)/g,
           (match, id: string) => {
             const markdown = byId.get(id)?.markdown;
-            if (markdown?.startsWith('(attachment upload failed:'))
-              return markdown;
-            return match;
+            return markdown ?? match;
           },
         )
-        .replace(placeholderPattern, (match, id: string) => {
-          const markdown = byId.get(id)?.markdown;
-          const url = markdown?.match(/\]\(([^)]+)\)/)?.[1] ?? markdown;
-          return url === undefined || url === null ? match : url;
-        });
+        .replace(
+          placeholderPattern,
+          (match, id: string, offset: number, whole: string) => {
+            if (offset > 0 && whole[offset - 1] === '(') return match;
+            const markdown = byId.get(id)?.markdown;
+            return markdown ?? match;
+          },
+        );
     if (Array.isArray(value))
       return value.map((entry) => this.replacePlaceholders(entry, byId));
     if (isRecord(value))
@@ -390,8 +422,12 @@ export class ConsoleAttachmentOutbox {
         }
         return;
       }
-      const replacedBody = this.replacePlaceholders(write.body, byId);
-      if (!isRecord(replacedBody)) return;
+      const replacedValue = this.replacePlaceholders(write.body, byId);
+      if (!isRecord(replacedValue)) return;
+      const replacedBody = {
+        ...replacedValue,
+        attachmentIds: write.attachmentIds,
+      };
       const response = await dependencies.executeWrite(
         write.path,
         replacedBody,
@@ -408,6 +444,42 @@ export class ConsoleAttachmentOutbox {
           const attachment = byId.get(id);
           if (attachment && !attachment.permanent && !remaining.includes(id))
             await this.removeAttachment(attachment);
+        }
+      } else if (
+        write.path === '/api/comment' &&
+        isCommentNotFound(response) &&
+        typeof write.body.commentId === 'number'
+      ) {
+        await this.atomicWrite(this.completedWritePath(write.id), {
+          id: write.id,
+        });
+        await fs.rm(this.writePath(write.id), { force: true });
+      } else if (
+        write.path === '/api/review' &&
+        isReviewNotFound(response) &&
+        typeof write.body.reviewId === 'number'
+      ) {
+        await this.atomicWrite(this.completedWritePath(write.id), {
+          id: write.id,
+        });
+        await fs.rm(this.writePath(write.id), { force: true });
+      } else if (
+        (write.path === '/api/comment' &&
+          isCommentNotFound(response) &&
+          typeof write.body.commentId !== 'number') ||
+        (write.path === '/api/review' &&
+          isReviewNotFound(response) &&
+          typeof write.body.reviewId !== 'number')
+      ) {
+        write.attempt += 1;
+        if (write.attempt >= 10) {
+          await this.atomicWrite(this.completedWritePath(write.id), {
+            id: write.id,
+          });
+          await fs.rm(this.writePath(write.id), { force: true });
+        } else {
+          write.nextAttemptAt = this.now() + backoffMs(write.attempt);
+          await this.atomicWrite(this.writePath(write.id), write);
         }
       } else {
         write.attempt += 1;
@@ -458,10 +530,21 @@ export class ConsoleAttachmentOutbox {
           writes
             .filter(
               (write) =>
+                !this.heldWriteIds.has(write.id) &&
                 write.nextAttemptAt <= this.now() &&
-                write.attachmentIds.every(
-                  (id) => byId.get(id)?.markdown !== null && byId.has(id),
-                ),
+                write.attachmentIds.every((id) => {
+                  const attachment = byId.get(id);
+                  return (
+                    (attachment !== undefined &&
+                      attachment.markdown !== null) ||
+                    (attachment === undefined &&
+                      (typeof write.body.body === 'string' ||
+                        typeof write.body.commentBody === 'string') &&
+                      JSON.stringify(write.body).includes(
+                        `server-attachment:${id}`,
+                      ))
+                  );
+                }),
             )
             .map((write) => this.processWrite(write, byId, dependencies)),
         );
@@ -526,7 +609,7 @@ export class ConsoleAttachmentOutbox {
           ]);
     if (timer !== undefined) clearTimeout(timer);
     if (this.inlineUploadWaitMs === 0) {
-      const markdown = `${/\.(png|jpe?g|gif|webp|svg)$/i.test(input.fileName) ? '!' : ''}[${input.fileName}](${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id})`;
+      const markdown = `(attachment upload pending: ${input.fileName}; image will be attached later)<!-- ${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id} -->`;
       return { markdown, uploaded: false, permanent: false, results: [] };
     }
     const current =
@@ -553,7 +636,7 @@ export class ConsoleAttachmentOutbox {
         results: outcome.results ?? [],
       };
     }
-    const markdown = `${/\.(png|jpe?g|gif|webp|svg)$/i.test(input.fileName) ? '!' : ''}[${input.fileName}](${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id})`;
+    const markdown = `(attachment upload pending: ${input.fileName}; image will be attached later)<!-- ${SERVER_ATTACHMENT_URL_SCHEME}${attachment.id} -->`;
     return {
       markdown,
       uploaded: false,
@@ -565,7 +648,7 @@ export class ConsoleAttachmentOutbox {
     pathName: DeferredWrite['path'],
     body: Record<string, unknown>,
     attachmentIds: string[],
-  ): Promise<void> {
+  ): Promise<string> {
     const id = randomUUID();
     const storedBody = { ...body };
     delete storedBody.actionId;
@@ -584,6 +667,63 @@ export class ConsoleAttachmentOutbox {
           error,
         ),
       );
+    return id;
+  }
+  public async holdWrite(
+    pathName: DeferredWrite['path'],
+    body: Record<string, unknown>,
+    attachmentIds: string[],
+  ): Promise<string> {
+    const id = randomUUID();
+    this.heldWriteIds.add(id);
+    const storedBody = { ...body };
+    delete storedBody.actionId;
+    await this.atomicWrite(this.writePath(id), {
+      id,
+      path: pathName,
+      body: storedBody,
+      attachmentIds,
+      attempt: 0,
+      nextAttemptAt: this.now(),
+    });
+    return id;
+  }
+  public async releaseWrite(id: string): Promise<void> {
+    this.heldWriteIds.delete(id);
+    if (this.retryDependencies !== null)
+      void this.processDue(this.retryDependencies).catch((error) =>
+        console.error(
+          '[console-attachment-outbox] deferred pass failed:',
+          error,
+        ),
+      );
+  }
+  public async discardWrite(id: string): Promise<void> {
+    this.heldWriteIds.delete(id);
+    await fs.rm(this.writePath(id), { force: true });
+  }
+  public async deferCommentBodyUpdate(input: {
+    issueUrl: string;
+    commentId?: number;
+    commentKind?: 'issue' | 'review';
+    body: string;
+    attachmentIds: string[];
+  }): Promise<void> {
+    await this.deferWrite(
+      '/api/comment',
+      {
+        issueUrl: input.issueUrl,
+        ...(input.commentId === undefined
+          ? {}
+          : { commentId: input.commentId }),
+        ...(input.commentKind === undefined
+          ? {}
+          : { commentKind: input.commentKind }),
+        commentBodyUpdateFromOutbox: true,
+        body: input.body,
+      },
+      input.attachmentIds,
+    );
   }
   public async markdownFor(id: string): Promise<string | null> {
     return (
@@ -594,6 +734,13 @@ export class ConsoleAttachmentOutbox {
   public async referencedIds(text: string): Promise<string[]> {
     return [...text.matchAll(placeholderPattern)].map((match) => match[1]);
   }
+  public async knownReferencedIds(text: string): Promise<string[]> {
+    const ids = await this.referencedIds(text);
+    const known = new Set(
+      (await this.attachments()).map((attachment) => attachment.id),
+    );
+    return ids.filter((id) => known.has(id));
+  }
   public async resolveText(
     text: string,
   ): Promise<{ ids: string[]; pending: boolean; text: string }> {
@@ -601,7 +748,10 @@ export class ConsoleAttachmentOutbox {
     const byId = new Map(
       (await this.attachments()).map((entry) => [entry.id, entry]),
     );
-    const pending = ids.some((id) => byId.get(id)?.markdown === null);
+    const pending = ids.some((id) => {
+      const attachment = byId.get(id);
+      return attachment?.markdown === null;
+    });
     const resolved = this.replacePlaceholders(text, byId);
     return {
       ids,
@@ -611,7 +761,7 @@ export class ConsoleAttachmentOutbox {
   }
   public async resolveTextAfterUploads(
     text: string,
-    waitMs?: number,
+    waitMs: number,
   ): Promise<{ ids: string[]; pending: boolean; text: string }> {
     const ids = await this.referencedIds(text);
     const uploadsSettled = Promise.allSettled(
@@ -620,12 +770,10 @@ export class ConsoleAttachmentOutbox {
         return upload === undefined ? [] : [upload];
       }),
     );
-    if (waitMs === undefined) await uploadsSettled;
-    else
-      await Promise.race([
-        uploadsSettled,
-        new Promise<void>((resolve) => setTimeout(resolve, waitMs)),
-      ]);
+    await Promise.race([
+      uploadsSettled,
+      new Promise<void>((resolve) => setTimeout(resolve, waitMs)),
+    ]);
     return this.resolveText(text);
   }
 }

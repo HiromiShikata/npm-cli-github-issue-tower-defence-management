@@ -30,7 +30,11 @@ export const assertNoUnfinishedUploadPlaceholder = (body: string): void => {
   }
 };
 
-type PendingUpload = { readonly markdown: Promise<string> };
+type PendingUpload = {
+  readonly markdown: Promise<string>;
+  settled: boolean;
+  released: boolean;
+};
 
 const pendingUploads = new Map<string, PendingUpload[]>();
 
@@ -53,9 +57,38 @@ const registerPendingUpload = (
   markdown: Promise<string>,
 ): PendingUpload => {
   markdown.catch(() => undefined);
-  const entry: PendingUpload = { markdown };
+  const entry: PendingUpload = { markdown, settled: false, released: false };
   const key = pendingUploadKey(scope, fileName);
-  pendingUploads.set(key, [...(pendingUploads.get(key) ?? []), entry]);
+  pendingUploads.set(key, [
+    ...(pendingUploads.get(key) ?? []).filter(
+      (candidate) => !(candidate.released && candidate.settled),
+    ),
+    entry,
+  ]);
+  void markdown.then(
+    () => {
+      entry.settled = true;
+      if (entry.released) {
+        pendingUploads.set(key, [
+          ...(pendingUploads.get(key) ?? []).filter(
+            (candidate) => candidate !== entry,
+          ),
+          entry,
+        ]);
+      }
+    },
+    () => {
+      entry.settled = true;
+      if (entry.released) {
+        pendingUploads.set(key, [
+          ...(pendingUploads.get(key) ?? []).filter(
+            (candidate) => candidate !== entry,
+          ),
+          entry,
+        ]);
+      }
+    },
+  );
   return entry;
 };
 
@@ -64,6 +97,10 @@ const releasePendingUpload = (
   fileName: string,
   entry: PendingUpload,
 ): void => {
+  if (!entry.settled) {
+    entry.released = true;
+    return;
+  }
   const key = pendingUploadKey(scope, fileName);
   const remaining = (pendingUploads.get(key) ?? []).filter(
     (candidate) => candidate !== entry,
@@ -111,8 +148,11 @@ export const claimPendingUploads = (
   const claimed: { fileName: string; entry: PendingUpload }[] = [];
   const nextIndexByName = new Map<string, number>();
   for (const fileName of fileNamesInBody) {
-    const registered =
+    const candidates =
       pendingUploads.get(pendingUploadKey(scope, fileName)) ?? [];
+    const registered = candidates.some((entry) => !entry.released)
+      ? candidates.filter((entry) => !entry.released)
+      : candidates;
     const occurrences = fileNamesInBody.filter(
       (name) => name === fileName,
     ).length;

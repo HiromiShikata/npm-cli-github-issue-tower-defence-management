@@ -534,6 +534,17 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
         side,
         commentBody,
       ),
+    getPullRequestReviewBody: (
+      ...args: Parameters<IssueRepository['getPullRequestReviewBody']>
+    ) => writeRepository.getPullRequestReviewBody(...args),
+    findPullRequestReviewIdByBodyContaining: (
+      ...args: Parameters<
+        IssueRepository['findPullRequestReviewIdByBodyContaining']
+      >
+    ) => writeRepository.findPullRequestReviewIdByBodyContaining(...args),
+    updatePullRequestReviewBody: (
+      ...args: Parameters<IssueRepository['updatePullRequestReviewBody']>
+    ) => writeRepository.updatePullRequestReviewBody(...args),
     closePullRequest: (prUrl: string) =>
       writeRepository.closePullRequest(prUrl),
     closeIssueByUrl: (

@@ -1359,6 +1359,7 @@ export type ConsoleE2eGithubWrite = {
   method: string;
   issueUrl?: string;
   body?: string;
+  statusName?: string;
 };
 
 const buildE2eCommentBodies = (
@@ -1552,12 +1553,22 @@ const createStubIssueRepository = (
   updateIssueTitle: async (issue, title): Promise<void> => {
     renameIssueCalls.push({ issueUrl: issue.url, newTitle: title });
   },
+  getPullRequestReviewBody: async (): Promise<null> => null,
+  findPullRequestReviewIdByBodyContaining: async (): Promise<null> => null,
+  updatePullRequestReviewBody: async (): Promise<void> => undefined,
   updateIssueCommentBody: async (comment, newBody): Promise<void> => {
+    const issueUrl = commentSync?.itemUrl ?? '';
     updateIssueCommentBodyCalls.push({
-      issueUrl: `https://github.com/${comment.org}/${comment.repo}`,
+      issueUrl,
       commentId: comment.commentId,
       newBody,
     });
+    if (commentSync?.itemUrl === issueUrl) {
+      const commentToUpdate = commentSync.comments.find(
+        (candidate) => candidate.id === comment.commentId,
+      );
+      if (commentToUpdate !== undefined) commentToUpdate.body = newBody;
+    }
   },
   updateNextActionDate: async (): Promise<void> => undefined,
   updateNextActionHour: () => notImplemented('updateNextActionHour'),
@@ -1568,9 +1579,10 @@ const createStubIssueRepository = (
     });
     setStoryCalls.push({ issueUrl: issue.url, storyOptionId: storyId });
   },
-  updateStatus: async (_project, issue): Promise<void> => {
+  updateStatus: async (_project, issue, statusId): Promise<void> => {
     await waitForGithubWrite(githubWriteControl, 'updateStatus', {
       issueUrl: issue.url,
+      statusName: STATUS_OPTIONS.find((option) => option.id === statusId)?.name,
     });
   },
   clearProjectField: () => notImplemented('clearProjectField'),
@@ -1641,13 +1653,14 @@ const createStubIssueRepository = (
     changedFilePath: string | null,
     commentBody: string,
     inlineCommentLocation?: { line: number; side: string } | null,
-  ): Promise<void> => {
+  ): Promise<never[]> => {
     requestChangesCalls.push({
       url: prUrl,
       changedFilePath,
       body: commentBody,
       inlineCommentLocation: inlineCommentLocation ?? null,
     });
+    return [];
   },
   createPullRequestReviewComment: async (
     prUrl: string,
@@ -1655,7 +1668,7 @@ const createStubIssueRepository = (
     line: number,
     side: string,
     commentBody: string,
-  ): Promise<void> => {
+  ): Promise<null> => {
     reviewCommentCalls.push({
       url: prUrl,
       path: filePath,
@@ -1663,6 +1676,7 @@ const createStubIssueRepository = (
       side,
       body: commentBody,
     });
+    return null;
   },
   closePullRequest: async (): Promise<void> => undefined,
   closeIssueByUrl: async (url: string): Promise<void> => {
@@ -1682,6 +1696,14 @@ const createStubIssueRepository = (
       body,
     });
     commentCalls.push({ url, body });
+    if (commentSync?.itemUrl === url) {
+      commentSync.comments.push({
+        id: commentCalls.length,
+        author: 'HiromiShikata',
+        body,
+        createdAt: new Date(),
+      });
+    }
     return {
       id: commentCalls.length,
       author: '',
@@ -3128,11 +3150,33 @@ export const startConsoleE2eHarness = async (options?: {
       outboxOffsetMs += offsetMs;
       await attachmentOutbox.processDue({
         uploadAttachment,
-        executeWrite: async (_path, body) => {
+        executeWrite: async (pathName, body) => {
           attachmentRetryWriteBodies.push(body);
-          throw new Error(
-            'no deferred write is due while the upload keeps failing',
-          );
+          return await new Promise((resolve, reject) => {
+            const request = createHttpRequest(
+              `${baseUrl}${pathName}`,
+              {
+                method: 'POST',
+                headers: {
+                  'content-type': 'application/json',
+                  'content-length': Buffer.byteLength(JSON.stringify(body)),
+                  'x-pv-token': CONSOLE_E2E_TOKEN,
+                },
+              },
+              (response) => {
+                const chunks: Buffer[] = [];
+                response.on('data', (chunk: Buffer) => chunks.push(chunk));
+                response.on('end', () =>
+                  resolve({
+                    statusCode: response.statusCode ?? 500,
+                    body: JSON.parse(Buffer.concat(chunks).toString('utf8')),
+                  }),
+                );
+              },
+            );
+            request.on('error', reject);
+            request.end(JSON.stringify(body));
+          });
         },
       });
     },

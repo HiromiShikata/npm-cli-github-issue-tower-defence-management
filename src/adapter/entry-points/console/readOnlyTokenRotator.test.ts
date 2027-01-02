@@ -410,6 +410,55 @@ describe('createReadOnlyTokenRotatingIssueRepository', () => {
   });
 
   describe('single repository', () => {
+    it('forwards getPullRequestReviewBody to the write repository', async () => {
+      const repo = mock<IssueRepository>();
+      const writeRepo = mock<IssueRepository>();
+      const reviewUrl = 'https://github.com/o/r/pulls/1/reviews/2';
+      const reviewId = 2;
+      const expectedBody = 'review body';
+      writeRepo.getPullRequestReviewBody.mockResolvedValue(expectedBody);
+
+      const rotating = createReadOnlyTokenRotatingIssueRepository(
+        [repo],
+        writeRepo,
+      );
+
+      await expect(
+        rotating.getPullRequestReviewBody(reviewUrl, reviewId),
+      ).resolves.toBe(expectedBody);
+      expect(writeRepo.getPullRequestReviewBody).toHaveBeenCalledWith(
+        reviewUrl,
+        reviewId,
+      );
+      expect(repo.getPullRequestReviewBody).not.toHaveBeenCalled();
+    });
+
+    it('forwards updatePullRequestReviewBody arguments and result to the write repository', async () => {
+      const repo = mock<IssueRepository>();
+      const writeRepo = mock<IssueRepository>();
+      const reviewUrl = 'https://github.com/o/r/pulls/1/reviews/2';
+      const reviewId = 2;
+      const body = 'updated review body';
+
+      const rotating = createReadOnlyTokenRotatingIssueRepository(
+        [repo],
+        writeRepo,
+      );
+
+      const result = rotating.updatePullRequestReviewBody(
+        reviewUrl,
+        reviewId,
+        body,
+      );
+      expect(result).toBeUndefined();
+      expect(writeRepo.updatePullRequestReviewBody).toHaveBeenCalledWith(
+        reviewUrl,
+        reviewId,
+        body,
+      );
+      expect(repo.updatePullRequestReviewBody).not.toHaveBeenCalled();
+    });
+
     it('returns the project item from the only repository', async () => {
       const repo = mock<IssueRepository>();
       const writeRepo = mock<IssueRepository>();

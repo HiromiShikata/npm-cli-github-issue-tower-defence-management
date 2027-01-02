@@ -556,6 +556,20 @@ export class RestIssueRepository
       );
     } catch (e) {
       await this.detectAndRecordSecondaryRateLimit(e);
+      if (e instanceof HTTPError && e.response.status === 404) {
+        try {
+          await ky.patch(
+            `https://api.github.com/repos/${comment.org}/${comment.repo}/pulls/comments/${comment.commentId}`,
+            {
+              json: { body },
+              headers: { Authorization: `token ${this.ghToken}` },
+            },
+          );
+          return { commentedIssueNumber: null };
+        } catch (reviewCommentError) {
+          await this.detectAndRecordSecondaryRateLimit(reviewCommentError);
+        }
+      }
       throw e;
     }
     this.markStoredIssueCommentListsForRevalidation((_storedIssueUrl, list) =>

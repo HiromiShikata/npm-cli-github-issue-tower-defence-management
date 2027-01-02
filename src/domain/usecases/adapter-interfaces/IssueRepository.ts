@@ -109,6 +109,11 @@ export type PullRequestReviewInlineLocation = {
   side: PullRequestReviewCommentSide;
 };
 
+export type PostedTextTarget = {
+  kind: 'issue' | 'review' | 'reviewSummary';
+  id?: number;
+};
+
 export interface IssueRepository {
   listRecentlyUpdatedIssues: (
     repositoryNameWithOwner: string,
@@ -295,13 +300,26 @@ export interface IssueRepository {
     changedFilePath: string | null,
     commentBody: string,
     inlineCommentLocation?: PullRequestReviewInlineLocation | null,
-  ) => Promise<void>;
+  ) => Promise<PostedTextTarget[]>;
   createPullRequestReviewComment: (
     prUrl: string,
     path: string,
     line: number,
     side: PullRequestReviewCommentSide,
     commentBody: string,
+  ) => Promise<PostedTextTarget | null>;
+  getPullRequestReviewBody: (
+    prUrl: string,
+    reviewId: number,
+  ) => Promise<string | null>;
+  findPullRequestReviewIdByBodyContaining: (
+    prUrl: string,
+    texts: string[],
+  ) => Promise<number | null>;
+  updatePullRequestReviewBody: (
+    prUrl: string,
+    reviewId: number,
+    body: string,
   ) => Promise<void>;
   closePullRequest: (prUrl: string) => Promise<void>;
   closeIssueByUrl: (
@@ -344,10 +362,11 @@ export interface IssueRepository {
   getIssueOrPullRequestBody: (url: string) => Promise<string>;
   getIssueOrPullRequestComments: (
     url: string,
-    options?: { issueUpdatedAt?: Date },
+    options?: { issueUpdatedAt?: Date; bypassCache?: boolean },
   ) => Promise<IssueComment[]>;
   listPullRequestReviewComments: (pullRequestUrl: string) => Promise<
     Array<{
+      id?: number;
       path: string;
       line: number;
       side: PullRequestReviewCommentSide;
