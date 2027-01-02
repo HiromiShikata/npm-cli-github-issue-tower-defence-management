@@ -1,5 +1,5 @@
 {
-  "name": "npm",
+  "name": "npm-stub",
   "version": "1.0.0",
   "private": true,
   "description": "Empty stand-in for the npm package. Releases call the npm that the CI runner provides, so this package ships no code and no bin."
