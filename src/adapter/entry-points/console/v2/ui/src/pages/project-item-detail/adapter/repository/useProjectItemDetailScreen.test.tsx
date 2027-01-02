@@ -145,6 +145,7 @@ describe('useProjectItemDetailScreen', () => {
   afterEach(() => {
     document.body.innerHTML = '';
     vi.clearAllMocks();
+    reload.mockReset();
   });
 
   it('keeps the displayed snapshot while background sync stores the missing detail', async () => {
