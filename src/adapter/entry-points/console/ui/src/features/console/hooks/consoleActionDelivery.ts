@@ -9,9 +9,9 @@ import {
 } from '../lib/clientDiagnostics';
 import {
   announceServerReachable,
+  attachmentUploadDiagnosticsOf,
   CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
-  attachmentUploadDiagnosticsOf,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
@@ -99,16 +99,6 @@ const attachmentFailureDiagnostics = new WeakMap<
     attachmentsTotalCount: number;
   }
 >();
-const attachmentFailureDiagnosticsByActionId = new Map<
-  string,
-  {
-    attachmentByteSize: number;
-    attachmentReceivedBytes: number;
-    attachmentsSentCount: number;
-    attachmentsTotalCount: number;
-  }
->();
-
 export const isConsoleActionInFlight = (id: string): boolean =>
   inFlightDeliveries.has(id);
 const deliveryControllers = new Map<string, AbortController>();
@@ -1181,7 +1171,6 @@ export const deliverConsoleAction = async (
             attachmentsTotalCount: attachmentIds.length,
           };
           attachmentFailureDiagnostics.set(cause, diagnostics);
-          attachmentFailureDiagnosticsByActionId.set(action.id, diagnostics);
         }
         throw cause;
       }
@@ -1674,10 +1663,7 @@ export const flushPersistedConsoleActions = async (
           cause instanceof Error
             ? attachmentFailureDiagnostics.get(cause)
             : undefined;
-        const storedAttachmentDiagnostics =
-          attachmentFailureDiagnosticsByActionId.get(action.id);
-        const diagnostics =
-          attachmentDiagnostics ?? storedAttachmentDiagnostics;
+        const diagnostics = attachmentDiagnostics;
         recordClientDiagnostic({
           type: 'submit_resend_failed',
           actionId: action.id,
