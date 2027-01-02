@@ -169,6 +169,34 @@ describe('Dialog', () => {
     expect(document.body.style.marginRight).toBe('');
   });
 
+  it('locks body scrolling when a mounted closed dialog opens', async () => {
+    setViewportWidths(1280, 1280);
+    document.body.style.overflow = 'scroll';
+
+    const renderDialog = (open: boolean) => {
+      root.render(
+        <Dialog open={open} onOpenChange={vi.fn()}>
+          <DialogContent forceMount>
+            <DialogTitle>Dialog title</DialogTitle>
+            Dialog content
+          </DialogContent>
+        </Dialog>,
+      );
+    };
+
+    renderDialog(false);
+    await act(async () => undefined);
+    expect(document.body.style.overflow).toBe('scroll');
+
+    renderDialog(true);
+    await act(async () => undefined);
+    expect(document.body.style.overflow).toBe('hidden');
+
+    renderDialog(false);
+    await act(async () => undefined);
+    expect(document.body.style.overflow).toBe('scroll');
+  });
+
   it('renders content and an overlay while open', async () => {
     renderOpenDialog();
     await act(async () => undefined);
