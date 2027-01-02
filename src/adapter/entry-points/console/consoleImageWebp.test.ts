@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readdir, rm, writeFile } from 'fs/promises';
+import { access, mkdir, mkdtemp, readdir, rm, writeFile } from 'fs/promises';
 import { createHash } from 'crypto';
 import * as os from 'os';
 import * as path from 'path';
@@ -69,6 +69,17 @@ const original = (body: Buffer, contentType: string): ProxiedImageSuccess => ({
   contentType,
   body,
 });
+
+const waitForFile = async (filePath: string): Promise<void> => {
+  while (true) {
+    try {
+      await access(filePath);
+      return;
+    } catch {
+      await new Promise((resolve) => setImmediate(resolve));
+    }
+  }
+};
 
 describe('conversionSkipReason', () => {
   it.each([
@@ -215,6 +226,10 @@ describe('createImageWebpCache', () => {
       body: Buffer.from('RIFFxxxxWEBP'),
     };
     let conversions = 0;
+    let releaseConversion: (() => void) | undefined;
+    const conversionReleased = new Promise<void>((resolve) => {
+      releaseConversion = resolve;
+    });
     const cache = createImageWebpCache({
       cacheDir,
       maxConcurrentConversions: 2,
@@ -224,7 +239,7 @@ describe('createImageWebpCache', () => {
       log: (message) => logs.push(message),
       convert: async () => {
         conversions += 1;
-        await new Promise((resolve) => setTimeout(resolve, 200));
+        await conversionReleased;
         return slowOutcome;
       },
     });
@@ -234,7 +249,9 @@ describe('createImageWebpCache', () => {
     );
     expect(await cache.serve(source, SOURCE_URL, 'opened-screen')).toBe(source);
     expect(logs.some((line) => line.includes('exceeded 10 ms'))).toBe(true);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    const entryName = `${createHash('sha256').update(source.body).digest('hex')}.webp`;
+    releaseConversion?.();
+    await waitForFile(path.join(cacheDir, entryName));
     const later = await cache.serve(source, SOURCE_URL, 'opened-screen');
     expect(later.contentType).toBe('image/webp');
     expect(later.body.equals(slowOutcome.body)).toBe(true);
