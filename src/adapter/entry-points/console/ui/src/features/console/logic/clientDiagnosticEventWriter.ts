@@ -1,3 +1,7 @@
+import type {
+  ConsoleDisplaySurface,
+  ConsoleDisplayTimingOutcome,
+} from '../lib/consoleDisplayTiming';
 import {
   CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX,
   CLIENT_DIAGNOSTIC_ENVELOPE_FIELD_MAX_LENGTH,
@@ -36,6 +40,10 @@ export type ClientDiagnosticFields = {
   phase?: ClientDiagnosticListHydrationPhase;
   storedRevisionPresent?: boolean;
   activeTab?: string;
+  surface?: ConsoleDisplaySurface;
+  outcome?: ConsoleDisplayTimingOutcome;
+  hiddenMs?: number;
+  online?: boolean;
 };
 
 type ClientDiagnosticFieldOutsideContract = Exclude<

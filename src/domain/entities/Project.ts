@@ -63,6 +63,9 @@ export const buildStoryListWithNew = (
 export const isOrganizationOwnedProjectUrl = (projectUrl: string): boolean =>
   /^https:\/\/github\.com\/orgs\/[^/]+\/projects\//.test(projectUrl);
 
+export const isUserOwnedProjectUrl = (projectUrl: string): boolean =>
+  /^https:\/\/github\.com\/users\/[^/]+\/projects\//.test(projectUrl);
+
 export type Project = {
   id: string;
   url: string;

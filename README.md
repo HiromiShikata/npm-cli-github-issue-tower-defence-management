@@ -599,6 +599,7 @@ previousConsoleAccessTokens?: Array<{ token: string; expiresAt: string }> # Opti
 previousConsoleAccessTokenExpiresAt?: string # Optional: ISO 8601 UTC expiry timestamp for previousConsoleAccessToken. It must be no more than 7 days ahead of startup. Previous-token requests are accepted only over HTTPS.
 consoleDataOutputDir?: string # Optional: Base output directory for the per-project Console list.json files. When set, the schedule cycle writes the full tab files and notifyFinishedIssuePreparation immediately patches the affected tab files after each status transition (no additional GitHub fetch). When unset, Console list generation and patching are skipped
 consoleWebPushEnabled?: boolean # Optional, local-only: Enable Web Push synchronization for the V1 Console. Defaults to false
+consoleCachedFirstNavigationEnabled?: boolean # Optional, local-only: When true, enable cached-first navigation with a background refresh; when absent or false, keep the current behaviour
 consoleWebPushVapidPublicKey?: string # Required with consoleWebPushEnabled: VAPID public key
 consoleWebPushVapidPrivateKey?: string # Required with consoleWebPushEnabled: VAPID private key
 consoleWebPushVapidSubject?: string # Required with consoleWebPushEnabled: mailto: or https: VAPID subject URL
@@ -675,6 +676,7 @@ The project README is editable by anyone who can edit the project, so the follow
 - `agentDefinitionsDirectoryPath`
 - `consoleDataOutputDir`
 - `consoleWebPushEnabled`
+- `consoleCachedFirstNavigationEnabled`
 - `consoleWebPushVapidPublicKey`
 - `consoleWebPushVapidPrivateKey`
 - `consoleWebPushVapidSubject`

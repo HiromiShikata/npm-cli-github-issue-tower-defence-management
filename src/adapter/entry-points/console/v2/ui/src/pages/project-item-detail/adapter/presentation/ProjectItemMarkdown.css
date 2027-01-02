@@ -1,0 +1,116 @@
+.console-markdown-comment {
+  padding: 0;
+}
+.console-markdown-task-list {
+  list-style: none;
+  padding-left: 0.25em;
+}
+.console-markdown-task-item input {
+  margin: 0 0.5em 0 0;
+  vertical-align: middle;
+}
+.console-markdown-html details {
+  margin: 0.65em 0;
+}
+.console-markdown-html summary {
+  cursor: pointer;
+}
+.console-markdown-code-block {
+  position: relative;
+  margin: 0.65em 0;
+}
+.console-markdown-code-block pre {
+  margin: 0;
+  overflow-x: auto;
+}
+.console-copy-code-button {
+  display: block;
+  margin: 0 0 4px auto;
+  padding: 2px 8px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #161b22;
+  color: #8b949e;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.console-copy-code-button:hover {
+  color: #e6edf3;
+}
+.console-mermaid {
+  margin: 0.65em 0;
+}
+.console-mermaid-diagram {
+  overflow-x: auto;
+}
+.console-mermaid-frame {
+  display: block;
+  border: 0;
+}
+.console-markdown svg {
+  max-width: 100%;
+  height: auto;
+}
+.console-mermaid-enlarge {
+  margin-top: 4px;
+  padding: 2px 8px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #161b22;
+  color: #8b949e;
+  font-size: 0.75rem;
+  cursor: pointer;
+}
+.console-mermaid-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  display: flex;
+  flex-direction: column;
+  background: #0d1117;
+}
+.console-mermaid-modal-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid #30363d;
+}
+.console-mermaid-modal-button,
+.console-mermaid-modal-close {
+  min-width: 32px;
+  min-height: 32px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #161b22;
+  color: #e6edf3;
+  cursor: pointer;
+}
+.console-mermaid-modal-button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+.console-mermaid-modal-scale {
+  min-width: 56px;
+  text-align: center;
+  color: #8b949e;
+}
+.console-mermaid-modal-close {
+  margin-left: auto;
+}
+.console-mermaid-modal-viewport {
+  flex: 1;
+  overflow: auto;
+  padding: 12px;
+}
+.console-mermaid-failed p {
+  color: #f85149;
+}
+
+.console-inline-code-copy-trigger {
+  background: none;
+  border: 0;
+  cursor: pointer;
+  font: inherit;
+  padding: 0;
+}
