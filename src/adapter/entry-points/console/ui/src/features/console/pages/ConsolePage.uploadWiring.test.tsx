@@ -19,13 +19,13 @@ const createUploadTestFile = (name: string): File => {
 
 const listItem = (number: number) => ({
   number,
-  title: `Task ${number}`,
+  title: number === 1 ? 'Add serveConsole subcommand' : 'Second task',
   url: `https://github.com/o/r/issues/${number}`,
   repo: 'o/r',
   nameWithOwner: 'o/r',
   projectItemId: `PVTI_${number}`,
   itemId: `PVTI_${number}`,
-  isPr: false,
+  isPr: true,
   relatedOpenPullRequestUrls: [],
   story: 'TDPM Console port',
   status: 'Awaiting Owner',
@@ -35,6 +35,7 @@ const listItem = (number: number) => ({
   dependedIssueUrls: [],
   labels: [],
   createdAt: '2026-06-17T00:00:00.000Z',
+  isClosed: false,
 });
 
 const installConsoleFetch = (
@@ -50,11 +51,15 @@ const installConsoleFetch = (
         status: 200,
         json: async () => ({
           pjcode: 'acme',
+          defaultNameWithOwner: 'o/r',
           generatedAt: '2026-06-19T00:00:00.000Z',
           statusOptions: [
             { id: 's1', name: 'Awaiting Workspace', color: 'BLUE' },
           ],
-          agentOptions: [],
+          agentOptions: [
+            { id: 'ag1', name: 'developer', color: 'GRAY' },
+            { id: 'ag2', name: 'pr-reviewer', color: 'GRAY' },
+          ],
           storyOptions: [
             { id: 'st1', name: 'TDPM Console port', color: 'BLUE' },
           ],
@@ -123,9 +128,9 @@ const openFirstTask = async (
   view: ReturnType<typeof render>,
 ): Promise<HTMLTextAreaElement> => {
   await waitFor(() => {
-    expect(view.getByText('Task 1')).toBeInTheDocument();
+    expect(view.getByText('Add serveConsole subcommand')).toBeInTheDocument();
   });
-  fireEvent.click(view.getByText('Task 1'));
+  fireEvent.click(view.getByText('Add serveConsole subcommand'));
   return (await waitFor(() =>
     view.getByPlaceholderText('Leave a comment…'),
   )) as HTMLTextAreaElement;
