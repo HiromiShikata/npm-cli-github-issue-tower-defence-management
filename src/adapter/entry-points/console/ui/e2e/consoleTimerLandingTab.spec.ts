@@ -17,15 +17,25 @@ const itemRowByText = (page: Page, text: string) =>
 
 test.describe('console timer-mode landing tab', () => {
   let harness: ConsoleE2eHarness;
+  let holdNextListRequest = false;
+  let releaseHeldListRequest: (() => void) | undefined;
+  let lateListPoll: Promise<number> | undefined;
 
   test.beforeEach(async () => {
     harness = await startConsoleE2eHarness({
       secondProjectAwaitingOwnerItemTitle: BETA_AWAITING_OWNER_ITEM_TITLE,
     });
+    holdNextListRequest = false;
+    releaseHeldListRequest = undefined;
+    lateListPoll = undefined;
   });
 
   test.afterEach(async () => {
     await harness.stop();
+    releaseHeldListRequest?.();
+    if (lateListPoll !== undefined) {
+      expect(await lateListPoll).toBe(200);
+    }
   });
 
   test('a timer-mode automatic switch to a project with only Awaiting Owner items opens its Awaiting Owner tab and the first item detail even while its Todo by human list cannot be fetched', async ({
@@ -54,6 +64,11 @@ test.describe('console timer-mode landing tab', () => {
       projectMinutes: { acme: 1, beta: 30 },
     });
     await page.route('**/projects/beta/lists*', async (route) => {
+      if (holdNextListRequest) {
+        await new Promise<void>((resolve) => {
+          releaseHeldListRequest = resolve;
+        });
+      }
       const response = await route.fetch();
       const body = (await response.json()) as {
         tabs?: Record<string, unknown>;
@@ -82,5 +97,10 @@ test.describe('console timer-mode landing tab', () => {
     await expect(page.locator('.console-detail-title')).toContainText(
       BETA_AWAITING_OWNER_ITEM_TITLE,
     );
+    holdNextListRequest = true;
+    lateListPoll = page.evaluate(() =>
+      fetch('/projects/beta/lists?since=0').then((response) => response.status),
+    );
+    await expect.poll(() => releaseHeldListRequest !== undefined).toBe(true);
   });
 });
