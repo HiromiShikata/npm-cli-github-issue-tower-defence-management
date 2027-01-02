@@ -681,7 +681,6 @@ export class RunInboundTriageCheckUseCase {
           nextDueAtIso: new Date(
             Date.parse(input.nowIso) + 3600000,
           ).toISOString(),
-          consecutiveFailedChecks: 0,
         }
       : opusCheckStateAfter({
           state,
