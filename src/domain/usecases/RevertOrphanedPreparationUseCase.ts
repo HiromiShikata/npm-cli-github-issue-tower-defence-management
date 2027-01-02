@@ -240,6 +240,7 @@ export class RevertOrphanedPreparationUseCase {
             },
             'interrupted',
           );
+          const launchEndedAt = new Date();
           if (
             failedPreparationStatusOption &&
             interruptedFailure.count >= params.thresholdForAutoReject
@@ -252,7 +253,7 @@ export class RevertOrphanedPreparationUseCase {
             await this.createCommentWithDedup(
               issue,
               `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}\n\nSession ended before completing its turn for ${interruptedFailure.count} consecutive dispatches. Moved to Failed Preparation.`,
-              failedPreparationDedupSince,
+              launchEndedAt,
             );
             continue;
           }
@@ -264,6 +265,7 @@ export class RevertOrphanedPreparationUseCase {
           await this.createCommentWithDedup(
             issue,
             SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+            launchEndedAt,
           );
           continue;
         }

@@ -2787,6 +2787,67 @@ describe('RevertOrphanedPreparationUseCase', () => {
     );
   });
 
+  it('posts an interrupted end for a later launch even when an identical interrupted end was posted within two hours', async () => {
+    const orphanedIssue = createMockIssue({
+      url: 'https://github.com/user/repo/issues/12',
+      status: 'Preparation',
+      org: 'user',
+      repo: 'repo',
+      number: 12,
+    });
+    mockIssueRepository.getAllIssues.mockResolvedValue({
+      project: mockProject,
+      issues: [orphanedIssue],
+      cacheUsed: false,
+    });
+    const now = Date.now();
+    mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue([
+      {
+        author: 'bot',
+        content: SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        createdAt: new Date(now - 30 * 60 * 1000),
+        updatedAt: new Date(now - 30 * 60 * 1000),
+      },
+      {
+        author: 'bot',
+        content: 'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION',
+        createdAt: new Date(now - 60 * 1000),
+        updatedAt: new Date(now - 60 * 1000),
+      },
+    ]);
+    mockLocalCommandRunner.runCommand.mockImplementation(
+      async (program: string, args: string[]) => {
+        if (program === 'sh' && args[1]?.includes('pgrep'))
+          return { stdout: '', stderr: '', exitCode: 1 };
+        if (program === 'grep') return { stdout: '', stderr: '', exitCode: 1 };
+        if (program === 'tail')
+          return {
+            stdout: 'Worker scope unit ended with exit code 143\n',
+            stderr: '',
+            exitCode: 0,
+          };
+        return {
+          stdout: '/home/user/logs-aw/user_repo_12_20261227_101814\n',
+          stderr: '',
+          exitCode: 0,
+        };
+      },
+    );
+
+    await useCase.run({
+      projectUrl: 'https://github.com/user/repo',
+      preparationProcessCheckCommand: 'pgrep -fa "claude-agent.*{URL}"',
+      thresholdForAutoReject: 10,
+      allowedIssueAuthors: ['bot', 'umino-bot'],
+      awLogDirectoryPath: '/home/user/logs-aw',
+    });
+
+    expect(mockIssueCommentRepository.createComment).toHaveBeenCalledTimes(1);
+    expect(mockIssueCommentRepository.createComment.mock.calls[0][1]).toBe(
+      SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+    );
+  });
+
   it('should not escalate to Failed Preparation when the pre-existing REJECTED-comment count meets the rejection threshold but dependedIssueUrls is set, and should post an informational comment naming the dependency URL instead', async () => {
     const stuckIssue = createMockIssue({
       url: 'https://github.com/user/repo/issues/10',
