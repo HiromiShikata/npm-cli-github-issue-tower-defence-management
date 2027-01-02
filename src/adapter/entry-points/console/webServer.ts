@@ -144,6 +144,7 @@ import {
   type AttachmentProbe,
 } from './consoleAttachmentMedia';
 import { resolveAllowedUpstreamUrl } from './consoleUpstreamUrl';
+import { endResponseBody, writeResponseBodyPaced } from './largeResponsePacer';
 import {
   ConsoleAttachmentOutbox,
   startConsoleAttachmentOutboxRetries,
@@ -915,7 +916,7 @@ const serveIndexHtml = (
         : { 'Content-Encoding': assetResponse.encoding }),
       'Content-Length': String(assetResponse.body.length),
     });
-    response.end(assetResponse.body);
+    endResponseBody(response, assetResponse.body);
   });
 };
 
@@ -964,7 +965,7 @@ const sendImage = (
     'Content-Disposition': 'inline',
     ETag: entityTag,
   });
-  response.end(body);
+  endResponseBody(response, body);
 };
 
 const defaultAttachmentMediaFetcher: AttachmentMediaFetcher = async (
@@ -1126,7 +1127,7 @@ const handleImageProxy = async (
       'Content-Disposition': 'inline',
       ETag: entityTag,
     });
-    response.end(body);
+    endResponseBody(response, body);
     return;
   }
   response.setHeader('Accept-Ranges', 'bytes');
@@ -1157,7 +1158,7 @@ const handleLocalAttachment = async (
     'X-Content-Type-Options': 'nosniff',
     'Content-Disposition': 'inline',
   });
-  response.end(attachment.content);
+  endResponseBody(response, attachment.content);
 };
 
 const handleAttachmentKind = async (
@@ -1284,10 +1285,16 @@ const handleAttachmentMedia = async (
   }
   let responseHeadersWritten = false;
   const destination = new Writable({
-    write(chunk, encoding, callback) {
+    write(chunk: Buffer, encoding, callback) {
       if (!responseHeadersWritten) {
         response.writeHead(result.status, responseHeaders);
         responseHeadersWritten = true;
+      }
+      if (response instanceof http2.Http2ServerResponse) {
+        void writeResponseBodyPaced(response, chunk).then((complete) =>
+          callback(complete ? null : new Error('response stream closed')),
+        );
+        return;
       }
       response.write(chunk, encoding, callback);
     },
@@ -1410,7 +1417,7 @@ const sendDataResponse = async (
         ...buildEntityTagHeaders(compressionEntityTag),
         ...extraHeaders,
       });
-      response.end(compressed);
+      endResponseBody(response, compressed);
       return;
     } catch (error) {
       console.error(`${encoding} compression failed`, error);
@@ -1428,7 +1435,7 @@ const sendDataResponse = async (
     ...buildEntityTagHeaders(identityEntityTag),
     ...extraHeaders,
   });
-  response.end(body);
+  endResponseBody(response, body);
 };
 
 const sendConsoleSyncResponse = async (
@@ -2574,7 +2581,7 @@ const serveFlatInTmuxFile = (
     'Cache-Control': 'no-store',
     'Content-Length': String(content.length),
   });
-  response.end(content);
+  endResponseBody(response, content);
 };
 
 const removeOwnerCallFile = (
@@ -3129,7 +3136,7 @@ export const handleWebRequest = async (
         ? { 'Set-Cookie': buildTokenCookie(options.accessToken, true) }
         : {}),
     });
-    response.end(dashboardContent);
+    endResponseBody(response, dashboardContent);
     return;
   }
 
@@ -3292,7 +3299,7 @@ export const handleWebRequest = async (
       'Content-Type': contentTypeForPath(staticFilePath),
       'Cache-Control': cacheControl,
     });
-    response.end(staticContent);
+    endResponseBody(response, staticContent);
     return;
   }
   const assetResponse = await buildStaticAssetResponseBody({
@@ -3309,7 +3316,7 @@ export const handleWebRequest = async (
       : { 'Content-Encoding': assetResponse.encoding }),
     'Content-Length': String(assetResponse.body.length),
   });
-  response.end(assetResponse.body);
+  endResponseBody(response, assetResponse.body);
 };
 
 const sendInternalServerError = (response: http.ServerResponse): void => {
