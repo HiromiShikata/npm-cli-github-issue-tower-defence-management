@@ -876,6 +876,7 @@ self.addEventListener('message', (event) => {
   const data = event.data;
   if (data?.type === 'refresh-console-shell') {
     if (self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation !== true) {
+      event.ports[0]?.postMessage({ updated: false, current: true });
       return;
     }
     event.waitUntil(
@@ -1373,13 +1374,13 @@ self.addEventListener('fetch', (event) => {
     network.then(stopFallbackTimer, stopFallbackTimer);
     return Promise.race([network, fallbackFromCachedShell]);
   };
-  const isTokenRootNavigation =
+  const isTokenNavigation =
     event.request.mode === 'navigate' &&
-    url.pathname === '/' &&
+    (url.pathname === '/' || url.pathname.startsWith('/projects/')) &&
     url.searchParams.has(CONSOLE_TOKEN_QUERY_PARAMETER) &&
     self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation === true;
   const answerFromNetwork = () =>
-    (isProjectRouteNavigation || isTokenRootNavigation
+    (isProjectRouteNavigation || isTokenNavigation
       ? answerWithinBound()
       : fromNetwork()
     ).catch(respondFromCache);
@@ -1389,6 +1390,25 @@ self.addEventListener('fetch', (event) => {
     !url.searchParams.has(CONSOLE_TOKEN_QUERY_PARAMETER) &&
     self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation === true;
   if (!isCachedFirstNavigation) {
+    if (isTokenNavigation) {
+      const tokenNavigationResponse = caches
+        .open(SHELL_CACHE)
+        .then((cache) => cache.match(SHELL_DOCUMENT_URL))
+        .then((shell) => {
+          if (shell === undefined) {
+            return answerFromNetwork();
+          }
+          const redirectUrl = new URL(event.request.url);
+          redirectUrl.searchParams.delete(CONSOLE_TOKEN_QUERY_PARAMETER);
+          const tokenRefresh = fetch(event.request).catch((cause) => {
+            console.warn('Token navigation refresh failed:', cause);
+          });
+          event.waitUntil(tokenRefresh);
+          return Response.redirect(redirectUrl.href, 302);
+        });
+      event.respondWith(tokenNavigationResponse);
+      return;
+    }
     event.respondWith(answerFromNetwork());
     return;
   }
