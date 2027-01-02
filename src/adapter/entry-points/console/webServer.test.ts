@@ -1846,6 +1846,243 @@ describe('webServer integration', () => {
     }
   });
 
+  it('counts awaiting-owner items in /api/projects from the prs list the owner sees', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-projects-'));
+    const dashboardDataDir = path.join(tmpDir, 'dashboard');
+    const consoleDataOutputDir = path.join(tmpDir, 'console');
+    fs.mkdirSync(path.join(dashboardDataDir, 'projects'), { recursive: true });
+    fs.mkdirSync(path.join(consoleDataOutputDir, 'acme', 'prs'), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(dashboardDataDir, 'projects', 'acme.json'),
+      JSON.stringify({
+        capturedAt: '2026-06-26T12:00:00.000Z',
+        assigneeLogin: 'HiromiShikata',
+        allIssuesCacheDir: path.join(tmpDir, 'cache'),
+        todo: 0,
+        qc: 0,
+        fail: 0,
+        pr: 0,
+        ws: 0,
+        dep: 0,
+        blocker: 0,
+        humanPendingRed: 0,
+        humanPendingYellow: 0,
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 2,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(consoleDataOutputDir, 'acme', 'prs', 'list.json'),
+      JSON.stringify({
+        items: [{ repo: 'acme-labs/portal', number: 1, title: 'Item one' }],
+      }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir,
+      dashboardProjectNames: ['acme'],
+      port: 0,
+    });
+    try {
+      const response = await requestServer(
+        server,
+        `/api/projects?k=${testToken}`,
+      );
+      expect(response.statusCode).toBe(200);
+      const responseBody = parseJsonBody(response.body);
+      if (!isActionableCountsResponse(responseBody)) {
+        throw new Error('expected actionable counts in the projects response');
+      }
+      expect(responseBody.actionableCounts.awaitingOwnerCounts).toEqual({
+        acme: 1,
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  const todoByHumanCountTestCases = [
+    {
+      name: 'uses an empty list over the dashboard row',
+      items: [],
+      row: 1,
+      expected: 0,
+    },
+    {
+      name: 'uses the list length over the dashboard row',
+      items: [
+        { repo: 'acme-labs/portal', number: 1, title: 'Item one' },
+        { repo: 'acme-labs/portal', number: 2, title: 'Item two' },
+      ],
+      row: 0,
+      expected: 2,
+    },
+    {
+      name: 'falls back to the dashboard row when the list is absent',
+      items: null,
+      row: 3,
+      expected: 3,
+    },
+  ] as const;
+
+  it.each(todoByHumanCountTestCases)(
+    'computes todo-by-human count when $name',
+    async ({ items, row, expected }) => {
+      const tmpDir = fs.mkdtempSync(
+        path.join(os.tmpdir(), 'console-projects-'),
+      );
+      const dashboardDataDir = path.join(tmpDir, 'dashboard');
+      const consoleDataOutputDir = path.join(tmpDir, 'console');
+      fs.mkdirSync(path.join(dashboardDataDir, 'projects'), {
+        recursive: true,
+      });
+      fs.writeFileSync(
+        path.join(dashboardDataDir, 'projects', 'acme.json'),
+        JSON.stringify({
+          todo: 0,
+          qc: 0,
+          fail: 0,
+          pr: 0,
+          ws: 0,
+          dep: 0,
+          blocker: 0,
+          consoleTodoByHumanCount: row,
+          consoleAwaitingOwnerCount: 0,
+        }),
+      );
+      if (items !== null) {
+        fs.mkdirSync(path.join(consoleDataOutputDir, 'acme', 'todo-by-human'), {
+          recursive: true,
+        });
+        fs.writeFileSync(
+          path.join(consoleDataOutputDir, 'acme', 'todo-by-human', 'list.json'),
+          JSON.stringify({ items }),
+        );
+      }
+      const server = await startWebServer({
+        accessToken: testToken,
+        uiDistDir: path.join(tmpDir, 'ui-dist'),
+        consoleDataOutputDir,
+        inTmuxDataDir: null,
+        dashboardDir: null,
+        dashboardDataDir,
+        dashboardProjectNames: ['acme'],
+        port: 0,
+      });
+      try {
+        const response = await requestServer(
+          server,
+          `/api/projects?k=${testToken}`,
+        );
+        const responseBody = parseJsonBody(response.body);
+        if (!isActionableCountsResponse(responseBody)) {
+          throw new Error(
+            'expected actionable counts in the projects response',
+          );
+        }
+        expect(responseBody.actionableCounts.todoByHumanCounts).toEqual({
+          acme: expected,
+        });
+      } finally {
+        await closeServer(server);
+        fs.rmSync(tmpDir, { recursive: true, force: true });
+      }
+    },
+  );
+
+  it('leaves the awaiting-owner count unknown instead of using the dashboard row when the prs list is missing', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-projects-'));
+    const dashboardDataDir = path.join(tmpDir, 'dashboard');
+    const consoleDataOutputDir = path.join(tmpDir, 'console');
+    fs.mkdirSync(path.join(dashboardDataDir, 'projects'), { recursive: true });
+    fs.mkdirSync(path.join(consoleDataOutputDir, 'acme'), { recursive: true });
+    fs.writeFileSync(
+      path.join(dashboardDataDir, 'projects', 'acme.json'),
+      JSON.stringify({
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 4,
+      }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir,
+      dashboardProjectNames: ['acme'],
+      port: 0,
+    });
+    try {
+      const response = await requestServer(
+        server,
+        `/api/projects?k=${testToken}`,
+      );
+      const responseBody = parseJsonBody(response.body);
+      if (!isActionableCountsResponse(responseBody)) {
+        throw new Error('expected actionable counts in the projects response');
+      }
+      expect(responseBody.actionableCounts.awaitingOwnerCounts).toEqual({});
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
+  it('uses an empty prs list instead of the dashboard row for awaiting-owner counts', async () => {
+    const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-projects-'));
+    const dashboardDataDir = path.join(tmpDir, 'dashboard');
+    const consoleDataOutputDir = path.join(tmpDir, 'console');
+    fs.mkdirSync(path.join(dashboardDataDir, 'projects'), { recursive: true });
+    fs.mkdirSync(path.join(consoleDataOutputDir, 'acme', 'prs'), {
+      recursive: true,
+    });
+    fs.writeFileSync(
+      path.join(dashboardDataDir, 'projects', 'acme.json'),
+      JSON.stringify({
+        consoleTodoByHumanCount: 0,
+        consoleAwaitingOwnerCount: 4,
+      }),
+    );
+    fs.writeFileSync(
+      path.join(consoleDataOutputDir, 'acme', 'prs', 'list.json'),
+      JSON.stringify({ items: [] }),
+    );
+    const server = await startWebServer({
+      accessToken: testToken,
+      uiDistDir: path.join(tmpDir, 'ui-dist'),
+      consoleDataOutputDir,
+      inTmuxDataDir: null,
+      dashboardDir: null,
+      dashboardDataDir,
+      dashboardProjectNames: ['acme'],
+      port: 0,
+    });
+    try {
+      const response = await requestServer(
+        server,
+        `/api/projects?k=${testToken}`,
+      );
+      const responseBody = parseJsonBody(response.body);
+      if (!isActionableCountsResponse(responseBody)) {
+        throw new Error('expected actionable counts in the projects response');
+      }
+      expect(responseBody.actionableCounts.awaitingOwnerCounts).toEqual({
+        acme: 0,
+      });
+    } finally {
+      await closeServer(server);
+      fs.rmSync(tmpDir, { recursive: true, force: true });
+    }
+  });
+
   const requestServer = (
     server: http.Server,
     requestPath: string,

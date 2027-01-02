@@ -869,6 +869,7 @@ const writeFixtureData = (
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions,
   relatedPullRequestBodyImage = false,
   offlineFirstListLayout = false,
+  secondProjectHasTodoByHumanItem = false,
 ): void => {
   for (const [tab, sourceItems] of Object.entries(
     consoleE2eTabItems(relatedPullRequestBodyImage),
@@ -921,6 +922,17 @@ const writeFixtureData = (
     'todo-by-human',
     'queued',
   ] as const;
+  const secondProjectTodoByHumanItems = secondProjectHasTodoByHumanItem
+    ? [
+        issueItem(
+          5002,
+          'Review the owner task queue',
+          'SECOND0002',
+          'TDPM Console port',
+          '2026-06-18T05:01:00.000Z',
+        ),
+      ]
+    : [];
   for (const tab of emptyTabs) {
     const tabDir = path.join(
       consoleDataOutputDir,
@@ -932,7 +944,13 @@ const writeFixtureData = (
     const storyOrder = tab === 'queued' ? QUEUED_STORY_ORDER : [];
     fs.writeFileSync(
       path.join(tabDir, 'list.json'),
-      JSON.stringify(buildSnapshot([], agentOptions, storyOrder)),
+      JSON.stringify(
+        buildSnapshot(
+          tab === 'todo-by-human' ? secondProjectTodoByHumanItems : [],
+          agentOptions,
+          storyOrder,
+        ),
+      ),
     );
   }
   const secondStoriesTabDir = path.join(
@@ -2188,6 +2206,7 @@ export const startConsoleE2eHarness = async (options?: {
   }[];
   holdUploadAttachment?: boolean;
   secondProjectAwaitingOwnerItemTitle?: string;
+  secondProjectHasTodoByHumanItem?: boolean;
   offlineNeverOpenedTaskDetail?: ConsoleE2eOfflineNeverOpenedTaskDetailOptions;
   productionScaleTaskDetail?: ConsoleE2eProductionScaleTaskDetailOptions;
   holdReorderStoryWrites?: boolean;
@@ -2202,12 +2221,16 @@ export const startConsoleE2eHarness = async (options?: {
 }): Promise<ConsoleE2eHarness> => {
   const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'console-e2e-'));
   const consoleDataOutputDir = path.join(tmpRoot, 'data');
+  const secondProjectHasTodoByHumanItem =
+    options?.secondProjectHasTodoByHumanItem ??
+    options?.secondProjectAwaitingOwnerItemTitle === undefined;
   writeFixtureData(
     consoleDataOutputDir,
     options?.offlineNeverOpenedTaskDetail,
     options?.productionScaleTaskDetail,
     options?.relatedPullRequestBodyImage === true,
     options?.offlineFirstListLayout === true,
+    secondProjectHasTodoByHumanItem,
   );
   const productionScale = options?.productionScaleTaskDetail;
   const projectStoryOptions =
@@ -2344,8 +2367,7 @@ export const startConsoleE2eHarness = async (options?: {
       ws: 0,
       dep: 0,
       blocker: 0,
-      consoleTodoByHumanCount:
-        secondProjectAwaitingOwnerItemTitle === undefined ? 1 : 0,
+      consoleTodoByHumanCount: secondProjectHasTodoByHumanItem ? 1 : 0,
       consoleAwaitingOwnerCount:
         secondProjectAwaitingOwnerItemTitle === undefined ? 0 : 1,
     }),
