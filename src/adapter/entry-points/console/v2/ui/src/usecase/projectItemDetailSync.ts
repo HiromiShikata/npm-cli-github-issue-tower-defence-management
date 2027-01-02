@@ -3,6 +3,7 @@ import type { ServerProjectItemDetailGateway } from './adapter-interface/serverP
 
 const markdownImagePattern = /!\[[^\]]*\]\(([^)]+)\)/g;
 export const IMAGE_REQUEST_TIMEOUT_MILLISECONDS = 5000;
+const applicationOrigin = globalThis.location?.origin ?? 'http://localhost';
 
 const bytesToBase64 = (bytes: Uint8Array): string => {
   let binary = '';
@@ -19,10 +20,10 @@ const cacheBodyImages = async (
 ): Promise<string> => {
   const imageUrls = Array.from(body.matchAll(markdownImagePattern))
     .map((match) => match[1]?.trim())
-    .filter(
-      (url): url is string =>
-        url?.startsWith('/') === true && !url.startsWith('//'),
-    );
+    .filter((url): url is string => {
+      if (url?.startsWith('/') !== true || url.startsWith('//')) return false;
+      return new URL(url, applicationOrigin).origin === applicationOrigin;
+    });
   let cachedBody = body;
   for (const imageUrl of imageUrls) {
     try {
