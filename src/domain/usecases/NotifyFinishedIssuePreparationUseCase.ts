@@ -278,6 +278,14 @@ export class NotifyFinishedIssuePreparationUseCase {
         ? params.readDispatchTokenFingerprint()
         : null,
     );
+    const writeApiErrorEndComment = async (): Promise<void> => {
+      if (apiErrorTokenLine !== '') {
+        await this.issueCommentRepository.createComment(
+          issue,
+          `Auto Status Check: API_ERROR_END${apiErrorTokenLine}`,
+        );
+      }
+    };
 
     const statusAtRunStart = issue.status;
 
@@ -346,21 +354,25 @@ export class NotifyFinishedIssuePreparationUseCase {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is already Done`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === AWAITING_WORKSPACE_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is already Awaiting Workspace`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === TODO_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is in Todo by human`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === ICEBOX_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is in Icebox`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === AWAITING_OWNER_STATUS_NAME) {
       const ownerCheckComments =
@@ -393,26 +405,31 @@ export class NotifyFinishedIssuePreparationUseCase {
           awaitingWorkspaceStatusOption.id,
         );
         await this.patchConsoleTab(issue);
+        await writeApiErrorEndComment();
         return;
       }
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is already Awaiting Owner`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === DISABLED_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is Disabled`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === IN_TMUX_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is In Tmux by human; the owner is operating it directly in a terminal session`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status === FAILED_PREPARATION_STATUS_NAME) {
       console.log(
         `notifyFinishedIssuePreparation skipped: issue ${params.issueUrl} is already Failed Preparation`,
       );
+      await writeApiErrorEndComment();
       return;
     } else if (issue.status !== PREPARATION_STATUS_NAME) {
       throw new IllegalIssueStatusError(
@@ -442,6 +459,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         reportingTarget,
         params.projectName ?? null,
       );
+      await writeApiErrorEndComment();
       return;
     }
 
@@ -484,6 +502,7 @@ export class NotifyFinishedIssuePreparationUseCase {
           ),
         );
       }
+      await writeApiErrorEndComment();
       return;
     }
 
@@ -532,9 +551,11 @@ export class NotifyFinishedIssuePreparationUseCase {
         issue.status = DONE_STATUS_NAME;
         await this.issueRepository.update(issue, project);
         await this.patchConsoleTab(issue);
+        await writeApiErrorEndComment();
         return;
       }
       if (closeIssueAsRequestApplication === 'issueClosedWithStatusUnchanged') {
+        await writeApiErrorEndComment();
         return;
       }
     }
@@ -590,6 +611,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         awaitingWorkspaceStatusOption.id,
       );
       await this.patchConsoleTab(issue);
+      await writeApiErrorEndComment();
       return;
     }
     if (
@@ -864,6 +886,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         issue,
         `Workflow error: ${workflowError}`,
       );
+      await writeApiErrorEndComment();
       await this.sendWorkflowBlockerNotification(
         params.issueUrl,
         params.workflowBlockerResolvedWebhookUrl,
@@ -904,6 +927,7 @@ export class NotifyFinishedIssuePreparationUseCase {
         issue,
         `Invalid closeIssueAs value ${closeIssueAsRequest.receivedValueJson}: allowed values are "completed" and "not_planned". The issue was not closed.`,
       );
+      await writeApiErrorEndComment();
       return;
     }
 
