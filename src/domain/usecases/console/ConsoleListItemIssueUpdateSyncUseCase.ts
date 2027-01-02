@@ -1,18 +1,20 @@
 import type { IssueRepository } from '../adapter-interfaces/IssueRepository';
 import type { ConsoleTabsRepository } from '../adapter-interfaces/ConsoleTabsRepository';
 
-type ConsoleTabsRepositoryIssueUpdateSync = Pick<
-  ConsoleTabsRepository,
-  'listRepositoryNamesWithOwner' | 'patchIssueUpdates'
-> &
-  Partial<
-    Pick<
-      ConsoleTabsRepository,
-      | 'readIssueUpdateWatermark'
-      | 'writeIssueUpdateWatermark'
-      | 'writeIssueUpdateWatermarks'
-    >
-  >;
+type ConsoleTabsRepositoryIssueUpdateSync = {
+  listRepositoryNamesWithOwner(): string[] | Promise<string[]>;
+  patchIssueUpdates(
+    updates: Parameters<ConsoleTabsRepository['patchIssueUpdates']>[0],
+  ): boolean | void | Promise<boolean | void>;
+  readIssueUpdateWatermark?(name: string): Date | null | Promise<Date | null>;
+  writeIssueUpdateWatermark?(
+    name: string,
+    watermark: Date,
+  ): void | Promise<void>;
+  writeIssueUpdateWatermarks?(
+    watermarks: ReadonlyMap<string, Date>,
+  ): void | Promise<void>;
+};
 
 export class ConsoleListItemIssueUpdateSyncUseCase {
   private readonly fallbackSinceByRepository = new Map<string, Date>();
@@ -31,13 +33,16 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
     private readonly now: () => Date = () => new Date(),
   ) {}
 
-  listRepositoryNamesWithOwner = (): string[] => [
-    ...new Set(
-      this.listConsoleTabsRepositories().flatMap((repository) =>
-        repository.listRepositoryNamesWithOwner(),
-      ),
-    ),
-  ];
+  listRepositoryNamesWithOwner = (): string[] | Promise<string[]> => {
+    const names = this.listConsoleTabsRepositories().map((repository) =>
+      repository.listRepositoryNamesWithOwner(),
+    );
+    if (names.every((value): value is string[] => Array.isArray(value)))
+      return [...new Set(names.flat())];
+    return Promise.all(names.map((value) => Promise.resolve(value))).then(
+      (values) => [...new Set(values.flat())],
+    );
+  };
 
   syncRepository = (repositoryNameWithOwner: string): Promise<void> =>
     this.syncRepositories([repositoryNameWithOwner]);
@@ -70,7 +75,7 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
         }),
       );
     } finally {
-      this.writeSettledWatermarks(repositories);
+      await this.writeSettledWatermarks(repositories);
     }
     if (failedRepositories.length > 0) {
       throw new Error(
@@ -79,19 +84,21 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
     }
   };
 
-  private writeSettledWatermarks = (
+  private writeSettledWatermarks = async (
     repositories: ConsoleTabsRepositoryIssueUpdateSync[],
-  ): void => {
+  ): Promise<void> => {
     const settled = new Map(this.settledWatermarkByRepository);
     if (settled.size === 0) return;
     for (const repository of repositories) {
       if (typeof repository.writeIssueUpdateWatermarks !== 'function') continue;
-      const boardNames = new Set(repository.listRepositoryNamesWithOwner());
+      const boardNames = new Set(
+        await repository.listRepositoryNamesWithOwner(),
+      );
       const boardWatermarks = new Map(
         [...settled].filter(([name]) => boardNames.has(name)),
       );
       if (boardWatermarks.size > 0) {
-        repository.writeIssueUpdateWatermarks(boardWatermarks);
+        await repository.writeIssueUpdateWatermarks(boardWatermarks);
       }
     }
     for (const repositoryNameWithOwner of settled.keys()) {
@@ -103,18 +110,19 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
     repositories: ConsoleTabsRepositoryIssueUpdateSync[],
     repositoryNameWithOwner: string,
   ): Promise<Date | null> => {
-    const watermarks = repositories
-      .filter((repository) =>
-        repository
-          .listRepositoryNamesWithOwner()
-          .includes(repositoryNameWithOwner),
+    const watermarks = (
+      await Promise.all(
+        repositories.map(async (repository) => {
+          const names = await repository.listRepositoryNamesWithOwner();
+          if (
+            !names.includes(repositoryNameWithOwner) ||
+            typeof repository.readIssueUpdateWatermark !== 'function'
+          )
+            return null;
+          return repository.readIssueUpdateWatermark(repositoryNameWithOwner);
+        }),
       )
-      .map((repository) =>
-        typeof repository.readIssueUpdateWatermark === 'function'
-          ? repository.readIssueUpdateWatermark(repositoryNameWithOwner)
-          : null,
-      )
-      .filter((watermark): watermark is Date => watermark !== null);
+    ).filter((watermark): watermark is Date => watermark !== null);
     const storedSince = watermarks.reduce<Date | null>(
       (oldest, watermark) =>
         oldest === null || watermark < oldest ? watermark : oldest,
@@ -132,10 +140,9 @@ export class ConsoleListItemIssueUpdateSyncUseCase {
       this.fallbackSinceByRepository.set(repositoryNameWithOwner, since);
       return since;
     }
-    const allRepositoriesPatched = repositories.every(
-      (repository) => repository.patchIssueUpdates(updates) !== false,
-    );
-    if (!allRepositoriesPatched) return null;
+    for (const repository of repositories) {
+      if ((await repository.patchIssueUpdates(updates)) === false) return null;
+    }
     const newestUpdatedAt = updates.reduce(
       (newest, update) =>
         update.updatedAt > newest ? update.updatedAt : newest,
