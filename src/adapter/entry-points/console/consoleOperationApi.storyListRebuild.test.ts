@@ -15,9 +15,6 @@ import {
   handleStoryRename,
 } from './consoleOperationApi';
 
-// A plain object, not a jest-mock-extended proxy: the list writer reads real
-// arrays such as project.status.statuses, which a proxy does not provide.
-// arrays such as project.status.statuses, which a proxy does not provide.
 const storyProject = (blueColor: 'BLUE' | 'GRAY'): Project => ({
   id: 'project-id',
   url: 'https://github.com/orgs/acme/projects/1',
@@ -326,5 +323,56 @@ describe('a story write rebuilds the console lists from a fresh GitHub read', ()
 
     expect(response.statusCode).toBe(200);
     expect(issueRepository.getAllIssues).not.toHaveBeenCalled();
+  });
+
+  it('applies the latest rebuild input once the lock held by a worker is released', async () => {
+    projectRepository.getProject.mockResolvedValue(storyProject('GRAY'));
+    issueRepository.getAllIssues
+      .mockResolvedValueOnce({
+        issues: [consoleIssue({ itemId: 'stale-item' })],
+        project: storyProject('GRAY'),
+        cacheUsed: false,
+      })
+      .mockResolvedValueOnce({
+        issues: [consoleIssue({ itemId: 'latest-item' })],
+        project: storyProject('GRAY'),
+        cacheUsed: false,
+      });
+    issueRepository.getLastIssuesFetchedAt
+      .mockReturnValueOnce('2026-11-30T00:00:00.000Z')
+      .mockReturnValue('2026-11-30T00:00:01.000Z');
+    const lockDirectory = path.join(dataDir, 'acme');
+    const lockPath = path.join(lockDirectory, '.console-list-write.lock');
+    fs.mkdirSync(lockDirectory, { recursive: true });
+    fs.writeFileSync(lockPath, 'worker holds the lock');
+    jest.useFakeTimers({ doNotFake: ['Date'] });
+
+    try {
+      await handleStoryColor(contextWith({}), storyColorRequest);
+      const response = await handleStoryColor(
+        contextWith({}),
+        storyColorRequest,
+      );
+
+      expect(response.statusCode).toBe(200);
+      fs.unlinkSync(lockPath);
+      await jest.advanceTimersByTimeAsync(5000);
+
+      const written: unknown = JSON.parse(
+        fs.readFileSync(
+          path.join(dataDir, 'acme', 'queued', 'list.json'),
+          'utf8',
+        ),
+      );
+      expect(written).toEqual(
+        expect.objectContaining({
+          items: [expect.objectContaining({ itemId: 'latest-item' })],
+        }),
+      );
+      expect(issueRepository.getAllIssues).toHaveBeenCalledTimes(2);
+    } finally {
+      jest.useRealTimers();
+      if (fs.existsSync(lockPath)) fs.unlinkSync(lockPath);
+    }
   });
 });

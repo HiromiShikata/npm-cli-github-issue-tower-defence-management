@@ -830,6 +830,7 @@ export class HandleScheduledEventUseCaseHandler {
           urlOfStoryView: consoleListsSettings.urlOfStoryView,
           defaultTaskNameWithOwner:
             consoleListsSettings.defaultTaskNameWithOwner,
+          waitForLock: true,
         });
       } catch (error) {
         console.error(
