@@ -149,16 +149,22 @@ sub is_true {
   my ($value) = @_;
   return ref($value) eq q{JSON::PP::Boolean} && $value ? 1 : 0;
 }
-sub string_leaves {
-  my ($value, $leaves) = @_;
-  if (ref($value) eq q{HASH}) {
-    string_leaves($_, $leaves) for values %{$value};
-  } elsif (ref($value) eq q{ARRAY}) {
-    string_leaves($_, $leaves) for @{$value};
-  } elsif (defined $value && ref($value) eq q{}) {
-    push @{$leaves}, $value;
+sub notification_texts {
+  my ($entry) = @_;
+  my @texts;
+  push @texts, $entry->{content} if ref($entry->{content}) eq q{} && defined $entry->{content};
+  if (ref($entry->{message}) eq q{HASH}) {
+    my $content = $entry->{message}{content};
+    if (ref($content) eq q{} && defined $content) {
+      push @texts, $content;
+    } elsif (ref($content) eq q{ARRAY}) {
+      for my $block (@{$content}) {
+        next unless ref($block) eq q{HASH} && defined $block->{type} && $block->{type} eq q{text};
+        push @texts, $block->{text} if ref($block->{text}) eq q{} && defined $block->{text};
+      }
+    }
   }
-  return @{$leaves};
+  return grep { $_ =~ m{\A\s*<task-notification>} } @texts;
 }
 sub subagent_id_of {
   my ($name) = @_;
@@ -214,8 +220,7 @@ sub session_lines {
           }
         }
         if ($may_note) {
-          for my $leaf (string_leaves($entry, [])) {
-            next unless index($leaf, q{<task-notification>}) >= 0;
+          for my $leaf (notification_texts($entry)) {
             while ($leaf =~ m{<tool-use-id>([^<]+)</tool-use-id>}g) {
               my $id = $1;
               $note_ids{$id} = 1 if $wanted{$id};

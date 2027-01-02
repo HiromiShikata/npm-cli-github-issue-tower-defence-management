@@ -275,6 +275,67 @@ describe('REMOTE_SUBAGENT_FACTS_COMMAND over fixture process trees', () => {
     expect(claudeOf(parsed, ISSUE_A)).toBe(1);
   });
 
+  it('does not end a background subagent on a task notification quoted inside a tool output', () => {
+    const { parsed } = runFixture({
+      processes: [workerOf(10, 1, ISSUE_A, 1000)],
+      sessions: [
+        {
+          id: SESSION,
+          records: [
+            '{"message":{"content":[{"type":"tool_result","tool_use_id":"tool-read","content":"<task-notification><tool-use-id>tool-bg</tool-use-id></task-notification>"}]}}',
+          ],
+          subagents: [
+            {
+              id: 'bg',
+              startedAtSeconds: 1001,
+              meta: {
+                finished: false,
+                requestShape: 'background',
+                toolUseId: 'tool-bg',
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(claudeOf(parsed, ISSUE_A)).toBe(1);
+  });
+
+  it('ends a background subagent on a task notification written as a record-level content string', () => {
+    const { parsed } = runFixture({
+      processes: [workerOf(10, 1, ISSUE_A, 1000)],
+      sessions: [
+        {
+          id: SESSION,
+          records: [
+            '{"type":"queue-operation","content":"<task-notification>\\n<tool-use-id>tool-bgq</tool-use-id>\\n</task-notification>"}',
+          ],
+          subagents: [
+            {
+              id: 'bgq',
+              startedAtSeconds: 1001,
+              meta: {
+                finished: false,
+                requestShape: 'background',
+                toolUseId: 'tool-bgq',
+              },
+            },
+            {
+              id: 'bgo',
+              startedAtSeconds: 1001,
+              meta: {
+                finished: false,
+                requestShape: 'background',
+                toolUseId: 'tool-bgo',
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(claudeOf(parsed, ISSUE_A)).toBe(1);
+  });
+
   it('counts a session shared by two workers once, for the worker started most recently before the subagent', () => {
     const { parsed } = runFixture({
       processes: [

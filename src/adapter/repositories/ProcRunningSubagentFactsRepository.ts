@@ -50,23 +50,33 @@ const toolResultIdsOf = (record: Record<string, unknown>): string[] => {
   return ids;
 };
 
-const stringLeavesOf = (value: unknown, leaves: string[]): void => {
-  if (typeof value === 'string') leaves.push(value);
-  else if (Array.isArray(value))
-    for (const item of value) stringLeavesOf(item, leaves);
-  else if (isRecord(value))
-    for (const item of Object.values(value)) stringLeavesOf(item, leaves);
+// A task notification is a whole message: a record-level `content` string, a
+// message `content` string, or a direct `text` block of a message. A tag that
+// appears inside a tool output (a `tool_result` block) is quoted text, not a
+// notification, so it does not end a subagent.
+const notificationTextsOf = (record: Record<string, unknown>): string[] => {
+  const texts: string[] = [];
+  if (typeof record.content === 'string') texts.push(record.content);
+  const message = record.message;
+  if (isRecord(message)) {
+    if (typeof message.content === 'string') texts.push(message.content);
+    else if (Array.isArray(message.content))
+      for (const block of message.content)
+        if (
+          isRecord(block) &&
+          block.type === 'text' &&
+          typeof block.text === 'string'
+        )
+          texts.push(block.text);
+  }
+  return texts.filter((text) => /^\s*<task-notification>/.test(text));
 };
 
 const notificationIdsOf = (record: Record<string, unknown>): string[] => {
-  const leaves: string[] = [];
-  stringLeavesOf(record, leaves);
   const ids: string[] = [];
-  for (const leaf of leaves) {
-    if (!leaf.includes(TASK_NOTIFICATION_TAG)) continue;
-    for (const match of leaf.matchAll(NOTIFICATION_ID_PATTERN))
+  for (const text of notificationTextsOf(record))
+    for (const match of text.matchAll(NOTIFICATION_ID_PATTERN))
       ids.push(match[1]);
-  }
   return ids;
 };
 
