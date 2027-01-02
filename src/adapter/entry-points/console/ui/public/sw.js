@@ -1373,10 +1373,16 @@ self.addEventListener('fetch', (event) => {
     network.then(stopFallbackTimer, stopFallbackTimer);
     return Promise.race([network, fallbackFromCachedShell]);
   };
+  const isTokenRootNavigation =
+    event.request.mode === 'navigate' &&
+    url.pathname === '/' &&
+    url.searchParams.has(CONSOLE_TOKEN_QUERY_PARAMETER) &&
+    self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation === true;
   const answerFromNetwork = () =>
-    (isProjectRouteNavigation ? answerWithinBound() : fromNetwork()).catch(
-      respondFromCache,
-    );
+    (isProjectRouteNavigation || isTokenRootNavigation
+      ? answerWithinBound()
+      : fromNetwork()
+    ).catch(respondFromCache);
   const isCachedFirstNavigation =
     event.request.mode === 'navigate' &&
     (url.pathname === '/' || isProjectRouteNavigation) &&
