@@ -1,4 +1,6 @@
 import { Comment } from '../entities/Comment';
+import { RATE_LIMIT_SESSION_END_MESSAGE } from './autoStatusCheckComments';
+import { AGENT_COMMENT_WAKE_COMMENT_HEAD } from './dependencyNotificationCommentHeads';
 import {
   countFailedPreparationRecoveryReturns,
   FAILED_PREPARATION_RECOVERY_COMMENT_PREFIX,
@@ -21,6 +23,10 @@ const API_ERROR_COMMENT =
   'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.\nSession stop reason: Task failed 3 consecutive times with terminal_reason=api_error; moving to Failed Preparation status. URL=https://github.com/user/repo/issues/1';
 const RECOVERY_COMMENT = `${FAILED_PREPARATION_RECOVERY_COMMENT_PREFIX}\n\nReturned from Failed Preparation to Awaiting Workspace.`;
 const HUMAN_COMMENT = 'Please look at the logs before retrying.';
+const PROMPT_LENGTH_SESSION_END_MESSAGE =
+  'Session ended because the resumed conversation exceeded the model prompt length limit; returning to Awaiting Workspace without incrementing the consecutive-no-report counter.';
+const WAKE_COMMENT =
+  `${AGENT_COMMENT_WAKE_COMMENT_HEAD}\n\n- https://github.com/user/repo/issues/1#issuecomment-1\n\nThe item is set to Awaiting Workspace so that its assigned agent re-evaluates it and routes it again.`;
 
 const comment = (
   author: string,
@@ -57,6 +63,33 @@ describe('countFailedPreparationRecoveryReturns', () => {
         comment(TRUSTED, API_ERROR_COMMENT, at(2)),
       ],
       expected: 1,
+    },
+    {
+      name: 'the rate-limit session end comment does not reset the count',
+      comments: [
+        comment(TRUSTED, RECOVERY_COMMENT, at(0)),
+        comment(TRUSTED, RATE_LIMIT_SESSION_END_MESSAGE, at(1)),
+        comment(TRUSTED, RECOVERY_COMMENT, at(2)),
+      ],
+      expected: 2,
+    },
+    {
+      name: 'the prompt-length session end comment does not reset the count',
+      comments: [
+        comment(TRUSTED, RECOVERY_COMMENT, at(0)),
+        comment(TRUSTED, PROMPT_LENGTH_SESSION_END_MESSAGE, at(1)),
+        comment(TRUSTED, RECOVERY_COMMENT, at(2)),
+      ],
+      expected: 2,
+    },
+    {
+      name: 'the agent-comment wake comment does not reset the count',
+      comments: [
+        comment(TRUSTED, RECOVERY_COMMENT, at(0)),
+        comment(TRUSTED, WAKE_COMMENT, at(1)),
+        comment(TRUSTED, RECOVERY_COMMENT, at(2)),
+      ],
+      expected: 2,
     },
     {
       name: 'a trusted human comment resets the count',
