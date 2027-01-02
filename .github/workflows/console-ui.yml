@@ -227,19 +227,19 @@ jobs:
 
       - name: Run image store spec with CPU profiling
         env:
-          NODE_OPTIONS: --cpu-prof --cpu-prof-dir=${{ github.workspace }}/src/adapter/entry-points/console/ui/e2e/report/node-cpu
+          NODE_OPTIONS: --cpu-prof --cpu-prof-dir=${{ github.workspace }}/src/adapter/entry-points/console/ui/e2e/image-store-profile/node-cpu
         run: npx playwright test --config src/adapter/entry-points/console/ui/e2e/playwright.config.ts consoleOfflineProductionScaleImageStore.spec.ts
 
       - name: Summarize profiles
         if: ${{ always() }}
         run: |
-          node scripts/summarizeImageStoreProfile.mjs src/adapter/entry-points/console/ui/e2e/report/image-store-profile src/adapter/entry-points/console/ui/e2e/report/node-cpu | tee src/adapter/entry-points/console/ui/e2e/report/summary.md
-          cat src/adapter/entry-points/console/ui/e2e/report/summary.md >> "$GITHUB_STEP_SUMMARY"
+          node scripts/summarizeImageStoreProfile.mjs src/adapter/entry-points/console/ui/e2e/image-store-profile src/adapter/entry-points/console/ui/e2e/image-store-profile/node-cpu | tee src/adapter/entry-points/console/ui/e2e/image-store-profile/summary.md
+          cat src/adapter/entry-points/console/ui/e2e/image-store-profile/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload image store profile
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-store-profile
-          path: src/adapter/entry-points/console/ui/e2e/report
+          path: src/adapter/entry-points/console/ui/e2e/image-store-profile
           if-no-files-found: ignore

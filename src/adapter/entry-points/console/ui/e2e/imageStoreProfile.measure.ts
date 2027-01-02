@@ -5,9 +5,9 @@ import type { Page } from '@playwright/test';
 // Measurement-only helper. Never merged.
 
 const CLOCK_TICKS_PER_SECOND = 100;
-// Resolved from this file, not from process.cwd(): the CI worker's cwd is not
-// the repository root in every run, which left the profile folder unwritten.
-const REPORT_DIR = join(__dirname, 'report', 'image-store-profile');
+// Kept outside e2e/report: the Playwright HTML reporter clears that folder at
+// the end of the run, which removed the profile files written during the test.
+const REPORT_DIR = join(__dirname, 'image-store-profile');
 
 type ProcessSample = {
   pid: number;
@@ -96,16 +96,14 @@ export const stopPageProfile = async (
     profile: unknown;
   };
   mkdirSync(REPORT_DIR, { recursive: true });
-  writeFileSync(
-    join(REPORT_DIR, `${name}.cpuprofile`),
-    JSON.stringify(profile),
-  );
+  const target = join(REPORT_DIR, `${name}.cpuprofile`);
+  writeFileSync(target, JSON.stringify(profile));
+  console.log(`image-store-profile wrote ${target}`);
 };
 
 export const writeCpuWindow = (name: string, windows: ProcessCpuWindow[]) => {
   mkdirSync(REPORT_DIR, { recursive: true });
-  writeFileSync(
-    join(REPORT_DIR, `${name}.json`),
-    JSON.stringify(windows, null, 2),
-  );
+  const target = join(REPORT_DIR, `${name}.json`);
+  writeFileSync(target, JSON.stringify(windows, null, 2));
+  console.log(`image-store-profile wrote ${target}`);
 };
