@@ -1,10 +1,12 @@
 import {
+  allocateUploadDisplayName,
   assertNoUnfinishedUploadPlaceholder,
   assertNoUnfinishedUploadPlaceholderInRequest,
   claimPendingUploads,
   markdownFromUploadResult,
   PendingUploadFailedError,
   registerPendingUploadBatch,
+  uploadDisplayNameFor,
   uploadingPlaceholderFor,
 } from './pendingUploads';
 
@@ -26,6 +28,150 @@ const uploadedResult = (markdown: string): string =>
   JSON.stringify([{ status: 'uploaded', markdown }]);
 
 describe('claimPendingUploads', () => {
+  it('refuses only the failed same-name upload without returning the successful image', async () => {
+    const failed = Promise.reject(new Error('failed image'));
+    const succeeded = Promise.resolve(
+      uploadedResult('![second](https://example.test/second.png)'),
+    );
+    registerPendingUploadBatch('scope-same-name-failure', ['image.png'], failed);
+    registerPendingUploadBatch(
+      'scope-same-name-failure',
+      ['image.png (2)'],
+      succeeded,
+    );
+
+    const body = [
+      uploadingPlaceholderFor('image.png'),
+      uploadingPlaceholderFor('image.png (2)'),
+    ].join('\n');
+    const failure = claimPendingUploads(
+      'scope-same-name-failure',
+      body,
+    ).resolve();
+
+    await expect(failure).rejects.toBeInstanceOf(PendingUploadFailedError);
+    await expect(failure).rejects.toThrow(
+      'Image upload failed for image.png; the comment was not posted. failed image',
+    );
+  });
+
+  it('resolves the ordinal-1 upload when only its placeholder remains', async () => {
+    const first = Promise.resolve(
+      uploadedResult('![first](https://example.test/first.png)'),
+    );
+    const second = Promise.resolve(
+      uploadedResult('![second](https://example.test/second.png)'),
+    );
+    const releaseFirst = registerPendingUploadBatch(
+      'scope-only-first',
+      ['image.png'],
+      first,
+    );
+    const releaseSecond = registerPendingUploadBatch(
+      'scope-only-first',
+      ['image.png (2)'],
+      second,
+    );
+    await Promise.all([first, second]);
+    await Promise.resolve();
+    await Promise.resolve();
+    releaseFirst();
+    releaseSecond();
+
+    await expect(
+      claimPendingUploads(
+        'scope-only-first',
+        uploadingPlaceholderFor('image.png'),
+      ).resolve(),
+    ).resolves.toBe('![first](https://example.test/first.png)');
+  });
+
+  it('resolves both same-name display placeholders in body order', async () => {
+    registerPendingUploadBatch(
+      'scope-both-same-name',
+      ['image.png'],
+      Promise.resolve(uploadedResult('![first](https://example.test/first.png)')),
+    );
+    registerPendingUploadBatch(
+      'scope-both-same-name',
+      ['image.png (2)'],
+      Promise.resolve(
+        uploadedResult('![second](https://example.test/second.png)'),
+      ),
+    );
+
+    await expect(
+      claimPendingUploads(
+        'scope-both-same-name',
+        `${uploadingPlaceholderFor('image.png')} then ${uploadingPlaceholderFor('image.png (2)')}`,
+      ).resolve(),
+    ).resolves.toBe(
+      '![first](https://example.test/first.png) then ![second](https://example.test/second.png)',
+    );
+  });
+
+  it('allocates the smallest unused display name across draft, pending, and received uploads', () => {
+    expect(uploadDisplayNameFor('image.png', 1)).toBe('image.png');
+    expect(uploadDisplayNameFor('image.png', 2)).toBe('image.png (2)');
+    registerPendingUploadBatch(
+      'scope-allocation',
+      ['image.png'],
+      new Promise<string>(() => undefined),
+    );
+    expect(
+      allocateUploadDisplayName('scope-allocation', 'image.png', 'Draft'),
+    ).toBe('image.png (2)');
+    expect(
+      allocateUploadDisplayName('scope-empty', 'image.png', 'Draft'),
+    ).toBe('image.png');
+    expect(
+      allocateUploadDisplayName(
+        'scope-empty',
+        'image.png',
+        uploadingPlaceholderFor('image.png'),
+      ),
+    ).toBe('image.png (2)');
+  });
+
+  it('resolves legacy placeholders in occurrence order for same-name registrations', async () => {
+    registerPendingUploadBatch(
+      'scope-legacy-single',
+      ['image.png'],
+      Promise.resolve(uploadedResult('![one](https://example.test/one.png)')),
+    );
+    await expect(
+      claimPendingUploads(
+        'scope-legacy-single',
+        '![uploading image.png]()',
+      ).resolve(),
+    ).resolves.toBe('![one](https://example.test/one.png)');
+
+    registerPendingUploadBatch(
+      'scope-legacy-two',
+      ['image.png'],
+      Promise.resolve(uploadedResult('![one](https://example.test/one.png)')),
+    );
+    registerPendingUploadBatch(
+      'scope-legacy-two',
+      ['image.png'],
+      Promise.resolve(uploadedResult('![two](https://example.test/two.png)')),
+    );
+    await expect(
+      claimPendingUploads(
+        'scope-legacy-two',
+        '![uploading image.png]()\n![uploading image.png]()',
+      ).resolve(),
+    ).resolves.toBe(
+      '![one](https://example.test/one.png)\n![two](https://example.test/two.png)',
+    );
+  });
+
+  it('keeps the original uploading placeholder for the ordinal-1 display name', () => {
+    expect(uploadingPlaceholderFor('image.png')).toBe(
+      '![uploading image.png]()',
+    );
+  });
+
   it('returns the body unchanged when it holds no upload placeholder', async () => {
     await expect(
       claimPendingUploads('scope-plain', 'Plain comment').resolve(),
