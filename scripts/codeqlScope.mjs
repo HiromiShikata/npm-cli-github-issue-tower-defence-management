@@ -6,6 +6,8 @@ import { pathToFileURL } from 'node:url';
 
 const SOURCE_FILE_PATTERN = /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/;
 const PROJECT_FILE_PATTERN = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/;
+// CodeQL's JavaScript extractor reads the HTML entry pages of the console UIs.
+const HTML_FILE_PATTERN = /\.html$/;
 const SCREEN_DIRECTORY_PATTERN =
   /^src\/adapter\/entry-points\/console\/(?:v2\/)?ui\//;
 const ENTRY_POINTS_DIRECTORY_PATTERN = /^src\/adapter\/entry-points\//;
@@ -43,7 +45,10 @@ const listTrackedFiles = (repoRoot) =>
 
 const listSourceFiles = (trackedFiles) =>
   trackedFiles.filter(
-    (file) => SOURCE_FILE_PATTERN.test(file) || PROJECT_FILE_PATTERN.test(file),
+    (file) =>
+      SOURCE_FILE_PATTERN.test(file) ||
+      PROJECT_FILE_PATTERN.test(file) ||
+      HTML_FILE_PATTERN.test(file),
   );
 
 const loadCompilerOptions = (ts, repoRoot) => {
@@ -79,6 +84,12 @@ const createImportGraph = (ts, repoRoot, sourceFiles) => {
   const importsOf = new Map();
 
   for (const file of sourceFiles) {
+    if (HTML_FILE_PATTERN.test(file)) {
+      // An HTML entry page's script points at a module under its own directory,
+      // which the same scope already lists as a root, so it adds no import edge.
+      importsOf.set(file, []);
+      continue;
+    }
     const absoluteFile = path.join(repoRoot, file);
     const text = ts.sys.readFile(absoluteFile) ?? '';
     const preprocessed = ts.preProcessFile(text, true, true);

@@ -27,9 +27,14 @@ const fixtureFiles: Record<string, string> = {
   'README.md': '# not a source file\n',
 };
 
-const createFixtureRepository = (): string => {
+const createFixtureRepository = (
+  extraFiles: Record<string, string> = {},
+): string => {
   const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'codeql-scope-'));
-  for (const [relativePath, content] of Object.entries(fixtureFiles)) {
+  for (const [relativePath, content] of Object.entries({
+    ...fixtureFiles,
+    ...extraFiles,
+  })) {
     const absolutePath = path.join(fixtureRoot, relativePath);
     fs.mkdirSync(path.dirname(absolutePath), { recursive: true });
     fs.writeFileSync(absolutePath, content);
@@ -78,6 +83,30 @@ describe('codeqlScope.mjs', () => {
       missing: [],
       entryMismatch: [],
     });
+  });
+
+  it('analyzes the HTML files that CodeQL reads in the scope of their directory', () => {
+    const htmlRoot = createFixtureRepository({
+      'src/adapter/entry-points/console/ui/index.html':
+        '<script type="module" src="/src/main.tsx"></script>\n',
+    });
+    const result = runScript([
+      '--repo',
+      htmlRoot,
+      '--prefix',
+      repoRoot,
+      '--range',
+      'screen',
+      '--out',
+      path.join(outputRoot, 'html-screen.yml'),
+    ]);
+
+    expect(result.status).toBe(0);
+    expect(result.stdout).toContain(
+      'range=screen analyzed_files=6 config_entries=',
+    );
+    expect(result.stdout).toContain('universe=12');
+    fs.rmSync(htmlRoot, { recursive: true, force: true });
   });
 
   it('fails the report when an extracted file is reached by no scope closure', () => {
