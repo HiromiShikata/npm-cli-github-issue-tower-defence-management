@@ -80,25 +80,144 @@ const notificationIdsOf = (record: Record<string, unknown>): string[] => {
   return ids;
 };
 
-const collectEndEvidence = (
-  transcript: string,
+const collectLineEvidence = (
+  line: string,
   evidence: MutableSubagentEndEvidence,
 ): void => {
-  for (const line of transcript.split('\n')) {
-    const mayHoldToolResult = line.includes('"tool_use_id"');
-    const mayHoldNotification = line.includes(TASK_NOTIFICATION_TAG);
-    if (!mayHoldToolResult && !mayHoldNotification) continue;
-    const record = parsedRecordOf(line);
-    if (!isRecord(record)) continue;
-    for (const id of toolResultIdsOf(record)) evidence.toolResultIds.add(id);
-    for (const id of notificationIdsOf(record))
-      evidence.notificationIds.add(id);
+  const mayHoldToolResult = line.includes('"tool_use_id"');
+  const mayHoldNotification = line.includes(TASK_NOTIFICATION_TAG);
+  if (!mayHoldToolResult && !mayHoldNotification) return;
+  const record = parsedRecordOf(line);
+  if (!isRecord(record)) return;
+  for (const id of toolResultIdsOf(record)) evidence.toolResultIds.add(id);
+  for (const id of notificationIdsOf(record)) evidence.notificationIds.add(id);
+};
+
+// Evidence is only ever looked up for the tool use ids of the subagents of the
+// session. A line that names none of them cannot change the result, so only the
+// lines that hold one of those ids are located (by a plain substring search, no
+// split into lines) and parsed.
+const TAIL_CONTEXT_BYTES = 64 * 1024;
+const BACKWARD_CHUNK_BYTES = 1024 * 1024;
+
+const readBytes = (fd: number, start: number, end: number): Buffer => {
+  const buffer = Buffer.alloc(Math.max(0, end - start));
+  let filled = 0;
+  while (filled < buffer.length) {
+    const count = fs.readSync(
+      fd,
+      buffer,
+      filled,
+      buffer.length - filled,
+      start + filled,
+    );
+    if (count === 0) break;
+    filled += count;
+  }
+  return buffer.subarray(0, filled);
+};
+
+// The byte offset of the last occurrence of `needle`, searched from the end of
+// the file backwards, or -1. The search reads only as far back as the match.
+const lastOffsetOf = (fd: number, size: number, needle: Buffer): number => {
+  let end = size;
+  while (end > 0) {
+    const begin = Math.max(0, end - BACKWARD_CHUNK_BYTES);
+    const chunk = readBytes(fd, begin, Math.min(size, end + needle.length - 1));
+    const at = chunk.lastIndexOf(needle, end - begin - 1);
+    if (at !== -1) return begin + at;
+    end = begin;
+  }
+  return -1;
+};
+
+const firstLineOf = (fd: number, size: number): string => {
+  let head = Buffer.alloc(0);
+  while (head.length < size) {
+    const more = readBytes(
+      fd,
+      head.length,
+      Math.min(size, head.length + TAIL_CONTEXT_BYTES),
+    );
+    if (more.length === 0) break;
+    head = Buffer.concat([head, more]);
+    const newline = head.indexOf(0x0a);
+    if (newline !== -1) return head.subarray(0, newline).toString('utf8');
+  }
+  return head.toString('utf8');
+};
+
+const withOpenFile = <T>(
+  filePath: string,
+  read: (fd: number, size: number) => T,
+): T | null => {
+  let fd: number | null = null;
+  try {
+    fd = fs.openSync(filePath, 'r');
+    return read(fd, fs.fstatSync(fd).size);
+  } catch {
+    return null;
+  } finally {
+    if (fd !== null) fs.closeSync(fd);
   }
 };
 
-const firstTimestampMsOf = (transcript: string): number | null => {
-  const newline = transcript.indexOf('\n');
-  const firstLine = newline === -1 ? transcript : transcript.slice(0, newline);
+// A tool result or a notification for one of `ids` is written after the
+// `tool_use` that launched it, so the search starts at the earliest launch. An
+// id whose launch is not in this file reads the whole file, which is exact.
+// Returns false when the file is missing.
+const collectTranscriptEvidence = (
+  filePath: string,
+  ids: readonly string[],
+  evidence: MutableSubagentEndEvidence,
+): boolean => {
+  if (ids.length === 0) return true;
+  const tail = withOpenFile(filePath, (fd, size) => {
+    let from = size;
+    for (const id of ids) {
+      const at = lastOffsetOf(
+        fd,
+        size,
+        Buffer.from(`"id":${JSON.stringify(id)}`, 'utf8'),
+      );
+      if (at === -1) {
+        from = 0;
+        break;
+      }
+      from = Math.min(from, at);
+    }
+    return readBytes(fd, Math.max(0, from - TAIL_CONTEXT_BYTES), size).toString(
+      'utf8',
+    );
+  });
+  if (tail === null) return false;
+  collectEndEvidence(tail, evidence, ids);
+  return true;
+};
+
+const collectEndEvidence = (
+  transcript: string,
+  evidence: MutableSubagentEndEvidence,
+  ids: readonly string[],
+): void => {
+  const visitedLineStarts = new Set<number>();
+  for (const id of ids) {
+    if (id === '') continue;
+    let at = transcript.indexOf(id);
+    while (at !== -1) {
+      const start = transcript.lastIndexOf('\n', at) + 1;
+      const newline = transcript.indexOf('\n', at);
+      const end = newline === -1 ? transcript.length : newline;
+      if (!visitedLineStarts.has(start)) {
+        visitedLineStarts.add(start);
+        collectLineEvidence(transcript.slice(start, end), evidence);
+      }
+      at = transcript.indexOf(id, end);
+    }
+  }
+};
+
+const firstTimestampMsOf = (firstLine: string): number | null => {
   const parsed = parsedRecordOf(firstLine);
   if (!isRecord(parsed)) return null;
   const timestamp = parsed.timestamp;
@@ -172,14 +291,6 @@ export class ProcRunningSubagentFactsRepository {
     }
   };
 
-  private readOrNull = (filePath: string): string | null => {
-    try {
-      return this.readText(filePath);
-    } catch {
-      return null;
-    }
-  };
-
   // Reads one session once; every worker that holds the session shares the result.
   private readSession = (
     projectDirectory: string,
@@ -231,24 +342,36 @@ export class ProcRunningSubagentFactsRepository {
       notificationIds: new Set<string>(),
     };
     const vanishedAgentIds = new Set<string>();
-    if (unfinishedAgentIds.length > 0) {
-      const sessionText = this.readOrNull(
-        path.join(projectDirectory, `${session}.jsonl`),
-      );
-      if (sessionText !== null) collectEndEvidence(sessionText, evidence);
-    }
+    const unfinishedToolUseIdsOf = (parentAgentId: string | null): string[] =>
+      subagents
+        .filter(
+          (agent) => agent.parentAgentId === parentAgentId && !agent.finished,
+        )
+        .map((agent) => agent.toolUseId)
+        .filter((id): id is string => id !== null && id !== '');
+    collectTranscriptEvidence(
+      path.join(projectDirectory, `${session}.jsonl`),
+      unfinishedToolUseIdsOf(null),
+      evidence,
+    );
     for (const agentId of unfinishedAgentIds) {
-      const transcript = this.readOrNull(
-        path.join(subagentsDirectory, `agent-${agentId}.jsonl`),
+      const transcriptPath = path.join(
+        subagentsDirectory,
+        `agent-${agentId}.jsonl`,
       );
-      if (transcript === null) {
+      const firstLine = withOpenFile(transcriptPath, firstLineOf);
+      if (firstLine === null) {
         vanishedAgentIds.add(agentId);
         continue;
       }
-      collectEndEvidence(transcript, evidence);
       const record = subagents.find((agent) => agent.agentId === agentId);
       if (record !== undefined)
-        record.startedAtMs = firstTimestampMsOf(transcript);
+        record.startedAtMs = firstTimestampMsOf(firstLine);
+      collectTranscriptEvidence(
+        transcriptPath,
+        unfinishedToolUseIdsOf(agentId),
+        evidence,
+      );
     }
     const read: WorkerSubagentSession = {
       sessionId: session,
