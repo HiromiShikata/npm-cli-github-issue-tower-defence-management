@@ -138,7 +138,10 @@ const sendSharedRequest = (
     state.firstRequest ??= request;
     if (request.timer !== undefined) clearTimeout(request.timer);
     request.timer = setTimeout(() => {
-      if (sharedRequestIsPending(request)) startSharedConnection();
+      if (sharedRequestIsPending(request)) {
+        request.sentOn.delete(state.socket);
+        startSharedConnection();
+      }
     }, CONSOLE_SOCKET_STAGGER_MS);
   } catch {
     state.closed = true;
