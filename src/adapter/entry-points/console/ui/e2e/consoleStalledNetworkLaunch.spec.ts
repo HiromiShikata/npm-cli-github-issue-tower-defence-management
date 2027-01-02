@@ -18,6 +18,14 @@ const LAUNCH_BUDGET_MS = 3000;
 type RelayMode = 'forward' | 'disconnect' | 'stall';
 type LaunchCondition = 'normal' | 'disconnect' | 'no-response';
 type LaunchMeasurements = Record<LaunchCondition, number | null>;
+type LaunchExpectation = {
+  screenShown: boolean;
+  launchWithinBudget: boolean;
+};
+type LaunchExpectations = Record<
+  string,
+  Record<string, Record<LaunchCondition, LaunchExpectation>>
+>;
 type LaunchConfiguration = {
   name: string;
   options: Parameters<typeof startConsoleE2eHarness>[0];
@@ -30,6 +38,8 @@ const conditionModes: Record<LaunchCondition, RelayMode> = {
   'no-response': 'stall',
 };
 
+const pagePaths = ['/', `/projects/${CONSOLE_E2E_PJCODE}`] as const;
+
 const launchConfigurations: LaunchConfiguration[] = [
   {
     name: 'enabled',
@@ -41,7 +51,49 @@ const launchConfigurations: LaunchConfiguration[] = [
     options: {},
     cachedFirstNavigation: false,
   },
+  {
+    name: 'disabled',
+    options: { consoleCachedFirstNavigationEnabled: false },
+    cachedFirstNavigation: false,
+  },
 ];
+
+const launchExpectations: LaunchExpectations = {
+  enabled: Object.fromEntries(
+    pagePaths.map((pagePath) => [
+      pagePath,
+      {
+        normal: { screenShown: true, launchWithinBudget: true },
+        disconnect: { screenShown: true, launchWithinBudget: true },
+        'no-response': { screenShown: true, launchWithinBudget: true },
+      },
+    ]),
+  ),
+  absent: {
+    '/': {
+      normal: { screenShown: true, launchWithinBudget: true },
+      disconnect: { screenShown: true, launchWithinBudget: true },
+      'no-response': { screenShown: false, launchWithinBudget: false },
+    },
+    [`/projects/${CONSOLE_E2E_PJCODE}`]: {
+      normal: { screenShown: true, launchWithinBudget: true },
+      disconnect: { screenShown: true, launchWithinBudget: true },
+      'no-response': { screenShown: true, launchWithinBudget: true },
+    },
+  },
+  disabled: {
+    '/': {
+      normal: { screenShown: true, launchWithinBudget: true },
+      disconnect: { screenShown: true, launchWithinBudget: true },
+      'no-response': { screenShown: false, launchWithinBudget: false },
+    },
+    [`/projects/${CONSOLE_E2E_PJCODE}`]: {
+      normal: { screenShown: true, launchWithinBudget: true },
+      disconnect: { screenShown: true, launchWithinBudget: true },
+      'no-response': { screenShown: true, launchWithinBudget: true },
+    },
+  },
+};
 
 type RelayConnection = { client: Socket; upstream: Socket | null };
 
@@ -75,21 +127,25 @@ const startStallableRelay = async (
   const connections = new Set<RelayConnection>();
   const server: Server = createServer((client) => {
     client.on('error', () => undefined);
-    if (mode === 'disconnect') {
-      client.destroy();
-      return;
+    switch (mode) {
+      case 'disconnect':
+        client.destroy();
+        break;
+      case 'stall':
+        connections.add({ client, upstream: null });
+        break;
+      case 'forward': {
+        const connection: RelayConnection = { client, upstream: null };
+        connections.add(connection);
+        client.on('close', () => connections.delete(connection));
+        const upstream = connect(targetPort, '127.0.0.1');
+        upstream.on('error', () => undefined);
+        connection.upstream = upstream;
+        client.pipe(upstream);
+        upstream.pipe(client);
+        break;
+      }
     }
-    const connection: RelayConnection = { client, upstream: null };
-    connections.add(connection);
-    client.on('close', () => connections.delete(connection));
-    if (mode === 'stall') {
-      return;
-    }
-    const upstream = connect(targetPort, '127.0.0.1');
-    upstream.on('error', () => undefined);
-    connection.upstream = upstream;
-    client.pipe(upstream);
-    upstream.pipe(client);
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const address = server.address() as AddressInfo;
@@ -99,17 +155,20 @@ const startStallableRelay = async (
     setMode: (nextMode) => {
       mode = nextMode;
       for (const connection of connections) {
-        if (nextMode === 'disconnect') {
-          connection.client.destroy();
-          connection.upstream?.destroy();
-        } else if (nextMode === 'stall') {
-          connection.client.unpipe();
-          connection.upstream?.unpipe();
+        switch (nextMode) {
+          case 'disconnect':
+            connection.client.destroy();
+            connection.upstream?.destroy();
+            break;
+          case 'stall':
+            connection.client.unpipe();
+            connection.upstream?.unpipe();
+            break;
+          case 'forward':
+            break;
         }
       }
-      if (nextMode === 'disconnect') {
-        connections.clear();
-      }
+      nextMode === 'disconnect' && connections.clear();
     },
     stop: () =>
       new Promise<void>((resolve) => {
@@ -127,12 +186,12 @@ const measureLaunchConditions = async ({
   context,
   pagePath,
   relay,
-  cachedFirstNavigation,
+  expectedConditions,
 }: {
   context: BrowserContext;
   pagePath: string;
   relay: Awaited<ReturnType<typeof startStallableRelay>>;
-  cachedFirstNavigation: boolean;
+  expectedConditions: Record<LaunchCondition, LaunchExpectation>;
 }): Promise<LaunchMeasurements> => {
   const measurements: LaunchMeasurements = {
     normal: null,
@@ -149,16 +208,22 @@ const measureLaunchConditions = async ({
       timeout: LAUNCH_BUDGET_MS,
     });
     await launchPromise.catch(() => undefined);
+    const remainingBudgetMs = Math.max(
+      0,
+      LAUNCH_BUDGET_MS - (Date.now() - startedAt),
+    );
     const screenShown = await launchPage
       .locator('.console-item-row')
       .first()
-      .isVisible({ timeout: LAUNCH_BUDGET_MS })
-      .catch(() => false);
+      .waitFor({ state: 'visible', timeout: remainingBudgetMs })
+      .then(() => true, () => false);
     const launchMs = Date.now() - startedAt;
+    const expected = expectedConditions[condition];
+    expect(screenShown).toBe(expected.screenShown);
+    expect(screenShown && launchMs <= LAUNCH_BUDGET_MS).toBe(
+      expected.launchWithinBudget,
+    );
     measurements[condition] = screenShown ? launchMs : null;
-    if (screenShown && cachedFirstNavigation) {
-      expect(launchMs).toBeLessThanOrEqual(LAUNCH_BUDGET_MS);
-    }
     await launchPage.close();
   }
   return measurements;
@@ -166,7 +231,7 @@ const measureLaunchConditions = async ({
 
 test.describe('opening the saved list when the server connection stalls', () => {
   for (const configuration of launchConfigurations) {
-    for (const pagePath of ['/', `/projects/${CONSOLE_E2E_PJCODE}`]) {
+    for (const pagePath of pagePaths) {
       test(`${pagePath} opens with cached-first navigation ${configuration.name}`, async ({
         page,
         context,
@@ -178,13 +243,31 @@ test.describe('opening the saved list when the server connection stalls', () => 
         try {
           const warmUpUrl = new URL(harness.appRootUrl);
           warmUpUrl.port = String(relay.port);
-          await page.goto(warmUpUrl.href);
-          await page
-            .locator('.console-tab', { hasText: 'Workflow Blocker' })
-            .click();
+          await page.goto(warmUpUrl.href, {
+            waitUntil: 'commit',
+            timeout: LAUNCH_BUDGET_MS,
+          });
+          const warmUpTab = page.locator('.console-tab', {
+            hasText: 'Workflow Blocker',
+          });
+          await expect(warmUpTab).not.toHaveAttribute('aria-busy', 'true');
+          await warmUpTab.click({ noWaitAfter: true });
           await expect(
             page.locator('.console-item-row', { hasText: ITEM_TITLE }),
           ).toBeVisible();
+          await page
+            .locator('.console-item-row', { hasText: ITEM_TITLE })
+            .click();
+          await expect(page.locator('.console-comment').first()).toBeVisible();
+          await page
+            .locator('.console-panel-toggle', { hasText: 'Description' })
+            .click();
+          await expect(page.locator('.console-detail-body')).toContainText(
+            'This body is served by the isolated E2E stub.',
+          );
+          await expect(page.locator('.console-comment-list')).toContainText(
+            'Console E2E fixture comment.',
+          );
           await page.evaluate(async () => {
             await navigator.serviceWorker.ready;
           });
@@ -192,7 +275,8 @@ test.describe('opening the saved list when the server connection stalls', () => 
             context,
             pagePath,
             relay,
-            cachedFirstNavigation: configuration.cachedFirstNavigation,
+            expectedConditions:
+              launchExpectations[configuration.name][pagePath],
           });
           testInfo.annotations.push({
             type: 'launch-ms',
@@ -214,6 +298,68 @@ test.describe('opening the saved list when the server connection stalls', () => 
     }
   }
 });
+
+for (const pagePath of pagePaths) {
+  test(`${pagePath} opens the saved detail on an enabled no-response connection`, async ({
+    page,
+  }) => {
+    const harness = await startConsoleE2eHarness({
+      consoleCachedFirstNavigationEnabled: true,
+    });
+    const relay = await startStallableRelay(
+      Number(new URL(harness.baseUrl).port),
+    );
+    try {
+      const warmUpUrl = new URL(harness.appRootUrl);
+      warmUpUrl.port = String(relay.port);
+      await page.goto(warmUpUrl.href, {
+        waitUntil: 'commit',
+        timeout: LAUNCH_BUDGET_MS,
+      });
+      const warmUpTab = page.locator('.console-tab', {
+        hasText: 'Workflow Blocker',
+      });
+      await expect(warmUpTab).not.toHaveAttribute('aria-busy', 'true');
+      await warmUpTab.click({ noWaitAfter: true });
+      await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
+      await expect(page.locator('.console-comment').first()).toBeVisible();
+      await page
+        .locator('.console-panel-toggle', { hasText: 'Description' })
+        .click();
+      await expect(page.locator('.console-detail-body')).toContainText(
+        'This body is served by the isolated E2E stub.',
+      );
+      await expect(page.locator('.console-comment-list')).toContainText(
+        'Console E2E fixture comment.',
+      );
+      await page.evaluate(async () => {
+        await navigator.serviceWorker.ready;
+      });
+      relay.setMode('stall');
+      await page.goto(
+        new URL(pagePath, `http://127.0.0.1:${relay.port}`).href,
+        { waitUntil: 'commit', timeout: LAUNCH_BUDGET_MS },
+      ).catch(() => undefined);
+      await expect(page.locator('.console-item-row').first()).toBeVisible({
+        timeout: LAUNCH_BUDGET_MS,
+      });
+      await page.locator('.console-item-row').first().click();
+      await expect(page.locator('.console-panel-toggle', { hasText: 'Description' })).toBeVisible();
+      await page
+        .locator('.console-panel-toggle', { hasText: 'Description' })
+        .click();
+      await expect(page.locator('.console-detail-body')).toContainText(
+        'This body is served by the isolated E2E stub.',
+      );
+      await expect(page.locator('.console-comment-list')).toContainText(
+        'Console E2E fixture comment.',
+      );
+    } finally {
+      await relay.stop();
+      await harness.stop();
+    }
+  });
+}
 
 for (const configuration of launchConfigurations) {
   test(`the golden path works with cached-first navigation ${configuration.name}`, async ({
