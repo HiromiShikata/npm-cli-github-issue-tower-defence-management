@@ -24,8 +24,11 @@ describe('client diagnostics accept page display timing events', () => {
           createId: () => 'event-1',
         },
       );
+      const wire = Object.fromEntries(
+        Object.entries(event).filter(([key]) => key !== 'id'),
+      );
 
-      expect(parseClientDiagnosticBatch({ events: [event] }).ok).toBe(true);
+      expect(parseClientDiagnosticBatch({ events: [wire] }).ok).toBe(true);
     },
   );
 });
