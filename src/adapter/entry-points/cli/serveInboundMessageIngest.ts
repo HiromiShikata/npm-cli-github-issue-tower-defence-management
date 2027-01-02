@@ -1,7 +1,7 @@
 import { domainOfAddress } from '../../../domain/services/inboundMessage/inboundCandidateSearchTerms';
 import fs from 'fs';
 import path from 'path';
-import { google } from 'googleapis';
+import type { google as GoogleApis } from 'googleapis';
 import YAML from 'yaml';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { InboundMessage } from '../../../domain/entities/inboundMessage/InboundMessage';
@@ -192,9 +192,9 @@ const dryServeStateRepository = (clock: Clock): InboundServeStateRepository => {
   };
   return { load: () => state, update: () => state };
 };
-const userOAuthClient = (
+const userOAuthClient = async (
   file: string,
-): InstanceType<typeof google.auth.OAuth2> => {
+): Promise<InstanceType<typeof GoogleApis.auth.OAuth2>> => {
   const value: unknown = JSON.parse(fs.readFileSync(file, 'utf8'));
   if (
     !record(value) ||
@@ -205,6 +205,7 @@ const userOAuthClient = (
     throw new Error(
       `user OAuth credential file must contain client_id, client_secret and refresh_token: ${file}`,
     );
+  const { google } = await import('googleapis');
   const client = new google.auth.OAuth2(value.client_id, value.client_secret);
   client.setCredentials({ refresh_token: value.refresh_token });
   return client;
@@ -222,15 +223,21 @@ const lazyChatSpaceRepository = (
   let repository: InboundChatSpaceRepository | undefined;
   return {
     isDirectMessageSpace: async (spaceName) => {
-      repository ??= new GoogleChatSpaceApi(
-        google.chat({
-          version: 'v1',
-          auth: googleServiceAccountClient({
-            chatServiceAccountKeyFilePath: keyFile,
-            chatDelegatedUserEmail: subject,
+      repository ??= await (async () => {
+        const { google } = await import('googleapis');
+        return new GoogleChatSpaceApi(
+          google.chat({
+            version: 'v1',
+            auth: googleServiceAccountClient(
+              {
+                chatServiceAccountKeyFilePath: keyFile,
+                chatDelegatedUserEmail: subject,
+              },
+              (options) => new google.auth.JWT(options),
+            ),
           }),
-        }),
-      );
+        );
+      })();
       return repository.isDirectMessageSpace(spaceName);
     },
   };
@@ -250,15 +257,18 @@ const defaultAdapters: ServeInboundMessageAdapterFactory = async ({
     configFilePath,
     tokenConfigFilePath,
   });
+  const { google } = await import('googleapis');
   const gmailAuth = new google.auth.GoogleAuth({
     keyFile: config.gmail.serviceAccountKeyFilePath,
     scopes: ['https://mail.google.com/'],
     clientOptions: { subject: config.gmail.mailboxAddress },
   });
-  const gmailWatchAuth = userOAuthClient(
+  const gmailWatchAuth = await userOAuthClient(
     config.gmail.userOAuthCredentialsFilePath,
   );
-  const chatAuth = userOAuthClient(config.chat.userOAuthCredentialsFilePath);
+  const chatAuth = await userOAuthClient(
+    config.chat.userOAuthCredentialsFilePath,
+  );
   const pubsubAuth = new google.auth.GoogleAuth({
     keyFile: config.gmail.serviceAccountKeyFilePath,
     scopes: ['https://www.googleapis.com/auth/pubsub'],

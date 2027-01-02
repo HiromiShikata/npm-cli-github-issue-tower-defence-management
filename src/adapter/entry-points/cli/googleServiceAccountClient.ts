@@ -1,29 +1,18 @@
-import { google } from 'googleapis';
-import type { JWT } from 'google-auth-library';
-
 export type ChatServiceAccountConfig = {
   chatServiceAccountKeyFilePath: string;
   chatDelegatedUserEmail: string;
 };
 
-type JwtOptions = {
+export type ChatServiceAccountJwtOptions = {
   keyFile: string;
   subject: string;
   scopes: string[];
 };
 
-export function googleServiceAccountClient(
+export function googleServiceAccountClient<T>(
   config: ChatServiceAccountConfig,
-): JWT;
-export function googleServiceAccountClient(
-  config: ChatServiceAccountConfig,
-  jwtConstructor: (options: JwtOptions) => unknown,
-): unknown;
-export function googleServiceAccountClient(
-  config: ChatServiceAccountConfig,
-  jwtConstructor: (options: JwtOptions) => unknown = (options) =>
-    new google.auth.JWT(options),
-) {
+  jwtConstructor: (options: ChatServiceAccountJwtOptions) => T,
+): T {
   return jwtConstructor({
     keyFile: config.chatServiceAccountKeyFilePath,
     subject: config.chatDelegatedUserEmail,

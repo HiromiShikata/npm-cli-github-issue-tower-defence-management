@@ -4,7 +4,6 @@ import { InboundMessageStatusWakeUseCase } from '../../../domain/usecases/Inboun
 import fs from 'fs';
 import path from 'path';
 import YAML from 'yaml';
-import { google } from 'googleapis';
 import type { LocalCommandRunner } from '../../../domain/usecases/adapter-interfaces/LocalCommandRunner';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectRepository } from '../../../domain/usecases/adapter-interfaces/ProjectRepository';
@@ -224,7 +223,7 @@ const lazyChatSpaceRepositoryOf = (
   let loaded: InboundChatSpaceRepository | undefined;
   return {
     isDirectMessageSpace: async (spaceName) => {
-      loaded ??= (() => {
+      loaded ??= await (async () => {
         const document: unknown = YAML.parse(
           fs.readFileSync(configFilePath, 'utf8'),
         );
@@ -238,14 +237,18 @@ const lazyChatSpaceRepositoryOf = (
           parsed.chatDelegatedUserEmail === undefined
         )
           return undefined;
+        const { google } = await import('googleapis');
         return new GoogleChatSpaceApi(
           google.chat({
             version: 'v1',
-            auth: googleServiceAccountClient({
-              chatServiceAccountKeyFilePath:
-                parsed.chatServiceAccountKeyFilePath,
-              chatDelegatedUserEmail: parsed.chatDelegatedUserEmail,
-            }),
+            auth: googleServiceAccountClient(
+              {
+                chatServiceAccountKeyFilePath:
+                  parsed.chatServiceAccountKeyFilePath,
+                chatDelegatedUserEmail: parsed.chatDelegatedUserEmail,
+              },
+              (options) => new google.auth.JWT(options),
+            ),
           }),
         );
       })();
