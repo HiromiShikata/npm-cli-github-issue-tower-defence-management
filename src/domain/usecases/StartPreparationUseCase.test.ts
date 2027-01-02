@@ -6107,7 +6107,7 @@ describe('StartPreparationUseCase', () => {
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'token-more-budget' },
     });
     expect(mockLocalCommandRunner.runCommand.mock.calls[1][2]).toMatchObject({
-      env: { CLAUDE_CODE_OAUTH_TOKEN: 'token-more-budget' },
+      env: { CLAUDE_CODE_OAUTH_TOKEN: 'token-least-budget' },
     });
     expect(mockLocalCommandRunner.runCommand.mock.calls[2][2]).toMatchObject({
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'token-least-budget' },
@@ -6265,7 +6265,7 @@ describe('StartPreparationUseCase', () => {
 
     expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(3);
     expect(mockLocalCommandRunner.runCommand.mock.calls[0][2]).toMatchObject({
-      env: { CLAUDE_CODE_OAUTH_TOKEN: 'token-7d-soon-reset' },
+      env: { CLAUDE_CODE_OAUTH_TOKEN: 'token-7d-far-reset' },
     });
     expect(mockLocalCommandRunner.runCommand.mock.calls[1][2]).toMatchObject({
       env: { CLAUDE_CODE_OAUTH_TOKEN: 'token-7d-far-reset' },

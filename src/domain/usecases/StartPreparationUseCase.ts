@@ -74,6 +74,9 @@ export const NORMAL_CONCURRENT_LIMIT = 60;
 export const MAX_CONCURRENT_AW_LAUNCHES_PER_RUN = 8;
 export const DEFAULT_MAXIMUM_PREPARING_ISSUES_COUNT = 6;
 const AW_CPU_LOAD_ADMISSION_THRESHOLD = 3;
+const RESUME_SLOT_DIVISOR = 6;
+const resumeSlotCountOf = (normalConcurrentLimit: number): number =>
+  Math.ceil(normalConcurrentLimit / RESUME_SLOT_DIVISOR);
 const FIVE_HOUR_WINDOW_SECONDS = FIVE_HOUR_WINDOW_HOURS * 60 * 60;
 const SEVEN_DAY_THROTTLE_START_THRESHOLD = 0.8;
 const LLM_AGENT_LABEL_PREFIX = 'llm-agent:';
@@ -501,6 +504,7 @@ export class StartPreparationUseCase {
       token: string;
       model: string;
       limit: number;
+      fillLimit: number;
       secondsUntilSevenDayReset: number;
       sevenDayFreeRatio: number;
     }>;
@@ -527,23 +531,42 @@ export class StartPreparationUseCase {
       return { tokens: [], tokensWithLimits: [] };
     }
 
-    const tokensWithLimits = eligibleTokens.map(({ usage, model }) => ({
-      token: usage.token,
-      model,
-      limit: this.getTokenConcurrentLimit(
+    const tokensWithLimits = eligibleTokens.map(({ usage, model }) => {
+      const secondsUntilSevenDayReset = this.secondsUntilSevenDayReset(
+        usage,
+        nowEpochSeconds,
+      );
+      const sevenDayResetsWithinFiveHourWindow =
+        secondsUntilSevenDayReset > 0 &&
+        secondsUntilSevenDayReset <= FIVE_HOUR_WINDOW_SECONDS;
+      const sevenDayLimit = sevenDayResetsWithinFiveHourWindow
+        ? normalConcurrentLimit
+        : this.taperedConcurrentLimit(
+            usage.sevenDayUtilization,
+            SEVEN_DAY_THROTTLE_START_THRESHOLD,
+            normalConcurrentLimit,
+          );
+      const limit = this.getTokenConcurrentLimit(
         usage.sevenDayUtilization,
         usage.selectionWeight,
         normalConcurrentLimit,
-        this.secondsUntilSevenDayReset(usage, nowEpochSeconds),
-      ),
-      secondsUntilSevenDayReset: this.secondsUntilSevenDayReset(
-        usage,
-        nowEpochSeconds,
-      ),
-      sevenDayFreeRatio: windowFreeRatioOfUtilization(
-        usage.sevenDayUtilization,
-      ),
-    }));
+        secondsUntilSevenDayReset,
+      );
+      const resumeSlotCount = resumeSlotCountOf(normalConcurrentLimit);
+      return {
+        token: usage.token,
+        model,
+        limit,
+        fillLimit:
+          sevenDayLimit < normalConcurrentLimit
+            ? Math.min(limit, normalConcurrentLimit - resumeSlotCount)
+            : Math.max(0, limit - resumeSlotCount),
+        secondsUntilSevenDayReset,
+        sevenDayFreeRatio: windowFreeRatioOfUtilization(
+          usage.sevenDayUtilization,
+        ),
+      };
+    });
 
     const maxLimit = Math.max(...tokensWithLimits.map((t) => t.limit));
     const rotationList: string[] = [];
@@ -822,6 +845,7 @@ export class StartPreparationUseCase {
       token: string;
       model: string;
       limit: number;
+      fillLimit: number;
       secondsUntilSevenDayReset: number;
       sevenDayFreeRatio: number;
     }> = [];
@@ -1722,7 +1746,8 @@ export class StartPreparationUseCase {
             '',
         ) === 'claude'
       ) {
-        const tokensDeniedThisAttempt = new Set<string>(apiErrorFailedTokens);
+        let tokensDeniedThisAttempt = new Set<string>(apiErrorFailedTokens);
+        let fillPhase: 1 | 2 = 1;
         const tokenToFillOf = (): {
           token: string;
           model: string;
@@ -1735,7 +1760,7 @@ export class StartPreparationUseCase {
               secondsUntilSevenDayReset: t.secondsUntilSevenDayReset,
               remainingConcurrentSlotCount: tokensDeniedThisAttempt.has(t.token)
                 ? 0
-                : t.limit -
+                : (fillPhase === 1 ? t.fillLimit : t.limit) -
                   (tokenInFlightCounts[t.token] ?? 0) -
                   (reservedInThisRunByToken[t.token] ?? 0),
             })),
@@ -1790,18 +1815,26 @@ export class StartPreparationUseCase {
             candidate = tokenToFillOf();
           }
           if (candidate === null) {
+            if (fillPhase === 1) {
+              fillPhase = 2;
+              tokensDeniedThisAttempt = new Set<string>(apiErrorFailedTokens);
+              continue;
+            }
             break;
           }
           const currentCandidate = candidate;
           const candidateLimit = selectedTokensWithLimits.find(
             (t) => t.token === currentCandidate.token,
-          )?.limit;
+          );
           let reserved: boolean;
           try {
             reserved =
               await this.claudeTokenUsageRepository.reserveTokenLaunchSlot({
                 token: currentCandidate.token,
-                concurrentLimit: candidateLimit ?? 0,
+                concurrentLimit:
+                  fillPhase === 1
+                    ? (candidateLimit?.fillLimit ?? 0)
+                    : (candidateLimit?.limit ?? 0),
                 issueUrl: issue.url,
               });
           } catch (error) {

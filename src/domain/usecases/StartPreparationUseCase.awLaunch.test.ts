@@ -278,11 +278,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
       [
         {
           token: SPAWN_TOKEN,
-          concurrentLimit: harness.useCase.getTokenConcurrentLimit(
-            spawnTokenUsage.sevenDayUtilization,
-            spawnTokenUsage.selectionWeight,
-            6,
-          ),
+          concurrentLimit: 5,
           issueUrl: CANDIDATE_ISSUE_URL,
         },
       ],
@@ -408,7 +404,7 @@ describe('StartPreparationUseCase.run aw launch with the seven constructor argum
       [
         {
           token: SPAWN_TOKEN,
-          concurrentLimit: 6,
+          concurrentLimit: 5,
           issueUrl: CANDIDATE_ISSUE_URL,
         },
       ],
