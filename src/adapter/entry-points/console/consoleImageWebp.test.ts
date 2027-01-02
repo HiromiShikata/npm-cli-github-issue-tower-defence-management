@@ -13,6 +13,12 @@ import {
 
 const SOURCE_URL = 'https://github.com/user-attachments/assets/sample-image';
 
+const signedPngFixture = (content: string): Buffer =>
+  Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    Buffer.from(content),
+  ]);
+
 const solidPng = (width: number, height: number): Promise<Buffer> =>
   sharp({
     create: {
@@ -191,7 +197,10 @@ describe('createImageWebpCache', () => {
       prefetchTimeoutMs: 10_000,
       log: (message) => logs.push(message),
     });
-    const broken = original(Buffer.from('not an image at all'), 'image/png');
+    const broken = original(
+      signedPngFixture('not an image at all'),
+      'image/png',
+    );
     expect(await cache.serve(broken, SOURCE_URL, 'opened-screen')).toBe(broken);
     expect(logs).toHaveLength(1);
     expect(logs[0]).toContain(SOURCE_URL);
@@ -219,7 +228,7 @@ describe('createImageWebpCache', () => {
       },
     });
     const source = original(
-      Buffer.from('source-bytes-for-timeout'),
+      signedPngFixture('source-bytes-for-timeout'),
       'image/png',
     );
     expect(await cache.serve(source, SOURCE_URL, 'opened-screen')).toBe(source);
@@ -251,7 +260,7 @@ describe('createImageWebpCache', () => {
     await Promise.all(
       [1, 2, 3].map((index) =>
         cache.serve(
-          original(Buffer.from(`image-${index}`), 'image/png'),
+          original(signedPngFixture(`image-${index}`), 'image/png'),
           SOURCE_URL,
           'opened-screen',
         ),
@@ -262,7 +271,10 @@ describe('createImageWebpCache', () => {
 
   it('does not reconvert an original outcome in the same cache instance', async () => {
     let conversions = 0;
-    const source = original(Buffer.from('same source bytes'), 'image/png');
+    const source = original(
+      signedPngFixture('same source bytes'),
+      'image/png',
+    );
     const cache = createImageWebpCache({
       cacheDir: null,
       maxConcurrentConversions: 1,
@@ -279,8 +291,45 @@ describe('createImageWebpCache', () => {
     expect(conversions).toBe(1);
   });
 
-  it('allows background prefetch to wait beyond the opened-screen timeout', async () => {
-    const source = original(Buffer.from('prefetch source bytes'), 'image/png');
+  it('converts identical waiting failures only once', async () => {
+    let conversions = 0;
+    let releaseBlocker: (() => void) | undefined;
+    const blockerFinished = new Promise<void>((resolve) => {
+      releaseBlocker = resolve;
+    });
+    const blocker = original(signedPngFixture('blocker'), 'image/png');
+    const source = original(signedPngFixture('same failing bytes'), 'image/png');
+    const cache = createImageWebpCache({
+      cacheDir: null,
+      maxConcurrentConversions: 1,
+      maxCacheBytes: 1024,
+      timeoutMs: 10_000,
+      prefetchTimeoutMs: 10_000,
+      convert: async (body) => {
+        conversions += 1;
+        if (body.equals(blocker.body)) {
+          await blockerFinished;
+          return { kind: 'webp', body: Buffer.from('blocker webp') };
+        }
+        throw new Error('conversion failure');
+      },
+    });
+    const blockerRequest = cache.serve(blocker, SOURCE_URL, 'opened-screen');
+    const waitingRequests = [
+      cache.serve(source, SOURCE_URL, 'opened-screen'),
+      cache.serve(source, SOURCE_URL, 'opened-screen'),
+    ];
+    await new Promise((resolve) => setImmediate(resolve));
+    releaseBlocker?.();
+    await Promise.all([blockerRequest, ...waitingRequests]);
+    expect(conversions).toBe(2);
+  });
+
+  it('lets background prefetch wait beyond the opened-screen timeout', async () => {
+    const source = original(
+      signedPngFixture('prefetch source bytes'),
+      'image/png',
+    );
     const cache = createImageWebpCache({
       cacheDir: null,
       maxConcurrentConversions: 1,
@@ -292,6 +341,7 @@ describe('createImageWebpCache', () => {
         return { kind: 'webp', body: Buffer.from('converted') };
       },
     });
+    expect(await cache.serve(source, SOURCE_URL, 'opened-screen')).toBe(source);
     const result = await cache.serve(source, SOURCE_URL, 'background-prefetch');
     expect(result.contentType).toBe('image/webp');
   });
@@ -310,7 +360,7 @@ describe('createImageWebpCache', () => {
       },
     });
     const source = original(
-      Buffer.from('source-bytes-for-eviction'),
+      signedPngFixture('source-bytes-for-eviction'),
       'image/png',
     );
     await cache.serve(source, SOURCE_URL, 'opened-screen');
