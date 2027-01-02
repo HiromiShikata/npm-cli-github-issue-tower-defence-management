@@ -70,7 +70,27 @@ const createTask = (overrides: Partial<Issue> = {}): Issue =>
 
 const setup = (sourceIssue: Issue = createIssue()) => {
   const harness = createHarness([]);
-  const project = {} as Project;
+  const project: Project = {
+    id: 'project',
+    url: 'https://github.com/users/user/projects/1',
+    databaseId: 1,
+    name: 'Test Project',
+    status: {
+      name: 'Status',
+      fieldId: 'status',
+      statuses: [
+        { id: '1', name: 'Awaiting Workspace', color: 'GRAY', description: '' },
+        { id: '2', name: 'Preparation', color: 'YELLOW', description: '' },
+      ],
+    },
+    nextActionDate: null,
+    nextActionHour: null,
+    story: null,
+    remainingEstimationMinutes: null,
+    dependedIssueUrlSeparatedByComma: null,
+    completionDate50PercentConfidence: null,
+    agent: null,
+  };
   harness.projectRepository.getByUrl.mockResolvedValue(project);
   harness.issueRepository.getStoryObjectMap.mockResolvedValue(
     new Map([
@@ -103,7 +123,9 @@ const setup = (sourceIssue: Issue = createIssue()) => {
 
 const run = (
   harness: ReturnType<typeof createHarness>,
-  overrides: Partial<typeof parameters> = {},
+  overrides: Omit<Partial<typeof parameters>, 'allowedIssueAuthors'> & {
+    allowedIssueAuthors?: string[] | null;
+  } = {},
 ) =>
   harness.useCase.run({
     ...parameters,
@@ -128,19 +150,69 @@ describe('StartPreparationUseCase author-not-allowed handoff', () => {
     expect(
       harness.issueRepository.removeIssueFromProject,
     ).not.toHaveBeenCalled();
+    expect(harness.issueRepository.createComment).not.toHaveBeenCalled();
+    expect(harness.issueRepository.createCommentByUrl).not.toHaveBeenCalled();
+    expect(harness.issueRepository.updateLabels).not.toHaveBeenCalled();
+    expect(harness.issueRepository.removeLabel).not.toHaveBeenCalled();
+    expect(harness.issueRepository.updateStatus).not.toHaveBeenCalled();
     expect(warnSpy).toHaveBeenCalled();
   });
 
-  it('creates a task and removes the source when the task creator is allowed', async () => {
-    const { harness, project } = setup();
+  it('leaves an allowed author issue on the board without creating a task', async () => {
+    const { harness } = setup(createIssue({ author: allowedAuthor }));
 
-    await run(harness, { allowedIssueAuthors: [allowedAuthor, creatorLogin] });
+    await run(harness);
 
-    expect(harness.issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    expect(harness.issueRepository.createNewIssue).not.toHaveBeenCalled();
+    expect(
+      harness.issueRepository.removeIssueFromProject,
+    ).not.toHaveBeenCalled();
+  });
+
+  it('keeps the source and records the error when task creation fails', async () => {
+    const { harness } = setup();
+    const error = new Error('task creation failed');
+    harness.issueRepository.createNewIssue.mockRejectedValue(error);
+    const errorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+
+    await expect(
+      run(harness, { allowedIssueAuthors: [allowedAuthor, creatorLogin] }),
+    ).rejects.toThrow('task creation failed');
+
+    expect(
+      harness.issueRepository.removeIssueFromProject,
+    ).not.toHaveBeenCalled();
+    expect(errorSpy).toHaveBeenCalledWith(
+      expect.stringContaining(sourceIssueUrl),
+      error,
+    );
+  });
+
+  it('removes a GitHub Bot issue without creating a task', async () => {
+    const { harness, project } = setup(
+      createIssue({ author: 'example-bot[bot]', authorIsBot: true }),
+    );
+
+    await run(harness);
+
+    expect(harness.issueRepository.createNewIssue).not.toHaveBeenCalled();
     expect(harness.issueRepository.removeIssueFromProject).toHaveBeenCalledWith(
       project,
       sourceIssueUrl,
     );
+  });
+
+  it('leaves the source unchanged when no allowed author list is configured', async () => {
+    const { harness } = setup();
+
+    await run(harness, { allowedIssueAuthors: null });
+
+    expect(harness.issueRepository.createNewIssue).not.toHaveBeenCalled();
+    expect(
+      harness.issueRepository.removeIssueFromProject,
+    ).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -237,5 +309,38 @@ describe('StartPreparationUseCase author-not-allowed handoff', () => {
     expect(
       harness.issueRepository.removeIssueFromProject,
     ).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not process a removed issue again from the same cycle snapshot', async () => {
+    const sourceIssue = createIssue();
+    const { harness, project } = setup(sourceIssue);
+    harness.issueRepository.getStoryObjectMap.mockResolvedValue(
+      new Map([
+        [
+          'Default Story',
+          {
+            story: {
+              id: 'story',
+              name: 'Default Story',
+              color: 'BLUE',
+              description: '',
+            },
+            storyIssue: null,
+            issues: [sourceIssue, sourceIssue],
+          },
+        ],
+      ]),
+    );
+
+    await run(harness, { allowedIssueAuthors: [allowedAuthor, creatorLogin] });
+
+    expect(harness.issueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+    expect(harness.issueRepository.removeIssueFromProject).toHaveBeenCalledWith(
+      project,
+      sourceIssueUrl,
+    );
+    expect(harness.issueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
+      1,
+    );
   });
 });
