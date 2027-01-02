@@ -2023,7 +2023,8 @@ describe('console attachment outbox', () => {
           executeWrite: executeWrite(),
         });
 
-        await expect(outbox.resolveText(draft(attachmentId))).resolves.toBe(
+        await expect(outbox.resolveText(draft(attachmentId))).resolves.toHaveProperty(
+          'text',
           expected,
         );
       } finally {
