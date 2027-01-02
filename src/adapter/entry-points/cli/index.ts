@@ -256,6 +256,7 @@ import {
   writeStderrLineSynchronously,
 } from './standardStreamErrorGuard';
 import { readConsoleListsProjectSettings } from './consoleListsProjectSettings';
+import { installStandardStreamAsyncLog } from './standardStreamAsyncLog';
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -1570,6 +1571,7 @@ const buildConsoleErrorReporter = (
 };
 
 const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
+  installStandardStreamAsyncLog();
   const config = loadConfigFile(options.configFilePath);
 
   const accessToken = config.consoleAccessToken;
