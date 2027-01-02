@@ -7,24 +7,23 @@ const capturedAtMs = Date.parse('2026-12-28T08:38:00.000Z');
 
 const machineStatus = (
   overrides: Record<string, unknown> = {},
-): ComposeDashboardMachineStatus =>
-  ({
-    memPct: 88,
-    cpuPct: 0,
-    diskPct: 0,
-    load: [0, 0, 0],
-    cycleMinutes: null,
-    diskWaitProcessCount: null,
-    swapUsedPercent: null,
-    capturedAtMs,
-    runqueue: {
-      epochSeconds: capturedAtMs / 1000 - 1,
-      minPerCpu: 0,
-      avgPerCpu: 1,
-    },
-    ioPressureSome60: 1,
-    ...overrides,
-  });
+): ComposeDashboardMachineStatus => ({
+  memPct: 88,
+  cpuPct: 0,
+  diskPct: 0,
+  load: [0, 0, 0],
+  cycleMinutes: null,
+  diskWaitProcessCount: null,
+  swapUsedPercent: null,
+  capturedAtMs,
+  runqueue: {
+    epochSeconds: capturedAtMs / 1000 - 1,
+    minPerCpu: 0,
+    avgPerCpu: 1,
+  },
+  ioPressureSome60: 1,
+  ...overrides,
+});
 
 const rowLine = (status: ComposeDashboardMachineStatus): string =>
   formatMachineStatusLines(status, null, capturedAtMs)[1];
