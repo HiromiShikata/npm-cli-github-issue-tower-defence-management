@@ -652,6 +652,73 @@ describe('console pressed operation queue with a comparison', () => {
       dispatched: ['/api/renamestory'],
     });
   });
+
+  it('records the owner press time, not the resend time, in the changed-item comment', async () => {
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueByUrl.mockResolvedValue({
+      url: issueUrl,
+      nameWithOwner: 'example/repository',
+      number: 42,
+      title: 'changed by someone else',
+      body: '',
+      state: 'OPEN',
+      labels: [],
+      assignees: [],
+      org: 'example',
+      repo: 'repository',
+      itemId: 'item-42',
+      isPr: false,
+      isInProgress: false,
+      isClosed: false,
+      createdAt: new Date(resetAt),
+      author: 'example',
+      closingIssueReferenceUrls: [],
+      agent: null,
+      stateReason: null,
+      plainCrossRepoIssueReferenceUrls: [],
+      estimationMinutes: null,
+      completionDate50PercentConfidence: null,
+      status: 'Preparation',
+      story: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      dependedIssueUrls: [],
+    });
+    issueRepository.createCommentByUrl.mockResolvedValue({
+      id: 1,
+      author: 'example',
+      body: '',
+      createdAt: new Date(resetAt),
+    });
+    const pressedAt = '2026-12-29T23:30:00.000Z';
+    const comparison = createConsolePressedOperationComparison({
+      resolveIssueRepository: () => issueRepository,
+      resolveProject: async () => null,
+      readLiveProject: async (project) => project,
+      readMaxPreparingIssuesCount: async () => null,
+      log: () => undefined,
+    });
+    const { run, resend } = create(comparison);
+    await run('/api/renameissue', {
+      issueUrl,
+      newTitle: 'B',
+      seenTitle: 'A',
+      pressedAt,
+    });
+    release();
+    await resend();
+
+    expect(dispatched).toEqual([]);
+    expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+    expect(issueRepository.createCommentByUrl.mock.calls[0]?.[1]).toEqual(
+      expect.stringMatching(
+        new RegExp(
+          `was not sent because the item had changed.*press time: ${pressedAt}\\.`,
+          's',
+        ),
+      ),
+    );
+  });
 });
 
 describe('console write replay comparison', () => {
