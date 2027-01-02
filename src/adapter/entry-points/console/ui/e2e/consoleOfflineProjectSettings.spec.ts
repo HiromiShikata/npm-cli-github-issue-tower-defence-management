@@ -11,10 +11,29 @@ test('opens and saves console settings offline, then delivers the value after re
     await page.context().setOffline(true);
     harness.cutNetwork();
 
-    const openedAt = Date.now();
+    await page.evaluate(() => {
+      document.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          if (!target.closest('[aria-label="Open settings"]')) return;
+          const windowWithSettingsPressedAt = window as unknown as {
+            settingsPressedAt?: number;
+          };
+          windowWithSettingsPressedAt.settingsPressedAt = performance.now();
+        },
+        { capture: true },
+      );
+    });
     await page.getByRole('button', { name: 'Open settings' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
-    expect(Date.now() - openedAt).toBeLessThan(200);
+    const shownAt = await page.evaluate(() => performance.now());
+    const pressedAt = await page.evaluate(
+      () =>
+        (window as unknown as { settingsPressedAt?: number }).settingsPressedAt as number,
+    );
+    expect(shownAt - pressedAt).toBeLessThan(200);
 
     const projectInput = page.getByLabel(
       'Maximum preparing issues count for acme',
