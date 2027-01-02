@@ -1023,6 +1023,7 @@ export const ConsoleItemDetailContainer = ({
   const addCommentAndMoveToAwaitingWorkspace =
     awaitingWorkspaceOption !== null
       ? async (body: string): Promise<ConsoleCommentSubmitResult> => {
+          const pressedAtMs = Date.now();
           const unsentSendId = recordPendingUploadComment(body);
           let claimedUploads: ClaimedPendingUploads;
           try {
@@ -1201,20 +1202,23 @@ export const ConsoleItemDetailContainer = ({
                         statusName: awaitingWorkspaceOption.name,
                         commentBody: resolvedBody,
                       }),
-                      requestBody: {
-                        ...buildTriageOfflinePayload(
-                          pjcode,
-                          item,
-                          'set_status',
-                          {
-                            statusName: awaitingWorkspaceOption.name,
-                            commentBody: resolvedBody,
-                          },
-                        ).requestBody,
-                        ...(unsentSendId === null
-                          ? {}
-                          : { body: resolvedBody }),
-                      },
+                      requestBody: withActionPressedAt(
+                        {
+                          ...buildTriageOfflinePayload(
+                            pjcode,
+                            item,
+                            'set_status',
+                            {
+                              statusName: awaitingWorkspaceOption.name,
+                              commentBody: resolvedBody,
+                            },
+                          ).requestBody,
+                          ...(unsentSendId === null
+                            ? {}
+                            : { body: resolvedBody }),
+                        },
+                        pressedAtMs,
+                      ),
                       composerDraftBody: resolvedBody,
                     },
                     timing,
