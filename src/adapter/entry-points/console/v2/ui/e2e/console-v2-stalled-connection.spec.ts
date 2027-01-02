@@ -21,6 +21,7 @@ const primeShell = async (page: Page) => {
   await page.evaluate(() => {
     localStorage.setItem('tdpm-console-version', 'v2');
     localStorage.setItem('tdpm-console-v2-token', 'fictional-token');
+    localStorage.setItem('tdpm-console-v2-sync', 'on');
   });
   await page.goto('./');
   await page.evaluate(async () => {

@@ -536,10 +536,55 @@ describe('createHttpServerGateway submitOperation', () => {
       fetch,
     });
     const read = gateway.readChangesAfter('P', 0).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(READ_REQUEST_TIMEOUT_MILLISECONDS - 1);
+    expect(request?.signal.aborted).toBe(false);
     await vi.advanceTimersByTimeAsync(READ_REQUEST_TIMEOUT_MILLISECONDS);
     expect(request?.signal.aborted).toBe(true);
     await expect(read).resolves.toBeInstanceOf(Error);
     vi.useRealTimers();
+  });
+
+  it('keeps a full snapshot answer that arrives after 5 seconds', async () => {
+    vi.useFakeTimers();
+    const fetch = async (
+      _input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> =>
+      new Promise((resolve, reject) => {
+        const timeout = setTimeout(
+          () =>
+            resolve(
+              response(200, {
+                latestRevision: 1,
+                project: {
+                  pjcode: 'P',
+                  name: 'Project',
+                  githubProjectUrl: 'https://github.com/example/project',
+                  assigneeLogin: 'assignee-1',
+                  statusOptions: [],
+                  agentOptions: [],
+                },
+                stories: [],
+                projectItems: [],
+              }),
+            ),
+          6000,
+        );
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(timeout);
+          reject(new Error('aborted'));
+        });
+      });
+    const gateway = createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch,
+    });
+    const read = gateway.readFullSnapshot('P');
+    await vi.advanceTimersByTimeAsync(6000);
+    await expect(read).resolves.toMatchObject({
+      kind: 'snapshot',
+      latestRevision: 1,
+    });
   });
 
   it('returns notReached for a temporarily unavailable operation endpoint', async () => {
