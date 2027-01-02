@@ -399,46 +399,71 @@ test('shows every cached production-size list video within 200 ms', async ({
     });
     await expect(row).toBeVisible();
     await page.evaluate(() => {
-      const w = window as unknown as { __videoPrefetchMarks?: { t: number; event: string; detail: string }[] };
+      const w = window as unknown as {
+        __videoPrefetchMarks?: { t: number; event: string; detail: string }[];
+      };
       w.__videoPrefetchMarks = w.__videoPrefetchMarks ?? [];
-      w.__videoPrefetchMarks.push({ t: performance.now(), event: 'spec-row-click', detail: '' });
+      w.__videoPrefetchMarks.push({
+        t: performance.now(),
+        event: 'spec-row-click',
+        detail: '',
+      });
     });
     await row.click();
     try {
-    await expect
-      .poll(() => page.locator('.console-detail-body video').count())
-      .toBe(8);
-    await expect
-      .poll(() =>
-        page.evaluate(async (sources) => {
-          const cache = await caches.open('console-image-v1');
-          const entries = await cache.keys();
-          return sources.every((source) =>
-            entries.some(
-              (entry) => new URL(entry.url).searchParams.get('url') === source,
-            ),
-          );
-        }, imageSources),
-      )
-      .toBe(true);
-    for (const source of mediaSources) {
+      await expect
+        .poll(() => page.locator('.console-detail-body video').count())
+        .toBe(8);
       await expect
         .poll(() =>
-          page.evaluate(async (expectedSource) => {
+          page.evaluate(async (sources) => {
             const cache = await caches.open('console-image-v1');
-            return (await cache.keys()).some(
-              (entry) =>
-                new URL(entry.url).searchParams.get('url') === expectedSource,
+            const entries = await cache.keys();
+            return sources.every((source) =>
+              entries.some(
+                (entry) =>
+                  new URL(entry.url).searchParams.get('url') === source,
+              ),
             );
-          }, source),
+          }, imageSources),
         )
         .toBe(true);
-    }
+      for (const source of mediaSources) {
+        await expect
+          .poll(() =>
+            page.evaluate(async (expectedSource) => {
+              const cache = await caches.open('console-image-v1');
+              return (await cache.keys()).some(
+                (entry) =>
+                  new URL(entry.url).searchParams.get('url') === expectedSource,
+              );
+            }, source),
+          )
+          .toBe(true);
+      }
     } catch (error) {
-      console.log('VIDEO_PREFETCH_MARKS_FAILED ' + JSON.stringify(await page.evaluate(() => (window as unknown as { __videoPrefetchMarks?: unknown }).__videoPrefetchMarks ?? [])));
+      console.log(
+        'VIDEO_PREFETCH_MARKS_FAILED ' +
+          JSON.stringify(
+            await page.evaluate(
+              () =>
+                (window as unknown as { __videoPrefetchMarks?: unknown })
+                  .__videoPrefetchMarks ?? [],
+            ),
+          ),
+      );
       throw error;
     }
-    console.log('VIDEO_PREFETCH_MARKS_OK ' + JSON.stringify(await page.evaluate(() => (window as unknown as { __videoPrefetchMarks?: unknown }).__videoPrefetchMarks ?? [])));
+    console.log(
+      'VIDEO_PREFETCH_MARKS_OK ' +
+        JSON.stringify(
+          await page.evaluate(
+            () =>
+              (window as unknown as { __videoPrefetchMarks?: unknown })
+                .__videoPrefetchMarks ?? [],
+          ),
+        ),
+    );
     harness.setMediaResponseDelayMs(2_000);
     await page.goto(harness.appRootUrl);
     await page.getByText('Awaiting Owner', { exact: true }).click();

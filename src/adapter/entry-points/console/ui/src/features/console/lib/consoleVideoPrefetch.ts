@@ -70,7 +70,8 @@ const markPrefetch = (event: string, detail: string): void => {
   w.__videoPrefetchMarks.push({ t: performance.now(), event, detail });
 };
 const targetLabelOf = (url: string): string =>
-  decodeURIComponent(url).match(/production-video-target-\d+/)?.[0] ?? url.slice(0, 60);
+  decodeURIComponent(url).match(/production-video-target-\d+/)?.[0] ??
+  url.slice(0, 60);
 
 const storeAssembledVideoCopy = async (
   cacheKey: string,
@@ -200,9 +201,15 @@ const downloadVideo = async (
         download.receivedBytes > 0
           ? { Range: `bytes=${download.receivedBytes}-` }
           : undefined;
-      markPrefetch('request-start', `${targetLabelOf(proxyUrl)} range=${headers?.Range ?? '-'}`);
+      markPrefetch(
+        'request-start',
+        `${targetLabelOf(proxyUrl)} range=${headers?.Range ?? '-'}`,
+      );
       const response = await fetchUrl(proxyUrl, controller.signal, headers);
-      markPrefetch('response-headers', `${targetLabelOf(proxyUrl)} status=${response.status}`);
+      markPrefetch(
+        'response-headers',
+        `${targetLabelOf(proxyUrl)} status=${response.status}`,
+      );
       try {
         acceptVideoResponse(response, download);
       } catch (cause: unknown) {
@@ -228,7 +235,10 @@ const downloadVideo = async (
       if (hasCompleteVideo) {
         completed = true;
       }
-      markPrefetch('attempt-end', `${targetLabelOf(proxyUrl)} completed=${completed} foreground=${foregroundStarted}`);
+      markPrefetch(
+        'attempt-end',
+        `${targetLabelOf(proxyUrl)} completed=${completed} foreground=${foregroundStarted}`,
+      );
       if (completed && download.responses > 1 && cacheKey !== null) {
         await storeAssembledVideo(
           cacheKey,
@@ -237,7 +247,10 @@ const downloadVideo = async (
         );
       }
     } catch (cause: unknown) {
-      markPrefetch('attempt-error', `${targetLabelOf(proxyUrl)} foreground=${foregroundStarted} ${String(cause).slice(0, 80)}`);
+      markPrefetch(
+        'attempt-error',
+        `${targetLabelOf(proxyUrl)} foreground=${foregroundStarted} ${String(cause).slice(0, 80)}`,
+      );
       if (!foregroundStarted) {
         console.warn('Failed to prefetch an attachment video:', cause);
       }
