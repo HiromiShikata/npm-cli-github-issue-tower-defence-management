@@ -141,7 +141,7 @@ describe('loadConsoleAccessTokenReplacementRecord', () => {
     replacedTokens: [
       {
         tokenSha256: sha256Hex('test-previous-token'),
-        replacedAt: '2026-12-30T00:00:00.000Z',
+        replacedAt: new Date('2026-12-30T00:00:00.000Z'),
       },
     ],
   };
@@ -260,7 +260,7 @@ describe('loadConsoleAccessTokenReplacementRecord', () => {
         replacedTokens: [
           {
             tokenSha256: validRecord.replacedTokens[0].tokenSha256,
-            replacedAt: new Date(validRecord.replacedTokens[0].replacedAt),
+            replacedAt: validRecord.replacedTokens[0].replacedAt,
           },
         ],
       },
@@ -299,7 +299,7 @@ describe('loadConsoleAccessTokenReplacementRecord', () => {
         replacedTokens: [
           {
             tokenSha256: validRecord.replacedTokens[0].tokenSha256,
-            replacedAt: new Date(validRecord.replacedTokens[0].replacedAt),
+            replacedAt: validRecord.replacedTokens[0].replacedAt,
           },
         ],
       },
