@@ -4,8 +4,7 @@ import vm from 'node:vm';
 import { MessageChannel, MessagePort } from 'node:worker_threads';
 
 Object.assign(globalThis, { MessageChannel, MessagePort });
-const { Headers, Request, Response } =
-  jest.requireActual<typeof import('undici')>('undici');
+import { Response as UndiciResponse } from 'undici';
 
 const source = fs.readFileSync(path.join(__dirname, '../public/sw.js'), 'utf8');
 const origin = 'http://localhost';
@@ -13,7 +12,14 @@ const imageUrl = 'https://github.com/user-attachments/assets/navigation-image';
 const itemUrl = 'https://github.com/example/repository/issues/1';
 const requestUrl = `${origin}/api/img?url=${encodeURIComponent(imageUrl)}&itemUrl=${encodeURIComponent(itemUrl)}`;
 
-const createHarness = (stored?: Response) => {
+type FakeFetchRequest = {
+  headers: { get: (name: string) => string | null };
+  method: string;
+  mode: string;
+  url: string;
+};
+
+const createHarness = (stored?: UndiciResponse) => {
   const listeners: Record<string, (event: unknown) => void> = {};
   const cache = {
     match: jest.fn(async () => stored),
@@ -22,9 +28,7 @@ const createHarness = (stored?: Response) => {
     keys: jest.fn(async () => []),
   };
   const caches = { open: jest.fn(async () => cache) };
-  const fetch = jest.fn<Promise<Response>, [Request]>(() =>
-    Promise.resolve(new Response('network')),
-  );
+  const fetch = jest.fn(() => Promise.resolve(new UndiciResponse('network')));
   const context = vm.createContext({
     self: {
       location: { origin },
@@ -35,9 +39,7 @@ const createHarness = (stored?: Response) => {
     caches,
     fetch,
     URL,
-    Headers,
-    Request,
-    Response,
+    Response: UndiciResponse,
     ReadableStream,
     console,
     AbortController,
@@ -50,7 +52,7 @@ const createHarness = (stored?: Response) => {
 
 const dispatch = (
   harness: ReturnType<typeof createHarness>,
-  request: Request,
+  request: FakeFetchRequest,
 ) => {
   const event = {
     request,
@@ -64,10 +66,15 @@ const dispatch = (
 describe('service worker image navigation', () => {
   it('uses network first without an options argument and never writes navigation responses', async () => {
     const harness = createHarness();
-    const request = new Request(requestUrl, { mode: 'navigate' });
+    const request: FakeFetchRequest = {
+      headers: { get: () => null },
+      method: 'GET',
+      mode: 'navigate',
+      url: requestUrl,
+    };
     const event = dispatch(harness, request);
     await expect(event.respondWith.mock.calls[0]?.[0]).resolves.toBeInstanceOf(
-      Response,
+      UndiciResponse,
     );
     expect(harness.fetch).toHaveBeenCalledWith(request);
     expect(harness.fetch.mock.calls[0]).toHaveLength(1);
@@ -75,25 +82,35 @@ describe('service worker image navigation', () => {
   });
 
   it('returns the stored raster image when navigation fetch rejects', async () => {
-    const stored = new Response('stored', {
+    const stored = new UndiciResponse('stored', {
       headers: { 'content-type': 'image/png' },
     });
     const harness = createHarness(stored);
     harness.fetch.mockRejectedValue(new Error('offline'));
     const event = dispatch(
       harness,
-      new Request(requestUrl, { mode: 'navigate' }),
+      {
+        headers: { get: () => null },
+        method: 'GET',
+        mode: 'navigate',
+        url: requestUrl,
+      },
     );
     await expect(event.respondWith.mock.calls[0]?.[0]).resolves.toBe(stored);
     expect(harness.cache.put).not.toHaveBeenCalled();
   });
 
   it('keeps an immutable stored image without refetching for a non-navigation request', async () => {
-    const stored = new Response('stored', {
+    const stored = new UndiciResponse('stored', {
       headers: { 'content-type': 'image/png' },
     });
     const harness = createHarness(stored);
-    const event = dispatch(harness, new Request(requestUrl, { mode: 'cors' }));
+    const event = dispatch(harness, {
+      headers: { get: () => null },
+      method: 'GET',
+      mode: 'cors',
+      url: requestUrl,
+    });
     await expect(event.respondWith.mock.calls[0]?.[0]).resolves.toBe(stored);
     expect(harness.fetch).not.toHaveBeenCalled();
   });
