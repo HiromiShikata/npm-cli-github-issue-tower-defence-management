@@ -6,7 +6,6 @@ import { pathToFileURL } from 'node:url';
 
 const SOURCE_FILE_PATTERN = /\.(?:js|jsx|ts|tsx|mjs|cjs|mts|cts)$/;
 const PROJECT_FILE_PATTERN = /(?:^|\/)(?:package\.json|tsconfig[^/]*\.json)$/;
-// CodeQL's JavaScript extractor reads the HTML entry pages of the console UIs.
 const HTML_FILE_PATTERN = /\.html$/;
 const SCREEN_DIRECTORY_PATTERN =
   /^src\/adapter\/entry-points\/console\/(?:v2\/)?ui\//;
@@ -85,8 +84,6 @@ const createImportGraph = (ts, repoRoot, sourceFiles) => {
 
   for (const file of sourceFiles) {
     if (HTML_FILE_PATTERN.test(file)) {
-      // An HTML entry page's script points at a module under its own directory,
-      // which the same scope already lists as a root, so it adds no import edge.
       importsOf.set(file, []);
       continue;
     }
@@ -192,8 +189,6 @@ const countByDirectory = (files) => {
   return counts;
 };
 
-// A directory entry `dir/**` also matches every tracked file under it, so it is
-// used only when that directory holds no tracked file outside the analyzed universe.
 export const compressPaths = (selected, universe, tracked) => {
   const universeCounts = countByDirectory(universe);
   const trackedCounts = countByDirectory(tracked);
