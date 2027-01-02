@@ -152,7 +152,9 @@ describe('claimPendingUploads', () => {
       ['dup.png'],
       earlier.promise,
     );
-    earlier.resolve(uploadedResult('![earlier](https://example.test/earlier.png)'));
+    earlier.resolve(
+      uploadedResult('![earlier](https://example.test/earlier.png)'),
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
     releaseEarlier();
     const later = deferred<string>();
@@ -179,7 +181,9 @@ describe('claimPendingUploads', () => {
       ['same.png'],
       earlier.promise,
     );
-    earlier.resolve(uploadedResult('![earlier](https://example.test/earlier.png)'));
+    earlier.resolve(
+      uploadedResult('![earlier](https://example.test/earlier.png)'),
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
     releaseEarlier();
     await expect(
