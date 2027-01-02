@@ -68,13 +68,20 @@ export const appendAttachmentMarkdown = (
   return `${draft}\n${markdown}\n`;
 };
 
+const endsWithAttachmentLine = (draft: string): boolean =>
+  /(^|\n)!\[[^\n]*\]\([^\n]*\)\n*$/.test(draft);
+
 export const insertUploadPlaceholder = (
   draft: string,
   fileName: string,
 ): string => {
   const placeholder = uploadingPlaceholderFor(fileName);
   const prefix = draft.length === 0 ? '' : draft.replace(/\n*$/, '\n');
-  return `${prefix}${draft.includes(placeholder) ? '' : '\n\n\n'}${placeholder}\n`;
+  const separator =
+    draft.includes(placeholder) || endsWithAttachmentLine(draft)
+      ? ''
+      : '\n\n\n';
+  return `${prefix}${separator}${placeholder}\n`;
 };
 
 export const replacePlaceholderWithMarkdown = (
@@ -560,6 +567,10 @@ export const ConsoleCommentComposer = ({
         draftWithPlaceholders,
       );
       displayNames.push(displayName);
+      const allocatedEntry = record.entries[index];
+      if (allocatedEntry !== undefined) {
+        allocatedEntry.displayName = displayName;
+      }
       if (heldAttachments[index] !== undefined) {
         continue;
       }

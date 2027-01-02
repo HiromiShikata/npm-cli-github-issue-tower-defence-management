@@ -128,10 +128,32 @@ describe('claimPendingUploads', () => {
     expect(allocateUploadDisplayName(fileName, 'Draft')).toBe(
       `${fileName} (2)`,
     );
-    expect(allocateUploadDisplayName(fileName, 'Draft')).toBe(fileName);
+    expect(allocateUploadDisplayName(fileName, 'Draft')).toBe(
+      `${fileName} (2)`,
+    );
     expect(
       allocateUploadDisplayName(fileName, uploadingPlaceholderFor(fileName)),
     ).toBe(`${fileName} (2)`);
+  });
+
+  it('sends an image received before the send when its batch is released on settle, as ConsolePage does', async () => {
+    const upload = Promise.resolve(
+      uploadedResult('![photo](https://example.test/photo.png)'),
+    );
+    const release = registerPendingUploadBatch(
+      'scope-settled-release',
+      ['photo.png'],
+      upload,
+    );
+    void upload.then(release, release);
+    await upload;
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
+    await expect(
+      claimPendingUploads(
+        'scope-settled-release',
+        uploadingPlaceholderFor('photo.png'),
+      ).resolve(),
+    ).resolves.toBe('![photo](https://example.test/photo.png)');
   });
 
   it('resolves legacy placeholders in occurrence order for same-name registrations', async () => {

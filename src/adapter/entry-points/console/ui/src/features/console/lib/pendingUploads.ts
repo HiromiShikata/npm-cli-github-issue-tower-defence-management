@@ -153,9 +153,7 @@ export const registerPendingUploadBatch = (
     const entry = registerPendingUpload(scope, displayName, markdown);
     markdown.then(
       () => {
-        if (entriesFor(pendingUploads, scope, displayName).includes(entry)) {
-          recordReceivedUpload(scope, displayName, entry);
-        }
+        recordReceivedUpload(scope, displayName, entry);
       },
       () => undefined,
     );
