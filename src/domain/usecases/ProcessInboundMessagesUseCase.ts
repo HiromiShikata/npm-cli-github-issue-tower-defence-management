@@ -54,6 +54,7 @@ import {
 import { InboundSearchRateLimitError } from '../services/inboundMessage/inboundSearchRateLimit';
 import {
   callerPhoneNumberSearchTermOf,
+  callNoticeTranscriptOf,
   caseNumberSearchTermsOf,
   isNotificationPlatformSenderOf,
   isOwnDomainSenderOf,
@@ -1632,7 +1633,8 @@ export class ProcessInboundMessagesUseCase {
     usage: InboundTriageUsage | null;
   }> {
     const isCallNoticeWithTranscript =
-      isCallNoticeInboundMessage(message) && message.body.trim() !== '';
+      isCallNoticeInboundMessage(message) &&
+      callNoticeTranscriptOf(message).trim() !== '';
     if (
       message.channel !== 'chat' &&
       meetingNameOfInboundMessage(message) === null &&
