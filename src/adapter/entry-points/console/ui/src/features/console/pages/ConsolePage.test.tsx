@@ -14232,7 +14232,7 @@ describe('ConsolePage offline action queue', () => {
           acceptsInProgress: true,
           openedToActionMs: 2501,
           elapsedAction: 'comment_and_close',
-          pressedAt: expect.any(String),
+          pressedAt: '1970-01-01T00:00:03.501Z',
         },
       }),
       expect.objectContaining({

@@ -1326,6 +1326,7 @@ export const ConsoleItemDetailContainer = ({
     const timing = consoleItemActionTiming(item, {
       action: 'comment_and_close',
     });
+    const commentPressedAtMs = Date.now();
     const unsentSendId = recordPendingUploadComment(body);
     let claimedUploads: ClaimedPendingUploads;
     try {
@@ -1364,6 +1365,10 @@ export const ConsoleItemDetailContainer = ({
     onCommentDraftChange?.('');
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
+    setConsoleActionPressedAt(
+      commentActionId,
+      new Date(commentPressedAtMs).toISOString(),
+    );
     onQueueAction({
       kind: { type: 'close', action: 'close' },
       item,
@@ -1435,11 +1440,14 @@ export const ConsoleItemDetailContainer = ({
       offline: [
         withConsoleActionTiming(
           {
-            ...commentOfflinePayloadBuild(
-              pjcode,
-              item,
-              resolvedBody,
-              commentActionId,
+            ...withOfflinePayloadPressedAt(
+              commentOfflinePayloadBuild(
+                pjcode,
+                item,
+                resolvedBody,
+                commentActionId,
+              ),
+              commentPressedAtMs,
             ),
             composerDraftBody: resolvedBody,
           },
@@ -1466,6 +1474,11 @@ export const ConsoleItemDetailContainer = ({
     });
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
+    const pressedAtMs = Date.now();
+    setConsoleActionPressedAt(
+      commentActionId,
+      new Date(pressedAtMs).toISOString(),
+    );
     onQueueAction({
       kind: { type: 'confirmed_and_close' },
       item,
@@ -1495,11 +1508,14 @@ export const ConsoleItemDetailContainer = ({
         ),
       offline: [
         withConsoleActionTiming(
-          commentOfflinePayloadBuild(
-            pjcode,
-            item,
-            CONFIRMED_AND_CLOSE_COMMENT_BODY,
-            commentActionId,
+          withOfflinePayloadPressedAt(
+            commentOfflinePayloadBuild(
+              pjcode,
+              item,
+              CONFIRMED_AND_CLOSE_COMMENT_BODY,
+              commentActionId,
+            ),
+            pressedAtMs,
           ),
           timing,
         ),
