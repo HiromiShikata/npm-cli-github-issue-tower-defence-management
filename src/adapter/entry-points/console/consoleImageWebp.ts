@@ -119,7 +119,6 @@ export const createImageWebpCache = (options: {
   const pending = new Map<string, Promise<ImageConversionOutcome>>();
   const originalOutcomes = new Map<string, string>();
   const originalOutcomeKeys: string[] = [];
-  const cacheReadFailures = new Set<string>();
   const isMissingFileError = (error: unknown): boolean =>
     typeof error === 'object' &&
     error !== null &&
@@ -168,7 +167,6 @@ export const createImageWebpCache = (options: {
       return await readFile(filePath);
     } catch (error: unknown) {
       if (isMissingFileError(error)) return null;
-      cacheReadFailures.add(key);
       log(`image webp cache read failed: ${sourceUrl}: ${String(error)}`);
       return null;
     }
@@ -227,11 +225,9 @@ export const createImageWebpCache = (options: {
           try {
             await store(key, outcome.body);
           } catch (error: unknown) {
-            if (!cacheReadFailures.has(key)) {
-              log(
-                `image webp cache write failed: ${sourceUrl}: ${String(error)}`,
-              );
-            }
+            log(
+              `image webp cache write failed: ${sourceUrl}: ${String(error)}`,
+            );
           }
         } else {
           rememberOriginalOutcome(key, outcome.reason);
