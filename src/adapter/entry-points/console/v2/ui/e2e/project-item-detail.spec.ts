@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
@@ -1055,19 +1056,14 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
   await page.route('**/mermaid-frame.html', async (route) => {
     await route.fulfill({
       contentType: 'text/html',
-      body: `<!doctype html>
-<html><body><pre id="mermaid-source"></pre>
-<script>
-window.addEventListener('message', (event) => {
-  if (event.data?.type !== 'render') return;
-  document.querySelector('#mermaid-source').textContent = event.data.code;
-  event.source.postMessage({
-    type: 'size',
-    requestId: event.data.requestId,
-    height: document.body.scrollHeight,
-  }, '*');
-});
-</script></body></html>`,
+      body: readFileSync('../../ui-dist/mermaid-frame.html'),
+    });
+  });
+  await page.route('**/assets/mermaid-frame.js', async (route) => {
+    await route.fulfill({
+      contentType: 'application/javascript',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: readFileSync('../../ui-dist/assets/mermaid-frame.js'),
     });
   });
   await seedLocalDatabase(page, mermaidBody);
@@ -1076,14 +1072,30 @@ window.addEventListener('message', (event) => {
     .getByRole('button', { name: '▸ Description', exact: true })
     .click();
   const mermaidFrame = page.frameLocator('iframe.console-mermaid-frame');
-  await expect(mermaidFrame.locator('#mermaid-source')).toContainText(
-    'A["Start label"] --> B["Finish label"]',
-  );
+  await expect(
+    mermaidFrame.getByText('Start label', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    mermaidFrame.getByText('Finish label', { exact: true }),
+  ).toBeVisible();
   await expect(page.locator('iframe.console-mermaid-frame')).toHaveAttribute(
     'sandbox',
     'allow-scripts',
   );
   await expect(page.locator('.console-mermaid-diagram svg')).toHaveCount(0);
+  const inlineSvgWidth = await mermaidFrame
+    .locator('svg')
+    .evaluate((svg) => svg.getBoundingClientRect().width);
+  await page.getByRole('button', { name: 'Enlarge diagram' }).click();
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  const enlargedFrame = page.frameLocator('iframe.console-mermaid-frame');
+  await expect
+    .poll(() =>
+      enlargedFrame
+        .locator('svg')
+        .evaluate((svg) => svg.getBoundingClientRect().width),
+    )
+    .toBeGreaterThan(inlineSvgWidth);
   expect(
     await page.evaluate(
       () =>

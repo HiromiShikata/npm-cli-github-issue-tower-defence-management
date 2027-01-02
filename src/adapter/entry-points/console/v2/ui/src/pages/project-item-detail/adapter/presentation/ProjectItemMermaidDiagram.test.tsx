@@ -70,6 +70,60 @@ describe('ProjectItemMermaidDiagram', () => {
     expect(container.querySelector('[role="dialog"]')).toBeNull();
   });
 
+  it('uses natural width inline and fill width only while enlarged', async () => {
+    const postMessage = vi.fn();
+    await act(async () => {
+      root.render(<ProjectItemMermaidDiagram code={'graph TD\nA-->B'} />);
+    });
+    await flush();
+    const loadFrame = async () => {
+      const frame = container.querySelector<HTMLIFrameElement>(
+        'iframe.console-mermaid-frame',
+      );
+      expect(frame).not.toBeNull();
+      Object.defineProperty(frame, 'contentWindow', {
+        configurable: true,
+        value: { postMessage },
+      });
+      await act(async () => {
+        frame?.dispatchEvent(new Event('load'));
+      });
+      await flush();
+    };
+    await loadFrame();
+    expect(postMessage).toHaveBeenNthCalledWith(
+      1,
+      expect.objectContaining({ fillWidth: false }),
+      '*',
+    );
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>('button.console-mermaid-enlarge')
+        ?.click();
+    });
+    await loadFrame();
+    expect(postMessage).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({ fillWidth: true }),
+      '*',
+    );
+
+    await act(async () => {
+      container
+        .querySelector<HTMLButtonElement>(
+          'button[aria-label="Close enlarged diagram"]',
+        )
+        ?.click();
+    });
+    await loadFrame();
+    expect(postMessage).toHaveBeenNthCalledWith(
+      3,
+      expect.objectContaining({ fillWidth: false }),
+      '*',
+    );
+  });
+
   it('shows the source with an alert when Mermaid rejects it', async () => {
     const postMessage = vi.fn();
     await act(async () => {
