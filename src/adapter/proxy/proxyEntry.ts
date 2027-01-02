@@ -132,10 +132,10 @@ const startProxy = (
               console.error('Failed to write model rate limit cache:', error);
             }
             if (
-              (statusCode < 200 || statusCode >= 300) &&
+              ((statusCode < 200 || statusCode >= 300) &&
                 body.includes(
                   'Your organization has disabled Claude subscription access for Claude Code',
-                ) ||
+                )) ||
               (upstreamResponse.statusCode === 403 && isPermissionError(body))
             ) {
               try {
