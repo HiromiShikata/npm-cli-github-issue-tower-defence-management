@@ -321,7 +321,7 @@ export const useProjectItemDetailScreen = (
             ),
         )(pjcode, projectItemId);
         if (!active) return;
-        if (result === 'found' && store.repositories.pendingOperationRepository)
+        if (result === 'found')
           setPendingReviewComments(
             pendingReviewCommentsForProjectItem(
               await store.repositories.pendingOperationRepository.listByProject(
