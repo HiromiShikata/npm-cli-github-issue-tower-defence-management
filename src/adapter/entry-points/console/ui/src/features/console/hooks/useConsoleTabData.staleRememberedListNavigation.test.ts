@@ -115,7 +115,10 @@ const screenProps = (
   explicitlySelectedPjcode: string | null = null,
 ): Props => ({ pjcode, explicitlySelectedPjcode, awaitingOwnerCounts });
 
-const counts = (projectA: number, projectB: number): Record<string, number> => ({
+const counts = (
+  projectA: number,
+  projectB: number,
+): Record<string, number> => ({
   'project-a': projectA,
   'project-b': projectB,
 });
