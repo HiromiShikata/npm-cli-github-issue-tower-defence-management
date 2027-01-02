@@ -613,11 +613,15 @@ describe('defaultConsoleAccessTokenReplacementRecordFilePath', () => {
       configFilePath,
       port,
     };
-    expect(defaultConsoleAccessTokenReplacementRecordBackupFilePath(input)).toBe(
+    expect(
+      defaultConsoleAccessTokenReplacementRecordBackupFilePath(input),
+    ).toBe(
       path.join(
         expected,
         'github-issue-tower-defence-management',
-        path.basename(defaultConsoleAccessTokenReplacementRecordFilePath(input)),
+        path.basename(
+          defaultConsoleAccessTokenReplacementRecordFilePath(input),
+        ),
       ),
     );
   });
@@ -1373,10 +1377,7 @@ describe('record recovery inherits the replaced tokens from a sibling record fil
     );
     const ownPath = path.join(directory, siblingName(3001));
     const mirrorPath = path.join(mirrorDirectory, siblingName(3001));
-    const siblingPath = path.join(
-      mirrorDirectory,
-      siblingName(3000),
-    );
+    const siblingPath = path.join(mirrorDirectory, siblingName(3000));
     try {
       saveConsoleAccessTokenReplacementRecord({
         filePath: siblingPath,
