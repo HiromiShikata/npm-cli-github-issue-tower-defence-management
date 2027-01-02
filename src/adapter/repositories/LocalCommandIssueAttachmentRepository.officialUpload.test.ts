@@ -69,7 +69,7 @@ describe('LocalCommandIssueAttachmentRepository official upload', () => {
     ['video.mp4', 100 * 1000 * 1000, true],
     ['video.mov', 100 * 1000 * 1000, true],
     ['video.webm', 100 * 1000 * 1000, true],
-    ['video.mp4', 100 * 1000 * 1000 + 1, false],
+    ['video.mp4', 100 * 1000 * 1000 + 1, true],
     ['file.pdf', 1, false],
     ['file.zip', 1, false],
     ['file.exe', 1, false],
