@@ -38,6 +38,7 @@ import {
   type FailedSubmitAutoRetryState,
   type FailedSubmitAutoRetryTrigger,
   failedSubmitAutoRetryDelayMs,
+  isAttachmentFilesMissingFailure,
   isDefinitiveRefusalStatus,
   nextAutoRetryAt,
   recordAutoRetryAttempt,
@@ -561,6 +562,7 @@ export const useConsoleActionQueue = (
         autoRetriedActionIdsRef.current.has(action.id) &&
         !(
           cause instanceof ConsoleAttachmentPermanentFailureError ||
+          isAttachmentFilesMissingFailure(cause) ||
           (cause instanceof ConsoleAttachmentTransientFailureError &&
             cause.hasPermanentFailure) ||
           (cause instanceof ConsoleOperationRejectedError &&

@@ -1,43 +1,31 @@
 import {
+  loadUnsettledConsoleActions,
+  pendingConsoleActionQueueHydration,
+} from '../hooks/consoleActionDelivery';
+import type { ConsoleOfflineQueuedAction } from '../hooks/useConsoleActionQueue';
+import {
   loadCommentDrafts,
   mergeRestoredCommentDraft,
   removeUploadPlaceholders,
   saveCommentDrafts,
 } from './commentDraftStorage';
+import {
+  readUnsentCommentSendRecords,
+  UNSENT_COMMENT_SEND_STORAGE_KEY,
+  type UnsentCommentSend,
+} from './unsentCommentSendRecords';
 
-const STORAGE_KEY = 'console-unsent-comment-sends';
-
-type UnsentCommentSend = {
-  id: string;
-  itemKey: string;
-  body: string;
-  ownerId: string;
-  aliveAt: number;
-};
-
-const read = (): UnsentCommentSend[] => {
-  const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored === null) return [];
-  const parsed: unknown = JSON.parse(stored);
-  if (!Array.isArray(parsed)) return [];
-  return parsed.filter(
-    (entry): entry is UnsentCommentSend =>
-      typeof entry === 'object' &&
-      entry !== null &&
-      typeof entry.id === 'string' &&
-      typeof entry.itemKey === 'string' &&
-      typeof entry.body === 'string' &&
-      typeof entry.ownerId === 'string' &&
-      typeof entry.aliveAt === 'number',
-  );
-};
+const read = readUnsentCommentSendRecords;
 
 const write = (entries: UnsentCommentSend[]): void => {
   if (entries.length === 0) {
-    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem(UNSENT_COMMENT_SEND_STORAGE_KEY);
     return;
   }
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  localStorage.setItem(
+    UNSENT_COMMENT_SEND_STORAGE_KEY,
+    JSON.stringify(entries),
+  );
 };
 
 const newId = (): string =>
@@ -138,14 +126,41 @@ export const restoreUnsentCommentSend = (id: string): string | null => {
   return entry.body;
 };
 
+const commentTextKey = (itemKey: string, body: string): string =>
+  JSON.stringify([itemKey, body]);
+
+const queuedCommentTexts = (action: ConsoleOfflineQueuedAction): string[] =>
+  [
+    action.composerDraftBody,
+    action.requestBody.body,
+    action.requestBody.commentBody,
+  ].filter((text): text is string => typeof text === 'string');
+
+const queuedCommentTextKeys = (): Set<string> =>
+  new Set(
+    loadUnsettledConsoleActions().flatMap((action) =>
+      queuedCommentTexts(action).map((text) =>
+        commentTextKey(action.projectItemId, text),
+      ),
+    ),
+  );
+
 const recoverEntries = (
   entries: UnsentCommentSend[],
   recoverableEntries: UnsentCommentSend[],
 ): void => {
   if (recoverableEntries.length === 0) return;
   const recoverableIds = new Set(recoverableEntries.map((entry) => entry.id));
+  const queuedTextKeys = queuedCommentTextKeys();
+  const restorableEntries = recoverableEntries.filter(
+    (entry) =>
+      !queuedTextKeys.has(commentTextKey(entry.itemKey, entry.body)) &&
+      !queuedTextKeys.has(
+        commentTextKey(entry.itemKey, removeUploadPlaceholders(entry.body)),
+      ),
+  );
   const drafts = loadCommentDrafts({ discardInterruptedUploads: true });
-  for (const entry of recoverableEntries) {
+  for (const entry of restorableEntries) {
     const body = removeUploadPlaceholders(entry.body);
     if (body.length === 0) continue;
     drafts.set(
@@ -155,11 +170,26 @@ const recoverEntries = (
   }
   if (!saveCommentDrafts(drafts)) return;
   write(entries.filter((entry) => !recoverableIds.has(entry.id)));
-  window.dispatchEvent(new Event('console-comment-drafts-updated'));
+  if (restorableEntries.length > 0)
+    window.dispatchEvent(new Event('console-comment-drafts-updated'));
 };
 
 export const recoverUnsentCommentSends = async (): Promise<void> => {
   if (read().length === 0) return;
+  const hydrating = pendingConsoleActionQueueHydration();
+  if (hydrating !== null) {
+    const hydrated = await hydrating.then(
+      () => true,
+      (cause: unknown) => {
+        console.error(
+          'Skipped unsent comment send recovery because the action queue did not hydrate',
+          cause,
+        );
+        return false;
+      },
+    );
+    if (!hydrated) return;
+  }
   const lockManager = getLockManager();
   if (lockManager === null) {
     const entries = read();
