@@ -8,8 +8,18 @@ import { Dialog, DialogContent, DialogTitle } from './dialog';
 describe('Dialog', () => {
   let container: HTMLDivElement;
   let root: Root;
+  let innerWidthDescriptor: PropertyDescriptor | undefined;
+  let clientWidthDescriptor: PropertyDescriptor | undefined;
 
   beforeEach(() => {
+    innerWidthDescriptor = Object.getOwnPropertyDescriptor(
+      window,
+      'innerWidth',
+    );
+    clientWidthDescriptor = Object.getOwnPropertyDescriptor(
+      document.documentElement,
+      'clientWidth',
+    );
     container = document.createElement('div');
     document.body.append(container);
     root = createRoot(container);
@@ -18,7 +28,34 @@ describe('Dialog', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
+    document.body.style.overflow = '';
+    document.body.style.marginRight = '';
+    if (innerWidthDescriptor) {
+      Object.defineProperty(window, 'innerWidth', innerWidthDescriptor);
+    } else {
+      Reflect.deleteProperty(window, 'innerWidth');
+    }
+    if (clientWidthDescriptor) {
+      Object.defineProperty(
+        document.documentElement,
+        'clientWidth',
+        clientWidthDescriptor,
+      );
+    } else {
+      Reflect.deleteProperty(document.documentElement, 'clientWidth');
+    }
   });
+
+  const setViewportWidths = (innerWidth: number, clientWidth: number) => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: innerWidth,
+    });
+    Object.defineProperty(document.documentElement, 'clientWidth', {
+      configurable: true,
+      value: clientWidth,
+    });
+  };
 
   const renderOpenDialog = (onOpenChange = vi.fn()) => {
     root.render(
@@ -40,6 +77,96 @@ describe('Dialog', () => {
     expect(document.querySelectorAll('style').length).toBe(
       styleElementsBeforeOpen,
     );
+  });
+
+  it('locks body scrolling without reserving width when there is no scrollbar gap', async () => {
+    setViewportWidths(1280, 1280);
+
+    renderOpenDialog();
+    await act(async () => undefined);
+
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.style.marginRight).toBe('');
+  });
+
+  it('compensates for the measured scrollbar gap before locking body scrolling', async () => {
+    Object.defineProperty(window, 'innerWidth', {
+      configurable: true,
+      value: 1280,
+    });
+    Object.defineProperty(document.documentElement, 'clientWidth', {
+      configurable: true,
+      get: () => {
+        expect(document.body.style.overflow).not.toBe('hidden');
+        return 1265;
+      },
+    });
+
+    renderOpenDialog();
+    await act(async () => undefined);
+
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.style.marginRight).toBe('15px');
+  });
+
+  it('restores the previous body inline styles when the dialog closes', async () => {
+    setViewportWidths(1280, 1265);
+    document.body.style.overflow = 'scroll';
+    document.body.style.marginRight = '7px';
+
+    root.render(
+      <Dialog open onOpenChange={vi.fn()}>
+        <DialogContent>
+          <DialogTitle>Dialog title</DialogTitle>
+          Dialog content
+        </DialogContent>
+      </Dialog>,
+    );
+    await act(async () => undefined);
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.style.marginRight).toBe('15px');
+
+    root.render(null);
+    await act(async () => undefined);
+
+    expect(document.body.style.overflow).toBe('scroll');
+    expect(document.body.style.marginRight).toBe('7px');
+  });
+
+  it('keeps body scrolling locked until the last dialog closes', async () => {
+    setViewportWidths(1280, 1265);
+
+    const renderDialogs = (firstOpen: boolean, secondOpen: boolean) => {
+      root.render(
+        <>
+          <Dialog open={firstOpen} onOpenChange={vi.fn()}>
+            <DialogContent>
+              <DialogTitle>First dialog</DialogTitle>
+            </DialogContent>
+          </Dialog>
+          <Dialog open={secondOpen} onOpenChange={vi.fn()}>
+            <DialogContent>
+              <DialogTitle>Second dialog</DialogTitle>
+            </DialogContent>
+          </Dialog>
+        </>,
+      );
+    };
+
+    renderDialogs(true, true);
+    await act(async () => undefined);
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.style.marginRight).toBe('15px');
+
+    renderDialogs(false, true);
+    await act(async () => undefined);
+    expect(document.body.style.overflow).toBe('hidden');
+    expect(document.body.style.marginRight).toBe('15px');
+
+    renderDialogs(false, false);
+    await act(async () => undefined);
+    expect(document.body.style.overflow).toBe('');
+    expect(document.body.style.marginRight).toBe('');
   });
 
   it('renders content and an overlay while open', async () => {
