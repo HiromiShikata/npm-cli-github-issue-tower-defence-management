@@ -208,7 +208,7 @@ import {
 import { startConsoleTimeTrackingSelectionSync } from './consoleTimeTrackingSelectionSync';
 import {
   CONSOLE_STATUS_CHANGE_PATH,
-  parseStatusChangeUrls,
+  parseStatusChangeRequest,
 } from './consoleStatusChangeApi';
 import { createConsoleStatusChangeWiring } from './consoleStatusChangeWiring';
 import {
@@ -783,6 +783,10 @@ export type WebServerOptions = {
   statusChangeProcessor?: {
     submit: (
       urls: string[],
+      trigger: 'api' | 'watch',
+    ) => Promise<boolean | void>;
+    submitItems?: (
+      request: { projectId: string; itemIds: string[] },
       trigger: 'api' | 'watch',
     ) => Promise<boolean | void>;
   };
@@ -2868,14 +2872,20 @@ const handleTokenedRequest = async (
       )
         parsedBody.predecessorActionId = predecessorActionId;
       if (requestPath === CONSOLE_STATUS_CHANGE_PATH) {
-        const urls = parseStatusChangeUrls(parsedBody);
-        if (urls === null) {
+        const statusChange = parseStatusChangeRequest(parsedBody);
+        if (statusChange === null) {
           sendJson(response, 400, { error: 'invalid status change body' });
           return;
         }
-        sendJson(response, 202, { accepted: urls.length });
-        if (options.statusChangeProcessor !== undefined)
-          void options.statusChangeProcessor.submit(urls, 'api');
+        if (statusChange.kind === 'urls') {
+          sendJson(response, 202, { accepted: statusChange.urls.length });
+          if (options.statusChangeProcessor !== undefined)
+            void options.statusChangeProcessor.submit(statusChange.urls, 'api');
+          return;
+        }
+        sendJson(response, 202, { accepted: statusChange.itemIds.length });
+        const submitItems = options.statusChangeProcessor?.submitItems;
+        if (submitItems !== undefined) void submitItems(statusChange, 'api');
         return;
       }
       const actionId = actionIdOfRequestBody(parsedBody);
