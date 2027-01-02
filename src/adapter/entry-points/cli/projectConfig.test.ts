@@ -252,6 +252,57 @@ describe('loadConfigFile consoleAccessToken', () => {
     expect(loadConfigFile(filePath).consoleAccessToken).toBe('token-abc');
   });
 
+  it('parses revoked console access token digests from the config file', () => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(
+      filePath,
+      [
+        "projectName: 'demo'",
+        'revokedConsoleAccessTokenSha256:',
+        '  - 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+      ].join('\n'),
+    );
+
+    expect(loadConfigFile(filePath).revokedConsoleAccessTokenSha256).toEqual([
+      '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef',
+    ]);
+  });
+
+  it.each([
+    ['a scalar', 'revokedConsoleAccessTokenSha256: invalid'],
+    [
+      'an uppercase digest',
+      'revokedConsoleAccessTokenSha256:\n  - 0123456789ABCDEF0123456789abcdef0123456789abcdef0123456789abcdef',
+    ],
+    [
+      'a short digest',
+      'revokedConsoleAccessTokenSha256:\n  - 0123456789abcdef',
+    ],
+  ])('rejects %s with the exact validation error', (_name, content) => {
+    const filePath = path.join(dir, 'config.yml');
+    fs.writeFileSync(filePath, content);
+    const processExitSpy = jest
+      .spyOn(process, 'exit')
+      .mockImplementation(() => {
+        throw new Error('process.exit called');
+      });
+    const consoleErrorSpy = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      expect(() => loadConfigFile(filePath)).toThrow('process.exit called');
+      expect(processExitSpy).toHaveBeenCalledWith(1);
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(
+          'revokedConsoleAccessTokenSha256 must be a list of lowercase SHA-256 hex digests.',
+        ),
+      );
+    } finally {
+      consoleErrorSpy.mockRestore();
+      processExitSpy.mockRestore();
+    }
+  });
+
   it('parses previous console access token settings from the config file', () => {
     const filePath = path.join(dir, 'config.yml');
     fs.writeFileSync(

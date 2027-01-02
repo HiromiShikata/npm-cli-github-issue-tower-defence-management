@@ -1,4 +1,7 @@
 import * as http from 'node:http';
+import { sha256Hex } from './consoleAccessTokenReplacementRecord';
+import { consoleV2AccessTokensPresented } from './v2/server/adapter/http/consoleV2AccessToken';
+import type { ConsoleV2HttpRequest } from './v2/server/adapter/http/consoleV2HttpRequest';
 import {
   handleConsoleV2NodeHttpRequest,
   consoleV2WaitMilliseconds,
@@ -58,6 +61,8 @@ type ConsoleV2HostInput = {
   ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   v2: {
     accessToken: string;
+    revokedAccessTokenSha256s?: readonly string[];
+    authorizeAccessToken?: (request: ConsoleV2HttpRequest) => boolean;
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
@@ -240,6 +245,8 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     resolveRepositoryToken: repositoryTokenResolverOf(
       input.v2.resolveGithubToken ?? null,
     ),
+    revokedAccessTokenSha256s: input.v2.revokedAccessTokenSha256s ?? [],
+    authorizeAccessToken: input.v2.authorizeAccessToken,
     readChangesAfter,
     readFullSnapshot,
     streamPollIntervalMilliseconds: 1000,
@@ -272,6 +279,8 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
   return createConsoleHttpRequestListenerCore({
     handleV1: input.handleV1,
     accessToken: input.v2.accessToken,
+    revokedAccessTokenSha256s: input.v2.revokedAccessTokenSha256s ?? [],
+    authorizeAccessToken: input.v2.authorizeAccessToken,
     v2Handler,
     v2UiListener,
     logError: input.v2.logError,
@@ -282,6 +291,8 @@ const createConsoleHttpRequestListenerCore =
   (input: {
     handleV1: ConsoleHttpRequestListener | undefined;
     accessToken: string;
+    revokedAccessTokenSha256s: readonly string[];
+    authorizeAccessToken?: (request: ConsoleV2HttpRequest) => boolean;
     v2Handler: ReturnType<typeof createHandler>;
     v2UiListener: ConsoleHttpRequestListener;
     logError: (error: unknown) => void;
@@ -314,6 +325,8 @@ const createConsoleHttpRequestListenerCore =
           handle: input.v2Handler,
           logError: input.logError,
           accessToken: input.accessToken,
+          revokedAccessTokenSha256s: input.revokedAccessTokenSha256s,
+          authorizeAccessToken: input.authorizeAccessToken,
         },
         request,
         response,
@@ -323,10 +336,67 @@ const createConsoleHttpRequestListenerCore =
     input.v2UiListener(request, response);
   };
 
-export const createConsoleHttpRequestListener = (input: {
+type ConsoleRevocationGateRequest = {
+  method?: string;
+  url?: string;
+  headers: http.IncomingHttpHeaders;
+};
+
+type ConsoleRevocationGateResponse = {
+  writeHead: (statusCode: number, headers: Record<string, string>) => unknown;
+  end: (body: string) => unknown;
+};
+
+export const rejectRevokedConsoleV2Requests =
+  <
+    Request extends ConsoleRevocationGateRequest,
+    Response extends ConsoleRevocationGateResponse,
+  >(
+    revokedSha256s: readonly string[],
+    handle: (request: Request, response: Response) => void,
+  ) =>
+  (request: Request, response: Response): void => {
+    let url: URL;
+    try {
+      url = new URL(
+        request.url ?? '/',
+        `http://${request.headers.host ?? 'localhost'}`,
+      );
+    } catch {
+      handle(request, response);
+      return;
+    }
+    if (url.pathname.startsWith('/v2/api/')) {
+      const headers: Record<string, string | undefined> = {};
+      for (const [name, value] of Object.entries(request.headers))
+        headers[name] = Array.isArray(value) ? value.join(', ') : value;
+      const presentedTokens = consoleV2AccessTokensPresented({
+        method: request.method ?? 'GET',
+        url,
+        headers,
+      });
+      if (
+        presentedTokens.length > 0 &&
+        presentedTokens.every((token) =>
+          revokedSha256s.includes(sha256Hex(token)),
+        )
+      ) {
+        response.writeHead(401, {
+          'content-type': 'text/plain; charset=utf-8',
+        });
+        response.end('Unauthorized');
+        return;
+      }
+    }
+    handle(request, response);
+  };
+
+const createConsoleHttpRequestListenerWithoutRevocationGate = (input: {
   handleV1?: ConsoleHttpRequestListener;
   v2: {
     accessToken: string;
+    revokedAccessTokenSha256s?: readonly string[];
+    authorizeAccessToken?: (request: ConsoleV2HttpRequest) => boolean;
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
@@ -366,11 +436,15 @@ export const createConsoleHttpRequestListener = (input: {
     return createConsoleHttpRequestListenerCore({
       handleV1: input.handleV1,
       accessToken: input.v2.accessToken,
+      revokedAccessTokenSha256s: input.v2.revokedAccessTokenSha256s ?? [],
+      authorizeAccessToken: input.v2.authorizeAccessToken,
       v2Handler: createHandler({
         accessToken: input.v2.accessToken,
         resolveRepositoryToken: repositoryTokenResolverOf(
           input.v2.resolveGithubToken ?? null,
         ),
+        revokedAccessTokenSha256s: input.v2.revokedAccessTokenSha256s ?? [],
+        authorizeAccessToken: input.v2.authorizeAccessToken,
         readChangesAfter: async () => ({ kind: 'unknownProject' as const }),
         readFullSnapshot: async () => ({ kind: 'unknownProject' as const }),
         streamPollIntervalMilliseconds: 1000,
@@ -392,3 +466,13 @@ export const createConsoleHttpRequestListener = (input: {
     v2: input.v2,
   });
 };
+
+export const createConsoleHttpRequestListener = (
+  input: Parameters<
+    typeof createConsoleHttpRequestListenerWithoutRevocationGate
+  >[0],
+): ConsoleHttpRequestListener =>
+  rejectRevokedConsoleV2Requests(
+    input.v2.revokedAccessTokenSha256s ?? [],
+    createConsoleHttpRequestListenerWithoutRevocationGate(input),
+  );

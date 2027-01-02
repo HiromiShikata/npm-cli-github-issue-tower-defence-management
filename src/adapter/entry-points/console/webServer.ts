@@ -244,6 +244,12 @@ import {
 } from './mermaidFrameScriptHash';
 import type { PreviousConsoleAccessToken } from './previousConsoleAccessToken';
 import {
+  isConsoleAccessTokenInReplacementGrace,
+  sha256Hex,
+  type ConsoleAccessTokenReplacementRecord,
+  type ConsoleAccessTokenReplacementStore,
+} from './consoleAccessTokenReplacementRecord';
+import {
   buildStaticAssetResponseBody,
   isCompressibleStaticAssetPath,
   isContentHashedAssetPath,
@@ -410,7 +416,7 @@ export type ConsoleTokenSource = 'query' | 'header' | 'cookie';
 const getPresentedConsoleTokens = (input: {
   queryToken: string | string[] | null;
   headerToken: string | string[] | undefined;
-  cookieToken: string | null;
+  cookieToken: string | string[] | null;
 }): Array<{ via: ConsoleTokenSource; token: string }> =>
   [
     ...(Array.isArray(input.queryToken)
@@ -425,7 +431,9 @@ const getPresentedConsoleTokens = (input: {
         : []),
     ...(input.cookieToken === null
       ? []
-      : [{ via: 'cookie' as const, token: input.cookieToken }]),
+      : Array.isArray(input.cookieToken)
+        ? input.cookieToken.map((token) => ({ via: 'cookie' as const, token }))
+        : [{ via: 'cookie' as const, token: input.cookieToken }]),
   ].filter(({ token }) => token.length > 0);
 
 const getPresentedConsoleToken = (input: {
@@ -462,10 +470,19 @@ export const describePresentedConsoleToken = (input: {
   };
 };
 
+const currentConsoleAccessTokenReplacementRecord = (
+  options: Pick<
+    WebServerOptions,
+    'consoleAccessTokenReplacementRecord' | 'consoleAccessTokenReplacementStore'
+  >,
+): ConsoleAccessTokenReplacementRecord | undefined =>
+  options.consoleAccessTokenReplacementStore?.snapshot() ??
+  options.consoleAccessTokenReplacementRecord;
+
 export type ConsoleRequestAuthorization =
   | { outcome: 'rejected' }
   | { outcome: 'current' }
-  | { outcome: 'previous'; via: ConsoleTokenSource };
+  | { outcome: 'previous'; via: ConsoleTokenSource; handoff: boolean };
 
 export const authorizeConsoleRequest = (input: {
   accessToken: string;
@@ -473,11 +490,17 @@ export const authorizeConsoleRequest = (input: {
   previousAccessTokens?: PreviousConsoleAccessToken[];
   secure: boolean;
   now: Date;
-  queryToken: string | null;
+  queryToken: string | string[] | null;
   headerToken: string | string[] | undefined;
-  cookieToken: string | null;
+  cookieToken: string | string[] | null;
+  consoleAccessTokenReplacementRecord?: ConsoleAccessTokenReplacementRecord;
+  revokedConsoleAccessTokenSha256?: readonly string[];
+  onPreviousAccepted?: (tokenSha256: string) => void;
 }): ConsoleRequestAuthorization => {
-  const presentedTokens = getPresentedConsoleTokens(input);
+  const revoked = new Set(input.revokedConsoleAccessTokenSha256 ?? []);
+  const presentedTokens = getPresentedConsoleTokens(input).filter(
+    ({ token }) => !revoked.has(sha256Hex(token)),
+  );
   if (presentedTokens.length === 0) {
     return { outcome: 'rejected' };
   }
@@ -486,20 +509,43 @@ export const authorizeConsoleRequest = (input: {
   ) {
     return { outcome: 'current' };
   }
+  const acceptPrevious = (
+    presentedToken: {
+      token: string;
+      via: ConsoleTokenSource;
+    },
+    handoff: boolean,
+  ): ConsoleRequestAuthorization => {
+    input.onPreviousAccepted?.(sha256Hex(presentedToken.token));
+    return { outcome: 'previous', via: presentedToken.via, handoff };
+  };
   const previousAccessTokens = [
     input.previousAccessToken,
     ...(input.previousAccessTokens ?? []),
   ].filter((token): token is PreviousConsoleAccessToken => token !== null);
   if (input.secure) {
+    const previousPresentedToken = presentedTokens.find(({ token }) =>
+      previousAccessTokens.some(
+        (previousAccessToken) =>
+          input.now.getTime() < previousAccessToken.expiresAt.getTime() &&
+          isTokenValid(previousAccessToken.token, token),
+      ),
+    );
+    if (previousPresentedToken !== undefined) {
+      return acceptPrevious(previousPresentedToken, true);
+    }
     for (const presentedToken of presentedTokens) {
       if (
-        previousAccessTokens.some(
-          (previousAccessToken) =>
-            input.now.getTime() < previousAccessToken.expiresAt.getTime() &&
-            isTokenValid(previousAccessToken.token, presentedToken.token),
-        )
+        isConsoleAccessTokenInReplacementGrace({
+          record: input.consoleAccessTokenReplacementRecord ?? {
+            currentTokenSha256: null,
+            replacedTokens: [],
+          },
+          presentedTokenSha256: sha256Hex(presentedToken.token),
+          now: input.now,
+        })
       ) {
-        return { outcome: 'previous', via: presentedToken.via };
+        return acceptPrevious(presentedToken, false);
       }
     }
   }
@@ -620,6 +666,14 @@ export const formatPreviousConsoleAccessTokenLog = (input: {
 }): string =>
   `${new Date().toISOString()} consoleAuth: issued current access token to previous token client path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
 
+export const formatRecordAcceptedConsoleAccessTokenLog = (input: {
+  pathname: string;
+  via: ConsoleTokenSource;
+  userAgent: string | undefined;
+  remoteAddress?: string;
+}): string =>
+  `${new Date().toISOString()} consoleAuth: accepted replaced access token from record path=${input.pathname} via=${input.via} userAgent=${(input.userAgent ?? '').slice(0, 120)} remoteAddress=${input.remoteAddress ?? ''}`;
+
 export const CONSOLE_TOKEN_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 export const buildTokenCookie = (token: string, secure = false): string =>
@@ -633,6 +687,17 @@ const handoffCurrentAccessToken = (
   authorization: ConsoleRequestAuthorization,
 ): void => {
   if (authorization.outcome !== 'previous') return;
+  if (!authorization.handoff) {
+    console.info(
+      formatRecordAcceptedConsoleAccessTokenLog({
+        pathname: redactConsoleRequestLogPathname(requestUrl.pathname),
+        via: authorization.via,
+        userAgent: request.headers['user-agent'],
+        remoteAddress: request.socket.remoteAddress,
+      }),
+    );
+    return;
+  }
   response.setHeader('Set-Cookie', buildTokenCookie(options.accessToken, true));
   response.setHeader(CONSOLE_CURRENT_ACCESS_TOKEN_HEADER, options.accessToken);
   console.info(
@@ -714,6 +779,9 @@ export type WebServerOptions = {
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
+  consoleAccessTokenReplacementRecord?: ConsoleAccessTokenReplacementRecord;
+  consoleAccessTokenReplacementStore?: ConsoleAccessTokenReplacementStore;
+  revokedConsoleAccessTokenSha256?: readonly string[];
   uiDistDir: string;
   v2UiDistDir?: string;
   consoleDataOutputDir: string | null;
@@ -3089,6 +3157,13 @@ export const handleWebRequest = async (
       accessToken: options.accessToken,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
+      consoleAccessTokenReplacementRecord:
+        currentConsoleAccessTokenReplacementRecord(options),
+      onPreviousAccepted: (tokenSha256) =>
+        options.consoleAccessTokenReplacementStore?.recordAcceptance(
+          tokenSha256,
+        ),
+      revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
       secure,
       now: new Date(),
       queryToken: requestUrl.searchParams.get('k'),
@@ -3125,7 +3200,7 @@ export const handleWebRequest = async (
       'Content-Type': 'text/html; charset=utf-8',
       'Cache-Control': 'no-store',
       'Content-Length': String(dashboardContent.length),
-      ...(authorization.outcome === 'previous'
+      ...(authorization.outcome === 'previous' && authorization.handoff
         ? { 'Set-Cookie': buildTokenCookie(options.accessToken, true) }
         : {}),
     });
@@ -3141,6 +3216,13 @@ export const handleWebRequest = async (
       accessToken: options.accessToken,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
+      consoleAccessTokenReplacementRecord:
+        currentConsoleAccessTokenReplacementRecord(options),
+      onPreviousAccepted: (tokenSha256) =>
+        options.consoleAccessTokenReplacementStore?.recordAcceptance(
+          tokenSha256,
+        ),
+      revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
       secure,
       now: new Date(),
       queryToken: requestUrl.searchParams.get('k'),
@@ -3186,6 +3268,13 @@ export const handleWebRequest = async (
       accessToken: options.accessToken,
       previousAccessToken: options.previousAccessToken ?? null,
       previousAccessTokens: options.previousAccessTokens,
+      consoleAccessTokenReplacementRecord:
+        currentConsoleAccessTokenReplacementRecord(options),
+      onPreviousAccepted: (tokenSha256) =>
+        options.consoleAccessTokenReplacementStore?.recordAcceptance(
+          tokenSha256,
+        ),
+      revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
       secure,
       now: new Date(),
       queryToken: requestUrl.searchParams.get('k'),
@@ -3233,6 +3322,14 @@ export const handleWebRequest = async (
         accessToken: options.accessToken,
         previousAccessToken: options.previousAccessToken ?? null,
         previousAccessTokens: options.previousAccessTokens,
+        consoleAccessTokenReplacementRecord:
+          currentConsoleAccessTokenReplacementRecord(options),
+        onPreviousAccepted: (tokenSha256) =>
+          options.consoleAccessTokenReplacementStore?.recordAcceptance(
+            tokenSha256,
+          ),
+        revokedConsoleAccessTokenSha256:
+          options.revokedConsoleAccessTokenSha256,
         secure,
         now: new Date(),
         queryToken,
@@ -3250,7 +3347,9 @@ export const handleWebRequest = async (
         authorization.outcome === 'rejected'
           ? null
           : authorization.outcome === 'previous'
-            ? options.accessToken
+            ? authorization.handoff
+              ? options.accessToken
+              : null
             : queryToken;
       redirectStrippingToken(response, requestUrl, cookieToken, secure);
       return;
@@ -3604,6 +3703,91 @@ const projectCachesFor = (options: WebServerOptions) => {
   return state;
 };
 
+const consoleV2CookieTokens = (cookieHeader: string | undefined): string[] => {
+  if (typeof cookieHeader !== 'string' || cookieHeader.length === 0) {
+    return [];
+  }
+  const tokens: string[] = [];
+  for (const segment of cookieHeader.split(';')) {
+    const separatorIndex = segment.indexOf('=');
+    if (separatorIndex === -1) {
+      continue;
+    }
+    if (segment.slice(0, separatorIndex).trim() === CONSOLE_TOKEN_COOKIE) {
+      tokens.push(segment.slice(separatorIndex + 1).trim());
+    }
+  }
+  return tokens;
+};
+
+export type ConsoleV2RequestForAuthorization = {
+  url: URL;
+  headers: Readonly<Record<string, string | undefined>>;
+};
+
+export type ConsoleV2AuthorizationOptions = Pick<
+  WebServerOptions,
+  | 'accessToken'
+  | 'previousAccessToken'
+  | 'previousAccessTokens'
+  | 'revokedConsoleAccessTokenSha256'
+  | 'consoleAccessTokenReplacementRecord'
+  | 'consoleAccessTokenReplacementStore'
+>;
+
+export const authorizeConsoleV2Request = (
+  options: ConsoleV2AuthorizationOptions,
+  secure: boolean,
+  request: ConsoleV2RequestForAuthorization,
+): boolean => {
+  const authorization = authorizeConsoleRequest({
+    accessToken: options.accessToken,
+    previousAccessToken: options.previousAccessToken ?? null,
+    previousAccessTokens: options.previousAccessTokens,
+    consoleAccessTokenReplacementRecord:
+      currentConsoleAccessTokenReplacementRecord(options),
+    onPreviousAccepted: (tokenSha256) =>
+      options.consoleAccessTokenReplacementStore?.recordAcceptance(tokenSha256),
+    revokedConsoleAccessTokenSha256: options.revokedConsoleAccessTokenSha256,
+    secure,
+    now: new Date(),
+    queryToken: request.url.searchParams
+      .getAll('k')
+      .filter((token) => token !== ''),
+    headerToken: request.headers[CONSOLE_TOKEN_HEADER],
+    cookieToken: consoleV2CookieTokens(request.headers.cookie),
+  });
+  if (authorization.outcome === 'rejected') {
+    return false;
+  }
+  if (authorization.outcome === 'previous' && !authorization.handoff) {
+    console.info(
+      formatRecordAcceptedConsoleAccessTokenLog({
+        pathname: redactConsoleRequestLogPathname(request.url.pathname),
+        via: authorization.via,
+        userAgent: request.headers['user-agent'],
+      }),
+    );
+  }
+  return true;
+};
+
+export const createConsoleV2AccessTokenAuthorizer = (
+  options: ConsoleV2AuthorizationOptions,
+  secure: boolean,
+): ((request: ConsoleV2RequestForAuthorization) => boolean) => {
+  const decisions = new WeakMap<ConsoleV2RequestForAuthorization, boolean>();
+  return (request) => {
+    const known = decisions.get(request);
+    if (known !== undefined) {
+      return known;
+    }
+    const decision = authorizeConsoleV2Request(options, secure, request);
+    decisions.set(request, decision);
+    return decision;
+  };
+};
+
 const createRequestHandler = (
   options: WebServerOptions,
   secure: boolean,
@@ -3651,6 +3835,11 @@ const createRequestHandler = (
         attachmentOutbox === undefined
           ? undefined
           : (id: string) => attachmentOutbox.readAttachment(id),
+      revokedAccessTokenSha256s: options.revokedConsoleAccessTokenSha256 ?? [],
+      authorizeAccessToken: createConsoleV2AccessTokenAuthorizer(
+        options,
+        secure,
+      ),
       changeLogBaseDirectory:
         options.consoleDataOutputDir === null
           ? null

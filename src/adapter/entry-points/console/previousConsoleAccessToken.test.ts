@@ -1,9 +1,11 @@
 import {
   MAX_PREVIOUS_CONSOLE_ACCESS_TOKEN_LIFETIME_MS,
+  reportPreviousConsoleAccessTokenWarnings,
   resolvePreviousConsoleAccessToken,
   resolvePreviousConsoleAccessTokens,
 } from './previousConsoleAccessToken';
 import { authorizeConsoleRequest } from './webServer';
+import { sha256Hex } from './consoleAccessTokenReplacementRecord';
 
 describe('resolvePreviousConsoleAccessToken', () => {
   const now = new Date('2026-11-29T00:00:00.000Z');
@@ -63,7 +65,7 @@ describe('resolvePreviousConsoleAccessToken', () => {
     },
   );
 
-  it('rejects an expiry more than seven days after now without exposing either token', () => {
+  it('clamps an expiry more than seven days after startup to seven days', () => {
     const result = resolvePreviousConsoleAccessToken({
       currentToken,
       previousToken,
@@ -73,7 +75,15 @@ describe('resolvePreviousConsoleAccessToken', () => {
       now,
     });
 
-    expect(result.previous).toBeNull();
+    expect(result.previous).toEqual({
+      token: previousToken,
+      expiresAt: new Date(
+        now.getTime() + MAX_PREVIOUS_CONSOLE_ACCESS_TOKEN_LIFETIME_MS,
+      ),
+    });
+    expect(result.warning).toBe(
+      'previousConsoleAccessTokenExpiresAt is more than 7 days ahead of startup and was shortened to 7 days after startup.',
+    );
     expect(result.warning).toEqual(expect.any(String));
     expect(result.warning).not.toContain(previousToken);
     expect(result.warning).not.toContain(currentToken);
@@ -192,7 +202,7 @@ describe('resolvePreviousConsoleAccessTokens', () => {
       warningCount: 1,
     },
     {
-      name: 'entry more than seven days after now',
+      name: 'entry more than seven days after now is clamped',
       input: {
         entries: [
           {
@@ -203,7 +213,7 @@ describe('resolvePreviousConsoleAccessTokens', () => {
           },
         ],
       },
-      expectedPrevious: [],
+      expectedPrevious: [firstPreviousToken],
       warningCount: 1,
     },
     {
@@ -248,10 +258,35 @@ describe('resolvePreviousConsoleAccessTokens', () => {
   );
 });
 
+describe('reportPreviousConsoleAccessTokenWarnings', () => {
+  it('reports every warning in order at error level', () => {
+    const warnings = ['first warning', 'second warning'];
+    const reportError = jest.fn<void, [string]>();
+
+    reportPreviousConsoleAccessTokenWarnings({ warnings, reportError });
+
+    expect(reportError).toHaveBeenCalledTimes(warnings.length);
+    expect(reportError.mock.calls.map(([message]) => message)).toEqual(
+      warnings,
+    );
+    expect(reportError).toHaveBeenCalledWith(warnings[0]);
+    expect(reportError).toHaveBeenCalledWith(warnings[1]);
+  });
+
+  it('does not report when there are no warnings', () => {
+    const reportError = jest.fn();
+
+    reportPreviousConsoleAccessTokenWarnings({ warnings: [], reportError });
+
+    expect(reportError).toHaveBeenCalledTimes(0);
+  });
+});
+
 describe('authorizeConsoleRequest', () => {
   const now = new Date('2026-11-29T00:00:00.000Z');
   const currentToken = 'current-token';
   const previousToken = 'previous-token';
+  const revokedPreviousToken = 'revoked-previous-token';
   const previousAccessToken = {
     token: previousToken,
     expiresAt: new Date('2026-12-01T00:00:00.000Z'),
@@ -302,6 +337,7 @@ describe('authorizeConsoleRequest', () => {
       expect(authorizeConsoleRequest(inputFor(source, previousToken))).toEqual({
         outcome: 'previous',
         via: source,
+        handoff: true,
       });
     },
   );
@@ -313,6 +349,166 @@ describe('authorizeConsoleRequest', () => {
         secure: false,
       }),
     ).toEqual({ outcome: 'rejected' });
+  });
+
+  it('accepts a replacement-record token over HTTPS without configured previous settings', () => {
+    expect(
+      authorizeConsoleRequest({
+        ...inputFor('query', previousToken),
+        previousAccessToken: null,
+        consoleAccessTokenReplacementRecord: {
+          currentTokenSha256: sha256Hex(currentToken),
+          replacedTokens: [
+            {
+              tokenSha256: sha256Hex(previousToken),
+              replacedAt: new Date(now.getTime() - 1),
+            },
+          ],
+        },
+      }),
+    ).toEqual({ outcome: 'previous', via: 'query', handoff: false });
+  });
+
+  it('rejects a replacement-record token over plain HTTP', () => {
+    expect(
+      authorizeConsoleRequest({
+        ...inputFor('query', previousToken),
+        previousAccessToken: null,
+        secure: false,
+        consoleAccessTokenReplacementRecord: {
+          currentTokenSha256: sha256Hex(currentToken),
+          replacedTokens: [
+            {
+              tokenSha256: sha256Hex(previousToken),
+              replacedAt: new Date(now.getTime() - 1),
+            },
+          ],
+        },
+      }),
+    ).toEqual({ outcome: 'rejected' });
+  });
+
+  it.each([
+    {
+      name: 'current token',
+      token: currentToken,
+      previousAccessToken,
+      record: undefined,
+    },
+    {
+      name: 'configured previous token',
+      token: previousToken,
+      previousAccessToken,
+      record: undefined,
+    },
+    {
+      name: 'replacement-record token',
+      token: previousToken,
+      previousAccessToken: null,
+      record: {
+        currentTokenSha256: sha256Hex(currentToken),
+        replacedTokens: [
+          {
+            tokenSha256: sha256Hex(previousToken),
+            replacedAt: new Date(now.getTime() - 1),
+          },
+        ],
+      },
+    },
+  ])(
+    'rejects a revoked $name',
+    ({ token, previousAccessToken: configuredPrevious, record }) => {
+      expect(
+        authorizeConsoleRequest({
+          ...inputFor('query', token),
+          previousAccessToken: configuredPrevious,
+          consoleAccessTokenReplacementRecord: record,
+          revokedConsoleAccessTokenSha256: [sha256Hex(token)],
+        }),
+      ).toEqual({ outcome: 'rejected' });
+    },
+  );
+
+  it.each([
+    {
+      name: 'a revoked query value beside a live cookie',
+      queryToken: revokedPreviousToken,
+      headerToken: undefined,
+      cookieToken: currentToken,
+    },
+    {
+      name: 'a revoked header value beside a live query value',
+      queryToken: currentToken,
+      headerToken: revokedPreviousToken,
+      cookieToken: null,
+    },
+    {
+      name: 'a revoked cookie value beside a live header value',
+      queryToken: null,
+      headerToken: currentToken,
+      cookieToken: revokedPreviousToken,
+    },
+  ])(
+    'accepts the current token with $name among revoked values',
+    (presented) => {
+      expect(
+        authorizeConsoleRequest({
+          accessToken: currentToken,
+          previousAccessToken,
+          secure: true,
+          now,
+          ...presented,
+          revokedConsoleAccessTokenSha256: [sha256Hex(revokedPreviousToken)],
+        }),
+      ).toEqual({ outcome: 'current' });
+    },
+  );
+
+  it.each([
+    {
+      name: 'a revoked query value',
+      queryToken: revokedPreviousToken,
+      headerToken: undefined,
+      cookieToken: null,
+    },
+    {
+      name: 'a revoked header value',
+      queryToken: null,
+      headerToken: revokedPreviousToken,
+      cookieToken: null,
+    },
+    {
+      name: 'a revoked cookie value',
+      queryToken: null,
+      headerToken: undefined,
+      cookieToken: revokedPreviousToken,
+    },
+  ])('rejects only $name', (presented) => {
+    expect(
+      authorizeConsoleRequest({
+        accessToken: currentToken,
+        previousAccessToken,
+        secure: true,
+        now,
+        ...presented,
+        revokedConsoleAccessTokenSha256: [sha256Hex(revokedPreviousToken)],
+      }),
+    ).toEqual({ outcome: 'rejected' });
+  });
+
+  it('accepts a request that presents the revoked current token beside a live previous token', () => {
+    expect(
+      authorizeConsoleRequest({
+        accessToken: currentToken,
+        previousAccessToken,
+        secure: true,
+        now,
+        queryToken: previousToken,
+        headerToken: undefined,
+        cookieToken: currentToken,
+        revokedConsoleAccessTokenSha256: [sha256Hex(currentToken)],
+      }),
+    ).toEqual({ outcome: 'previous', via: 'query', handoff: true });
   });
 
   it.each([

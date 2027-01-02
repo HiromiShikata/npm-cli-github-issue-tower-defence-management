@@ -1,3 +1,4 @@
+import { sha256Hex } from './consoleV2Sha256';
 import { ConsoleV2InvalidProjectCodeError } from '../repository/consoleV2ProjectStorePath';
 import { GitHubRateLimitError } from '../../../../../../repositories/issue/githubRateLimitRetry';
 import type { ConsoleProjectItemDetail } from '../../domain/consoleProjectItemDetail';
@@ -221,6 +222,58 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
       ),
     ).resolves.toEqual(jsonResponse(401, 'Unauthorized'));
   });
+
+  it.each([
+    {
+      name: 'a revoked query value beside a live cookie',
+      url: 'http://example.test/v2/api/projects/example-project/snapshot?k=revoked-token',
+      headers: { cookie: 'pv_token=secret-token' },
+      expectedStatus: 200,
+    },
+    {
+      name: 'a revoked header value beside a live query value',
+      url: 'http://example.test/v2/api/projects/example-project/snapshot?k=secret-token',
+      headers: { 'x-pv-token': 'revoked-token' },
+      expectedStatus: 200,
+    },
+    {
+      name: 'a revoked cookie value beside a live header value',
+      url: 'http://example.test/v2/api/projects/example-project/snapshot',
+      headers: {
+        'x-pv-token': 'secret-token',
+        cookie: 'pv_token=revoked-token',
+      },
+      expectedStatus: 200,
+    },
+    {
+      name: 'only revoked values',
+      url: 'http://example.test/v2/api/projects/example-project/snapshot?k=revoked-token',
+      headers: { 'x-pv-token': 'revoked-token' },
+      expectedStatus: 401,
+    },
+    {
+      name: 'a revoked current token beside a live cookie',
+      url: 'http://example.test/v2/api/projects/example-project/snapshot?k=revoked-token',
+      headers: { cookie: 'pv_token=secret-token' },
+      revoked: 'secret-token',
+      expectedStatus: 401,
+    },
+  ])(
+    'judges a request with $name among revoked tokens',
+    async ({ url, headers, revoked, expectedStatus }) => {
+      const { handler, readFullSnapshot } = handlerOf({
+        revokedAccessTokenSha256s: [sha256Hex(revoked ?? 'revoked-token')],
+      });
+      const response = await handler(requestOf(url, headers));
+      if (expectedStatus === 401) {
+        expect(response).toEqual(jsonResponse(401, 'Unauthorized'));
+        expect(readFullSnapshot).not.toHaveBeenCalled();
+        return;
+      }
+      expect(readFullSnapshot).toHaveBeenCalled();
+      expect(response).not.toEqual(jsonResponse(401, 'Unauthorized'));
+    },
+  );
 
   it('rejects operation requests without authentication and rejects GET operations', async () => {
     const { handler } = handlerOf();

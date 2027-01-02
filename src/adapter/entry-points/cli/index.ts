@@ -210,9 +210,15 @@ import {
 import type { ConsoleWebPushOptions } from '../console/webPush/consoleWebPushOptions';
 import { runServeConsoleDevCommand } from '../console/devEnvironment/serveConsoleDevEnvironment';
 import {
+  reportPreviousConsoleAccessTokenWarnings,
   resolvePreviousConsoleAccessToken,
   resolvePreviousConsoleAccessTokens,
 } from '../console/previousConsoleAccessToken';
+import {
+  createConsoleAccessTokenReplacementStoreAtStartup,
+  defaultConsoleAccessTokenReplacementRecordBackupFilePath,
+  defaultConsoleAccessTokenReplacementRecordFilePath,
+} from '../console/consoleAccessTokenReplacementRecord';
 import { FileSystemConsoleTabsRepository } from '../handlers/FileSystemConsoleTabsRepository';
 import { InTmuxByHumanSessionTokenCountHandler } from '../handlers/InTmuxByHumanSessionTokenCountHandler';
 import { LiveSessionOauthTokenSelectHandler } from '../handlers/LiveSessionOauthTokenSelectHandler';
@@ -1580,25 +1586,47 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     process.exit(1);
   }
 
+  const startupTime = new Date();
+  const reportReplacementRecordError = (message: string): void =>
+    console.error(`consoleAccessTokenReplacementRecord: ${message}`);
+  const isPreviousConsoleAccessTokenClampWarning = (warning: string): boolean =>
+    warning.startsWith(
+      'previousConsoleAccessTokenExpiresAt is more than 7 days ahead of startup and was shortened',
+    );
+
   const previousResolution = resolvePreviousConsoleAccessToken({
     currentToken: accessToken,
     previousToken: config.previousConsoleAccessToken,
     previousExpiresAt: config.previousConsoleAccessTokenExpiresAt,
-    now: new Date(),
+    now: startupTime,
   });
   if (previousResolution.warning !== null) {
-    console.warn(previousResolution.warning);
+    if (isPreviousConsoleAccessTokenClampWarning(previousResolution.warning)) {
+      reportPreviousConsoleAccessTokenWarnings({
+        warnings: [previousResolution.warning],
+        reportError: console.error,
+      });
+    } else {
+      console.warn(previousResolution.warning);
+    }
   }
   const previousListResolution = resolvePreviousConsoleAccessTokens({
     currentToken: accessToken,
     previousToken: config.previousConsoleAccessToken,
     previousExpiresAt: config.previousConsoleAccessTokenExpiresAt,
     entries: config.previousConsoleAccessTokens,
-    now: new Date(),
+    now: startupTime,
   });
   for (const warning of previousListResolution.warnings) {
     if (warning === previousResolution.warning) continue;
-    console.warn(warning);
+    if (isPreviousConsoleAccessTokenClampWarning(warning)) {
+      reportPreviousConsoleAccessTokenWarnings({
+        warnings: [warning],
+        reportError: console.error,
+      });
+    } else {
+      console.warn(warning);
+    }
   }
 
   let port = DEFAULT_WEB_PORT;
@@ -1617,6 +1645,31 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     }
     port = parsedPort;
   }
+
+  const replacementRecordFilePath =
+    defaultConsoleAccessTokenReplacementRecordFilePath({
+      env: process.env,
+      homeDirectory: os.homedir(),
+      configFilePath: options.configFilePath,
+      port,
+    });
+  const replacementRecordMirrorFilePath =
+    defaultConsoleAccessTokenReplacementRecordBackupFilePath({
+      env: process.env,
+      homeDirectory: os.homedir(),
+      configFilePath: options.configFilePath,
+      port,
+    });
+  const replacementStore = createConsoleAccessTokenReplacementStoreAtStartup({
+    filePath: replacementRecordFilePath,
+    mirrorFilePath: replacementRecordMirrorFilePath,
+    currentToken: accessToken,
+    now: startupTime,
+    clock: () => new Date(),
+    reportError: reportReplacementRecordError,
+    reportInfo: (message) => console.log(message),
+    revokedTokenSha256s: config.revokedConsoleAccessTokenSha256,
+  });
 
   const hasHttpsPort = options.httpsPort !== undefined;
   const hasAcmeIpAddress = options.acmeIpAddress !== undefined;
@@ -2010,6 +2063,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     accessToken,
     previousAccessToken: previousResolution.previous,
     previousAccessTokens: previousListResolution.previous,
+    consoleAccessTokenReplacementStore: replacementStore,
+    revokedConsoleAccessTokenSha256: config.revokedConsoleAccessTokenSha256,
     uiDistDir,
     consoleDataOutputDir,
     ...(consoleWebPush === undefined ? {} : { consoleWebPush }),

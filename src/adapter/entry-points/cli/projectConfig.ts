@@ -48,6 +48,7 @@ export type ConfigFile = {
     token: string | undefined;
     expiresAt: string | undefined;
   }>;
+  revokedConsoleAccessTokenSha256?: string[];
   consoleProjects?: Record<string, string>;
   consoleGithubTokens?: Record<string, string>;
   consoleGithubAppPrivateKeyPaths?: Record<string, string[]>;
@@ -150,6 +151,40 @@ const getStringArrayValue = (
     strings.push(item);
   }
   return strings;
+};
+
+const getRevokedConsoleAccessTokenSha256Value = (
+  obj: Record<string, unknown>,
+): string[] | undefined => {
+  if (
+    !Object.prototype.hasOwnProperty.call(
+      obj,
+      'revokedConsoleAccessTokenSha256',
+    )
+  ) {
+    return undefined;
+  }
+  const value = obj.revokedConsoleAccessTokenSha256;
+  if (
+    !Array.isArray(value) ||
+    value.some(
+      (entry) => typeof entry !== 'string' || !/^[0-9a-f]{64}$/.test(entry),
+    )
+  ) {
+    throw new Error(
+      'revokedConsoleAccessTokenSha256 must be a list of lowercase SHA-256 hex digests.',
+    );
+  }
+  const digests: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string') {
+      throw new Error(
+        'revokedConsoleAccessTokenSha256 must be a list of lowercase SHA-256 hex digests.',
+      );
+    }
+    digests.push(entry);
+  }
+  return digests;
 };
 
 const getPreviousConsoleAccessTokensValue = (
@@ -395,6 +430,8 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
         'previousConsoleAccessTokenExpiresAt',
       ),
       previousConsoleAccessTokens: getPreviousConsoleAccessTokensValue(parsed),
+      revokedConsoleAccessTokenSha256:
+        getRevokedConsoleAccessTokenSha256Value(parsed),
       consoleProjects: getStringRecordValue(parsed, 'consoleProjects'),
       consoleGithubTokens: getStringRecordValue(parsed, 'consoleGithubTokens'),
       consoleGithubAppPrivateKeyPaths: getStringArrayRecordValue(
