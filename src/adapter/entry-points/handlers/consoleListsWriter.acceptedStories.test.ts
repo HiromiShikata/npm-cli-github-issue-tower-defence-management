@@ -300,7 +300,7 @@ describe('accepted story options are protected from older list builds', () => {
         assigneeLogin: 'owner',
         project: projectWithStories(originalStories),
         issues: [issue(originalStories[0])],
-        generatedAt: new Date(2_000).toISOString(),
+        generatedAt: '2026-01-02T00:00:01.000Z',
         projectReadStartedAtMs: 1_001,
       }),
     ).toBe(true);

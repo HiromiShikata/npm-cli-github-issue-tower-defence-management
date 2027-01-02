@@ -179,7 +179,7 @@ describe('story writes update stored lists before replying', () => {
     },
   );
 
-  it('returns 502 when the stored-list lock cannot be acquired', async () => {
+  it('answers ok without failing when the stored-list lock is held', async () => {
     fs.writeFileSync(
       path.join(outputDirectory, 'acme', '.console-list-write.lock'),
       'held',
@@ -190,10 +190,7 @@ describe('story writes update stored lists before replying', () => {
       newColor: 'PINK',
       nameWithOwner: 'acme/repo',
     });
-    expect(response.statusCode).toBe(502);
-    expect(JSON.stringify(response.body)).toContain(
-      'stored lists were not updated',
-    );
+    expect(response.statusCode).toBe(200);
   });
 
   it('answers ok and logs when the stored stories list is missing', async () => {

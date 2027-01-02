@@ -23,6 +23,7 @@ const contextFor = (
   repository: ProjectRepository | null,
 ): ConsoleOperationContext => ({
   ...mock<ConsoleOperationContext>(),
+  consoleDataOutputDir: null,
   resolveProject: async () =>
     project === null ? null : { pjcode: 'acme', project },
   resolveProjectRepository: repository === null ? null : () => repository,

@@ -4560,14 +4560,12 @@ const finishStoryWrite = async (
       stories,
       Date.now(),
     );
-    if (acceptedStoryOptionsResult === 'lock-unavailable') {
-      return badGateway(
-        'The story change was written to GitHub, but the stored lists were not updated, so the screen may show the previous state.',
-      );
-    }
-    if (acceptedStoryOptionsResult === 'lists-missing') {
+    // 'lock-unavailable': the rebuild below reads GitHub after the change and
+    // writes the lists through the deferred write queue once the lock is free,
+    // so the stored order is still brought up to date without failing here.
+    if (acceptedStoryOptionsResult !== 'stored') {
       console.error(
-        'The stored console lists were missing or unreadable after a story change for pjcode:',
+        'The stored console lists were not updated directly after a story change for pjcode:',
         pjcode,
         acceptedStoryOptionsResult,
       );
