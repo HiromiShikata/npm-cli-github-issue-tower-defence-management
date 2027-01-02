@@ -291,8 +291,6 @@ describe('useProjectItemDetailScreen', () => {
     expect(
       await store.pendingOperationRepository.listByProject('project'),
     ).toHaveLength(0);
-    // The send never settles. Awaiting submit directly therefore only
-    // completes when submit does not wait for the send, with no clock involved.
     const result = await latest.state?.submit({
       type: 'CreateTaskStatus',
       nameWithOwner: 'owner/repository',
