@@ -56,6 +56,11 @@ import { useConsoleCaches } from '../hooks/useConsoleCaches';
 import { useConsoleCommentFoldSettings } from '../hooks/useConsoleCommentFoldSettings';
 import { useConsoleCreatedTaskUrls } from '../hooks/useConsoleCreatedTaskUrls';
 import { useConsoleDetailPrefetch } from '../hooks/useConsoleDetailPrefetch';
+import {
+  showConsoleDisplayTimingAfterPaint,
+  startConsoleDisplayTimingAtRowPress,
+  useConsoleDisplayTimingPageOpen,
+} from '../hooks/useConsoleDisplayTiming';
 import { useConsoleExplicitProjectSelection } from '../hooks/useConsoleExplicitProjectSelection';
 import { useConsoleImageProtection } from '../hooks/useConsoleImageProtection';
 import {
@@ -1079,6 +1084,11 @@ export const ConsolePage = () => {
     timerMode,
   );
   const { activeTab, selectedItemKey, openItem, closeItem } = navigation;
+  useConsoleDisplayTimingPageOpen(selectedItemKey !== null);
+  const openItemFromRow = (projectItemId: string): void => {
+    startConsoleDisplayTimingAtRowPress();
+    openItem(projectItemId);
+  };
   const selectTab = useConsoleTabSelectHandler(navigation.selectTab);
   const { explicitlySelectedPjcode, notifyExplicitSelection } =
     useConsoleExplicitProjectSelection(pjcode);
@@ -2234,6 +2244,16 @@ export const ConsolePage = () => {
       ),
     [storyEntries, overlayState.overlay, storiesSnapshot?.generatedAt],
   );
+  const listHasFirstRow =
+    !isActiveTabLoading &&
+    error === null &&
+    selectedItem === null &&
+    (activeTab === 'stories'
+      ? storyEntriesWithClosedOverlay.length > 0
+      : rows.some((row) => row.kind === 'item'));
+  useEffect(() => {
+    if (listHasFirstRow) showConsoleDisplayTimingAfterPaint('list');
+  }, [listHasFirstRow]);
   const storyTabBadgeCounts = useMemo(() => {
     if (storiesSnapshot === null) {
       return counts;
@@ -3853,7 +3873,7 @@ export const ConsolePage = () => {
             }
             colorChangeInFlight={null}
             colorErrors={storyColorErrors}
-            onOpenItem={(item) => navigation.openItem(item.projectItemId)}
+            onOpenItem={(item) => openItemFromRow(item.projectItemId)}
             agentOptions={agentOptions}
             statusFieldOptions={statusOptions}
             hiddenRowFields={hiddenStoryRowFields}
@@ -3881,7 +3901,7 @@ export const ConsolePage = () => {
               activeItemId={null}
               isLoading={isActiveTabLoading}
               error={error}
-              onSelectItem={(item) => navigation.openItem(item.projectItemId)}
+              onSelectItem={(item) => openItemFromRow(item.projectItemId)}
             />
           </div>
         ) : activeTab === 'prs' ? (
@@ -3899,7 +3919,7 @@ export const ConsolePage = () => {
               activeItemId={null}
               isLoading={isActiveTabLoading}
               error={error}
-              onSelectItem={(item) => navigation.openItem(item.projectItemId)}
+              onSelectItem={(item) => openItemFromRow(item.projectItemId)}
               executiveSummaries={
                 awaitingOwnerListVisibilitySettings.showExecutiveSummaryAndActionButton
                   ? prsTabSummaries
@@ -3921,7 +3941,7 @@ export const ConsolePage = () => {
               activeItemId={null}
               isLoading={isActiveTabLoading}
               error={error}
-              onSelectItem={(item) => navigation.openItem(item.projectItemId)}
+              onSelectItem={(item) => openItemFromRow(item.projectItemId)}
             />
           </div>
         )

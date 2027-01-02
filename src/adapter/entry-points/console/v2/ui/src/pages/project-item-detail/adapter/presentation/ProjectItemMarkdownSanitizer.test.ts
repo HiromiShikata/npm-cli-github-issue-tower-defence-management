@@ -1,10 +1,7 @@
 /** @vitest-environment jsdom */
 
 import { describe, expect, it } from 'vitest';
-import {
-  sanitizeProjectItemHtml,
-  sanitizeProjectItemSvg,
-} from './ProjectItemMarkdownSanitizer';
+import { sanitizeProjectItemHtml } from './ProjectItemMarkdownSanitizer';
 
 const parse = (html: string): HTMLElement => {
   const container = document.createElement('div');
@@ -122,77 +119,5 @@ describe('sanitizeProjectItemHtml', () => {
     const anchor = sanitized.querySelector('a');
     expect(anchor?.getAttribute('target')).toBe('_blank');
     expect(anchor?.getAttribute('rel')).toBe('noopener noreferrer');
-  });
-});
-
-describe('sanitizeProjectItemSvg', () => {
-  it.each([
-    {
-      name: 'script element',
-      svg: '<svg><script>alert(1)</script><rect width="1"/></svg>',
-      selector: 'script',
-    },
-    {
-      name: 'script element inside a foreignObject label',
-      svg: '<svg><foreignObject><div><script>alert(1)</script><span>x</span></div></foreignObject></svg>',
-      selector: 'script',
-    },
-    {
-      name: 'click handler attribute',
-      svg: '<svg><rect width="1" onclick="alert(1)"/></svg>',
-      selector: '[onclick]',
-    },
-    {
-      name: 'javascript href on an svg link',
-      svg: '<svg><a href="javascript:alert(1)"><text>x</text></a></svg>',
-      selector: 'a',
-    },
-    {
-      name: 'javascript href through xlink',
-      svg: '<svg><a xlink:href="javascript:alert(1)"><text>x</text></a></svg>',
-      selector: '[*|href^="javascript"]',
-    },
-  ])('removes the $name from a Mermaid SVG', ({ svg, selector }) => {
-    const sanitized = parse(sanitizeProjectItemSvg(svg));
-    expect(sanitized.querySelectorAll(selector)).toHaveLength(0);
-    expect(sanitized.innerHTML).not.toContain('javascript:');
-  });
-
-  it('keeps the foreignObject label text of a Mermaid node as V1 does', () => {
-    const sanitized = parse(
-      sanitizeProjectItemSvg(
-        '<svg><foreignObject><div><span class="nodeLabel">Start node</span></div></foreignObject></svg>',
-      ),
-    );
-    expect(sanitized.querySelector('foreignObject')?.textContent).toBe(
-      'Start node',
-    );
-  });
-
-  it.each([
-    {
-      name: 'style element',
-      svg: '<svg><style>.node rect{fill:#ffdd00}</style><rect class="node" width="1" height="1"/></svg>',
-      selector: 'svg > style',
-    },
-    {
-      name: 'style attribute',
-      svg: '<svg><rect width="1" height="1" style="fill:#ffdd00"/></svg>',
-      selector: 'rect[style*="fill"]',
-    },
-  ])(
-    'keeps the $name that Mermaid uses for diagram colours',
-    ({ svg, selector }) => {
-      expect(
-        parse(sanitizeProjectItemSvg(svg)).querySelectorAll(selector),
-      ).toHaveLength(1);
-    },
-  );
-
-  it('keeps the drawing elements of a Mermaid SVG', () => {
-    const sanitized = parse(
-      sanitizeProjectItemSvg('<svg><rect width="10" height="5"/></svg>'),
-    );
-    expect(sanitized.querySelectorAll('svg > rect')).toHaveLength(1);
   });
 });

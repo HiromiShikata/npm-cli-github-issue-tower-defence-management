@@ -15,7 +15,7 @@ concurrency:
 jobs:
   console-v2-ui:
     runs-on: ubuntu-latest
-    timeout-minutes: 7
+    timeout-minutes: 15
     steps:
       - name: Harden runner
         uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -31,7 +31,9 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: src/adapter/entry-points/console/v2/ui/package-lock.json
+          cache-dependency-path: |
+            package-lock.json
+            src/adapter/entry-points/console/v2/ui/package-lock.json
       - name: Install dependencies
         working-directory: src/adapter/entry-points/console/v2/ui
         run: npm ci
@@ -60,6 +62,10 @@ jobs:
         if: steps.playwright-cache.outputs.cache-hit != 'true'
         working-directory: src/adapter/entry-points/console/v2/ui
         run: npx playwright install --with-deps chromium
+      - name: Install repository dependencies
+        run: npm ci --ignore-scripts
+      - name: Build Mermaid frame
+        run: npx vite build --config src/adapter/entry-points/console/ui/vite.config.ts --mode mermaid-frame
       - name: Run e2e tests
         working-directory: src/adapter/entry-points/console/v2/ui
         run: npm run e2e
