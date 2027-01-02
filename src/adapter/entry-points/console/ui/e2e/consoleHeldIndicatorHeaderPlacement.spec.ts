@@ -18,8 +18,6 @@ type LayoutMeasurement = {
   tabRowSelectorWidth: number;
 };
 
-// While the version selector sits in the tab row, the tab row keeps main's
-// left, top and height and is narrower than main by the selector's width.
 const tabRowFrameIsAsMain = (
   measured: LayoutMeasurement,
   main: LayoutMeasurement,
@@ -101,6 +99,17 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
   await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
   await expect(page.locator('.console-composer-input')).toBeVisible();
+};
+
+const measureMainLayout = async (page: Page): Promise<LayoutMeasurement> => {
+  const style = await page.addStyleTag({
+    content: '.console-tab-version-slot { display: none !important; }',
+  });
+  try {
+    return await measureLayout(page);
+  } finally {
+    await style.evaluate((element) => element.parentNode?.removeChild(element));
+  }
 };
 
 const assertHeaderPlacement = async (
@@ -269,7 +278,7 @@ const runHeaderPlacementScenario = async (
   harness: ConsoleE2eHarness,
 ) => {
   await openFixtureItem(page, harness);
-  const zeroQueued = await measureLayout(page);
+  const zeroQueued = await measureMainLayout(page);
 
   await page.route('**/api/comment', (route) => route.abort());
   await page.locator('.console-composer-input').fill(COMMENT_BODY);

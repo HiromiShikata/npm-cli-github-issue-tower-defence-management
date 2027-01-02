@@ -24,8 +24,6 @@ type LayoutMeasurement = {
   tabRowSelectorWidth: number;
 };
 
-// While the version selector sits in the tab row, the tab row keeps main's
-// left, top and height and is narrower than main by the selector's width.
 const expectTabRowFrameAsMain = (
   measured: LayoutMeasurement,
   main: LayoutMeasurement,
@@ -81,6 +79,17 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
   await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
   await expect(page.locator('.console-composer-input')).toBeVisible();
+};
+
+const measureMainLayout = async (page: Page): Promise<LayoutMeasurement> => {
+  const style = await page.addStyleTag({
+    content: '.console-tab-version-slot { display: none !important; }',
+  });
+  try {
+    return await measureLayout(page);
+  } finally {
+    await style.evaluate((element) => element.parentNode?.removeChild(element));
+  }
 };
 
 const assertHeaderControlsAreOperable = async (page: Page) => {
@@ -293,6 +302,7 @@ const runHeaderPlacementScenario = async (
 ) => {
   await openFixtureItem(page, harness);
   const baseline = await measureLayout(page);
+  const mainLayout = await measureMainLayout(page);
 
   const goOffline = async (): Promise<void> => {
     harness.cutNetwork();
@@ -316,7 +326,7 @@ const runHeaderPlacementScenario = async (
         : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2}/,
     { useInnerText: true },
   );
-  await assertIndicatorLayout(page, baseline, 'offline');
+  await assertIndicatorLayout(page, mainLayout, 'offline');
 
   await pressComment(page, 'offline queued comment');
   await expect(offlineSummary).toHaveText(
@@ -327,7 +337,7 @@ const runHeaderPlacementScenario = async (
         : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2} · 1 queued ▸/,
     { useInnerText: true },
   );
-  await assertIndicatorLayout(page, baseline, 'offline');
+  await assertIndicatorLayout(page, mainLayout, 'offline');
   await offlineSummary.click();
   await assertExpandedListIsUsable(page);
   await page.getByRole('button', { name: /^Discard #720 / }).click();
@@ -371,7 +381,7 @@ const runHeaderPlacementScenario = async (
         : '↻ Back online · sending 1 / 1',
     { useInnerText: true },
   );
-  await assertIndicatorLayout(page, baseline, 'flushing');
+  await assertIndicatorLayout(page, mainLayout, 'flushing');
   releaseFlushingComment();
   await expect(page.locator('.console-offline-bar')).toHaveCount(0);
   expect(await measureLayout(page)).toEqual(baseline);
@@ -397,7 +407,7 @@ const runHeaderPlacementScenario = async (
     summaryWidthTier(page) === 'narrow' ? '⚠ 1 ▸' : '⚠ 1 not sent ▸',
     { useInnerText: true },
   );
-  await assertIndicatorLayout(page, baseline, 'failed');
+  await assertIndicatorLayout(page, mainLayout, 'failed');
   await failed.locator('.console-offline-bar-summary').click();
   await assertExpandedListIsUsable(page);
   await failed.getByRole('button', { name: 'Retry all' }).click();

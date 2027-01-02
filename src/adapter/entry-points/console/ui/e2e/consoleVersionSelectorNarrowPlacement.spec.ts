@@ -17,6 +17,7 @@ type Layout = {
   tabs: Box[];
   tabList: Box;
   title: Box;
+  tabSlotWidth: number;
 };
 
 const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
@@ -51,7 +52,11 @@ const measureLayout = async (
     if (top === null || tabList === null || title === null) {
       throw new Error('Console layout targets are missing');
     }
+    const slot = document.querySelector<HTMLElement>(
+      '.console-tab-version-slot',
+    );
     const result = {
+      tabSlotWidth: hide ? 0 : (slot?.getBoundingClientRect().width ?? 0),
       top: toBox(top),
       topChildren: [...top.children]
         .filter(
@@ -71,7 +76,13 @@ const expectLayoutUnchanged = (actual: Layout, baseline: Layout) => {
   expect(actual.top).toEqual(baseline.top);
   expect(actual.topChildren).toEqual(baseline.topChildren);
   expect(actual.tabs).toEqual(baseline.tabs);
-  expect(actual.tabList).toEqual(baseline.tabList);
+  expect(actual.tabList.x).toBe(baseline.tabList.x);
+  expect(actual.tabList.y).toBe(baseline.tabList.y);
+  expect(actual.tabList.height).toBe(baseline.tabList.height);
+  expect(actual.tabList.width).toBeCloseTo(
+    baseline.tabList.width - actual.tabSlotWidth,
+    1,
+  );
   expect(actual.title).toEqual(baseline.title);
 };
 
@@ -197,7 +208,7 @@ const expectSelector = async (
         expectedTop:
           row === top
             ? top.offsetTop + (top.offsetHeight - selectorBox.height) / 2
-            : rowBox.top,
+            : rowBox.top + (rowBox.height - selectorBox.height) / 2,
         overlaps,
       };
     },
