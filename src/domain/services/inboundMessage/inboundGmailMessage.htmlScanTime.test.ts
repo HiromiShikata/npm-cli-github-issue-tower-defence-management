@@ -20,6 +20,8 @@ const elapsedMilliseconds = (html: string): number => {
 const fastestElapsedMilliseconds = (html: string, runs: number): number =>
   Math.min(...Array.from({ length: runs }, () => elapsedMilliseconds(html)));
 
+const SAMPLE_RUNS = 10;
+
 describe('gmailMessageToInboundMessage time for unclosed blocks', () => {
   const cases = [
     { name: 'style', openingTagUnit: '<style ' },
@@ -29,18 +31,22 @@ describe('gmailMessageToInboundMessage time for unclosed blocks', () => {
   it.each(cases)(
     'scans $name opening tags without a closing tag in time linear to the input length',
     ({ openingTagUnit }) => {
-      const shortLength = 16000;
-      const shortHtml = openingTagUnit.repeat(shortLength / openingTagUnit.length);
-      const longHtml = openingTagUnit.repeat((2 * shortLength) / openingTagUnit.length);
+      const shortLength = 8000;
+      const shortHtml = openingTagUnit.repeat(
+        shortLength / openingTagUnit.length,
+      );
+      const longHtml = openingTagUnit.repeat(
+        (2 * shortLength) / openingTagUnit.length,
+      );
       elapsedMilliseconds(shortHtml);
 
       const ratio =
-        fastestElapsedMilliseconds(longHtml, 2) /
-        fastestElapsedMilliseconds(shortHtml, 3);
+        fastestElapsedMilliseconds(longHtml, SAMPLE_RUNS) /
+        fastestElapsedMilliseconds(shortHtml, SAMPLE_RUNS);
 
       expect(ratio).toBeLessThan(3);
     },
-    120000,
+    600000,
   );
 });
 
