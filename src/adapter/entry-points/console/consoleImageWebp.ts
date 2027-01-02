@@ -33,10 +33,6 @@ const isAnimatedPng = (body: Buffer): boolean => {
   return false;
 };
 
-/**
- * Returns the reason a response must stay original, or null when it may be converted.
- * Runs without any image decoding, so it is cheap enough to call before queueing work.
- */
 export const conversionSkipReason = (
   body: Buffer,
   contentType: string,
@@ -44,6 +40,14 @@ export const conversionSkipReason = (
   const mediaType = contentType.split(';', 1)[0].trim().toLowerCase();
   if (mediaType !== 'image/png' && mediaType !== 'image/jpeg') {
     return 'not convertible content type';
+  }
+  if (
+    (mediaType === 'image/png' &&
+      !body.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) ||
+    (mediaType === 'image/jpeg' &&
+      !body.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff])))
+  ) {
+    return 'content signature does not match content type';
   }
   if (mediaType === 'image/png' && isAnimatedPng(body)) {
     return 'animated png';
@@ -60,10 +64,6 @@ const displayedSize = (
     ? { width: height, height: width }
     : { width, height };
 
-/**
- * Converts a PNG or JPEG to WebP at the same displayed dimensions.
- * EXIF orientation is applied to the pixels, so the displayed size is unchanged.
- */
 export const convertImageToWebp = async (
   body: Buffer,
   contentType: string,
@@ -96,14 +96,18 @@ export type ImageWebpCache = {
   serve(
     original: ProxiedImageSuccess,
     sourceUrl: string,
+    requestKind: ImageRequestKind,
   ): Promise<ProxiedImageSuccess>;
 };
+
+export type ImageRequestKind = 'opened-screen' | 'background-prefetch';
 
 export const createImageWebpCache = (options: {
   cacheDir: string | null;
   maxConcurrentConversions: number;
   maxCacheBytes: number;
   timeoutMs: number;
+  prefetchTimeoutMs: number;
   convert?: (
     body: Buffer,
     contentType: string,
@@ -113,6 +117,17 @@ export const createImageWebpCache = (options: {
   const convert = options.convert ?? convertImageToWebp;
   const log = options.log ?? ((message: string) => console.warn(message));
   const pending = new Map<string, Promise<ImageConversionOutcome>>();
+  const originalOutcomes = new Map<string, string>();
+  const originalOutcomeKeys: string[] = [];
+  const rememberOriginalOutcome = (key: string, reason: string): void => {
+    if (originalOutcomes.has(key)) return;
+    originalOutcomes.set(key, reason);
+    originalOutcomeKeys.push(key);
+    if (originalOutcomeKeys.length > 4096) {
+      const oldestKey = originalOutcomeKeys.shift();
+      if (oldestKey !== undefined) originalOutcomes.delete(oldestKey);
+    }
+  };
   const waiting: Array<() => void> = [];
   let running = 0;
 
@@ -177,15 +192,28 @@ export const createImageWebpCache = (options: {
   const startConversion = (
     key: string,
     original: ProxiedImageSuccess,
+    sourceUrl: string,
   ): Promise<ImageConversionOutcome> => {
     const existing = pending.get(key);
     if (existing !== undefined) return existing;
     const conversion = (async (): Promise<ImageConversionOutcome> => {
       await acquire();
       try {
+        const knownReason = originalOutcomes.get(key);
+        if (knownReason !== undefined) {
+          return { kind: 'original', reason: knownReason };
+        }
         const outcome = await convert(original.body, original.contentType);
         if (outcome.kind === 'webp') await store(key, outcome.body);
+        else rememberOriginalOutcome(key, outcome.reason);
         return outcome;
+      } catch (error: unknown) {
+        const reason = `conversion failed: ${String(error)}`;
+        rememberOriginalOutcome(key, reason);
+        log(
+          `image webp conversion failed, serving original: ${sourceUrl}: ${String(error)}`,
+        );
+        return { kind: 'original', reason };
       } finally {
         release();
         pending.delete(key);
@@ -196,7 +224,7 @@ export const createImageWebpCache = (options: {
   };
 
   return {
-    serve: async (original, sourceUrl) => {
+    serve: async (original, sourceUrl, requestKind) => {
       const skipReason = conversionSkipReason(
         original.body,
         original.contentType,
@@ -207,7 +235,9 @@ export const createImageWebpCache = (options: {
       if (stored !== null) {
         return { ok: true, contentType: 'image/webp', body: stored };
       }
-      const conversion = startConversion(key, original).then(
+      const knownReason = originalOutcomes.get(key);
+      if (knownReason !== undefined) return original;
+      const conversion = startConversion(key, original, sourceUrl).then(
         (outcome): ImageConversionOutcome => {
           if (
             outcome.kind === 'original' &&
@@ -219,24 +249,22 @@ export const createImageWebpCache = (options: {
           }
           return outcome;
         },
-        (error: unknown): ImageConversionOutcome => {
-          log(
-            `image webp conversion failed, serving original: ${sourceUrl}: ${String(error)}`,
-          );
-          return { kind: 'original', reason: 'conversion failed' };
-        },
       );
       const timedOut = Symbol('timed out');
       let timer: NodeJS.Timeout | undefined;
+      const timeoutMs =
+        requestKind === 'background-prefetch'
+          ? options.prefetchTimeoutMs
+          : options.timeoutMs;
       const outcome = await Promise.race([
         conversion,
         new Promise<typeof timedOut>((resolve) => {
-          timer = setTimeout(() => resolve(timedOut), options.timeoutMs);
+          timer = setTimeout(() => resolve(timedOut), timeoutMs);
         }),
       ]).finally(() => clearTimeout(timer));
       if (outcome === timedOut) {
         log(
-          `image webp conversion exceeded ${options.timeoutMs} ms, serving original: ${sourceUrl}`,
+          `image webp conversion exceeded ${timeoutMs} ms, serving original: ${sourceUrl}`,
         );
         return original;
       }

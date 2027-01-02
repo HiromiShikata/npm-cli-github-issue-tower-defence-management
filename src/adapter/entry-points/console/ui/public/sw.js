@@ -1212,6 +1212,17 @@ self.addEventListener('fetch', (event) => {
             imageUrl,
             url.searchParams.get('itemUrl'),
           );
+          if (event.request.mode === 'navigate') {
+            return fetch(event.request).catch(async (cause) => {
+              if (cacheKey === null) throw cause;
+              const cache = await caches.open(IMAGE_CACHE);
+              const cached = await cache.match(cacheKey);
+              if (cached !== undefined && isRasterImageResponse(cached)) {
+                return cached;
+              }
+              throw cause;
+            });
+          }
           if (cacheKey === null) {
             return fetchImageWithTimeout(event.request);
           }

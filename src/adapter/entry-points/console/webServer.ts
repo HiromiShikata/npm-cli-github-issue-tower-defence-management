@@ -1070,10 +1070,14 @@ const handleImageProxy = async (
   }
   response.setHeader('Vary', 'Sec-Fetch-Dest');
   const isTopLevelNavigation = request.headers['sec-fetch-dest'] === 'document';
+  const requestKind =
+    request.headers['x-console-prefetch-id'] === undefined
+      ? 'opened-screen'
+      : 'background-prefetch';
   const served =
     isTopLevelNavigation || options.imageWebpCache === undefined
       ? result
-      : await options.imageWebpCache.serve(result, url);
+      : await options.imageWebpCache.serve(result, url, requestKind);
   const cacheControl = isImmutableImageUrl(url)
     ? 'private, max-age=31536000, immutable'
     : 'private, max-age=300';
@@ -3744,6 +3748,7 @@ export const createWebServer = (
     maxConcurrentConversions: 2,
     maxCacheBytes: 512 * 1024 * 1024,
     timeoutMs: 300,
+    prefetchTimeoutMs: 10_000,
   });
   resolveDuplicateSweeper(options);
   const drainState: DrainState = { draining: false, operations: new Set() };
