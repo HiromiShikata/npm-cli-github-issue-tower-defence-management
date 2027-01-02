@@ -22,9 +22,10 @@ const NOW_ISO = '2026-12-13T01:00:00.000Z';
 const state = (
   consumedRecordCount = 0,
   consecutiveFailedChecks?: number,
+  checksCompleted = 0,
 ): OpusCheckState => ({
   startedAtIso: '2026-12-13T00:00:00.000Z',
-  checksCompleted: 0,
+  checksCompleted,
   lastCheckedAtIso: null,
   nextDueAtIso: '2026-12-13T01:00:00.000Z',
   stable: false,
@@ -58,15 +59,14 @@ const record = (
   },
 });
 
-type RunTriageReply = Awaited<
-  ReturnType<InboundTriageRepository['runTriage']>
->;
+type RunTriageReply = Awaited<ReturnType<InboundTriageRepository['runTriage']>>;
 
 const run = async (
   records: InboundTriageRecord[],
   options: {
     consumedRecordCount?: number;
     consecutiveFailedChecks?: number;
+    checksCompleted?: number;
     opusResult?: string;
     runTriageReply?: (callIndex: number) => Promise<RunTriageReply>;
   } = {},
@@ -90,7 +90,11 @@ const run = async (
   const useCase = new RunInboundTriageCheckUseCase({
     opusCheckStateRepository: {
       read: jest.fn(async () =>
-        state(options.consumedRecordCount ?? 0, options.consecutiveFailedChecks),
+        state(
+          options.consumedRecordCount ?? 0,
+          options.consecutiveFailedChecks,
+          options.checksCompleted,
+        ),
       ),
       write: jest.fn(async (next: OpusCheckState) => {
         writes.push(next);
@@ -262,6 +266,48 @@ describe('RunInboundTriageCheckUseCase calendar-decline filtering', () => {
     });
   });
 
+  describe('a decline-only window leaves the Opus check schedule unchanged', () => {
+    it('advances the position, keeps checksCompleted and stable, and schedules the next check one hour after now', async () => {
+      const cases = [
+        { name: 'no checks completed yet', checksCompleted: 0 },
+        { name: 'five checks already completed', checksCompleted: 5 },
+      ];
+      const observed = [];
+      for (const testCase of cases) {
+        const { result, runTriage, writes } = await run(
+          [
+            record('fictional-decline-a', 'calendarDecline'),
+            record('fictional-decline-b', 'calendarDecline'),
+          ],
+          { checksCompleted: testCase.checksCompleted },
+        );
+        const last = writes.at(-1);
+        observed.push({
+          case: testCase.name,
+          kind: result.kind,
+          opusCalls: runTriage.mock.calls.length,
+          consumedRecordCount: last?.consumedRecordCount,
+          checksCompleted: last?.checksCompleted,
+          stable: last?.stable,
+          lastCheckedAtIso: last?.lastCheckedAtIso,
+          nextDueAtIso: last?.nextDueAtIso,
+        });
+      }
+      expect(observed).toEqual(
+        cases.map((testCase) => ({
+          case: testCase.name,
+          kind: 'checked',
+          opusCalls: 0,
+          consumedRecordCount: 2,
+          checksCompleted: testCase.checksCompleted,
+          stable: false,
+          lastCheckedAtIso: NOW_ISO,
+          nextDueAtIso: '2026-12-13T02:00:00.000Z',
+        })),
+      );
+    });
+  });
+
   describe('criterion 4: windows without calendar-decline records behave as before', () => {
     it('sends the same prompt and persists the same state as the existing behaviour', async () => {
       const records = [
@@ -327,10 +373,12 @@ describe('RunInboundTriageCheckUseCase calendar-decline filtering', () => {
         },
       );
 
-      expect({ kind: result.kind, calls: runTriage.mock.calls.length }).toEqual({
-        kind: 'failed',
-        calls: 1,
-      });
+      expect({ kind: result.kind, calls: runTriage.mock.calls.length }).toEqual(
+        {
+          kind: 'failed',
+          calls: 1,
+        },
+      );
       expect(writes.at(-1)?.consumedRecordCount).toEqual(3);
     });
 
