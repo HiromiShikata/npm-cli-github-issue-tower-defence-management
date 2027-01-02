@@ -79,6 +79,49 @@ describe('projectItemDetailSync', () => {
     });
   });
 
+  it('stores GitHub-hosted detail and comment image bytes as data URLs', async () => {
+    const localStore = createInMemoryLocalStore();
+    const detailImageUrl =
+      'https://user-images.githubusercontent.com/1/detail-image.png';
+    const commentImageUrl =
+      'https://github.com/example/repo/assets/1/comment-image';
+    const result = {
+      kind: 'found',
+      detail: {
+        ...detail,
+        body: `![Detail image](${detailImageUrl})`,
+      },
+      comments: [
+        {
+          ...comments[0],
+          body: `![Comment image](${commentImageUrl})`,
+        },
+      ],
+    } satisfies ServerProjectItemDetailReadResult;
+    const gateway = { readProjectItemDetail: async () => result };
+    const requested: string[] = [];
+
+    await projectItemDetailSync(gateway, localStore, async (url) => {
+      requested.push(String(url));
+      return new Response(Uint8Array.from([1, 2, 3]), {
+        status: 200,
+        headers: { 'content-type': 'image/png' },
+      });
+    })('project-a', 'item-a');
+
+    expect(requested).toEqual([detailImageUrl, commentImageUrl]);
+    await expect(
+      localStore.projectItemDetailRepository.find('item-a'),
+    ).resolves.toMatchObject({
+      body: '![Detail image](data:image/png;base64,AQID)',
+    });
+    await expect(
+      localStore.commentRepository.listByProjectItem('item-a'),
+    ).resolves.toMatchObject([
+      { body: '![Comment image](data:image/png;base64,AQID)' },
+    ]);
+  });
+
   it('does not fetch protocol-relative image URLs from another origin', async () => {
     const localStore = createInMemoryLocalStore();
     const result = {

@@ -99,6 +99,35 @@ test('shows stored list, detail, comments, image, and settings during a stalled 
   await context.route(apiRoutePattern, fakeServer.answer);
   await primeShell(page);
   await page.goto(tabAddress, { waitUntil: 'domcontentloaded', timeout: 3000 });
+  await expect
+    .poll(() =>
+      page.evaluate(
+        (seededProjectCode) =>
+          new Promise<boolean>((resolve, reject) => {
+            const request = indexedDB.open('tdpm-console-v2');
+            request.onerror = () => reject(request.error);
+            request.onsuccess = () => {
+              const database = request.result;
+              const getRequest = database
+                .transaction('projects', 'readonly')
+                .objectStore('projects')
+                .getAll();
+              getRequest.onsuccess = () => {
+                database.close();
+                resolve(
+                  getRequest.result.some(
+                    (row: { pjcode?: string }) =>
+                      row.pjcode === seededProjectCode,
+                  ),
+                );
+              };
+              getRequest.onerror = () => reject(getRequest.error);
+            };
+          }),
+        projectCode,
+      ),
+    )
+    .toBe(true);
   await expect(
     page.getByText('Stored task title', { exact: true }),
   ).toBeVisible({ timeout: 3000 });
@@ -341,6 +370,35 @@ test.describe('stalled connection with stored lists and queued operations', () =
         waitUntil: 'domcontentloaded',
         timeout: 3000,
       });
+      await expect
+        .poll(() =>
+          page.evaluate(
+            (seededProjectCode) =>
+              new Promise<boolean>((resolve, reject) => {
+                const request = indexedDB.open('tdpm-console-v2');
+                request.onerror = () => reject(request.error);
+                request.onsuccess = () => {
+                  const database = request.result;
+                  const getRequest = database
+                    .transaction('projects', 'readonly')
+                    .objectStore('projects')
+                    .getAll();
+                  getRequest.onsuccess = () => {
+                    database.close();
+                    resolve(
+                      getRequest.result.some(
+                        (row: { pjcode?: string }) =>
+                          row.pjcode === seededProjectCode,
+                      ),
+                    );
+                  };
+                  getRequest.onerror = () => reject(getRequest.error);
+                };
+              }),
+            projectCode,
+          ),
+        )
+        .toBe(true);
       await expect(
         page.getByText('Stored task title', { exact: true }),
       ).toBeVisible();
