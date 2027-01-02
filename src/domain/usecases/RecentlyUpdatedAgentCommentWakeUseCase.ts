@@ -128,8 +128,12 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
       }
       this.watermarkMsByRepository.set(repository, startedMs);
       for (const comment of comments ?? []) {
-        if (comment.updatedAt.getTime() >= sinceMs)
-          issueUrls.add(comment.issueUrl);
+        if (comment.updatedAt.getTime() < sinceMs) continue;
+        const notBeforeMs = this.retryNotBeforeMsByPendingIssueUrl.get(
+          comment.issueUrl,
+        );
+        if (notBeforeMs !== undefined && notBeforeMs > startedMs) continue;
+        issueUrls.add(comment.issueUrl);
       }
     }
     for (const url of issueUrls) {
