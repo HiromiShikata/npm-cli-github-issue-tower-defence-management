@@ -91,8 +91,8 @@ describe('postConsoleAttachment', () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
       String(input) === '/api/upload-chunk-status'
-        ? new Response('{}', {
-            status: 404,
+        ? new Response(JSON.stringify({ receivedBytes: 0 }), {
+            status: 200,
             headers: { 'Content-Type': 'application/json' },
           })
         : fetchMock(input, init)) as typeof fetch;
@@ -129,7 +129,13 @@ describe('postConsoleAttachment', () => {
         }),
     );
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = fetchMock;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/upload-chunk-status'
+        ? new Response(JSON.stringify({ receivedBytes: 0 }), {
+            status: 200,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : fetchMock(input, init)) as typeof fetch;
     try {
       const uploadPromise = postConsoleAttachment({
         pjcode: 'acme',
@@ -363,7 +369,13 @@ describe('postConsoleAttachment single-file request shape', () => {
           json: async () => ({ ok: true, results: [] }),
         }) as Response,
     );
-    globalThis.fetch = fetchMock;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : fetchMock(input, init)) as typeof fetch;
     try {
       await postConsoleAttachment({
         pjcode: 'acme',
