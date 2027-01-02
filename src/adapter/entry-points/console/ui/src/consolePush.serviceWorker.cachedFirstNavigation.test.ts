@@ -1,6 +1,5 @@
 import 'fake-indexeddb/auto';
 import { writeStoredConsoleLists } from './features/console/lib/consoleDeviceStore';
-import { CONSOLE_PUSH_NOTIFICATION_TAG } from './features/console/lib/consolePushSync';
 
 type PushEvent = { waitUntil: (promise: Promise<void>) => void };
 type ServiceWorkerHarness = {
@@ -18,9 +17,7 @@ type ServiceWorkerHarness = {
       title: string,
       options: NotificationOptions,
     ) => Promise<void>;
-    getNotifications?: (options: {
-      tag: string;
-    }) => Promise<Array<{ close: () => void }>>;
+    getNotifications?: () => Promise<Array<{ close: () => void }>>;
   };
   clients: {
     matchAll: (options: {
@@ -73,7 +70,7 @@ const runPushEvent = async (
   return { waitedPromise };
 };
 
-it('closes the console sync notifications only after the push processing has finished', async () => {
+it('closes the leftover console sync notifications before showing, then closes them 3 seconds after the push processing has finished', async () => {
   const events: string[] = [];
   const staleClose = jest.fn(() => events.push('close'));
   const showNotification = jest.fn(async () => {
@@ -91,24 +88,40 @@ it('closes the console sync notifications only after the push processing has fin
       }),
     };
   };
+  const scheduled: Array<() => void> = [];
+  const originalSetTimeout = globalThis.setTimeout;
+  const setTimeoutSpy = jest
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation(((callback: () => void, delay?: number) => {
+      if (delay === 3_000) {
+        scheduled.push(callback);
+        return 0;
+      }
+      return originalSetTimeout(callback, delay);
+    }) as typeof setTimeout);
   await writeStoredConsoleLists({ pjcode: 'project-a', revision: 1, tabs: {} });
 
-  const { waitedPromise } = await runPushEvent(fetchLists, {
-    scope: 'https://console.example.test/',
-    showNotification,
-    getNotifications: async ({ tag }) => {
-      events.push(`get:${tag}`);
-      return [{ close: staleClose }];
-    },
-  });
-  await waitedPromise;
+  try {
+    const { waitedPromise } = await runPushEvent(fetchLists, {
+      scope: 'https://console.example.test/',
+      showNotification,
+      getNotifications: async () => {
+        events.push('get');
+        return [{ close: staleClose }];
+      },
+    });
+    await waitedPromise;
 
-  expect(events).toEqual([
-    'fetch',
-    'show',
-    `get:${CONSOLE_PUSH_NOTIFICATION_TAG}`,
-    'close',
-  ]);
+    expect(events).toEqual(['get', 'close', 'fetch', 'show']);
+    expect(scheduled).toHaveLength(1);
+
+    scheduled[0]();
+    await new Promise<void>((resolve) => originalSetTimeout(resolve, 0));
+
+    expect(events).toEqual(['get', 'close', 'fetch', 'show', 'get', 'close']);
+  } finally {
+    setTimeoutSpy.mockRestore();
+  }
 });
 
 it('closes the console sync notifications and keeps the failure when processing fails', async () => {
