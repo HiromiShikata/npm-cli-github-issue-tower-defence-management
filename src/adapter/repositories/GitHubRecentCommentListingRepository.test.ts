@@ -38,6 +38,47 @@ const listing =
 const notModified = (): Response => new Response(null, { status: 304 });
 
 describe('GitHubRecentCommentListingRepository', () => {
+  test('includes comments from every linked listing page', async () => {
+    const pageOne = Array.from({ length: 100 }, (_, index) => ({
+      html_url: `https://github.com/${REPOSITORY}/issues/${index + 1}#issuecomment-${index + 1}`,
+      updated_at: '2026-12-29T01:00:00Z',
+    }));
+    const pageTwoComment = {
+      html_url: `https://github.com/${REPOSITORY}/issues/101#issuecomment-101`,
+      updated_at: '2026-12-29T02:00:00Z',
+    };
+    const { fetchFn, sent } = fakeFetchOf([
+      () =>
+        new Response(JSON.stringify(pageOne), {
+          status: 200,
+          headers: {
+            etag: 'W/"page-1"',
+            link: `<https://api.github.com/repos/${REPOSITORY}/issues/comments?sort=updated&direction=desc&per_page=100&page=2>; rel="next"`,
+          },
+        }),
+      () =>
+        new Response(JSON.stringify([pageTwoComment]), {
+          status: 200,
+          headers: { etag: 'W/"page-2"' },
+        }),
+    ]);
+    const repository = new GitHubRecentCommentListingRepository(
+      'token',
+      fetchFn,
+    );
+
+    const comments = await repository.listRecentComments(REPOSITORY);
+
+    expect(comments).toContainEqual({
+      issueUrl: `https://github.com/${REPOSITORY}/issues/101`,
+      updatedAt: new Date('2026-12-29T02:00:00Z'),
+    });
+    expect(sent.map((request) => request.url)).toEqual([
+      `https://api.github.com/repos/${REPOSITORY}/issues/comments?sort=updated&direction=desc&per_page=100`,
+      `https://api.github.com/repos/${REPOSITORY}/issues/comments?sort=updated&direction=desc&per_page=100&page=2`,
+    ]);
+  });
+
   test('lists comments by a stable URL and sends the previous ETag, treating 304 as no change', async () => {
     const { fetchFn, sent } = fakeFetchOf([
       listing('W/"a"'),
