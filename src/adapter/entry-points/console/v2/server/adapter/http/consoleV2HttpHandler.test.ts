@@ -262,16 +262,26 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
       const operations = [
         {
           kind: 'IssueRename',
-          value: { kind: 'IssueRename', newTitle: 'Renamed issue' },
+          value: {
+            kind: 'IssueRename',
+            newTitle: 'Renamed issue',
+            previousTitle: 'Previous title',
+          },
         },
         {
           kind: 'IssueBodyUpdate',
-          value: { kind: 'IssueBodyUpdate', body: 'Updated body' },
+          value: {
+            kind: 'IssueBodyUpdate',
+            body: 'Updated body',
+            previousBody: 'Previous body',
+          },
         },
         {
           kind: 'IssueCommentBodyUpdate',
+          previousBody: 'Previous body',
           value: {
             kind: 'IssueCommentBodyUpdate',
+            previousBody: 'Previous body',
             commentId: 'comment-1',
             body: 'Updated comment',
           },
@@ -306,16 +316,26 @@ describe('createConsoleV2HttpHandler authentication and routing', () => {
   it.each([
     {
       kind: 'IssueRename',
-      value: { kind: 'IssueRename', newTitle: 'Renamed issue' },
+      value: {
+        kind: 'IssueRename',
+        newTitle: 'Renamed issue',
+        previousTitle: 'Previous title',
+      },
     },
     {
       kind: 'IssueBodyUpdate',
-      value: { kind: 'IssueBodyUpdate', body: 'Updated body' },
+      value: {
+        kind: 'IssueBodyUpdate',
+        body: 'Updated body',
+        previousBody: 'Previous body',
+      },
     },
     {
       kind: 'IssueCommentBodyUpdate',
+      previousBody: 'Previous body',
       value: {
         kind: 'IssueCommentBodyUpdate',
+        previousBody: 'Previous body',
         commentId: 'comment-1',
         body: 'Updated comment',
       },

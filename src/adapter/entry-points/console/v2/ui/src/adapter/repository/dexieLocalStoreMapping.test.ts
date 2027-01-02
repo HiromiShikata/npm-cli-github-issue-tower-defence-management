@@ -110,9 +110,13 @@ const pendingOperationForKind = (
     },
     Comment: { commentBody: 'Comment' },
     DeleteAllComments: {},
-    IssueRename: { newTitle: 'New title' },
-    IssueBodyUpdate: { body: 'New body' },
-    IssueCommentBodyUpdate: { commentId: 'comment-a', body: 'New body' },
+    IssueRename: { newTitle: 'New title', previousTitle: 'Previous title' },
+    IssueBodyUpdate: { body: 'New body', previousBody: 'Previous body' },
+    IssueCommentBodyUpdate: {
+      commentId: 'comment-a',
+      body: 'New body',
+      previousBody: 'Previous body',
+    },
     ReviewComment: {
       path: 'src/file.ts',
       line: 1,

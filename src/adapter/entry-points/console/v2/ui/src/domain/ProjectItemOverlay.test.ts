@@ -294,11 +294,21 @@ describe('ProjectItemOverlay', () => {
       },
       { kind: 'Comment', value: { commentBody: 'comment' } },
       { kind: 'DeleteAllComments', value: {} },
-      { kind: 'IssueRename', value: { newTitle: 'New title' } },
-      { kind: 'IssueBodyUpdate', value: { body: 'body' } },
+      {
+        kind: 'IssueRename',
+        value: { newTitle: 'New title', previousTitle: 'Previous title' },
+      },
+      {
+        kind: 'IssueBodyUpdate',
+        value: { body: 'body', previousBody: 'Previous body' },
+      },
       {
         kind: 'IssueCommentBodyUpdate',
-        value: { commentId: 'comment-1', body: 'body' },
+        value: {
+          commentId: 'comment-1',
+          body: 'body',
+          previousBody: 'Previous body',
+        },
       },
       {
         kind: 'ReviewComment',

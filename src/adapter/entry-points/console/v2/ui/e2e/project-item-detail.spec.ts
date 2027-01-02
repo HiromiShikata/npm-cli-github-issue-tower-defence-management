@@ -1115,6 +1115,7 @@ test('sends a checkbox toggle and a title change, and clears them when the serve
     .toEqual(['IssueBodyUpdate', 'IssueRename']);
   expect(sent.find(({ kind }) => kind === 'IssueBodyUpdate')?.value).toEqual({
     kind: 'IssueBodyUpdate',
+    previousBody: 'Previous body',
     body: checkedBody,
   });
   await expect(page.getByTestId('rejected-operation-count')).toHaveCount(0);

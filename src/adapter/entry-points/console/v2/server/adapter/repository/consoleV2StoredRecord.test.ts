@@ -61,10 +61,19 @@ const operationValueByKind: Record<
   },
   Comment: { kind: 'Comment', commentBody: 'comment' },
   DeleteAllComments: { kind: 'DeleteAllComments' },
-  IssueRename: { kind: 'IssueRename', newTitle: 'title' },
-  IssueBodyUpdate: { kind: 'IssueBodyUpdate', body: 'body' },
+  IssueRename: {
+    kind: 'IssueRename',
+    newTitle: 'title',
+    previousTitle: 'Previous title',
+  },
+  IssueBodyUpdate: {
+    kind: 'IssueBodyUpdate',
+    body: 'body',
+    previousBody: 'Previous body',
+  },
   IssueCommentBodyUpdate: {
     kind: 'IssueCommentBodyUpdate',
+    previousBody: 'Previous body',
     commentId: 'comment-1',
     body: 'body',
   },

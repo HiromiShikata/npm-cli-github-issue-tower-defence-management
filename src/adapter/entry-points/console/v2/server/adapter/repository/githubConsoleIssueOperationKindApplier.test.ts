@@ -462,6 +462,16 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
           stateReason: '',
         });
       }
+      if (operation.kind === 'IssueCommentBodyUpdate') {
+        repository.getIssueOrPullRequestComments.mockResolvedValue([
+          {
+            id: 1,
+            author: 'author',
+            body: 'Original comment',
+            createdAt: now,
+          },
+        ]);
+      }
       const applier = createGitHubConsoleIssueOperationKindApplier(context);
       await expect(applier.apply('example', operation)).resolves.toEqual({
         kind: 'applied',
@@ -1516,6 +1526,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       {
         operation: createOperation('IssueRename', {
           kind: 'IssueRename',
+          previousTitle: 'Previous title',
           newTitle: 'Issue',
         }),
         setup: () => undefined,
@@ -1523,6 +1534,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       {
         operation: createOperation('IssueBodyUpdate', {
           kind: 'IssueBodyUpdate',
+          previousBody: 'Previous body',
           body: 'body',
         }),
         setup: () => undefined,
@@ -1530,6 +1542,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       {
         operation: createOperation('IssueCommentBodyUpdate', {
           kind: 'IssueCommentBodyUpdate',
+          previousBody: 'Previous body',
           commentId: '1',
           body: marker,
         }),
@@ -2006,11 +2019,13 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
   it.each([
     createOperation('IssueCommentBodyUpdate', {
       kind: 'IssueCommentBodyUpdate',
+      previousBody: 'Previous body',
       commentId: '0',
       body: 'body',
     }),
     createOperation('IssueCommentBodyUpdate', {
       kind: 'IssueCommentBodyUpdate',
+      previousBody: 'Previous body',
       commentId: '-2',
       body: 'body',
     }),
@@ -2126,7 +2141,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       previousBody: '- [ ] comment task',
     } as unknown as ConsoleOperationValue);
     await expect(
-      createGitHubConsoleIssueKindApplier(createContext(repository)).apply(
+      createGitHubConsoleIssueOperationKindApplier(createContext(repository)).apply(
         'example',
         operation,
       ),
