@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { fetchProjectReadmeConfig } from '../lib/consoleApi';
-import { durableSubmitQueueStore } from '../lib/durableSubmitQueueStore';
 import type { ConsoleToastColor } from '../logic/actionToast';
 import {
   CONSOLE_PROJECT_SETTINGS_STORAGE_KEY,
@@ -8,6 +7,10 @@ import {
   saveConsoleProjectSettings,
   storeConsoleProjectSettingsServerValue,
 } from '../logic/consoleProjectSettings';
+import {
+  flushPersistedConsoleActions,
+  persistConsoleProjectSettingsActionAndWait,
+} from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 import { SETTINGS_HASH } from './useConsoleNavigation';
 
@@ -43,6 +46,14 @@ const loadStoredProjectCodes = (): string[] => {
   } catch {
     return [];
   }
+};
+
+const createProjectSettingsActionId = (pjcode: string): string => {
+  const uniquePart =
+    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+      ? crypto.randomUUID()
+      : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+  return `project-settings-${pjcode}-${uniquePart}`;
 };
 
 export const useConsoleProjectSettings = (
@@ -184,7 +195,7 @@ export const useConsoleProjectSettings = (
       await Promise.all(
         changed.map(async ([pjcode, value]) => {
           const action = {
-            id: `project-settings-${pjcode}`,
+            id: createProjectSettingsActionId(pjcode),
             message: 'Save project settings',
             color: 'blue' as ConsoleToastColor,
             enqueuedAt: Date.now(),
@@ -206,7 +217,9 @@ export const useConsoleProjectSettings = (
             pjcode: string;
             maximumPreparingIssuesCount: number;
           };
-          await durableSubmitQueueStore.putAction(action);
+          await persistConsoleProjectSettingsActionAndWait(action);
+          if (typeof navigator === 'undefined' || navigator.onLine)
+            void flushPersistedConsoleActions();
         }),
       );
       close();

@@ -571,13 +571,39 @@ export const persistConsoleAction = (
 ): void => {
   persistSourceByActionId.set(action.id, source);
   const existing = loadPersistedConsoleActions();
+  let replacedInFlight = false;
+  if (action.projectItemId.startsWith('project-settings:')) {
+    const replaced = existing.filter(
+      (entry) =>
+        entry.projectItemId === action.projectItemId && entry.id !== action.id,
+    );
+    persistedActions = existing.filter(
+      (entry) =>
+        entry.projectItemId !== action.projectItemId || entry.id === action.id,
+    );
+    for (const entry of replaced) {
+      replacedInFlight ||= isConsoleActionInFlight(entry.id);
+      const previousWrite = awaitPersistedConsoleAction(entry.id);
+      const removal = previousWrite.then(
+        () => removeSubmitRowWithAudit(entry.id, 'undone'),
+        () => removeSubmitRowWithAudit(entry.id, 'undone'),
+      );
+      trackPersistedRemoval(entry.id, removal);
+    }
+  }
   if (existing.some((entry) => entry.id === action.id)) {
     savePersistedConsoleActions(
-      existing.map((entry) => (entry.id === action.id ? action : entry)),
+      persistedActions.map((entry) =>
+        entry.id === action.id ? action : entry,
+      ),
     );
+    if (replacedInFlight)
+      queueMicrotask(() => void deliverPersistedConsoleAction(action));
     return;
   }
-  savePersistedConsoleActions([...existing, action]);
+  savePersistedConsoleActions([...persistedActions, action]);
+  if (replacedInFlight)
+    queueMicrotask(() => void deliverPersistedConsoleAction(action));
 };
 
 export const persistConsoleActionAndWait = (
@@ -586,6 +612,13 @@ export const persistConsoleActionAndWait = (
 ): Promise<void> => {
   persistConsoleAction(action, source);
   return awaitPersistedConsoleAction(action.id);
+};
+
+export const persistConsoleProjectSettingsActionAndWait = async (
+  action: ConsoleOfflineQueuedAction,
+): Promise<void> => {
+  persistConsoleAction(action);
+  await awaitPersistedConsoleAction(action.id);
 };
 
 export const markPersistedSubmitFailed = (id: string, reason: string): void => {
@@ -1607,7 +1640,7 @@ const scheduleHeldUploadRetry = (action: ConsoleOfflineQueuedAction): void => {
 export const flushPersistedConsoleActions = async (
   options: PersistedSubmitFlushOptions = {},
 ): Promise<PersistentSubmitFlushOutcome> => {
-  await refreshPersistedConsoleActions();
+  if (persistedActions.length === 0) await refreshPersistedConsoleActions();
   for (const action of acceptedActions.values())
     startAcceptedActionPolling(action);
   submitKeepalive = options.keepalive ?? false;
