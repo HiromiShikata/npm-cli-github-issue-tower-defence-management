@@ -1319,7 +1319,8 @@ describe('appendAttachmentMarkdown', () => {
     await waitFor(() => {
       expect(onUploadFile).toHaveBeenCalledTimes(2);
     });
-    expect(textarea.value.split('![uploading shot.png]()')).toHaveLength(3);
+    expect(textarea.value).toContain('![uploading shot.png]()');
+    expect(textarea.value).toContain('![uploading shot.png%20(2)]()');
     resolveFirst('![shot](https://github.com/user-attachments/assets/abc)');
     resolveSecond('![shot](https://github.com/user-attachments/assets/def)');
     await waitFor(() => {

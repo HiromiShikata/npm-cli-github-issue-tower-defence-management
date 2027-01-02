@@ -32,6 +32,7 @@ export type ConsoleCommentComposerProps = {
     files: File | File[],
     options?: {
       isRetry?: boolean;
+      displayNames?: string[];
     },
   ) => Promise<string>;
   onRetryHeldUpload?: (heldId: string) => Promise<string>;
@@ -578,11 +579,21 @@ export const ConsoleCommentComposer = ({
         settleIdleUploadStatus();
         return;
       }
-      const uploadPromise = isRetry
-        ? onUploadFile(files.length === 1 ? files[0] : files, { isRetry: true })
-        : files.length === 1
-          ? onUploadFile(files[0])
-          : onUploadFile(files);
+      const hasNonDefaultDisplayName = displayNames.some(
+        (displayName, index) => displayName !== files[index]?.name,
+      );
+      const uploadOptions = isRetry
+        ? hasNonDefaultDisplayName
+          ? { isRetry: true, displayNames }
+          : { isRetry: true }
+        : hasNonDefaultDisplayName
+          ? { displayNames }
+          : undefined;
+      const uploadFiles = files.length === 1 ? files[0] : files;
+      const uploadPromise =
+        uploadOptions === undefined
+          ? onUploadFile(uploadFiles)
+          : onUploadFile(uploadFiles, uploadOptions);
       updateDraft(draftWithPlaceholders);
       const rawResult = await Promise.race([
         uploadPromise,
@@ -640,10 +651,10 @@ export const ConsoleCommentComposer = ({
           if (record.postSubmitted) {
             const stashed =
               uploadedMarkdownStashRef.current.get(displayName) ?? [];
-            uploadedMarkdownStashRef.current.set(
-              displayName,
-              [...stashed, { markdown: null }],
-            );
+            uploadedMarkdownStashRef.current.set(displayName, [
+              ...stashed,
+              { markdown: null },
+            ]);
           }
           return;
         }
@@ -654,10 +665,10 @@ export const ConsoleCommentComposer = ({
           if (record.postSubmitted || !isStillInDraft) {
             const stashed =
               uploadedMarkdownStashRef.current.get(displayName) ?? [];
-            uploadedMarkdownStashRef.current.set(
-              displayName,
-              [...stashed, { markdown: result.markdown }],
-            );
+            uploadedMarkdownStashRef.current.set(displayName, [
+              ...stashed,
+              { markdown: result.markdown },
+            ]);
             return;
           }
           saveCursorPosition();
@@ -717,10 +728,7 @@ export const ConsoleCommentComposer = ({
             return;
           }
           saveCursorPosition();
-          const nextDraft = removePlaceholder(
-            draftRef.current,
-            displayName,
-          );
+          const nextDraft = removePlaceholder(draftRef.current, displayName);
           updateDraft(nextDraft);
         }
       });

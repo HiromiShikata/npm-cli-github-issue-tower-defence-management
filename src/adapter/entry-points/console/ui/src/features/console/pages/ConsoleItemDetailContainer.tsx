@@ -1798,13 +1798,14 @@ export const ConsoleItemDetailContainer = ({
             }
             onUploadFile={
               onUploadFile ??
-              ((files) => {
+              ((files, options) => {
                 const upload = operations.uploadAttachment(item, files);
                 const releasePendingUploads = registerPendingUploadBatch(
                   item.projectItemId,
-                  (Array.isArray(files) ? files : [files]).map(
-                    (file) => file.name,
-                  ),
+                  options?.displayNames ??
+                    (Array.isArray(files) ? files : [files]).map(
+                      (file) => file.name,
+                    ),
                   upload,
                 );
                 void upload.then(releasePendingUploads, releasePendingUploads);
