@@ -160,6 +160,7 @@ describe('remote machine status writer parsing', () => {
   it('parses remote metrics sections using the repository helper contract', () => {
     expect(parseRemoteMetricsOutput(workerMetricsOutput)).toEqual({
       memPct: 25,
+      memAvailableMiB: 0,
       cpuPct: 60,
       diskPct: 80,
       diskWaitProcessCount: 7,
@@ -342,6 +343,7 @@ describe('writeRemoteMachineStatus', () => {
           name: 'worker-a',
           reachable: true,
           memPct: 25,
+          memAvailableMiB: 0,
           cpuPct: 60,
           diskPct: 80,
           diskWaitProcessCount: 7,

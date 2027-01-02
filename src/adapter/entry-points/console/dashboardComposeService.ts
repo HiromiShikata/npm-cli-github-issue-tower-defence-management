@@ -57,7 +57,7 @@ export const readRemoteMachineStatus = (
       entry.name.trim() === ''
     )
       continue;
-    machines.push({
+    const machine: ComposeDashboardRemoteMachine = {
       name: entry.name,
       reachable: entry.reachable === true,
       memPct: asFiniteNumber(entry.memPct),
@@ -70,13 +70,15 @@ export const readRemoteMachineStatus = (
       capturedAtMs: asDateMs(entry.capturedAt),
       runqueue: parseRunqueue(entry.runqueue),
       ioPressureSome60: asFiniteNumber(entry.ioPressureSome60),
+      memAvailableMiB: asFiniteNumber(entry.memAvailableMiB),
       ...(Object.prototype.hasOwnProperty.call(entry, 'workerCpuPct')
         ? { workerCpuPct: asFiniteNumber(entry.workerCpuPct) }
         : {}),
       ...(Object.prototype.hasOwnProperty.call(entry, 'workerToolCallCount')
         ? { workerToolCallCount: asFiniteNumber(entry.workerToolCallCount) }
         : {}),
-    });
+    };
+    machines.push(machine);
   }
   return machines;
 };
@@ -310,7 +312,7 @@ export const parseMachineStatusFile = (
   const cycleMinutesRaw = value.cycleMinutes;
   const cycleMinutes =
     cycleMinutesRaw === null ? null : asFiniteNumber(cycleMinutesRaw);
-  return {
+  const machineStatus: ComposeDashboardMachineStatus = {
     memPct: asFiniteNumber(value.memPct),
     cpuPct: asFiniteNumber(value.cpuPct),
     diskPct: asFiniteNumber(value.diskPct),
@@ -325,6 +327,7 @@ export const parseMachineStatusFile = (
     capturedAtMs: asDateMs(value.capturedAt),
     runqueue: parseRunqueue(value.runqueue),
     ioPressureSome60: asFiniteNumber(value.ioPressureSome60),
+    memAvailableMiB: asFiniteNumber(value.memAvailableMiB),
     ...(Object.prototype.hasOwnProperty.call(value, 'workerCpuPct')
       ? { workerCpuPct: asFiniteNumber(value.workerCpuPct) }
       : {}),
@@ -332,6 +335,7 @@ export const parseMachineStatusFile = (
       ? { workerToolCallCount: asFiniteNumber(value.workerToolCallCount) }
       : {}),
   };
+  return machineStatus;
 };
 
 const readMachineStatus = (

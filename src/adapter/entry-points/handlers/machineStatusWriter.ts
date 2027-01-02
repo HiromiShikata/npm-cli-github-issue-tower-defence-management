@@ -37,6 +37,7 @@ export type MachineStatusDisk = {
 
 export type MachineStatusFile = {
   memPct: number;
+  memAvailableMiB?: number;
   cpuPct: number;
   diskPct: number;
   disks?: MachineStatusDisk[];
@@ -97,6 +98,7 @@ export const writeMachineStatus = async (
     params.hostMetricsRepository ?? new ProcHostMetricsRepository();
 
   const memPct = hostMetricsRepository.readMemoryUsedPercent();
+  const memAvailableMiB = hostMetricsRepository.readMemoryAvailableMiB();
   const cpuPct = await hostMetricsRepository.readCpuUsedPercent();
   const diskPct = hostMetricsRepository.readDiskUsedPercent();
   const load = hostMetricsRepository.readLoadAverages();
@@ -177,6 +179,7 @@ export const writeMachineStatus = async (
 
   const file: MachineStatusFile = {
     memPct,
+    memAvailableMiB,
     cpuPct,
     diskPct,
     ...(disks.length > 0 ? { disks } : {}),

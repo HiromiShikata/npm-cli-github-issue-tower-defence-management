@@ -80,6 +80,31 @@ export const parseMemoryUsedPercent = (meminfoText: string): number => {
   return Math.round((used / total) * 100);
 };
 
+export const parseMemoryAvailableMiB = (meminfoText: string): number => {
+  const fields = new Map<string, number>();
+  for (const line of meminfoText.split('\n')) {
+    const separatorIndex = line.indexOf(':');
+    if (separatorIndex <= 0) continue;
+    const key = line.slice(0, separatorIndex).trim();
+    const value = Number(
+      line
+        .slice(separatorIndex + 1)
+        .trim()
+        .split(/\s+/)[0],
+    );
+    if (Number.isFinite(value)) fields.set(key, value);
+  }
+  const total = fields.get('MemTotal');
+  const available = fields.get('MemAvailable');
+  if (total === undefined || available === undefined) {
+    throw new Error('MemTotal and MemAvailable are required');
+  }
+  if (total <= 0) {
+    throw new Error('MemTotal must be positive');
+  }
+  return Math.floor(available / 1024);
+};
+
 export const parseDiskWaitProcessCount = (statText: string): number => {
   for (const line of statText.split('\n')) {
     if (!line.startsWith('procs_blocked ')) {
@@ -239,6 +264,11 @@ export class ProcHostMetricsRepository {
 
   readMemoryUsedPercent = (): number =>
     parseMemoryUsedPercent(
+      fs.readFileSync(path.join(this.procDirectory, 'meminfo'), 'utf8'),
+    );
+
+  readMemoryAvailableMiB = (): number =>
+    parseMemoryAvailableMiB(
       fs.readFileSync(path.join(this.procDirectory, 'meminfo'), 'utf8'),
     );
 

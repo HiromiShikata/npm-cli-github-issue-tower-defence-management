@@ -107,6 +107,7 @@ describe('writeMachineStatus', () => {
     const written = readJson(path.join(dir, 'machine-status.json'));
     const expected: MachineStatusFile = {
       memPct: 55,
+      memAvailableMiB: 0,
       cpuPct: 60,
       diskPct: 90,
       load: [1.5, 0.8, 0.4],

@@ -10,6 +10,7 @@ import {
   parseDiskUsedPercent,
   parseLoadAverages,
   parseMemoryUsedPercent,
+  parseMemoryAvailableMiB,
   parseDiskWaitProcessCount,
   parseSwapUsedPercent,
   parseCpuRunqueueStateLine,
@@ -222,6 +223,7 @@ export const REMOTE_METRICS_COMMAND = `cat /proc/meminfo; echo '${REMOTE_METRICS
 
 export type RemoteMachineMetrics = {
   memPct: number;
+  memAvailableMiB?: number;
   cpuPct: number;
   diskPct: number;
   diskWaitProcessCount: number;
@@ -260,7 +262,7 @@ export const parseRemoteMetricsOutput = (
     throw new Error('remote disk sample is malformed');
   const load = parseLoadAverages(sections[2]);
   const diskWaitProcessCount = parseDiskWaitProcessCount(sections[4]);
-  return {
+  const metrics: RemoteMachineMetrics = {
     memPct: parseMemoryUsedPercent(sections[0]),
     cpuPct: cpuUsedPercentFromSamples(
       parseCpuSample(cpuLines[0]),
@@ -277,7 +279,9 @@ export const parseRemoteMetricsOutput = (
       : null,
     runqueue: parseCpuRunqueueStateLine(sections[5]),
     ioPressureSome60: parseIoPressureSome60(sections[6]),
+    memAvailableMiB: parseMemoryAvailableMiB(sections[0]),
   };
+  return metrics;
 };
 
 const countUnfinishedFromEncodedMetadata = (
@@ -473,6 +477,7 @@ export type RemoteMachineStatusEntry = {
   name: string;
   reachable: boolean;
   memPct: number | null;
+  memAvailableMiB?: number | null;
   cpuPct: number | null;
   diskPct: number | null;
   diskWaitProcessCount: number | null;
@@ -682,6 +687,7 @@ export const writeRemoteMachineStatus = async (params: {
           name: host.name,
           reachable: false,
           memPct: null,
+          memAvailableMiB: null,
           cpuPct: null,
           diskPct: null,
           diskWaitProcessCount: null,
@@ -705,6 +711,7 @@ export const writeRemoteMachineStatus = async (params: {
       workerCpuUserUsec,
       logicalCpuCount,
       memPct,
+      memAvailableMiB,
       cpuPct,
       diskPct,
       diskWaitProcessCount,
@@ -744,6 +751,7 @@ export const writeRemoteMachineStatus = async (params: {
         name: host.name,
         reachable: true,
         memPct,
+        memAvailableMiB,
         cpuPct,
         diskPct,
         diskWaitProcessCount,
