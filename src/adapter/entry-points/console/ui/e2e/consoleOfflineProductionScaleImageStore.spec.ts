@@ -4,6 +4,13 @@ import {
   getConsoleE2eProductionScaleTaskUrls,
   startConsoleE2eHarness,
 } from './consoleTestHarness';
+import {
+  cpuSecondsBetween,
+  sampleProcessTree,
+  startPageProfile,
+  stopPageProfile,
+  writeCpuWindow,
+} from './imageStoreProfile.measure';
 
 const LATENCY_SCALE = 11.5;
 const STORE_WINDOW_MS = (10 * 60 * 1000) / LATENCY_SCALE;
@@ -67,9 +74,12 @@ test('stores every image of 1,324 production-sized tasks within the 10-minute wi
   const harness = await startConsoleE2eHarness({
     productionScaleTaskDetail: PRODUCTION_SCALE_TASK_DETAIL,
   });
+  const pageProfile = await startPageProfile(page);
   try {
     await page.goto(harness.appUrl);
     await waitForServiceWorkerControl(page);
+    const cpuBefore = sampleProcessTree(process.pid);
+    const windowStartedAt = Date.now();
     const storePollTimeoutMs = Math.min(
       STORE_WINDOW_MS,
       Math.max(0, testInfo.timeout - (Date.now() - testStartedAt)),
@@ -93,7 +103,13 @@ test('stores every image of 1,324 production-sized tasks within the 10-minute wi
         },
       )
       .toBe(imageUrls.length);
+    const windowSeconds = (Date.now() - windowStartedAt) / 1000;
+    writeCpuWindow(`cpu-${testInfo.workerIndex}`, [
+      { pid: -1, type: 'window-seconds', cpuSeconds: windowSeconds },
+      ...cpuSecondsBetween(cpuBefore, sampleProcessTree(process.pid)),
+    ]);
   } finally {
+    await stopPageProfile(pageProfile, `page-${testInfo.workerIndex}`);
     console.log(
       `console-load ${JSON.stringify({ imageCount: imageUrls.length, ...harness.loadStats() })}`,
     );
