@@ -1087,7 +1087,6 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
     .locator('svg')
     .evaluate((svg) => svg.getBoundingClientRect().width);
   await page.getByRole('button', { name: 'Enlarge diagram' }).click();
-  await page.getByRole('button', { name: 'Zoom in' }).click();
   const enlargedFrame = page.frameLocator('iframe.console-mermaid-frame');
   await expect
     .poll(() =>
@@ -1096,6 +1095,17 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
         .evaluate((svg) => svg.getBoundingClientRect().width),
     )
     .toBeGreaterThan(inlineSvgWidth);
+  const enlargedSvgWidthAt100 = await enlargedFrame
+    .locator('svg')
+    .evaluate((svg) => svg.getBoundingClientRect().width);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect
+    .poll(() =>
+      enlargedFrame
+        .locator('svg')
+        .evaluate((svg) => svg.getBoundingClientRect().width),
+    )
+    .toBeGreaterThan(enlargedSvgWidthAt100);
   expect(
     await page.evaluate(
       () =>
