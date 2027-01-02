@@ -19,6 +19,12 @@ import {
   AgentCommentWakeLogRepository,
 } from './adapter-interfaces/AgentCommentWakeLogRepository';
 
+class TestRateLimitError extends Error {
+  constructor(readonly resetAtMs: number | null) {
+    super('rate limited');
+  }
+}
+
 const OWNER_LOGIN = 'example-owner';
 const REPOSITORY = 'example-org/example-repo';
 const OTHER_REPOSITORY = 'example-org/other-repo';
@@ -114,6 +120,8 @@ const harnessOf = (params: {
   readBoardResults?: (WaitingBoard | null)[];
   failFirstStatusWrite?: boolean;
   failIssueReadUrls?: string[];
+  issueReadErrors?: Record<string, Error>;
+  commentReadErrors?: Record<string, Error>;
   wakeLog?: AgentCommentWakeLogRepository;
   nowMs?: () => number;
 }) => {
@@ -128,6 +136,11 @@ const harnessOf = (params: {
   const getIssueByUrl = jest.fn(async (url: string) => {
     if (params.failIssueReadUrls?.includes(url))
       throw new Error('issue read failed');
+    const error = params.issueReadErrors?.[url];
+    if (error) {
+      delete params.issueReadErrors?.[url];
+      throw error;
+    }
     return issues.get(url) ?? null;
   });
   const issueRepository: Pick<
@@ -157,9 +170,14 @@ const harnessOf = (params: {
     IssueCommentRepository,
     'getCommentsFromIssue' | 'createComment'
   > = {
-    getCommentsFromIssue: jest.fn(
-      async (issue: Issue) => comments.get(issue.url) ?? [],
-    ),
+    getCommentsFromIssue: jest.fn(async (issue: Issue) => {
+      const error = params.commentReadErrors?.[issue.url];
+      if (error) {
+        delete params.commentReadErrors?.[issue.url];
+        throw error;
+      }
+      return comments.get(issue.url) ?? [];
+    }),
     createComment: jest.fn(async (issue: Issue, body: string) => {
       createdComments.push({ issueUrl: issue.url, body });
       const existing = comments.get(issue.url) ?? [];
@@ -169,7 +187,7 @@ const harnessOf = (params: {
       ]);
     }),
   };
-  const useCase = new RecentlyUpdatedAgentCommentWakeUseCase({
+  const dependencies = {
     readBoard: async () => {
       const configuredResult = params.readBoardResults?.[readBoardCount++];
       if (configuredResult !== undefined) return configuredResult;
@@ -186,10 +204,15 @@ const harnessOf = (params: {
     allowedIssueAuthors: [OWNER_LOGIN],
     issueRepository,
     issueCommentRepository,
-    logError: (message) => logErrors.push(message),
+    logError: (message: string) => logErrors.push(message),
     nowMs: params.nowMs ?? (() => NOW_MS),
+    classifyReadFailure: (error: unknown) =>
+      error instanceof TestRateLimitError
+        ? { kind: 'rateLimited' as const, resetAtMs: error.resetAtMs }
+        : { kind: 'other' as const },
     wakeLog: params.wakeLog,
-  });
+  };
+  const useCase = new RecentlyUpdatedAgentCommentWakeUseCase(dependencies);
   return {
     useCase,
     listedRepositories,
@@ -436,6 +459,124 @@ describe('RecentlyUpdatedAgentCommentWakeUseCase', () => {
 
     currentMs = retryAtMs + 1;
     await harness.useCase.run();
+    expect(harness.statusWrites).toEqual([ISSUE_URL]);
+  });
+
+  test.each([
+    {
+      name: 'a rate limited comment read waits for its reset time',
+      error: new TestRateLimitError(NOW_MS + 10 * 60 * 1000),
+      retryAtMs: NOW_MS + 10 * 60 * 1000,
+    },
+    {
+      name: 'a rate limited comment read without a reset waits one minute',
+      error: new TestRateLimitError(null),
+      retryAtMs: NOW_MS + 60 * 1000,
+    },
+  ])('$name', async ({ error, retryAtMs }) => {
+    let currentMs = NOW_MS;
+    const recentByRepository: Record<string, RecentComment[] | null | Error> = {
+      [REPOSITORY]: [recentCommentOf(ISSUE_URL, 30)],
+    };
+    const harness = harnessOf({
+      issues: [issueOf(ISSUE_URL)],
+      recentByRepository,
+      comments: { [ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 30_000))] },
+      commentReadErrors: { [ISSUE_URL]: error },
+      nowMs: () => currentMs,
+    });
+
+    await expect(harness.useCase.run()).rejects.toThrow();
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
+    expect(harness.statusWrites).toEqual([]);
+
+    recentByRepository[REPOSITORY] = [];
+    currentMs = retryAtMs - 1;
+    await harness.useCase.run().catch(() => undefined);
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
+    expect(harness.statusWrites).toEqual([]);
+
+    currentMs = retryAtMs;
+    await harness.useCase.run();
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(2);
+    expect(harness.createdComments).toHaveLength(1);
+    expect(harness.statusWrites).toEqual([ISSUE_URL]);
+  });
+
+  test('processes a successfully read waiting issue in the cycle of a rate limited comment read', async () => {
+    const recentByRepository: Record<string, RecentComment[] | null | Error> = {
+      [REPOSITORY]: [recentCommentOf(ISSUE_URL, 30)],
+      [OTHER_REPOSITORY]: [recentCommentOf(OTHER_ISSUE_URL, 30)],
+    };
+    const harness = harnessOf({
+      issues: [
+        issueOf(ISSUE_URL),
+        issueOf(OTHER_ISSUE_URL, { nameWithOwner: OTHER_REPOSITORY }),
+      ],
+      recentByRepository,
+      comments: {
+        [ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 30_000))],
+        [OTHER_ISSUE_URL]: [agentComment(8, new Date(NOW_MS - 30_000))],
+      },
+      commentReadErrors: {
+        [ISSUE_URL]: new TestRateLimitError(NOW_MS + 10 * 60 * 1000),
+      },
+    });
+
+    await expect(harness.useCase.run()).rejects.toThrow();
+    expect(harness.createdComments).toHaveLength(1);
+    expect(harness.createdComments[0].issueUrl).toBe(OTHER_ISSUE_URL);
+    expect(harness.statusWrites).toEqual([OTHER_ISSUE_URL]);
+  });
+
+  test('a rate limited issue read waits for its reset time', async () => {
+    const resetAtMs = NOW_MS + 10 * 60 * 1000;
+    let currentMs = NOW_MS;
+    const recentByRepository: Record<string, RecentComment[] | null | Error> = {
+      [REPOSITORY]: [recentCommentOf(ISSUE_URL, 30)],
+    };
+    const harness = harnessOf({
+      issues: [issueOf(ISSUE_URL)],
+      recentByRepository,
+      comments: { [ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 30_000))] },
+      issueReadErrors: {
+        [ISSUE_URL]: new TestRateLimitError(resetAtMs),
+      },
+      nowMs: () => currentMs,
+    });
+
+    await harness.useCase.run();
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
+
+    recentByRepository[REPOSITORY] = [];
+    currentMs = resetAtMs - 1;
+    await harness.useCase.run();
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(1);
+
+    currentMs = resetAtMs;
+    await harness.useCase.run();
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(2);
+    expect(harness.createdComments).toHaveLength(1);
+    expect(harness.statusWrites).toEqual([ISSUE_URL]);
+  });
+
+  test('a rate limited issue read whose reset time has passed retries in the next cycle', async () => {
+    const harness = harnessOf({
+      issues: [issueOf(ISSUE_URL)],
+      recentByRepository: {
+        [REPOSITORY]: [recentCommentOf(ISSUE_URL, 30)],
+      },
+      comments: { [ISSUE_URL]: [agentComment(7, new Date(NOW_MS - 30_000))] },
+      issueReadErrors: {
+        [ISSUE_URL]: new TestRateLimitError(NOW_MS - 1),
+      },
+    });
+
+    await harness.useCase.run();
+    await harness.useCase.run();
+
+    expect(harness.getIssueByUrl).toHaveBeenCalledTimes(2);
+    expect(harness.createdComments).toHaveLength(1);
     expect(harness.statusWrites).toEqual([ISSUE_URL]);
   });
 });

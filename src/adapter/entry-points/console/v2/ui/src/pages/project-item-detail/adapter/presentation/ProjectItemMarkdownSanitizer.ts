@@ -73,13 +73,3 @@ export const sanitizeProjectItemHtml = (
   }
   return template.innerHTML;
 };
-
-export const sanitizeProjectItemSvg = (svg: string): string => {
-  installHooks();
-  return DOMPurify.sanitize(svg, {
-    USE_PROFILES: { svg: true, svgFilters: true },
-    ADD_TAGS: ['style', 'foreignObject'],
-    ADD_ATTR: ['style'],
-    FORBID_TAGS: ['script', 'a'],
-  });
-};

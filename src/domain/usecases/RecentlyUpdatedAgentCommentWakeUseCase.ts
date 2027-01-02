@@ -12,6 +12,10 @@ export type WaitingBoard = { project: Project; issues: Issue[] };
 
 const LOOKBACK_MILLISECONDS = 5 * 60 * 1000;
 const OVERLAP_MILLISECONDS = 60 * 1000;
+const RATE_LIMIT_WITHOUT_RESET_WAIT_MILLISECONDS = 60 * 1000;
+
+export type ReadFailureClassification =
+  { kind: 'rateLimited'; resetAtMs: number | null } | { kind: 'other' };
 
 export const waitingRepositoriesOf = (board: WaitingBoard): string[] => {
   const targetStatuses = agentCommentWakeTargetStatusNamesOf(board.project);
@@ -61,9 +65,21 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
       >;
       logError: (message: string) => void;
       nowMs: () => number;
+      classifyReadFailure: (error: unknown) => ReadFailureClassification;
       wakeLog?: AgentCommentWakeLogRepository;
     },
   ) {}
+
+  private retryNotBeforeMsOf = (error: unknown, startedMs: number): number => {
+    const classification = this.dependencies.classifyReadFailure(error);
+    if (classification.kind === 'rateLimited') {
+      return (
+        classification.resetAtMs ??
+        startedMs + RATE_LIMIT_WITHOUT_RESET_WAIT_MILLISECONDS
+      );
+    }
+    return startedMs;
+  };
 
   run = async (): Promise<void> => {
     const {
@@ -78,6 +94,7 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
     if (board === null) return;
     const startedMs = nowMs();
     const issueUrls = new Set<string>();
+    const attributedFailureUrls = new Set<string>();
     if (!this.hasReadBoard) {
       for (const issue of board.issues) {
         if (
@@ -111,8 +128,12 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
       }
       this.watermarkMsByRepository.set(repository, startedMs);
       for (const comment of comments ?? []) {
-        if (comment.updatedAt.getTime() >= sinceMs)
-          issueUrls.add(comment.issueUrl);
+        if (comment.updatedAt.getTime() < sinceMs) continue;
+        const notBeforeMs = this.retryNotBeforeMsByPendingIssueUrl.get(
+          comment.issueUrl,
+        );
+        if (notBeforeMs !== undefined && notBeforeMs > startedMs) continue;
+        issueUrls.add(comment.issueUrl);
       }
     }
     for (const url of issueUrls) {
@@ -133,7 +154,10 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
           logError(
             `reading ${url} for an agent comment wake failed: ${messageOf(error)}`,
           );
-          this.retryNotBeforeMsByPendingIssueUrl.set(url, startedMs);
+          this.retryNotBeforeMsByPendingIssueUrl.set(
+            url,
+            this.retryNotBeforeMsOf(error, startedMs),
+          );
           continue;
         }
         if (issue !== null) issues.push(issue);
@@ -147,14 +171,23 @@ export class RecentlyUpdatedAgentCommentWakeUseCase {
         onRateLimited: ({ issueUrl, retryAtMs }) => {
           this.retryNotBeforeMsByPendingIssueUrl.set(issueUrl, retryAtMs);
         },
+        onCandidateFailed: (failure) => {
+          attributedFailureUrls.add(failure.issueUrl);
+          this.retryNotBeforeMsByPendingIssueUrl.set(
+            failure.issueUrl,
+            this.retryNotBeforeMsOf(failure.error, startedMs),
+          );
+        },
       }).run({
         project: board.project,
         issues,
         allowedIssueAuthors: this.dependencies.allowedIssueAuthors,
       });
     } catch (error) {
-      for (const url of issueUrls) {
-        this.retryNotBeforeMsByPendingIssueUrl.set(url, startedMs);
+      if (attributedFailureUrls.size === 0) {
+        for (const url of issueUrls) {
+          this.retryNotBeforeMsByPendingIssueUrl.set(url, startedMs);
+        }
       }
       throw error;
     }

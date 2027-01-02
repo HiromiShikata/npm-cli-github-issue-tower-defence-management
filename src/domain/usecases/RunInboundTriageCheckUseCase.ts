@@ -77,6 +77,21 @@ const isAllowedFollowUpDestination = (input: {
 }): boolean =>
   input.issueUrl === input.candidateIssueUrl ||
   isIssueInTaskRepository(input.issueUrl, input.taskRepository);
+const isCalendarDeclineRecord = (record: InboundTriageRecord): boolean =>
+  record.message.origin === 'calendarDecline';
+const rawRecordCountForNonDeclineCount = (
+  records: InboundTriageRecord[],
+  nonDeclineCount: number,
+): number => {
+  let remaining = nonDeclineCount;
+  for (let index = 0; index < records.length; index += 1) {
+    const record = records[index];
+    if (record === undefined || isCalendarDeclineRecord(record)) continue;
+    if (remaining === 0) return index;
+    remaining -= 1;
+  }
+  return records.length;
+};
 const recordsWithDerivedIssueCreatedByTriage = async (
   records: InboundTriageRecord[],
   taskRepository: InboundTaskRepository,
@@ -329,7 +344,9 @@ export class RunInboundTriageCheckUseCase {
         selectedWindow,
         this.dependencies.taskRepository,
       );
-    const window = derivedIssueCreatedByTriage.records;
+    const window = derivedIssueCreatedByTriage.records.filter(
+      (record) => !isCalendarDeclineRecord(record),
+    );
     const existingPendingFollowUps: PendingFollowUp[] =
       state.pendingFollowUps ?? [];
     const failedFollowUps: { messageId: string; reason: string }[] = [];
@@ -523,7 +540,10 @@ export class RunInboundTriageCheckUseCase {
               unparseable: outputReceived && batch.length > 0,
             },
             usage: { inputTokens, outputTokens },
-            sentRecordCount: batch.length,
+            sentRecordCount: rawRecordCountForNonDeclineCount(
+              selectedWindow,
+              batch.length,
+            ),
             hasLeftover: false,
           });
           stateWithPendingFollowUps(next, pendingFollowUps);
@@ -648,17 +668,33 @@ export class RunInboundTriageCheckUseCase {
       }
     }
     const leftoverRecordCount = window.length - sentRecords.length;
-    const next = opusCheckStateAfter({
-      state,
-      checkedAtIso: input.nowIso,
-      outcome:
-        effectfulErrors.length === 0
-          ? { kind: 'zeroErrors' }
-          : { kind: 'errors', errorCount: effectfulErrors.length },
-      usage: { inputTokens, outputTokens },
-      sentRecordCount: consumedRecordCount,
-      hasLeftover: leftoverRecordCount > 0 || batchFailureReason !== null,
-    });
+    const declineOnlyWindow =
+      selectedWindow.length > 0 &&
+      selectedWindow.every(isCalendarDeclineRecord);
+    const next = declineOnlyWindow
+      ? {
+          ...state,
+          consumedRecordCount:
+            state.consumedRecordCount + selectedWindow.length,
+          lastCheckedAtIso: input.nowIso,
+          nextDueAtIso: new Date(
+            Date.parse(input.nowIso) + 3600000,
+          ).toISOString(),
+        }
+      : opusCheckStateAfter({
+          state,
+          checkedAtIso: input.nowIso,
+          outcome:
+            effectfulErrors.length === 0
+              ? { kind: 'zeroErrors' }
+              : { kind: 'errors', errorCount: effectfulErrors.length },
+          usage: { inputTokens, outputTokens },
+          sentRecordCount: rawRecordCountForNonDeclineCount(
+            selectedWindow,
+            consumedRecordCount,
+          ),
+          hasLeftover: leftoverRecordCount > 0 || batchFailureReason !== null,
+        });
     stateWithPendingFollowUps(next, pendingFollowUps);
     next.pendingRuleFixTask = pendingRuleFixTask;
     if (next.stable)

@@ -11,6 +11,7 @@ import {
   AgentCommentWakeClaim,
   AgentCommentWakeLogRepository,
 } from '../../../domain/usecases/adapter-interfaces/AgentCommentWakeLogRepository';
+import { GitHubRateLimitError } from '../../repositories/issue/githubRateLimitRetry';
 import {
   ConsoleAgentCommentWakeProject,
   startConsoleAgentCommentWake,
@@ -208,6 +209,26 @@ describe('startConsoleAgentCommentWake', () => {
     await jest.advanceTimersByTimeAsync(2 * 60_000);
 
     expect(harness.statusWrites).toEqual([]);
+  });
+
+  it('does not read an issue again before the reset time of its rate limited comment read', async () => {
+    const harness = projectHarnessOf({ issue: issueOf() });
+    const getCommentsFromIssue = jest
+      .fn()
+      .mockRejectedValueOnce(
+        new GitHubRateLimitError(
+          'rate limited',
+          new Date(NOW_MS + 10 * 60_000).toISOString(),
+        ),
+      )
+      .mockResolvedValue([commentOf(new Date(NOW_MS))]);
+    harness.project.issueCommentRepository.getCommentsFromIssue =
+      getCommentsFromIssue;
+    start([harness.project]);
+
+    await jest.advanceTimersByTimeAsync(5 * 60_000);
+
+    expect(getCommentsFromIssue).toHaveBeenCalledTimes(1);
   });
 
   it('checks immediately and every 30 seconds by default until stopped', async () => {
