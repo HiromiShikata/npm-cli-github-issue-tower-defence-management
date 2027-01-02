@@ -77,6 +77,29 @@ const matchExcerptOf = (task: CandidateTask, name: string): string | null => {
       .slice(start, start + INBOUND_TRIAGE_MATCH_EXCERPT_MAX_CHARACTERS)
       .trim();
   }
+  return whitespaceInsensitiveMatchExcerptOf(
+    [task.title, ...lines],
+    removeWhitespaceLowerCase(name),
+  );
+};
+
+const whitespaceInsensitiveMatchExcerptOf = (
+  lines: string[],
+  needle: string,
+): string | null => {
+  for (const line of lines) {
+    const index = rawIndexOfWhitespaceInsensitive(line, needle);
+    if (index === -1) continue;
+    if (line.length <= INBOUND_TRIAGE_MATCH_EXCERPT_MAX_CHARACTERS)
+      return line.trim();
+    const start = Math.max(
+      0,
+      index - Math.floor(INBOUND_TRIAGE_MATCH_EXCERPT_MAX_CHARACTERS / 2),
+    );
+    return line
+      .slice(start, start + INBOUND_TRIAGE_MATCH_EXCERPT_MAX_CHARACTERS)
+      .trim();
+  }
   return null;
 };
 
