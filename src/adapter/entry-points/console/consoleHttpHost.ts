@@ -487,6 +487,14 @@ export const createConsoleHttpRequestListenerCore =
           })
           .catch((error: unknown) => {
             input.logError(error);
+            if (response.headersSent) response.end();
+            else {
+              response.writeHead(500, {
+                'Content-Type': 'text/plain; charset=utf-8',
+                'Cache-Control': 'no-store',
+              });
+              response.end('Internal Server Error');
+            }
             release();
           });
       };

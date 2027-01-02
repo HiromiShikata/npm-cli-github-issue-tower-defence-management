@@ -175,19 +175,24 @@ export const createConsoleV2StoryWriteTurn = (input: {
       const sent: SentWrite = { determined: false, lostAt: [] };
       lastSentWrite = sent;
       sentWrites.add(sent);
+      const sentAt = Date.now();
+      const settleLostWrite = (): void => {
+        if (sent.lostAt.length === 0 || sent.determined) return;
+        determine(sent, recordIfLastWrite(sent));
+      };
+      sent.timer = setTimeout(settleLostWrite, settleLimit);
       const onSettled = (): void => {
         if (sent.lostAt.length === 0) {
           determine(sent, recordIfLastWrite(sent));
           return;
         }
-        const at = Math.max(...sent.lostAt) + settleLimit;
-        sent.timer = setTimeout(
-          () => determine(sent, recordIfLastWrite(sent)),
-          Math.max(0, at - Date.now()),
-        );
+        settleLostWrite();
       };
       const result = observeGithubRequestConnectionLoss(
-        (at) => sent.lostAt.push(at),
+        (at) => {
+          sent.lostAt.push(at);
+          if (Date.now() >= sentAt + settleLimit) settleLostWrite();
+        },
         () => Promise.resolve().then(write),
       );
       void result.then(onSettled, onSettled);
