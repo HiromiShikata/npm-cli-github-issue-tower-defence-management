@@ -71,6 +71,10 @@ export class IssueAgentCommentWakeUseCase {
       wakeLog?: AgentCommentWakeLogRepository;
       nowMs?: () => number;
       onRateLimited?: (wake: { issueUrl: string; retryAtMs: number }) => void;
+      onCandidateFailed?: (failure: {
+        issueUrl: string;
+        error: unknown;
+      }) => void;
     },
   ) {}
 
@@ -209,7 +213,9 @@ export class IssueAgentCommentWakeUseCase {
           throw error;
         }
       } catch (error) {
-        failures.push({ issueUrl: issue.url, error });
+        const failure = { issueUrl: issue.url, error };
+        failures.push(failure);
+        this.dependencies.onCandidateFailed?.(failure);
       }
     }
     if (failures.length > 0) {
