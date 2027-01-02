@@ -81,7 +81,11 @@ export const insertUploadPlaceholder = (
 ): string => {
   const placeholder = uploadingPlaceholderFor(fileName, ordinal);
   const prefix = draft.length === 0 ? '' : draft.replace(/\n*$/, '\n');
-  return `${prefix}${draft.includes(placeholder) ? '' : '\n\n\n'}${placeholder}\n`;
+  const encodedFileName = encodeURIComponent(fileName);
+  const hasPlaceholderForFile = [
+    ...draft.matchAll(/!\[uploading ([^\]]+?)(?: \(\d+\))?\]\(\)/g),
+  ].some((match) => match[1] === encodedFileName);
+  return `${prefix}${hasPlaceholderForFile ? '' : '\n\n\n'}${placeholder}\n`;
 };
 
 export const replacePlaceholderWithMarkdown = (
@@ -623,11 +627,11 @@ export const ConsoleCommentComposer = ({
         : isRetry
           ? { isRetry: true }
           : undefined;
-      const uploadPromise = isRetry
-        ? onUploadFile(files.length === 1 ? files[0] : files, uploadOptions)
-        : files.length === 1
-          ? onUploadFile(files[0], uploadOptions)
-          : onUploadFile(files, uploadOptions);
+      const uploadInput = files.length === 1 ? files[0] : files;
+      const uploadPromise =
+        uploadOptions === undefined
+          ? onUploadFile(uploadInput)
+          : onUploadFile(uploadInput, uploadOptions);
       updateDraft(draftWithPlaceholders);
       const rawResult = await Promise.race([
         uploadPromise,
