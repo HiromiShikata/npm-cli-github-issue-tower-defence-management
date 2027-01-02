@@ -1,0 +1,268 @@
+import { mkdtemp, readdir, rm } from 'fs/promises';
+import * as os from 'os';
+import * as path from 'path';
+import { crc32 } from 'zlib';
+import sharp from 'sharp';
+import type { ProxiedImageSuccess } from './consoleImageProxy';
+import {
+  convertImageToWebp,
+  conversionSkipReason,
+  createImageWebpCache,
+  type ImageConversionOutcome,
+} from './consoleImageWebp';
+
+const SOURCE_URL = 'https://github.com/user-attachments/assets/sample-image';
+
+const solidPng = (width: number, height: number): Promise<Buffer> =>
+  sharp({
+    create: {
+      width,
+      height,
+      channels: 3,
+      background: { r: 200, g: 40, b: 40 },
+    },
+  })
+    .png()
+    .toBuffer();
+
+const solidJpeg = (width: number, height: number): Promise<Buffer> =>
+  sharp({
+    create: {
+      width,
+      height,
+      channels: 3,
+      background: { r: 30, g: 120, b: 200 },
+    },
+  })
+    .jpeg({ quality: 95 })
+    .toBuffer();
+
+const withAnimationControl = (png: Buffer): Buffer => {
+  const ihdrEnd = 8 + 12 + 13;
+  const data = Buffer.alloc(8);
+  data.writeUInt32BE(2, 0);
+  data.writeUInt32BE(0, 4);
+  const type = Buffer.from('acTL', 'latin1');
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length, 0);
+  const crc = Buffer.alloc(4);
+  crc.writeUInt32BE(crc32(Buffer.concat([type, data])), 0);
+  return Buffer.concat([
+    png.subarray(0, ihdrEnd),
+    length,
+    type,
+    data,
+    crc,
+    png.subarray(ihdrEnd),
+  ]);
+};
+
+const original = (body: Buffer, contentType: string): ProxiedImageSuccess => ({
+  ok: true,
+  contentType,
+  body,
+});
+
+describe('conversionSkipReason', () => {
+  it.each([
+    ['image/gif', 'not convertible content type'],
+    ['image/webp', 'not convertible content type'],
+    ['image/avif', 'not convertible content type'],
+  ])('keeps %s unconverted', async (contentType, reason) => {
+    expect(conversionSkipReason(Buffer.from('x'), contentType)).toBe(reason);
+  });
+
+  it('keeps an animated PNG unconverted', async () => {
+    const animated = withAnimationControl(await solidPng(8, 8));
+    expect(conversionSkipReason(animated, 'image/png')).toBe('animated png');
+  });
+
+  it('allows a still PNG and a JPEG', async () => {
+    expect(conversionSkipReason(await solidPng(8, 8), 'image/png')).toBeNull();
+    expect(
+      conversionSkipReason(await solidJpeg(8, 8), 'image/jpeg; charset=binary'),
+    ).toBeNull();
+  });
+});
+
+describe('convertImageToWebp', () => {
+  it.each([
+    ['image/png', solidPng],
+    ['image/jpeg', solidJpeg],
+  ])(
+    'converts %s to WebP at the same dimensions and a smaller size',
+    async (contentType, make) => {
+      const source = await make(320, 200);
+      const outcome = await convertImageToWebp(source, contentType);
+      expect(outcome.kind).toBe('webp');
+      if (outcome.kind !== 'webp') return;
+      const metadata = await sharp(outcome.body).metadata();
+      expect(metadata.format).toBe('webp');
+      expect(metadata.width).toBe(320);
+      expect(metadata.height).toBe(200);
+      expect(outcome.body.length).toBeLessThan(source.length);
+    },
+  );
+
+  it('keeps the original when the animated PNG is given', async () => {
+    const animated = withAnimationControl(await solidPng(8, 8));
+    expect(await convertImageToWebp(animated, 'image/png')).toEqual({
+      kind: 'original',
+      reason: 'animated png',
+    });
+  });
+});
+
+describe('createImageWebpCache', () => {
+  let cacheDir: string;
+
+  beforeEach(async () => {
+    cacheDir = await mkdtemp(path.join(os.tmpdir(), 'console-image-webp-'));
+  });
+
+  afterEach(async () => {
+    await rm(cacheDir, { recursive: true, force: true });
+  });
+
+  it('serves WebP from a conversion and then from disk without converting again', async () => {
+    const source = original(await solidPng(320, 200), 'image/png');
+    let conversions = 0;
+    const convert = async (body: Buffer, contentType: string) => {
+      conversions += 1;
+      return convertImageToWebp(body, contentType);
+    };
+    const cache = createImageWebpCache({
+      cacheDir,
+      maxConcurrentConversions: 2,
+      maxCacheBytes: 1024 * 1024,
+      timeoutMs: 10_000,
+      convert,
+    });
+    const first = await cache.serve(source, SOURCE_URL);
+    expect(first.contentType).toBe('image/webp');
+    const restarted = createImageWebpCache({
+      cacheDir,
+      maxConcurrentConversions: 2,
+      maxCacheBytes: 1024 * 1024,
+      timeoutMs: 10_000,
+      convert,
+    });
+    const second = await restarted.serve(source, SOURCE_URL);
+    expect(second.body.equals(first.body)).toBe(true);
+    expect(conversions).toBe(1);
+  });
+
+  it('returns the original for a GIF without queueing a conversion', async () => {
+    let conversions = 0;
+    const cache = createImageWebpCache({
+      cacheDir: null,
+      maxConcurrentConversions: 2,
+      maxCacheBytes: 1024,
+      timeoutMs: 10_000,
+      convert: async () => {
+        conversions += 1;
+        return { kind: 'original', reason: 'unexpected' };
+      },
+    });
+    const gif = original(Buffer.from('GIF89a'), 'image/gif');
+    expect(await cache.serve(gif, SOURCE_URL)).toBe(gif);
+    expect(conversions).toBe(0);
+  });
+
+  it('returns the original and logs the URL and reason when conversion fails', async () => {
+    const logs: string[] = [];
+    const cache = createImageWebpCache({
+      cacheDir: null,
+      maxConcurrentConversions: 2,
+      maxCacheBytes: 1024,
+      timeoutMs: 10_000,
+      log: (message) => logs.push(message),
+    });
+    const broken = original(Buffer.from('not an image at all'), 'image/png');
+    expect(await cache.serve(broken, SOURCE_URL)).toBe(broken);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toContain(SOURCE_URL);
+    expect(logs[0]).toContain('conversion failed');
+  });
+
+  it('returns the original past the timeout, logs it, and keeps the conversion for the next request', async () => {
+    const logs: string[] = [];
+    const slowOutcome: ImageConversionOutcome = {
+      kind: 'webp',
+      body: Buffer.from('RIFFxxxxWEBP'),
+    };
+    let conversions = 0;
+    const cache = createImageWebpCache({
+      cacheDir,
+      maxConcurrentConversions: 2,
+      maxCacheBytes: 1024 * 1024,
+      timeoutMs: 10,
+      log: (message) => logs.push(message),
+      convert: async () => {
+        conversions += 1;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        return slowOutcome;
+      },
+    });
+    const source = original(
+      Buffer.from('source-bytes-for-timeout'),
+      'image/png',
+    );
+    expect(await cache.serve(source, SOURCE_URL)).toBe(source);
+    expect(logs.some((line) => line.includes('exceeded 10 ms'))).toBe(true);
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    const later = await cache.serve(source, SOURCE_URL);
+    expect(later.contentType).toBe('image/webp');
+    expect(later.body.equals(slowOutcome.body)).toBe(true);
+    expect(conversions).toBe(1);
+  });
+
+  it('never runs more conversions at once than the configured limit', async () => {
+    let inFlight = 0;
+    let peak = 0;
+    const cache = createImageWebpCache({
+      cacheDir: null,
+      maxConcurrentConversions: 1,
+      maxCacheBytes: 1024,
+      timeoutMs: 10_000,
+      convert: async () => {
+        inFlight += 1;
+        peak = Math.max(peak, inFlight);
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        inFlight -= 1;
+        return { kind: 'original', reason: 'webp is not smaller' };
+      },
+    });
+    await Promise.all(
+      [1, 2, 3].map((index) =>
+        cache.serve(
+          original(Buffer.from(`image-${index}`), 'image/png'),
+          SOURCE_URL,
+        ),
+      ),
+    );
+    expect(peak).toBe(1);
+  });
+
+  it('evicts the oldest stored conversions once the size limit is exceeded', async () => {
+    let conversions = 0;
+    const cache = createImageWebpCache({
+      cacheDir,
+      maxConcurrentConversions: 2,
+      maxCacheBytes: 1,
+      timeoutMs: 10_000,
+      convert: async () => {
+        conversions += 1;
+        return { kind: 'webp', body: Buffer.from('RIFFxxxxWEBP') };
+      },
+    });
+    const source = original(
+      Buffer.from('source-bytes-for-eviction'),
+      'image/png',
+    );
+    await cache.serve(source, SOURCE_URL);
+    expect(await readdir(cacheDir)).toEqual([]);
+    await cache.serve(source, SOURCE_URL);
+    expect(conversions).toBe(2);
+  });
+});
