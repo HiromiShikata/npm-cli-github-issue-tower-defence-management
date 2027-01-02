@@ -1006,6 +1006,7 @@ test('toggles a body checkbox within 50 ms under CPU throttling', async ({
     page.getByRole('checkbox').nth(1),
     'IssueBodyUpdate',
     {
+      previousBody: checkboxBody,
       body: '- [ ] Fictional task\n- [x] Second fictional task',
     },
   );
@@ -1043,6 +1044,7 @@ test('toggles a comment checkbox within 50 ms under CPU throttling', async ({
     'IssueCommentBodyUpdate',
     {
       commentId: 'fictional-comment-3',
+      previousBody: '* [ ] Fictional comment task',
       body: '* [x] Fictional comment task',
     },
   );
@@ -1116,7 +1118,7 @@ test('sends a checkbox toggle and a title change, and clears them when the serve
     .toEqual(['IssueBodyUpdate', 'IssueRename']);
   expect(sent.find(({ kind }) => kind === 'IssueBodyUpdate')?.value).toEqual({
     kind: 'IssueBodyUpdate',
-    previousBody: 'Previous body',
+    previousBody: checkboxBody,
     body: checkedBody,
   });
   await expect(page.getByTestId('rejected-operation-count')).toHaveCount(0);
@@ -1933,7 +1935,11 @@ test('shows the title editor and the body and comment checkboxes, and submits a 
     page.getByRole('button', { name: 'Edit title', exact: true }),
   ).toBeVisible();
   await expect(
-    page.locator('.console-markdown').getByRole('checkbox'),
+    page
+      .locator('.console-detail-body > .console-panel')
+      .first()
+      .locator('.console-markdown')
+      .getByRole('checkbox'),
   ).toHaveCount(2);
   await expect(
     page.locator('article.console-comment').getByRole('checkbox'),
@@ -1979,6 +1985,8 @@ test('shows disabled body and comment checkboxes with their server state, and se
     page.getByRole('button', { name: 'Edit title', exact: true }),
   ).toHaveCount(0);
   const bodyCheckboxes = page
+    .locator('.console-detail-body > .console-panel')
+    .first()
     .locator('.console-markdown')
     .getByRole('checkbox');
   const commentCheckboxes = page
