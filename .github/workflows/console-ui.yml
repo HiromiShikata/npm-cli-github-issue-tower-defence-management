@@ -131,6 +131,7 @@ jobs:
               consoleActionPersistence.spec.ts
           - shard: 7
             files: >-
+              consoleVersionSelector.spec.ts
               consoleOfflineSubmitBarHeaderPlacement.spec.ts
               consoleContentSecurityPolicy.spec.ts
               consoleQueuedRowOneLine.spec.ts
@@ -143,6 +144,7 @@ jobs:
               consoleVersionSkewReload.spec.ts
           - shard: 8
             files: >-
+              consoleVersionSelectorNarrowPlacement.spec.ts
               consoleItemCommentsInstantDisplay.spec.ts
               consoleOfflineIssueRelatedPullRequests.spec.ts
               consoleOfflineFirstListLayout.spec.ts

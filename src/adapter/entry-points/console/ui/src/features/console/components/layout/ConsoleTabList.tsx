@@ -1,4 +1,10 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { formatRefreshInterval } from '../../logic/relativeTime';
 import { CONSOLE_TABS, type ConsoleTabName } from '../../logic/types';
@@ -23,6 +29,7 @@ export type ConsoleTabBarProps = {
   onSelectProject: (pjcode: string) => void;
   settingsButton?: ReactNode;
   heldIndicator?: ReactNode;
+  versionSelector?: ReactNode;
   projectUrl?: string | null;
   onFleetTaskCreate?: (() => void) | null;
   now?: number;
@@ -46,6 +53,7 @@ export const ConsoleTabList = ({
   onSelectProject,
   settingsButton,
   heldIndicator,
+  versionSelector,
   projectUrl = null,
   onFleetTaskCreate = null,
   now,
@@ -55,11 +63,99 @@ export const ConsoleTabList = ({
     top: number;
     left: number;
   } | null>(null);
+  const [isVersionSelectorInBottomRow, setIsVersionSelectorInBottomRow] =
+    useState(false);
+  const [versionSelectorPosition, setVersionSelectorPosition] = useState<{
+    right: number;
+    top: number;
+  } | null>(null);
   const buttonRef = useRef<HTMLButtonElement>(null);
   const dropdownRef = useRef<HTMLDivElement>(null);
   const previousPjcodeRef = useRef(pjcode);
   const topBarRef = useRef<HTMLDivElement>(null);
-  useConsoleHeldSlotAvailableWidth(topBarRef, heldIndicator !== undefined);
+  const hasHeldIndicator = heldIndicator !== undefined;
+  const hasVersionSelector = versionSelector !== undefined;
+  useConsoleHeldSlotAvailableWidth(topBarRef, hasHeldIndicator);
+  const heldSlot =
+    heldIndicator === undefined ? null : (
+      <div className="console-tab-held-slot">{heldIndicator}</div>
+    );
+
+  useLayoutEffect(() => {
+    if (!hasVersionSelector) return undefined;
+    const measurePlacement = () => {
+      if (topBarRef.current === null) return;
+      const topBar = topBarRef.current;
+      const selector = topBar.parentElement?.querySelector<HTMLElement>(
+        '.console-tab-version-selector',
+      );
+      if (selector === null || selector === undefined) return;
+      const topStyle = getComputedStyle(topBar);
+      const gap = Number.parseFloat(topStyle.columnGap);
+      const paddingRight = Number.parseFloat(topStyle.paddingRight);
+      const heldSlot = hasHeldIndicator
+        ? topBar.querySelector<HTMLElement>('.console-tab-held-slot')
+        : null;
+      const rightLimit =
+        heldSlot === null
+          ? topBar.getBoundingClientRect().right - paddingRight
+          : heldSlot.getBoundingClientRect().left - gap;
+      const contentRight = Math.max(
+        topBar.getBoundingClientRect().left,
+        ...[...topBar.children]
+          .filter(
+            (child) =>
+              !child.classList.contains('console-tab-version-selector') &&
+              !child.classList.contains('console-tab-held-slot'),
+          )
+          .map((child) => child.getBoundingClientRect().right),
+      );
+      const selectorFits =
+        topBar.scrollWidth <= topBar.clientWidth &&
+        contentRight + gap + selector.getBoundingClientRect().width <=
+          rightLimit;
+      setIsVersionSelectorInBottomRow((previous) => {
+        const next = !selectorFits;
+        return previous === next ? previous : next;
+      });
+      if (selectorFits) {
+        const nextPosition = {
+          right: topBar.getBoundingClientRect().right - rightLimit,
+          top:
+            topBar.offsetTop +
+            (topBar.offsetHeight - selector.getBoundingClientRect().height) / 2,
+        };
+        setVersionSelectorPosition((previous) =>
+          previous?.right === nextPosition.right &&
+          previous.top === nextPosition.top
+            ? previous
+            : nextPosition,
+        );
+      } else {
+        setVersionSelectorPosition(null);
+      }
+    };
+    measurePlacement();
+    const observer =
+      typeof ResizeObserver === 'undefined'
+        ? null
+        : new ResizeObserver(measurePlacement);
+    if (observer !== null && topBarRef.current !== null) {
+      observer.observe(topBarRef.current);
+    }
+    const mutationObserver = new MutationObserver(measurePlacement);
+    if (topBarRef.current !== null) {
+      mutationObserver.observe(topBarRef.current, {
+        childList: true,
+        characterData: true,
+        subtree: true,
+      });
+    }
+    return () => {
+      observer?.disconnect();
+      mutationObserver.disconnect();
+    };
+  }, [hasHeldIndicator, hasVersionSelector]);
 
   useEffect(() => {
     if (!isDropdownOpen) return;
@@ -220,55 +316,77 @@ export const ConsoleTabList = ({
               : ''}
           </span>
         )}
-        {heldIndicator !== undefined && (
-          <div className="console-tab-held-slot">{heldIndicator}</div>
+        {heldSlot}
+        {versionSelector !== undefined && !isVersionSelectorInBottomRow && (
+          <div
+            className="console-tab-version-selector"
+            style={
+              versionSelectorPosition === null
+                ? undefined
+                : {
+                    right: `${versionSelectorPosition.right}px`,
+                    top: `${versionSelectorPosition.top}px`,
+                  }
+            }
+          >
+            {versionSelector}
+          </div>
         )}
       </div>
-      <div className="console-tabbar-bottom">
-        {CONSOLE_TABS.filter((tab) => {
-          const count = counts[tab.name] ?? 0;
-          return (
-            count > 0 ||
-            tab.name === activeTab ||
-            loadingTabs.includes(tab.name)
-          );
-        }).map((tab) => {
-          const count = badgeCounts[tab.name] ?? 0;
-          const isActive = tab.name === activeTab;
-          const isLoading = loadingTabs.includes(tab.name);
-          return (
-            <a
-              key={tab.name}
-              href={tabHref(tab.name)}
-              className="console-tab"
-              data-active={isActive ? 'true' : undefined}
-              aria-current={isActive ? 'page' : undefined}
-              aria-busy={isLoading ? 'true' : undefined}
-              onClick={(event) => {
-                if (
-                  event.defaultPrevented ||
-                  event.button !== 0 ||
-                  event.metaKey ||
-                  event.ctrlKey ||
-                  event.shiftKey ||
-                  event.altKey
-                ) {
-                  return;
-                }
-                event.preventDefault();
-                onSelectTab(tab.name);
-              }}
-            >
-              <span className="console-tab-label">{tab.label}</span>
-              <span
-                className="console-tab-badge"
-                data-zero={count === 0 ? 'true' : undefined}
+      <div className="console-tabbar-tabrow">
+        <div className="console-tabbar-bottom">
+          {CONSOLE_TABS.filter((tab) => {
+            const count = counts[tab.name] ?? 0;
+            return (
+              count > 0 ||
+              tab.name === activeTab ||
+              loadingTabs.includes(tab.name)
+            );
+          }).map((tab) => {
+            const count = badgeCounts[tab.name] ?? 0;
+            const isActive = tab.name === activeTab;
+            const isLoading = loadingTabs.includes(tab.name);
+            return (
+              <a
+                key={tab.name}
+                href={tabHref(tab.name)}
+                className="console-tab"
+                data-active={isActive ? 'true' : undefined}
+                aria-current={isActive ? 'page' : undefined}
+                aria-busy={isLoading ? 'true' : undefined}
+                onClick={(event) => {
+                  if (
+                    event.defaultPrevented ||
+                    event.button !== 0 ||
+                    event.metaKey ||
+                    event.ctrlKey ||
+                    event.shiftKey ||
+                    event.altKey
+                  ) {
+                    return;
+                  }
+                  event.preventDefault();
+                  onSelectTab(tab.name);
+                }}
               >
-                {isLoading && count === 0 ? '…' : count}
-              </span>
-            </a>
-          );
-        })}
+                <span className="console-tab-label">{tab.label}</span>
+                <span
+                  className="console-tab-badge"
+                  data-zero={count === 0 ? 'true' : undefined}
+                >
+                  {isLoading && count === 0 ? '…' : count}
+                </span>
+              </a>
+            );
+          })}
+        </div>
+        {versionSelector !== undefined && isVersionSelectorInBottomRow && (
+          <div className="console-tab-version-slot">
+            <div className="console-tab-version-selector">
+              {versionSelector}
+            </div>
+          </div>
+        )}
       </div>
     </nav>
   );

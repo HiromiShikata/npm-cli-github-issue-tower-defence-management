@@ -5,6 +5,7 @@ import {
   readConsoleStartUrlValueWhileOffline,
   writeConsoleStartUrlValue,
 } from '../lib/consoleStartUrlStorage';
+import { writeV1HistoryEntry } from '../lib/v1HistoryEntry';
 import { resolveDefaultActiveTab } from '../logic/tabAdvance';
 import { CONSOLE_TABS, type ConsoleTabName } from '../logic/types';
 
@@ -172,9 +173,8 @@ export const useConsoleNavigation = (
     }
     const fallbackTab = resolveDefaultActiveTab(counts);
     if (hasData && pjcodeRef.current !== null) {
-      window.history.replaceState(
-        {},
-        '',
+      writeV1HistoryEntry(
+        'replace',
         `/projects/${pjcodeRef.current}/${fallbackTab}${window.location.search}`,
       );
     }
@@ -198,7 +198,7 @@ export const useConsoleNavigation = (
         return;
       }
       const nextPath = tabHref(tab);
-      window.history.pushState({}, '', nextPath);
+      writeV1HistoryEntry('push', nextPath);
       writeConsoleStartUrlValue(LAST_OPENED_PROJECT_PATH_STORAGE_KEY, nextPath);
       setState({ activeTab: tab, selectedItemKey: null });
     },
@@ -218,7 +218,7 @@ export const useConsoleNavigation = (
     scrolledItemKeyRef.current = null;
     if (typeof window !== 'undefined' && window.location.hash !== '') {
       const url = `${window.location.pathname}${window.location.search}`;
-      window.history.pushState({}, '', url);
+      writeV1HistoryEntry('push', url);
     }
     setState((current) => ({ ...current, selectedItemKey: null }));
   }, []);

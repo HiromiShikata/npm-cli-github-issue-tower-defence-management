@@ -11,6 +11,7 @@ export const measureHeldSlotAvailableWidthPx = (bar: HTMLElement): number => {
   let clickableRight = barBox.left;
   for (const control of bar.querySelectorAll<HTMLElement>('button, a')) {
     if (control.closest('.console-tab-held-slot') !== null) continue;
+    if (control.closest('.console-tab-version-selector') !== null) continue;
     const box = control.getBoundingClientRect();
     if (box.width === 0 || box.height === 0) continue;
     clickableRight = Math.max(clickableRight, box.right);

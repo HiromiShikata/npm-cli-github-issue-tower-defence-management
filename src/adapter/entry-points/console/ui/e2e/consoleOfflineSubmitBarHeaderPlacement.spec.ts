@@ -21,6 +21,20 @@ type LayoutMeasurement = {
   bottom: ElementBox;
   title: ElementBox;
   topScrollWidth: number;
+  tabRowSelectorWidth: number;
+};
+
+const expectTabRowFrameAsMain = (
+  measured: LayoutMeasurement,
+  main: LayoutMeasurement,
+) => {
+  expect(measured.bottom.x).toBe(main.bottom.x);
+  expect(measured.bottom.y).toBe(main.bottom.y);
+  expect(measured.bottom.height).toBe(main.bottom.height);
+  expect(measured.bottom.width).toBeCloseTo(
+    main.bottom.width - measured.tabRowSelectorWidth,
+    1,
+  );
 };
 
 const requireBox = async (
@@ -51,6 +65,12 @@ const measureLayout = async (page: Page): Promise<LayoutMeasurement> =>
       bottom: toBox(bottom),
       title: toBox(title),
       topScrollWidth: top.scrollWidth,
+      tabRowSelectorWidth:
+        document
+          .querySelector<HTMLElement>(
+            '.console-tabbar-tabrow .console-tab-version-selector',
+          )
+          ?.getBoundingClientRect().width ?? 0,
     };
   });
 
@@ -59,6 +79,24 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await page.locator('.console-tab', { hasText: 'Workflow Blocker' }).click();
   await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
   await expect(page.locator('.console-composer-input')).toBeVisible();
+};
+
+const setTabRowSlotDisplay = (page: Page, display: string) =>
+  page.evaluate((value) => {
+    for (const slot of document.querySelectorAll<HTMLElement>(
+      '.console-tab-version-slot',
+    )) {
+      slot.style.display = value;
+    }
+  }, display);
+
+const measureMainLayout = async (page: Page): Promise<LayoutMeasurement> => {
+  await setTabRowSlotDisplay(page, 'none');
+  try {
+    return await measureLayout(page);
+  } finally {
+    await setTabRowSlotDisplay(page, '');
+  }
 };
 
 const assertHeaderControlsAreOperable = async (page: Page) => {
@@ -195,7 +233,7 @@ const assertIndicatorLayout = async (
 ) => {
   const measured = await measureLayout(page);
   expect(measured.topHeight).toBe(baseline.topHeight);
-  expect(measured.bottom).toEqual(baseline.bottom);
+  expectTabRowFrameAsMain(measured, baseline);
   expect(measured.title).toEqual(baseline.title);
   expect(measured.topScrollWidth).toBe(baseline.topScrollWidth);
   const top = await requireBox(page.locator('.console-tabbar-top'));
@@ -271,6 +309,7 @@ const runHeaderPlacementScenario = async (
 ) => {
   await openFixtureItem(page, harness);
   const baseline = await measureLayout(page);
+  const mainLayout = await measureMainLayout(page);
 
   const goOffline = async (): Promise<void> => {
     harness.cutNetwork();
@@ -294,7 +333,7 @@ const runHeaderPlacementScenario = async (
         : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2}/,
     { useInnerText: true },
   );
-  await assertIndicatorLayout(page, baseline, 'offline');
+  await assertIndicatorLayout(page, mainLayout, 'offline');
 
   await pressComment(page, 'offline queued comment');
   await expect(offlineSummary).toHaveText(
@@ -305,7 +344,7 @@ const runHeaderPlacementScenario = async (
         : /⚡ Offline · data \d{2}:\d{2} · next check \d{2}:\d{2} · 1 queued ▸/,
     { useInnerText: true },
   );
-  await assertIndicatorLayout(page, baseline, 'offline');
+  await assertIndicatorLayout(page, mainLayout, 'offline');
   await offlineSummary.click();
   await assertExpandedListIsUsable(page);
   await page.getByRole('button', { name: /^Discard #720 / }).click();
@@ -349,7 +388,7 @@ const runHeaderPlacementScenario = async (
         : '↻ Back online · sending 1 / 1',
     { useInnerText: true },
   );
-  await assertIndicatorLayout(page, baseline, 'flushing');
+  await assertIndicatorLayout(page, mainLayout, 'flushing');
   releaseFlushingComment();
   await expect(page.locator('.console-offline-bar')).toHaveCount(0);
   expect(await measureLayout(page)).toEqual(baseline);
@@ -375,7 +414,7 @@ const runHeaderPlacementScenario = async (
     summaryWidthTier(page) === 'narrow' ? '⚠ 1 ▸' : '⚠ 1 not sent ▸',
     { useInnerText: true },
   );
-  await assertIndicatorLayout(page, baseline, 'failed');
+  await assertIndicatorLayout(page, mainLayout, 'failed');
   await failed.locator('.console-offline-bar-summary').click();
   await assertExpandedListIsUsable(page);
   await failed.getByRole('button', { name: 'Retry all' }).click();

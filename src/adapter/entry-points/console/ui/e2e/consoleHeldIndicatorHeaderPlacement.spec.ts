@@ -15,6 +15,31 @@ type LayoutMeasurement = {
   bottom: { x: number; y: number; width: number; height: number };
   title: { x: number; y: number; width: number; height: number };
   topScrollWidth: number;
+  tabRowSelectorWidth: number;
+};
+
+const tabRowFrameIsAsMain = (
+  measured: LayoutMeasurement,
+  main: LayoutMeasurement,
+): boolean =>
+  measured.bottom.x === main.bottom.x &&
+  measured.bottom.y === main.bottom.y &&
+  measured.bottom.height === main.bottom.height &&
+  Math.abs(
+    measured.bottom.width - (main.bottom.width - measured.tabRowSelectorWidth),
+  ) < 0.05;
+
+const expectTabRowFrameAsMain = (
+  measured: LayoutMeasurement,
+  main: LayoutMeasurement,
+) => {
+  expect(measured.bottom.x).toBe(main.bottom.x);
+  expect(measured.bottom.y).toBe(main.bottom.y);
+  expect(measured.bottom.height).toBe(main.bottom.height);
+  expect(measured.bottom.width).toBeCloseTo(
+    main.bottom.width - measured.tabRowSelectorWidth,
+    1,
+  );
 };
 
 type ElementBox = {
@@ -60,6 +85,12 @@ const measureLayout = async (page: Page): Promise<LayoutMeasurement> =>
         height: titleBox.height,
       },
       topScrollWidth: top.scrollWidth,
+      tabRowSelectorWidth:
+        document
+          .querySelector<HTMLElement>(
+            '.console-tabbar-tabrow .console-tab-version-selector',
+          )
+          ?.getBoundingClientRect().width ?? 0,
     };
   });
 
@@ -70,13 +101,31 @@ const openFixtureItem = async (page: Page, harness: ConsoleE2eHarness) => {
   await expect(page.locator('.console-composer-input')).toBeVisible();
 };
 
+const setTabRowSlotDisplay = (page: Page, display: string) =>
+  page.evaluate((value) => {
+    for (const slot of document.querySelectorAll<HTMLElement>(
+      '.console-tab-version-slot',
+    )) {
+      slot.style.display = value;
+    }
+  }, display);
+
+const measureMainLayout = async (page: Page): Promise<LayoutMeasurement> => {
+  await setTabRowSlotDisplay(page, 'none');
+  try {
+    return await measureLayout(page);
+  } finally {
+    await setTabRowSlotDisplay(page, '');
+  }
+};
+
 const assertHeaderPlacement = async (
   page: Page,
   zeroQueued: LayoutMeasurement,
   heldQueued: LayoutMeasurement,
 ) => {
   expect(heldQueued.topHeight).toBe(zeroQueued.topHeight);
-  expect(heldQueued.bottom).toEqual(zeroQueued.bottom);
+  expectTabRowFrameAsMain(heldQueued, zeroQueued);
   expect(heldQueued.title).toEqual(zeroQueued.title);
   expect(heldQueued.topScrollWidth).toBe(zeroQueued.topScrollWidth);
 
@@ -236,14 +285,18 @@ const runHeaderPlacementScenario = async (
   harness: ConsoleE2eHarness,
 ) => {
   await openFixtureItem(page, harness);
-  const zeroQueued = await measureLayout(page);
+  const zeroQueued = await measureMainLayout(page);
 
   await page.route('**/api/comment', (route) => route.abort());
   await page.locator('.console-composer-input').fill(COMMENT_BODY);
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   const heldSummary = page.locator('.console-offline-bar-summary');
   await expect(heldSummary).toContainText('1 queued');
-  await expect.poll(() => measureLayout(page)).toEqual(zeroQueued);
+  await expect
+    .poll(async () =>
+      tabRowFrameIsAsMain(await measureLayout(page), zeroQueued),
+    )
+    .toBe(true);
 
   const heldQueued = await measureLayout(page);
   await assertHeaderPlacement(page, zeroQueued, heldQueued);
