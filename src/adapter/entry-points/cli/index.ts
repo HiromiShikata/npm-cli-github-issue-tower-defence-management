@@ -23,7 +23,6 @@ export {
 } from './projectConfig';
 
 import * as path from 'path';
-import { isUserOwnedProjectUrl } from '../../../domain/entities/Project';
 import { workerRequestTextOf } from '../../../domain/entities/WorkerRequestText';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { CheckIssueReviewReadinessUseCase } from '../../../domain/usecases/CheckIssueReviewReadinessUseCase';
@@ -161,6 +160,10 @@ import {
   fetchGithubRateLimitJson,
   readGithubRateLimitQuota,
 } from '../../repositories/githubRateLimitQuota';
+import {
+  combineGithubReadQuotaWithObservation,
+  readGithubRateLimitObservation,
+} from '../../repositories/githubRateLimitObservation';
 import { buildProjectItemRepositoryFromGraphqlProjectItemRepository } from './buildProjectItemRepositoryFromGraphqlProjectItemRepository';
 import {
   createGithubAppReadTokenSource,
@@ -1821,13 +1824,21 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       Date.now,
       resolveProjectName,
       resolveGithubTokenByRepository,
-      (repositoryToken) =>
-        readGithubRateLimitQuota(repositoryToken, fetchGithubRateLimitJson),
-      new Set(
-        Object.entries(config.consoleProjects ?? {})
-          .filter(([, projectUrl]) => isUserOwnedProjectUrl(projectUrl))
-          .map(([projectName]) => projectName),
-      ),
+      async (repositoryToken) => {
+        const quota = await readGithubRateLimitQuota(
+          repositoryToken,
+          fetchGithubRateLimitJson,
+        );
+        const nowMs = Date.now();
+        return combineGithubReadQuotaWithObservation(quota, {
+          core: readGithubRateLimitObservation(repositoryToken, 'core', nowMs),
+          graphql: readGithubRateLimitObservation(
+            repositoryToken,
+            'graphql',
+            nowMs,
+          ),
+        });
+      },
     );
   const rawResolveIssueRepository = (url: string): IssueRepository => {
     const reference = extractRepositoryReference(url);
@@ -2013,8 +2024,6 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     uiDistDir,
     consoleDataOutputDir,
     ...(consoleWebPush === undefined ? {} : { consoleWebPush }),
-    consoleCachedFirstNavigationEnabled:
-      config.consoleCachedFirstNavigationEnabled === true,
     consoleTimeTrackingSelection: config.consoleTimeTrackingSelection,
     consoleActionStoreDir,
     inTmuxDataDir,
