@@ -18,7 +18,8 @@ export { ServerGatewayContractError };
 
 type HttpServerGatewayDependencies = { baseUrl: string; fetch: typeof fetch };
 
-export const READ_REQUEST_TIMEOUT_MILLISECONDS = 5000;
+// Matches the V1 list-read upper limit of 30000 ms from design comment 7951626334.
+export const READ_REQUEST_TIMEOUT_MILLISECONDS = 30000;
 export const OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS = 5000;
 export const OPERATION_ATTEMPT_COUNT = 3;
 export const OPERATION_RETRY_BACKOFF_MILLISECONDS = 100;

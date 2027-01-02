@@ -43,6 +43,7 @@ export const useItemTabScreen = ({
 
   useEffect(() => {
     let active = true;
+    let screenDrawnFromStoredSnapshot = false;
     setScreen(undefined);
     setError(undefined);
     setHiddenProjectItemIds(new Set());
@@ -53,7 +54,10 @@ export const useItemTabScreen = ({
         setStore(opened);
         const storedScreen =
           await opened.repositories.screenSnapshotRepository.load(screenUrl);
-        if (active && storedScreen) setScreen(storedScreen);
+        if (active && storedScreen) {
+          screenDrawnFromStoredSnapshot = true;
+          setScreen(storedScreen);
+        }
         return itemTabScreenLoad({
           localStore: opened.repositories,
           clock,
@@ -64,7 +68,7 @@ export const useItemTabScreen = ({
         })({ pjcode, screenUrl, tabName, agentFilter: null }).then((result) => {
           if (!active) return;
           if (result.kind === 'read') {
-            setScreen(result.screen);
+            if (!screenDrawnFromStoredSnapshot) setScreen(result.screen);
           } else {
             setError(`Project ${result.pjcode} is not cached`);
           }
