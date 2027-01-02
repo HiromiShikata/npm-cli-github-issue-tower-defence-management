@@ -107,12 +107,18 @@ const removeFakeCaches = (): void => {
 
 describe('useConsoleItemDetailData with a copy the sync stored later', () => {
   it('uses a newer prefetched memory detail over an older resource cache copy while offline', async () => {
+    const item = {
+      ...pullRequestItem,
+      url: 'https://github.com/o/r/pull/1?newer-memory',
+      projectItemId: 'PVTI_newer_memory',
+      itemId: 'PVTI_newer_memory',
+    } as ConsoleListItem;
     const newerMemoryComment: ConsoleComment = {
       ...newComment,
       body: 'newest',
     };
     seedConsoleItemDetailMemory(
-      pullRequestItem.url,
+      item.url,
       'newest body',
       [newerMemoryComment],
       Date.parse('2026-12-22T00:00:00.000Z'),
@@ -124,7 +130,7 @@ describe('useConsoleItemDetailData with a copy the sync stored later', () => {
     const { result } = renderHook(() =>
       useConsoleItemDetailData(
         caches,
-        pullRequestItem,
+        item,
         'todo-by-human',
         'acme-newer-memory',
       ),
