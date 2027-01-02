@@ -30,9 +30,10 @@ test.describe('console timer-mode landing tab', () => {
     lateListPoll = undefined;
   });
 
-  test.afterEach(async () => {
-    await harness.stop();
+  test.afterEach(async ({ page }) => {
     releaseHeldListRequest?.();
+    await page.unrouteAll({ behavior: 'wait' });
+    await harness.stop();
     if (lateListPoll !== undefined) {
       expect(await lateListPoll).toBe(200);
     }
