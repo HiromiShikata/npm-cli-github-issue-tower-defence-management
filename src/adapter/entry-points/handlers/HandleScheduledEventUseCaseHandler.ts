@@ -494,6 +494,9 @@ export class HandleScheduledEventUseCaseHandler {
               readmeConfig.utilizationPercentageThreshold ??
               input.startPreparation.utilizationPercentageThreshold,
             allowedIssueAuthors: input.startPreparation.allowedIssueAuthors,
+            defaultTaskNameWithOwner:
+              readConsoleListsProjectSettings(configFilePath)
+                .defaultTaskNameWithOwner,
             preparationProcessCheckCommand:
               input.startPreparation.preparationProcessCheckCommand,
             codexHomeCandidates: input.startPreparation.codexHomeCandidates,
