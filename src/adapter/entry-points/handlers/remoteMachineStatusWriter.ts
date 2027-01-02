@@ -332,6 +332,7 @@ export type RemoteMachineMetrics = {
 export type RemoteSubagentCounts = {
   claudeByIssueUrl: Record<string, number>;
   codexByIssueUrl: Record<string, number>;
+  ownerlessCodexCount?: number;
 };
 
 const parseRemoteMetricsOutputSections = (stdout: string): string[] => {
@@ -683,6 +684,7 @@ export const parseRemoteSubagentFactsOutput = (
     subagentCounts: {
       claudeByIssueUrl: Object.fromEntries(counts.claudeByWorkerKey),
       codexByIssueUrl: Object.fromEntries(counts.codexByWorkerKey),
+      ownerlessCodexCount: counts.unattributedCodexPids.length,
     },
     unreadableWorkerPids: counts.unreadableWorkerPids,
     unmeasuredIssueUrls: counts.unmeasuredWorkerKeys,
@@ -793,6 +795,7 @@ export type RemoteMachineStatusEntry = {
   subagentCounts?: {
     claudeByIssueUrl: Record<string, number>;
     codexByIssueUrl: Record<string, number>;
+    ownerlessCodexCount?: number;
   } | null;
   unmeasuredClaudeIssueUrls?: string[];
   workerCpuPct?: number | null;

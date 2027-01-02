@@ -182,10 +182,18 @@ describe('remote machine status writer parsing', () => {
         codexByIssueUrl: {
           'https://github.com/example-org/example-repo/issues/101': 1,
         },
+        ownerlessCodexCount: 0,
       },
       unreadableWorkerPids: [],
       unmeasuredIssueUrls: [],
     });
+  });
+
+  it('counts a Codex run with no owner as an ownerless Codex run', () => {
+    const parsed = parseRemoteSubagentFactsOutput(
+      `${factsOutput}\n20\t1\tcodex-launcher\t-\t-`,
+    );
+    expect(parsed.subagentCounts.ownerlessCodexCount).toBe(1);
   });
 
   it('rejects malformed remote subagent facts', () => {
@@ -357,6 +365,7 @@ describe('writeRemoteMachineStatus', () => {
             codexByIssueUrl: {
               'https://github.com/example-org/example-repo/issues/101': 1,
             },
+            ownerlessCodexCount: 0,
           },
           unmeasuredClaudeIssueUrls: [],
           workerCpuPct: null,
