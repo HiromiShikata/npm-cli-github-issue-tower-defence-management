@@ -1,5 +1,26 @@
 import 'fake-indexeddb/auto';
 
+if (typeof globalThis.structuredClone === 'undefined') {
+  Object.defineProperty(globalThis, 'structuredClone', {
+    value: <T>(value: T): T => value,
+    configurable: true,
+  });
+}
+
+if (typeof File.prototype.arrayBuffer !== 'function') {
+  Object.defineProperty(File.prototype, 'arrayBuffer', {
+    value(this: Blob): Promise<ArrayBuffer> {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(this);
+      });
+    },
+    configurable: true,
+  });
+}
+
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
 import { CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX } from '../logic/clientDiagnosticsRecorder';
