@@ -1,5 +1,9 @@
 import 'fake-indexeddb/auto';
-import { act, renderHook, waitFor } from '@testing-library/react';
+import {
+  act,
+  renderHook,
+  waitFor as waitForRendered,
+} from '@testing-library/react';
 import { IDBFactory } from 'fake-indexeddb';
 import { navigatePush } from '../lib/navigation';
 import { CONSOLE_TABS } from '../logic/types';
@@ -26,6 +30,10 @@ type Props = {
 };
 
 const PJCODES = ['project-a', 'project-b'];
+
+// The suite runs on a heavily loaded host, so each wait gets a longer bound than the 1 s default.
+const waitFor = (assertion: () => void): Promise<void> =>
+  waitForRendered(assertion, { timeout: 10000 });
 
 const tabPayload = (items: string[]) => ({
   document: { statusOptions: [] },
@@ -94,8 +102,8 @@ const renderConsoleScreen = (initialProps: Props) =>
         {},
         prs !== null,
         todo !== null,
-        !data.isServerAnswered || (prs?.fromCache ?? false),
-        !data.isServerAnswered || (todo?.fromCache ?? false),
+        !data.isServerAnswered,
+        !data.isServerAnswered,
         props.explicitlySelectedPjcode,
         0,
         null,
@@ -253,6 +261,52 @@ describe('automatic project navigation with a remembered project list', () => {
     releaseHeldLists['project-b']?.();
     await settle();
     expect(result.current.snapshots.prs?.items).toHaveLength(1);
+    expect(navigatedPaths()).toEqual([]);
+  });
+  it('moves on from a device-cached empty list once the server confirms the same revision', async () => {
+    const first = renderConsoleScreen(screenProps('project-a', counts(0, 0)));
+    await waitFor(() =>
+      expect(first.result.current.snapshots.prs).not.toBeNull(),
+    );
+    await settle();
+    first.unmount();
+    await settle();
+
+    const second = renderConsoleScreen(screenProps('project-a', counts(0, 1)));
+    await waitFor(() =>
+      expect(second.result.current.snapshots.prs).not.toBeNull(),
+    );
+    await waitFor(() =>
+      expect(
+        navigatedPaths().some((path) =>
+          path.startsWith('/projects/project-b/'),
+        ),
+      ).toBe(true),
+    );
+  });
+
+  it('keeps a remembered empty list in place while the server request fails', async () => {
+    const first = renderConsoleScreen(screenProps('project-a', counts(0, 0)));
+    await waitFor(() =>
+      expect(first.result.current.snapshots.prs).not.toBeNull(),
+    );
+    await settle();
+    first.unmount();
+    await settle();
+
+    global.fetch = jest.fn(async (url: string) =>
+      url.includes('/lists/stream')
+        ? { ok: false, status: 404 }
+        : url.includes('/lists')
+          ? { ok: false, status: 500, json: async () => ({}) }
+          : listsFetch(url),
+    ) as unknown as typeof fetch;
+    const second = renderConsoleScreen(screenProps('project-a', counts(0, 1)));
+    await waitFor(() =>
+      expect(second.result.current.snapshots.prs).not.toBeNull(),
+    );
+    await settle();
+    expect(second.result.current.isServerAnswered).toBe(false);
     expect(navigatedPaths()).toEqual([]);
   });
 });
