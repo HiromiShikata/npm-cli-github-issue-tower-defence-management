@@ -73,8 +73,8 @@ describe('notifyFinishedIssuePreparationRunWithRetry waiting for a rate-limit re
     },
   );
 
-  it('waits past 65 minutes for a known reset and then succeeds', async () => {
-    const resetOffsetMilliseconds = 2 * 60 * 60 * 1000;
+  it('waits for a known reset that ends exactly at the 65 minute cap and then succeeds', async () => {
+    const resetOffsetMilliseconds = 65 * 60 * 1000;
     const notifyOnce = jest
       .fn<Promise<void>, []>()
       .mockRejectedValueOnce(
@@ -89,8 +89,8 @@ describe('notifyFinishedIssuePreparationRunWithRetry waiting for a rate-limit re
     expect(notifyOnce).toHaveBeenCalledTimes(2);
   });
 
-  it('keeps rerunning through more than 65 minutes of unknown resets until success', async () => {
-    const unknownResetWaitCount = 70;
+  it('keeps rerunning through exactly 65 minutes of unknown resets until success', async () => {
+    const unknownResetWaitCount = 65;
     let attempts = 0;
     const notifyOnce = jest
       .fn<Promise<void>, []>()
@@ -278,11 +278,76 @@ describe('rate-limit wait runner', () => {
     });
     const readOnce = jest
       .fn<Promise<string>, []>()
-      .mockRejectedValueOnce(rateLimitError(resetAtAfter(90 * 60 * 1000)))
+      .mockRejectedValueOnce(rateLimitError(resetAtAfter(65 * 60 * 1000)))
       .mockResolvedValueOnce('comments');
 
     await expect(runWaiting(readOnce)).resolves.toBe('comments');
-    expect(sleptMilliseconds).toEqual([90 * 60 * 1000]);
+    expect(sleptMilliseconds).toEqual([65 * 60 * 1000]);
     expect(readOnce).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('rate-limit wait cap of 65 minutes in total', () => {
+  const runnerRecording = (): {
+    runWaiting: <T>(operation: () => Promise<T>) => Promise<T>;
+    sleptMilliseconds: number[];
+  } => {
+    const sleptMilliseconds: number[] = [];
+    const runWaiting = createRateLimitWaitRunner({
+      sleep: async (milliseconds: number): Promise<void> => {
+        sleptMilliseconds.push(milliseconds);
+      },
+      now: (): number => FIXED_NOW_MILLISECONDS,
+      writeLine: (_line: string): void => undefined,
+      writeWarning: (_line: string): void => undefined,
+    });
+    return { runWaiting, sleptMilliseconds };
+  };
+
+  it('waits while the cumulative wait stays within 65 minutes, then succeeds', async () => {
+    const { runWaiting, sleptMilliseconds } = runnerRecording();
+    const readOnce = jest
+      .fn<Promise<string>, []>()
+      .mockRejectedValueOnce(rateLimitError(resetAtAfter(60 * 60 * 1000)))
+      .mockRejectedValueOnce(rateLimitError(resetAtAfter(5 * 60 * 1000)))
+      .mockResolvedValueOnce('comments');
+
+    await expect(runWaiting(readOnce)).resolves.toBe('comments');
+    expect(sleptMilliseconds).toEqual([60 * 60 * 1000, 5 * 60 * 1000]);
+    expect(readOnce).toHaveBeenCalledTimes(3);
+  });
+
+  it('rethrows the rate-limit error without sleeping when the next wait would pass 65 minutes', async () => {
+    const { runWaiting, sleptMilliseconds } = runnerRecording();
+    const overCapError = rateLimitError(resetAtAfter(5 * 60 * 1000 + 1000));
+    const readOnce = jest
+      .fn<Promise<string>, []>()
+      .mockRejectedValueOnce(rateLimitError(resetAtAfter(60 * 60 * 1000)))
+      .mockRejectedValueOnce(overCapError)
+      .mockResolvedValueOnce('comments');
+
+    await expect(runWaiting(readOnce)).rejects.toBe(overCapError);
+    expect(sleptMilliseconds).toEqual([60 * 60 * 1000]);
+    expect(readOnce).toHaveBeenCalledTimes(2);
+  });
+
+  it('rethrows after exactly 65 minutes of unknown-reset waits when one more would pass the cap', async () => {
+    const { runWaiting, sleptMilliseconds } = runnerRecording();
+    const readOnce = jest.fn<Promise<string>, []>();
+    for (let rejection = 0; rejection < 66; rejection += 1) {
+      readOnce.mockRejectedValueOnce(rateLimitError(null));
+    }
+    readOnce.mockResolvedValue('comments');
+
+    await expect(runWaiting(readOnce)).rejects.toBeInstanceOf(
+      GitHubRateLimitError,
+    );
+    expect(sleptMilliseconds).toHaveLength(65);
+    expect(
+      sleptMilliseconds.every(
+        (milliseconds) => milliseconds === UNKNOWN_RESET_WAIT_MILLISECONDS,
+      ),
+    ).toBe(true);
+    expect(readOnce).toHaveBeenCalledTimes(66);
   });
 });
