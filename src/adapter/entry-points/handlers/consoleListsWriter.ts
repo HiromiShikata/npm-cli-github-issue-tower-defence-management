@@ -39,6 +39,7 @@ export type ConsoleListsWriterParams = {
   generatedAt?: string;
   refreshCachedList?: boolean;
   itemReadStartedAt?: Record<string, number>;
+  projectReadStartedAtMs?: number;
   nowMs?: number;
   defaultTaskNameWithOwner?: string | null;
 };
@@ -355,18 +356,23 @@ export const applyAcceptedStoryOptionsToStoredLists = (
   pjcode: string,
   storyOptions: FieldOption[],
   nowMs: number,
-): boolean => {
+): 'stored' | 'lock-unavailable' | 'lists-missing' => {
   const lockDir = path.join(consoleDataOutputDir, pjcode);
   fs.mkdirSync(lockDir, { recursive: true });
   const lockPath = path.join(lockDir, '.console-list-write.lock');
-  if (!acquireLock(lockPath)) return false;
+  if (!acquireLock(lockPath)) return 'lock-unavailable';
   try {
     const storedLists = new Map<string, Record<string, unknown>>();
     for (const tabName of CONSOLE_LIST_TAB_NAMES) {
-      const stored = readTabListJson(
-        path.join(consoleDataOutputDir, pjcode, tabName, 'list.json'),
-      );
-      if (stored === null) return false;
+      let stored: Record<string, unknown> | null;
+      try {
+        stored = readTabListJson(
+          path.join(consoleDataOutputDir, pjcode, tabName, 'list.json'),
+        );
+      } catch {
+        stored = null;
+      }
+      if (stored === null) return 'lists-missing';
       storedLists.set(tabName, stored);
     }
     const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
@@ -405,11 +411,42 @@ export const applyAcceptedStoryOptionsToStoredLists = (
         })),
       };
     });
+    const storyNamesById = new Map(
+      storyOptions.map((option) => [option.id, option.name]),
+    );
+    const renameStoryItems = (items: unknown): unknown =>
+      Array.isArray(items)
+        ? items.map((item) => {
+            if (!isRecord(item) || typeof item.storyOptionId !== 'string') {
+              return item;
+            }
+            const storyName = storyNamesById.get(item.storyOptionId);
+            return storyName === undefined ? item : { ...item, story: storyName };
+          })
+        : items;
+    const updateTabItems = (list: Record<string, unknown>) => ({
+      ...list,
+      ...(Array.isArray(list.items) ? { items: renameStoryItems(list.items) } : {}),
+      ...(Array.isArray(list.stories)
+        ? {
+            stories: list.stories.map((story) =>
+              isRecord(story)
+                ? {
+                    ...story,
+                    ...(Array.isArray(story.items)
+                      ? { items: renameStoryItems(story.items) }
+                      : {}),
+                  }
+                : story,
+            ),
+          }
+        : {}),
+    });
     const updatedTabs = Object.fromEntries(
       [...storedLists.entries()].map(([tabName, list]) => [
         tabName,
         {
-          ...list,
+          ...updateTabItems(list),
           generatedAt,
           ...(tabName === 'stories'
             ? {
@@ -425,7 +462,7 @@ export const applyAcceptedStoryOptionsToStoredLists = (
       ]),
     );
     writeTabLists(consoleDataOutputDir, pjcode, updatedTabs);
-    return true;
+    return 'stored';
   } finally {
     fs.unlinkSync(lockPath);
   }
@@ -549,6 +586,13 @@ export const writeConsoleLists = (
       consoleDataOutputDir,
       pjcode,
     );
+    if (
+      params.projectReadStartedAtMs !== undefined &&
+      newestGeneratedAtMs !== null &&
+      params.projectReadStartedAtMs < newestGeneratedAtMs
+    ) {
+      return false;
+    }
     const generatedAt = params.refreshCachedList
       ? formatConsoleGeneratedAt(
           new Date(Math.max(Date.now(), (newestGeneratedAtMs ?? 0) + 1)),

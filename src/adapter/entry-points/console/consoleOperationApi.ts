@@ -4337,6 +4337,7 @@ export const createConsoleListsRebuilder =
       `https://github.com/${projectOwner}/${projectOwner}/issues/0`,
     );
     let freshProject: Project | null;
+    const projectReadStartedAtMs = Date.now();
     try {
       freshProject = await deps
         .resolveProjectRepository(project.url)
@@ -4379,6 +4380,7 @@ export const createConsoleListsRebuilder =
       generatedAt: formatConsoleGeneratedAt(new Date(issuesFetchedAt)),
       refreshCachedList: options.refreshCachedList,
       itemReadStartedAt: options.itemReadStartedAt,
+      projectReadStartedAtMs,
       workflowBlockerStoryName: settings.workflowBlockerStoryName,
       consoleVisibleAssigneeLogins: settings.consoleVisibleAssigneeLogins,
       urlOfStoryView: settings.urlOfStoryView,
@@ -4490,12 +4492,24 @@ const finishStoryWrite = async (
 ): Promise<ConsoleOperationResponse> => {
   context.invalidateProject?.(pjcode);
   if (context.consoleDataOutputDir !== null) {
-    applyAcceptedStoryOptionsToStoredLists(
+    const acceptedStoryOptionsResult = applyAcceptedStoryOptionsToStoredLists(
       context.consoleDataOutputDir,
       pjcode,
       stories,
       Date.now(),
     );
+    if (acceptedStoryOptionsResult === 'lock-unavailable') {
+      return badGateway(
+        'The story change was written to GitHub, but the stored lists were not updated, so the screen may show the previous state.',
+      );
+    }
+    if (acceptedStoryOptionsResult === 'lists-missing') {
+      console.error(
+        'The stored console lists were missing or unreadable after a story change for pjcode:',
+        pjcode,
+        acceptedStoryOptionsResult,
+      );
+    }
   }
   const projectOwner =
     typeof project.url === 'string' ? extractProjectOwner(project.url) : null;
