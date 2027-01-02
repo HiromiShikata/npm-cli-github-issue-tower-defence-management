@@ -124,8 +124,15 @@ const run = async (
   return { result, runTriage, writes };
 };
 
-const promptOf = (runTriage: jest.Mock): string =>
-  runTriage.mock.calls[0]?.[0].prompt;
+type RunTriageRequest = Parameters<InboundTriageRepository['runTriage']>[0];
+
+const promptOf = (
+  runTriage: jest.Mock<Promise<RunTriageReply>, [RunTriageRequest]>,
+): string => {
+  const firstCall = runTriage.mock.calls[0];
+  if (firstCall === undefined) throw new Error('runTriage was not called');
+  return firstCall[0].prompt;
+};
 
 describe('RunInboundTriageCheckUseCase calendar-decline filtering', () => {
   describe('criterion 1: calendar-decline records are removed from the Opus prompt', () => {
