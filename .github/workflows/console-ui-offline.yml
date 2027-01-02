@@ -14,7 +14,7 @@ concurrency:
 
 jobs:
   console-ui-offline:
-    name: console-ui-offline (${{ matrix.group }})
+    name: console-ui-offline (${{ matrix.group }} ${{ matrix.sample }})
     runs-on: ubuntu-latest
     timeout-minutes: 7
     strategy:
@@ -23,12 +23,28 @@ jobs:
         include:
           - group: ProductionScaleImageStore
             workers: 1
-          - group: ProductionScaleTaskDetail
+            sample: 1
+            trace: '0'
+          - group: ProductionScaleImageStore
             workers: 1
-          - group: ServerRestartRefetch
+            sample: 2
+            trace: '0'
+          - group: ProductionScaleImageStore
             workers: 1
-          - group: rest
-            workers: 2
+            sample: 3
+            trace: '0'
+          - group: ProductionScaleImageStore
+            workers: 1
+            sample: 4
+            trace: '0'
+          - group: ProductionScaleImageStore
+            workers: 1
+            sample: 5
+            trace: '0'
+          - group: ProductionScaleImageStore
+            workers: 1
+            sample: 6
+            trace: '1'
 
     steps:
       - uses: step-security/harden-runner@2729a7c62761011636927c1fdd6ae297c79cf96c # v2.24.1
@@ -77,6 +93,7 @@ jobs:
         env:
           GROUP: ${{ matrix.group }}
           WORKERS: ${{ matrix.workers }}
+          TRACE_CDP: ${{ matrix.trace }}
         run: |
           ALL=$(find src/adapter/entry-points/console/ui/e2e -maxdepth 1 -name '*Offline*.spec.ts' | sort)
           if [ "$GROUP" = "rest" ]; then
@@ -89,6 +106,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: console-ui-offline-e2e-report-${{ matrix.group }}
+          name: console-ui-offline-e2e-report-${{ matrix.group }}-${{ matrix.sample }}
           path: src/adapter/entry-points/console/ui/e2e/report
           if-no-files-found: ignore
