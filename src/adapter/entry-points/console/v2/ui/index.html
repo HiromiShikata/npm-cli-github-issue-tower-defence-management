@@ -7,6 +7,21 @@
   </head>
   <body>
     <div id="root"></div>
+    <script id="console-recovery-config" type="application/json">
+      {
+        "storageKey": "tdpm-console-version",
+        "v1Value": "v1",
+        "tabSegments": [
+          "todo-by-human",
+          "prs",
+          "failed-preparation",
+          "workflow-blocker",
+          "queued",
+          "stories"
+        ]
+      }
+    </script>
+    <script src="/v2/console-recovery.js"></script>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
