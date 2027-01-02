@@ -28,10 +28,7 @@ declare const self: {
     openWindow: (url: string) => Promise<unknown>;
   };
 };
-// The push handler ends while its notification is still shown, which Chrome counts as a visible push.
-// The notifications are closed after the handler ends, outside waitUntil; when the worker stops first,
-// the next push or opening the console closes them.
-const CONSOLE_SYNC_NOTIFICATION_CLOSE_DELAY_MS = 10_000;
+const CONSOLE_SYNC_NOTIFICATION_CLOSE_DELAY_MS = 3_000;
 
 const warnWhenCloseFails = (message: string) => (error: unknown) => {
   console.warn(message, error);
@@ -39,7 +36,9 @@ const warnWhenCloseFails = (message: string) => (error: unknown) => {
 
 self.addEventListener('push', (event) => {
   const handled = closeConsoleSyncNotifications(self.registration)
-    .catch(warnWhenCloseFails('Closing leftover console sync notifications failed:'))
+    .catch(
+      warnWhenCloseFails('Closing leftover console sync notifications failed:'),
+    )
     .then(() =>
       handleConsolePush({
         indexedDb: indexedDB,

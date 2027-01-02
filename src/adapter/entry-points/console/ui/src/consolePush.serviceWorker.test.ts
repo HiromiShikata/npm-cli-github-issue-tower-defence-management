@@ -138,7 +138,7 @@ type ShownNotification = { close: jest.Mock };
 const runPushEvent = async (input: {
   fetch: ServiceWorkerHarness['fetch'];
   shown: ShownNotification[];
-}): Promise<Promise<void>> => {
+}): Promise<{ waited: Promise<void> }> => {
   const listeners: Array<(event: PushEvent) => void> = [];
   const registration = {
     scope: 'https://console.example.test/',
@@ -170,7 +170,7 @@ const runPushEvent = async (input: {
       waitedPromise = promise;
     },
   });
-  return waitedPromise as Promise<void>;
+  return { waited: waitedPromise as Promise<void> };
 };
 
 const originalSetTimeout = globalThis.setTimeout;
@@ -178,12 +178,12 @@ const originalSetTimeout = globalThis.setTimeout;
 const flushMicrotasks = () =>
   new Promise<void>((resolve) => originalSetTimeout(resolve, 0));
 
-it('keeps the notification shown when the push ends, then closes every notification after 10 seconds', async () => {
+it('keeps the notification shown when the push ends, then closes every notification after 3 seconds', async () => {
   const scheduled: Array<() => void> = [];
   const setTimeoutSpy = jest
     .spyOn(globalThis, 'setTimeout')
     .mockImplementation(((callback: () => void, delay?: number) => {
-      if (delay === 10_000) {
+      if (delay === 3_000) {
         scheduled.push(callback);
         return 0;
       }
@@ -193,22 +193,27 @@ it('keeps the notification shown when the push ends, then closes every notificat
   const shown: ShownNotification[] = [leftover];
   const fetchLists = async () => ({
     ok: true,
-    json: async () => ({ revision: 2, mode: 'full', tabs: {}, removedTabs: [] }),
+    json: async () => ({
+      revision: 2,
+      mode: 'full',
+      tabs: {},
+      removedTabs: [],
+    }),
   });
 
   try {
-    const waited = await runPushEvent({ fetch: fetchLists, shown });
+    const { waited } = await runPushEvent({ fetch: fetchLists, shown });
     await waited;
 
     expect(leftover.close).toHaveBeenCalledTimes(1);
-    expect(shown).toHaveLength(1);
-    expect(shown[0].close).not.toHaveBeenCalled();
+    expect(shown).toHaveLength(2);
+    expect(shown[1].close).not.toHaveBeenCalled();
     expect(scheduled).toHaveLength(1);
 
     scheduled[0]();
     await flushMicrotasks();
 
-    expect(shown[0].close).toHaveBeenCalledTimes(1);
+    expect(shown[1].close).toHaveBeenCalledTimes(1);
   } finally {
     setTimeoutSpy.mockRestore();
   }
@@ -219,7 +224,7 @@ it('still schedules the close and rejects the push when saving fails', async () 
   const setTimeoutSpy = jest
     .spyOn(globalThis, 'setTimeout')
     .mockImplementation(((callback: () => void, delay?: number) => {
-      if (delay === 10_000) {
+      if (delay === 3_000) {
         scheduled.push(callback);
         return 0;
       }
@@ -231,7 +236,7 @@ it('still schedules the close and rejects the push when saving fails', async () 
   };
 
   try {
-    const waited = await runPushEvent({ fetch: failingFetch, shown });
+    const { waited } = await runPushEvent({ fetch: failingFetch, shown });
     await expect(waited).rejects.toThrow();
 
     expect(shown).toHaveLength(1);

@@ -15,8 +15,6 @@ type ConsoleSyncNotificationRegistration = {
   getNotifications?: () => Promise<ReadonlyArray<{ close: () => void }>>;
 };
 
-// Closes every notification of this site, including the one Chrome shows by itself
-// (its tag is user_visible_auto_notification), so none is left in the notification area.
 export const closeConsoleSyncNotifications = async (
   registration: ConsoleSyncNotificationRegistration,
 ): Promise<void> => {
