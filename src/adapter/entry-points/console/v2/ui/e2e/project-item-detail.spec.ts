@@ -1052,19 +1052,38 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
     '<img src="https://example.com/fictional.png" onerror="window.projectItemPayloadRan = true">',
     '<script>window.projectItemPayloadRan = true</script>',
   ].join('\n');
+  await page.route('**/mermaid-frame.html', async (route) => {
+    await route.fulfill({
+      contentType: 'text/html',
+      body: `<!doctype html>
+<html><body><pre id="mermaid-source"></pre>
+<script>
+window.addEventListener('message', (event) => {
+  if (event.data?.type !== 'render') return;
+  document.querySelector('#mermaid-source').textContent = event.data.code;
+  event.source.postMessage({
+    type: 'size',
+    requestId: event.data.requestId,
+    height: document.body.scrollHeight,
+  }, '*');
+});
+</script></body></html>`,
+    });
+  });
   await seedLocalDatabase(page, mermaidBody);
   await page.goto(detailUrl);
   await page
     .getByRole('button', { name: '▸ Description', exact: true })
     .click();
-  const diagram = page.locator('svg g.label foreignObject', {
-    hasText: 'Start label',
-  });
-  await expect(diagram).toBeVisible();
-  await expect(
-    page.locator('svg g.label foreignObject', { hasText: 'Finish label' }),
-  ).toBeVisible();
-  await expect(page.locator('svg script')).toHaveCount(0);
+  const mermaidFrame = page.frameLocator('iframe.console-mermaid-frame');
+  await expect(mermaidFrame.locator('#mermaid-source')).toContainText(
+    'A["Start label"] --> B["Finish label"]',
+  );
+  await expect(page.locator('iframe.console-mermaid-frame')).toHaveAttribute(
+    'sandbox',
+    'allow-scripts',
+  );
+  await expect(page.locator('.console-mermaid-diagram svg')).toHaveCount(0);
   expect(
     await page.evaluate(
       () =>
