@@ -121,7 +121,7 @@ describe('createConsoleV2UiStaticListener', () => {
         expect(response.headers['x-content-type-options']).toBe('nosniff');
         if (fileName === 'index.html') {
           expect(response.headers['content-security-policy']).toBe(
-            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
+            "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'",
           );
         }
       } finally {
@@ -215,6 +215,13 @@ describe('createConsoleV2UiStaticListener', () => {
         .split(';')
         .map((directive) => directive.trim());
       expect(policyDirectives).toContain("form-action 'self'");
+      expect(policyDirectives.join('; ')).not.toContain("'unsafe-inline'");
+      expect(policyDirectives).not.toEqual(
+        expect.arrayContaining([
+          expect.stringMatching(/^style-src-elem(?:\s|$)/),
+          expect.stringMatching(/^style-src-attr(?:\s|$)/),
+        ]),
+      );
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),

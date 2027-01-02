@@ -38,23 +38,18 @@ describe('ProjectItemMermaidDiagram', () => {
     container.remove();
   });
 
-  it('renders with the strict security level and no script or handler from the SVG', async () => {
+  it('renders Mermaid in the isolated frame without inserting SVG into the page', async () => {
     await act(async () => {
       root.render(<ProjectItemMermaidDiagram code={'graph TD\nA-->B'} />);
     });
     await flush();
-    expect(mermaid.initialize).toHaveBeenCalledWith(
-      expect.objectContaining({ securityLevel: 'strict', startOnLoad: false }),
+    const frame = container.querySelector<HTMLIFrameElement>(
+      'iframe.console-mermaid-frame',
     );
-    expect(mermaid.render).toHaveBeenCalledWith(
-      expect.stringMatching(/^project-item-mermaid-\d+$/),
-      'graph TD\nA-->B',
-    );
-    expect(
-      container.querySelector('.console-mermaid-diagram rect'),
-    ).not.toBeNull();
-    expect(container.querySelector('script')).toBeNull();
-    expect(container.querySelector('[onclick]')).toBeNull();
+    expect(frame).not.toBeNull();
+    expect(frame?.getAttribute('src')).toBe('/mermaid-frame.html');
+    expect(frame?.getAttribute('sandbox')).toBe('allow-scripts');
+    expect(container.querySelector('svg')).toBeNull();
   });
 
   it('shows the enlarged screen, zooms, and closes with Escape', async () => {
