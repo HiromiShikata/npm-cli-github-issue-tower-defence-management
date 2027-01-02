@@ -298,4 +298,53 @@ describe('withGithubReadToken', () => {
 
     expect(call.mock.calls).toEqual([['app-token-b'], ['app-token-a']]);
   });
+
+  it('returns the read from a later App token after a rate-limited token and a refusal', async () => {
+    const remainingByToken: Record<string, number> = {
+      'app-token-a': 1000,
+      'app-token-b': 500,
+      'app-token-c': 100,
+    };
+    mockGet.mockImplementation(
+      (url: string, options: { headers: { Authorization: string } }) => {
+        if (url !== 'https://api.github.com/rate_limit') {
+          throw new Error(`unexpected GET ${url}`);
+        }
+        const token = options.headers.Authorization.replace('Bearer ', '');
+        return {
+          json: async () => ({
+            resources: {
+              core: { remaining: remainingByToken[token] },
+              graphql: { remaining: 0 },
+            },
+          }),
+        };
+      },
+    );
+    const call = jest.fn(async (token: string): Promise<string> => {
+      if (token === 'app-token-a') {
+        throw rateLimitedError(429);
+      }
+      if (token === 'app-token-b') {
+        throw Object.assign(new Error('not found'), {
+          response: new Response('not found', { status: 404 }),
+        });
+      }
+      return `read with ${token}`;
+    });
+
+    const result = await withGithubReadToken(
+      'core',
+      sourceOf(['app-token-a', 'app-token-b', 'app-token-c']),
+      OWNER_TOKEN,
+      call,
+    );
+
+    expect(result).toBe('read with app-token-c');
+    expect(call.mock.calls).toEqual([
+      ['app-token-a'],
+      ['app-token-b'],
+      ['app-token-c'],
+    ]);
+  });
 });
