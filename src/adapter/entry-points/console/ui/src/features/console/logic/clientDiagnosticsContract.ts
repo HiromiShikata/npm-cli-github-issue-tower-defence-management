@@ -12,6 +12,7 @@ export const CLIENT_DIAGNOSTIC_EVENT_TYPES = [
   'connectivity_changed',
   'media_shown',
   'list_hydration_progress',
+  'page_display_timing',
 ] as const;
 export type ClientDiagnosticType =
   (typeof CLIENT_DIAGNOSTIC_EVENT_TYPES)[number];
@@ -46,6 +47,8 @@ export const CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH = {
   errorName: 100,
   errorMessage: 300,
   activeTab: 32,
+  surface: 32,
+  outcome: 32,
 } as const;
 export const CLIENT_DIAGNOSTIC_MAX_ACTION_IDS = 20;
 
@@ -65,6 +68,7 @@ export const CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX = {
   failedCount: 100_000,
   legacyCount: 100_000,
   elapsedMs: 600_000,
+  hiddenMs: 600_000,
 } as const;
 export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'at',
@@ -94,6 +98,10 @@ export const CLIENT_DIAGNOSTIC_FIELD_NAMES = [
   'phase',
   'storedRevisionPresent',
   'activeTab',
+  'surface',
+  'outcome',
+  'hiddenMs',
+  'online',
 ] as const;
 export type ClientDiagnosticFieldName =
   (typeof CLIENT_DIAGNOSTIC_FIELD_NAMES)[number];

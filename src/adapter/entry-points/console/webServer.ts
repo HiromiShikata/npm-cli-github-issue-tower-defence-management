@@ -724,6 +724,7 @@ export type WebServerOptions = {
   ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   consoleTimeTrackingSelection?: ConsoleTimeTrackingSelectionConfig;
   consoleWebPush?: ConsoleWebPushOptions | null;
+  consoleCachedFirstNavigationEnabled?: boolean;
   consoleActionStoreDir?: string | null;
   pressedOperationResendIntervalMs?: number;
   attachmentOutbox?: ConsoleAttachmentOutbox;
@@ -888,9 +889,20 @@ const serveIndexHtml = (
     serveBootstrapIndex(response);
     return Promise.resolve();
   }
+  const content =
+    options.consoleCachedFirstNavigationEnabled === true
+      ? Buffer.from(
+          indexContent
+            .toString()
+            .replace(
+              /<head(\s[^>]*)?>/i,
+              '$&<meta name="console-feature-flags" content=\'{"consoleCachedFirstNavigation":true}\'>',
+            ),
+        )
+      : indexContent;
   return buildStaticAssetResponseBody({
     filePath: indexFilePath,
-    content: indexContent,
+    content,
     acceptEncoding: request.headers['accept-encoding'],
   }).then((assetResponse) => {
     response.writeHead(200, {
@@ -3252,10 +3264,21 @@ export const handleWebRequest = async (
     sendNotFound(response);
     return;
   }
-  const staticContent = readStaticFile(staticFilePath);
+  let staticContent = readStaticFile(staticFilePath);
   if (staticContent === null) {
     sendNotFound(response);
     return;
+  }
+  if (
+    options.consoleCachedFirstNavigationEnabled === true &&
+    requestPath === '/sw.js'
+  ) {
+    staticContent = Buffer.concat([
+      Buffer.from(
+        'self.__CONSOLE_FEATURE_FLAGS__ = {"consoleCachedFirstNavigation":true};\n',
+      ),
+      staticContent,
+    ]);
   }
   applyStaticFileHeaders(requestPath, request, response);
   const compressible = isCompressibleStaticAssetPath(staticFilePath);

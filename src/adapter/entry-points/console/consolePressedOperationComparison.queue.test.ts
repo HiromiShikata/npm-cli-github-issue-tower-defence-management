@@ -652,6 +652,110 @@ describe('console pressed operation queue with a comparison', () => {
       dispatched: ['/api/renamestory'],
     });
   });
+
+  it('keeps the accepted and press times on a replayed delete-story body', async () => {
+    limited = false;
+    const bodies: Record<string, unknown>[] = [];
+    const queue = createFileRateLimitWriteQueue(
+      join(directory, 'replay-body.json'),
+    );
+    const pressed = createConsolePressedOperationQueue({
+      queue,
+      now: () => now,
+      log: () => undefined,
+      dispatch: async (_requestPath, body) => {
+        bodies.push({ ...body });
+        return {
+          statusCode: 200,
+          body: { ok: true },
+          replayBody: { marker: 'replayed' },
+          backgroundTask: Promise.reject(rateLimit()),
+        };
+      },
+    });
+    const pressedAt = '2026-12-29T23:30:00.000Z';
+    const response = await pressed.run('/api/deletestory', { pressedAt });
+    await response.backgroundTask?.catch(() => undefined);
+    release();
+    await pressed.resend();
+    await pressed.resend();
+
+    expect(bodies.length).toBeGreaterThanOrEqual(2);
+    expect(bodies[bodies.length - 1]).toEqual(
+      expect.objectContaining({
+        marker: 'replayed',
+        pressedAt,
+        acceptedAt: '2026-12-30T00:00:00.000Z',
+      }),
+    );
+  });
+
+  it('records the owner press time, not the resend time, in the changed-item comment', async () => {
+    const issueRepository = mock<IssueRepository>();
+    issueRepository.getIssueByUrl.mockResolvedValue({
+      url: issueUrl,
+      nameWithOwner: 'example/repository',
+      number: 42,
+      title: 'changed by someone else',
+      body: '',
+      state: 'OPEN',
+      labels: [],
+      assignees: [],
+      org: 'example',
+      repo: 'repository',
+      itemId: 'item-42',
+      isPr: false,
+      isInProgress: false,
+      isClosed: false,
+      createdAt: new Date(resetAt),
+      author: 'example',
+      closingIssueReferenceUrls: [],
+      agent: null,
+      stateReason: null,
+      plainCrossRepoIssueReferenceUrls: [],
+      estimationMinutes: null,
+      completionDate50PercentConfidence: null,
+      status: 'Preparation',
+      story: null,
+      nextActionDate: null,
+      nextActionHour: null,
+      dependedIssueUrls: [],
+    });
+    issueRepository.createCommentByUrl.mockResolvedValue({
+      id: 1,
+      author: 'example',
+      body: '',
+      createdAt: new Date(resetAt),
+    });
+    const pressedAt = '2026-12-29T23:30:00.000Z';
+    const comparison = createConsolePressedOperationComparison({
+      resolveIssueRepository: () => issueRepository,
+      resolveProject: async () => null,
+      readLiveProject: async (project) => project,
+      readMaxPreparingIssuesCount: async () => null,
+      log: () => undefined,
+    });
+    const { run, resend } = create(comparison);
+    await run('/api/renameissue', {
+      issueUrl,
+      newTitle: 'B',
+      seenTitle: 'A',
+      pressedAt,
+    });
+    release();
+    await resend();
+
+    expect(dispatched).toEqual([]);
+    expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
+    expect(issueRepository.createCommentByUrl.mock.calls[0]?.[1]).toEqual(
+      expect.stringMatching(
+        new RegExp(
+          `was not sent because the item had changed.*press time: ${pressedAt}\\.`,
+          's',
+        ),
+      ),
+    );
+  });
 });
 
 describe('console write replay comparison', () => {

@@ -23,6 +23,7 @@ export {
 } from './projectConfig';
 
 import * as path from 'path';
+import { isUserOwnedProjectUrl } from '../../../domain/entities/Project';
 import { workerRequestTextOf } from '../../../domain/entities/WorkerRequestText';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import { CheckIssueReviewReadinessUseCase } from '../../../domain/usecases/CheckIssueReviewReadinessUseCase';
@@ -254,6 +255,7 @@ import {
   installStandardStreamErrorGuards,
   writeStderrLineSynchronously,
 } from './standardStreamErrorGuard';
+import { readConsoleListsProjectSettings } from './consoleListsProjectSettings';
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -1029,6 +1031,9 @@ program
         configFilePath: options.configFilePath,
         maximumPreparingIssuesCount,
         allowedIssueAuthors,
+        defaultTaskNameWithOwner: readConsoleListsProjectSettings(
+          options.configFilePath,
+        ).defaultTaskNameWithOwner,
         manager,
         codexHomeCandidates,
         labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
@@ -1818,6 +1823,11 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
       resolveGithubTokenByRepository,
       (repositoryToken) =>
         readGithubRateLimitQuota(repositoryToken, fetchGithubRateLimitJson),
+      new Set(
+        Object.entries(config.consoleProjects ?? {})
+          .filter(([, projectUrl]) => isUserOwnedProjectUrl(projectUrl))
+          .map(([projectName]) => projectName),
+      ),
     );
   const rawResolveIssueRepository = (url: string): IssueRepository => {
     const reference = extractRepositoryReference(url);
@@ -2003,6 +2013,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     uiDistDir,
     consoleDataOutputDir,
     ...(consoleWebPush === undefined ? {} : { consoleWebPush }),
+    consoleCachedFirstNavigationEnabled:
+      config.consoleCachedFirstNavigationEnabled === true,
     consoleTimeTrackingSelection: config.consoleTimeTrackingSelection,
     consoleActionStoreDir,
     inTmuxDataDir,

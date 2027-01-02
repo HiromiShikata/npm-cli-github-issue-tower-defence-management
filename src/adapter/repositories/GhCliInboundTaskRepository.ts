@@ -710,6 +710,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
 
   async findTaskTextByIssueUrl(
     issueUrl: string,
+    options?: { rethrowOnError?: boolean },
   ): Promise<InboundTaskText | null> {
     try {
       const { repository, number } = issueRepositoryAndNumberOf(issueUrl);
@@ -746,6 +747,7 @@ export class GhCliInboundTaskRepository implements InboundTaskRepository {
         `GhCliInboundTaskRepository: could not read task text ${issueUrl}`,
         error,
       );
+      if (options?.rethrowOnError === true) throw error;
       return null;
     }
   }

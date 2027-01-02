@@ -259,6 +259,7 @@ export class HandleScheduledEventUseCase {
       maxConcurrentWorkers?: number | null;
       utilizationPercentageThreshold?: number;
       allowedIssueAuthors?: string[] | null;
+      defaultTaskNameWithOwner?: string | null;
       preparationProcessCheckCommand?: string;
       codexHomeCandidates?: string[] | null;
       awLogDirectoryPath?: string;
@@ -826,6 +827,8 @@ ${JSON.stringify(error)}
               startPreparation.maximumPreparingIssuesCount,
             maxConcurrentWorkers: startPreparation.maxConcurrentWorkers ?? null,
             allowedIssueAuthors,
+            defaultTaskNameWithOwner:
+              startPreparation.defaultTaskNameWithOwner ?? null,
             manager: input.manager,
             codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
             labelsAsLlmAgentName,
@@ -1108,6 +1111,8 @@ ${JSON.stringify(error)}
             startPreparation.maximumPreparingIssuesCount,
           maxConcurrentWorkers: startPreparation.maxConcurrentWorkers ?? null,
           allowedIssueAuthors,
+          defaultTaskNameWithOwner:
+            startPreparation.defaultTaskNameWithOwner ?? null,
           manager: input.manager,
           codexHomeCandidates: startPreparation.codexHomeCandidates ?? null,
           labelsAsLlmAgentName,

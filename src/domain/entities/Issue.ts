@@ -26,6 +26,7 @@ export type Issue = {
   createdAt: Date;
   updatedAt?: Date;
   author: string;
+  authorIsBot?: boolean;
   closingIssueReferenceUrls: string[];
   plainCrossRepoIssueReferenceUrls: string[];
   agent: string | null;
