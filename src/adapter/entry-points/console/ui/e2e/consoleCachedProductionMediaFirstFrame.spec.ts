@@ -398,6 +398,7 @@ test('shows every cached production-size list video within 200 ms', async ({
       name: 'issueOpen Priority issue 2 #',
     });
     await expect(row).toBeVisible();
+    await installTimingProbe(page);
     await row.click();
     await expect
       .poll(() => page.locator('.console-detail-body video').count())
@@ -688,4 +689,87 @@ test('shows a stored comment image within 200 ms on direct navigation and reload
   } finally {
     await harness.stop();
   }
+});
+
+const installTimingProbe = async (
+  page: import('@playwright/test').Page,
+): Promise<void> => {
+  await page.evaluate(() => {
+    const probeState = window as unknown as {
+      __probe?: { events: string[] };
+    };
+    probeState.__probe = { events: [] };
+    const push = (message: string): void => {
+      probeState.__probe?.events.push(
+        `${Math.round(performance.now())} ${message}`,
+      );
+    };
+    document.addEventListener(
+      'click',
+      (event) => {
+        const target = event.target;
+        if (
+          target instanceof Element &&
+          target.closest('.console-item-row') !== null
+        ) {
+          push('click');
+        }
+      },
+      true,
+    );
+    document.addEventListener(
+      'loadeddata',
+      (event) => {
+        const media = event.target;
+        if (media instanceof HTMLVideoElement) {
+          const index = Array.from(document.querySelectorAll('video')).indexOf(
+            media,
+          );
+          push(`loadeddata video=${index} readyState=${media.readyState}`);
+        }
+      },
+      true,
+    );
+    document.addEventListener(
+      'error',
+      (event) => {
+        const media = event.target;
+        if (media instanceof HTMLVideoElement) {
+          push(`error video=${media.readyState}`);
+        }
+      },
+      true,
+    );
+    const sourceOf = (name: string): string =>
+      new URL(name).searchParams.get('url')?.slice(-28) ?? 'none';
+    new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const url = new URL(entry.name);
+        if (url.pathname === '/api/media' || url.pathname === '/api/img') {
+          push(
+            `request ${sourceOf(entry.name)} responseEnd=${Math.round((entry as PerformanceResourceTiming).responseEnd)}`,
+          );
+        }
+      }
+    }).observe({ type: 'resource', buffered: false });
+  });
+};
+
+const dumpTimingProbe = async (
+  page: import('@playwright/test').Page,
+): Promise<string> =>
+  page.evaluate(() => {
+    const probeState = window as unknown as {
+      __probe?: { events: string[] };
+    };
+    const cached = [] as string[];
+    return [...(probeState.__probe?.events ?? []), ...cached].join('\n');
+  });
+
+test.afterEach(async ({ page }, testInfo) => {
+  if (!testInfo.title.includes('list video')) return;
+  const dump = await dumpTimingProbe(page).catch((error: unknown) =>
+    String(error),
+  );
+  console.log(`PROBE-DUMP status=${testInfo.status}\n${dump}`);
 });
