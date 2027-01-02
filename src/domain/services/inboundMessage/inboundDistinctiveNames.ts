@@ -19,7 +19,8 @@ export const buildInboundDistinctiveNamesPrompt = (
         'When a greeting or other filler word is written right before a name, also output the name without that word.',
         'When a shop or organization is named with its branch, also output the shop name alone and the branch name alone.',
         'Do not output the name of the person or company the caller addresses the message to, or the name of the person who took the call.',
-        'Output only the name the caller gives as their own affiliation and the name of the subject matter.',
+        'Output only the name the caller gives as their own affiliation and the proper name of the subject matter, such as a named shop, building, service or program.',
+        'A common noun for a kind of goods or work, such as display, delivery or estimate in any language, is not a name even when it is the subject of the call.',
       ]
     : [];
   const instructions =

@@ -62,6 +62,21 @@ describe('inbound distinctive names', () => {
         'Do not output the name of the person or company the caller addresses the message to, or the name of the person who took the call.',
       );
       expect(prompt).toContain(
+        'Output only the name the caller gives as their own affiliation and the proper name of the subject matter, such as a named shop, building, service or program.',
+      );
+    });
+
+    it('tells the extractor that a common noun for goods or work is not a name even when it is the subject of the call', () => {
+      const prompt = buildInboundDistinctiveNamesPrompt(
+        callNotice(
+          'Calling about the display, the delivery will be next week.',
+        ),
+      );
+
+      expect(prompt).toContain(
+        'A common noun for a kind of goods or work, such as display, delivery or estimate in any language, is not a name even when it is the subject of the call.',
+      );
+      expect(prompt).not.toContain(
         'Output only the name the caller gives as their own affiliation and the name of the subject matter.',
       );
     });

@@ -217,10 +217,12 @@ describe('ProcessInboundMessagesUseCase call notice distinctive names', () => {
         expect(errorSink).toHaveBeenCalledTimes(1);
         const reported = errorSink.mock.calls[0][0];
         expect(reported).toBeInstanceOf(Error);
-        expect((reported as Error).message).toContain(
+        const reportedMessage =
+          reported instanceof Error ? reported.message : '';
+        expect(reportedMessage).toContain(
           'Distinctive name extraction failed for call notice m1',
         );
-        expect((reported as Error).message).toContain(errorText);
+        expect(reportedMessage).toContain(errorText);
         expect(consoleError).not.toHaveBeenCalled();
       } finally {
         consoleError.mockRestore();
