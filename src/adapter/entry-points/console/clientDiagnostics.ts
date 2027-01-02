@@ -11,7 +11,6 @@ import {
   CLIENT_DIAGNOSTIC_SOURCES,
   CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH,
   CLIENT_DIAGNOSTICS_REQUEST_PATH,
-  type ClientDiagnosticFieldName,
   type ClientDiagnosticSource,
   type ClientDiagnosticType,
 } from './ui/src/features/console/logic/clientDiagnosticsContract';
@@ -41,13 +40,14 @@ export type ClientDiagnosticEvent = {
 type FieldKind =
   | 'string'
   | 'count'
+  | 'failedStage'
   | 'source'
   | 'stringList'
   | 'boolean'
   | 'object'
   | 'hydrationPhase';
 const FIELD_SPECS: Record<
-  ClientDiagnosticFieldName,
+  string,
   { kind: FieldKind; maxLength: number; required?: boolean }
 > = {
   at: {
@@ -141,6 +141,11 @@ const FIELD_SPECS: Record<
     maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.hiddenMs,
   },
   online: { kind: 'boolean', maxLength: 0 },
+  failedStage: { kind: 'failedStage', maxLength: 0 },
+  attachmentByteSize: { kind: 'count', maxLength: 10_000_000_000 },
+  attachmentReceivedBytes: { kind: 'count', maxLength: 10_000_000_000 },
+  attachmentsSentCount: { kind: 'count', maxLength: 100_000 },
+  attachmentsTotalCount: { kind: 'count', maxLength: 100_000 },
 };
 
 export type ClientDiagnosticBatchParseResult =
@@ -243,6 +248,13 @@ const validateEvent = (
     } else if (spec.kind === 'source') {
       if (!isSource(value)) {
         return { ok: false, error: `${where}.${key} is not an allowed source` };
+      }
+    } else if (spec.kind === 'failedStage') {
+      if (value !== 'attachment_upload' && value !== 'operation_send') {
+        return {
+          ok: false,
+          error: `${where}.${key} is not an allowed failed stage`,
+        };
       }
     } else if (spec.kind === 'hydrationPhase') {
       if (!isHydrationPhase(value)) {

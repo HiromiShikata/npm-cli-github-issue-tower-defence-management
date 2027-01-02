@@ -148,6 +148,7 @@ import {
   ConsoleAttachmentOutbox,
   startConsoleAttachmentOutboxRetries,
 } from './consoleAttachmentOutbox';
+import { ConsoleAttachmentChunkStore } from './consoleAttachmentChunkStore';
 import {
   type ConsoleIssueRepositoryResolver,
   type ConsoleOperationContext,
@@ -159,6 +160,8 @@ import {
   type ConsoleProjectResolver,
   createConsoleListsRebuilder,
   handleAttachmentUpload,
+  handleAttachmentChunkUpload,
+  handleAttachmentChunkStatus,
   handleComment,
   handleCreateIssue,
   handleActionStatus,
@@ -728,6 +731,8 @@ export type WebServerOptions = {
   consoleActionStoreDir?: string | null;
   pressedOperationResendIntervalMs?: number;
   attachmentOutbox?: ConsoleAttachmentOutbox;
+  attachmentChunkDirectory?: string;
+  attachmentChunkNow?: () => number;
   createdIssueListingDelaysMs?: readonly number[];
   inTmuxDataDir: string | null;
   dashboardDir: string | null;
@@ -1988,6 +1993,10 @@ const dispatchOperation = (
       return handleReviewComment(context, body);
     case '/api/upload':
       return handleAttachmentUpload(context, body);
+    case '/api/upload-chunk':
+      return handleAttachmentChunkUpload(context, body);
+    case '/api/upload-chunk-status':
+      return handleAttachmentChunkStatus(context, body);
     case '/api/createissue':
       return queueConsoleItemOperation(context, requestPath, body, () =>
         handleCreateIssue(context, body),
@@ -2080,17 +2089,22 @@ const operationContextOf = (
   options: WebServerOptions,
 ): ConsoleOperationContext | null => {
   const issueRepository = options.issueRepository ?? null;
-  const resolveProject = options.resolveProject ?? null;
-  const isPjcodeConfigured = options.isPjcodeConfigured ?? null;
+  const resolveProject = options.resolveProject ?? (async () => null);
+  const isPjcodeConfigured = options.isPjcodeConfigured ?? (() => true);
   if (
-    issueRepository === null ||
-    resolveProject === null ||
-    isPjcodeConfigured === null
+    (issueRepository === null && options.issueAttachmentRepository === null) ||
+    (issueRepository === null &&
+      options.issueAttachmentRepository === undefined)
   ) {
     return null;
   }
   const resolveRawIssueRepository =
-    options.resolveIssueRepository ?? ((): IssueRepository => issueRepository);
+    options.resolveIssueRepository ??
+    (issueRepository === null
+      ? (): IssueRepository => {
+          throw new Error('Issue repository is unavailable');
+        }
+      : (): IssueRepository => issueRepository);
   const resolveIssueRepository = (url: string): IssueRepository =>
     withConsoleOperationMarkers(resolveRawIssueRepository(url));
   const resolveRawIssueRepositoryForProjectUrl =
@@ -2126,11 +2140,22 @@ const operationContextOf = (
     resolveProject,
     isPjcodeConfigured,
     resolveGithubTokenCandidates: options.resolveGithubTokenCandidates,
-    isRepositoryConfigured: options.isRepositoryConfigured ?? null,
+    isRepositoryConfigured:
+      options.isRepositoryConfigured ??
+      (options.issueRepository === null || options.issueRepository === undefined
+        ? () => true
+        : null),
     consoleDataOutputDir,
     operationQueueNamespace: operationQueueNamespaceOf(options),
     consoleActionStoreDir: options.consoleActionStoreDir ?? null,
     attachmentOutbox: options.attachmentOutbox,
+    attachmentChunkStore:
+      options.attachmentChunkDirectory === undefined
+        ? undefined
+        : new ConsoleAttachmentChunkStore({
+            directory: options.attachmentChunkDirectory,
+            now: options.attachmentChunkNow,
+          }),
     createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
     duplicateSweeper: resolveDuplicateSweeper(options),
     issueAttachmentRepository: options.issueAttachmentRepository ?? null,
@@ -4393,6 +4418,15 @@ export const startWebServer = async (
     options.attachmentOutbox = new ConsoleAttachmentOutbox({
       directory: path.join(outboxDirectoryParent, 'attachment-outbox'),
     });
+  }
+  if (
+    options.attachmentChunkDirectory === undefined &&
+    outboxDirectoryParent !== null
+  ) {
+    options.attachmentChunkDirectory = path.join(
+      outboxDirectoryParent,
+      'attachment-chunks',
+    );
   }
   const server = createWebServer(options);
   const retryContext = operationContextOf(options);
