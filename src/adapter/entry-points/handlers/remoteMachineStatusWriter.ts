@@ -294,7 +294,7 @@ for my $name (grep { /\A[0-9]/ } visible_names($proc)) {
     print "$name\t$ppid\tclaude-worker\t$issue\t-\n";
     my $worker_out = eval { worker_lines($name, $dir, $proc, $stat) };
     if (defined $worker_out) { print "$_\n" for @{$worker_out}; }
-    else { print "$name\tunreadable\n"; }
+    else { print "$name\tmeta\t!\n"; print "$name\tunreadable\n"; }
     next;
   }
   my $node_codex = $base eq q{node} && defined $lines[1] && $lines[1] =~ m{/codex\z} && defined $lines[2] && $lines[2] eq q{exec};

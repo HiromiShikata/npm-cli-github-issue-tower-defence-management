@@ -147,6 +147,7 @@ describe('REMOTE_SUBAGENT_FACTS_COMMAND', () => {
     expect(output.split('\n')).toContain(
       `10\t1\tclaude-worker\t${issueUrl}\t-`,
     );
+    expect(output.split('\n')).toContain('10\tmeta\t!');
     expect(output.split('\n')).toContain('10\tunreadable');
     expect(parsed.unmeasuredIssueUrls).toEqual([issueUrl]);
     expect(parsed.subagentCounts.claudeByIssueUrl[issueUrl]).toBeUndefined();
