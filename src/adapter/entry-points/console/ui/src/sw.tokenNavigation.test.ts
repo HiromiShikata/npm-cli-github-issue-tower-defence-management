@@ -149,9 +149,9 @@ describe('sw.js token-bearing navigation', () => {
 
       await jest.advanceTimersByTimeAsync(1500);
 
-      await expect(Promise.race([responsePromise, afterBoundWait])).resolves.toBe(
-        timeoutMarker,
-      );
+      await expect(
+        Promise.race([responsePromise, afterBoundWait]),
+      ).resolves.toBe(timeoutMarker);
     } finally {
       jest.useRealTimers();
     }
