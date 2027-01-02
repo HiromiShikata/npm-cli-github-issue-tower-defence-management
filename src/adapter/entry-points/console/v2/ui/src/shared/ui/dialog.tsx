@@ -1,5 +1,5 @@
 import { Dialog as RadixDialog } from 'radix-ui';
-import { type ComponentProps, useEffect, useRef } from 'react';
+import { type ComponentProps, useCallback, useEffect, useState } from 'react';
 
 export const Dialog = RadixDialog.Root;
 export const DialogClose = RadixDialog.Close;
@@ -10,12 +10,24 @@ let dialogBodyScrollLockMarginRight = '';
 
 export const DialogContent = ({
   className = '',
+  ref: forwardedReference,
   ...props
 }: ComponentProps<typeof RadixDialog.Content>) => {
-  const dialogContentReference = useRef<HTMLDivElement>(null);
+  const [dialogContentElement, setDialogContentElement] =
+    useState<HTMLDivElement | null>(null);
+  const dialogContentReference = useCallback(
+    (element: HTMLDivElement | null) => {
+      setDialogContentElement(element);
+      if (typeof forwardedReference === 'function') {
+        forwardedReference(element);
+      } else if (forwardedReference) {
+        forwardedReference.current = element;
+      }
+    },
+    [forwardedReference],
+  );
 
   useEffect(() => {
-    const dialogContentElement = dialogContentReference.current;
     if (!dialogContentElement) return;
 
     let dialogBodyScrollLockHeld = false;
@@ -68,7 +80,7 @@ export const DialogContent = ({
         document.body.style.marginRight = dialogBodyScrollLockMarginRight;
       }
     };
-  }, []);
+  }, [dialogContentElement]);
 
   return (
     <RadixDialog.Portal>
