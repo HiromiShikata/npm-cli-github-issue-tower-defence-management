@@ -372,6 +372,27 @@ describe('consoleOperationApply', () => {
     expect(projectFakes.savedChangeLogs).toEqual([]);
   });
 
+  it('does not read project items for a project-level operation', async () => {
+    const readCurrent = jest.fn<
+      Promise<ConsoleProjectItemSourceResult>,
+      [string]
+    >();
+    const projectFakes = createFakes({
+      readCurrent,
+      sourceResult: { kind: 'unknownProject' },
+    });
+    const projectOperation = { ...operation, projectItemId: null };
+
+    await expect(
+      consoleOperationApply(projectFakes.dependencies)(
+        'project',
+        projectOperation,
+      ),
+    ).resolves.toEqual(outcome);
+
+    expect(readCurrent).not.toHaveBeenCalled();
+  });
+
   it('does not apply again when settling the ledger fails after GitHub applied the operation', async () => {
     let ledger: ConsoleOperationLedger = { entries: [] };
     let saveCount = 0;

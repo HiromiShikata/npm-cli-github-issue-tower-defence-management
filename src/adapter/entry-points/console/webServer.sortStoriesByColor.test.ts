@@ -86,6 +86,7 @@ describe('POST /api/sortstoriesbycolor', () => {
     const issueRepository = mock<IssueRepository>();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -140,6 +141,7 @@ describe('POST /api/sortstoriesbycolor', () => {
     const issueRepository = mock<IssueRepository>();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,

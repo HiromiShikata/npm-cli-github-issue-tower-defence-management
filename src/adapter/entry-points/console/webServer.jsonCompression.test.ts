@@ -81,6 +81,7 @@ describe('webServer JSON read API compression', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(temporaryDirectory, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,

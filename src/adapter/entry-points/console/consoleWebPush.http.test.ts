@@ -67,6 +67,7 @@ describe('console web push HTTP contract', () => {
     );
     server = await startWebServer({
       accessToken: token,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       consoleWebPush: {
         vapidPublicKey: 'fake-public-key',
         vapidPrivateKey: 'fake-private-key',
@@ -152,6 +153,7 @@ describe('console web push HTTP contract', () => {
   it('keeps the projects response and subscription route unchanged when disabled', async () => {
     const disabledServer = await startWebServer({
       accessToken: token,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(dataDirectory, 'ui-dist-disabled'),
       consoleDataOutputDir: dataDirectory,
       inTmuxDataDir: null,

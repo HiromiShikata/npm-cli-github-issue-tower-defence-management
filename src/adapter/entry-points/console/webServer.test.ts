@@ -26,6 +26,33 @@ jest.mock('./dashboardComposeService', () => {
 
 const gunzipAsync = promisify(zlib.gunzip);
 
+describe('V2 project operation write flag', () => {
+  const options = (): WebServerOptions => ({
+    accessToken: 'test-token',
+    repositoryNameWithOwner: '',
+    uiDistDir: path.join(os.tmpdir(), 'missing-console-ui'),
+    consoleDataOutputDir: null,
+    inTmuxDataDir: null,
+    dashboardDir: null,
+    dashboardDataDir: null,
+    dashboardProjectNames: [],
+  });
+
+  it('allows a blank repository name when V2 project writes are disabled', () => {
+    const server = createWebServer(options());
+    server.close();
+  });
+
+  it('rejects a blank repository name when V2 project writes are enabled', () => {
+    expect(() =>
+      createWebServer({
+        ...options(),
+        v2ProjectOperationWritesEnabled: true,
+      }),
+    ).toThrow('repository name with owner is required');
+  });
+});
+
 const listeningPort = (address: string | net.AddressInfo | null): number => {
   if (address === null || typeof address === 'string') {
     throw new Error('server is not listening on a TCP port');
@@ -613,6 +640,7 @@ describe('previous console access token web server behavior', () => {
     }> = {},
   ) => ({
     accessToken: currentToken,
+    repositoryNameWithOwner: 'test-owner/test-repo',
     uiDistDir: os.tmpdir(),
     consoleDataOutputDir: null,
     inTmuxDataDir: null,
@@ -1338,6 +1366,7 @@ describe('rejected console access token logging', () => {
 
   const optionsFor = (): WebServerOptions => ({
     accessToken: currentToken,
+    repositoryNameWithOwner: 'test-owner/test-repo',
     uiDistDir: os.tmpdir(),
     consoleDataOutputDir: null,
     inTmuxDataDir: null,
@@ -1742,6 +1771,7 @@ describe('webServer integration', () => {
     try {
       const explicit = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: null,
         inTmuxDataDir: null,
@@ -1757,6 +1787,7 @@ describe('webServer integration', () => {
       process.env.TDPM_CONSOLE_LISTEN_HOST = '127.0.0.1';
       const fromEnv = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: null,
         inTmuxDataDir: null,
@@ -1818,6 +1849,7 @@ describe('webServer integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -1916,6 +1948,7 @@ describe('webServer integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -1935,6 +1968,7 @@ describe('webServer integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -1980,6 +2014,7 @@ describe('webServer integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'missing-ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2008,6 +2043,7 @@ describe('webServer integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'missing-ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2040,6 +2076,7 @@ describe('webServer integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2074,6 +2111,7 @@ describe('webServer integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2108,6 +2146,7 @@ describe('webServer integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'missing-ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2133,6 +2172,7 @@ describe('webServer integration', () => {
     fs.writeFileSync(path.join(uiDistDir, '.env'), 'SECRET=should-not-serve');
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2161,6 +2201,7 @@ describe('webServer integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2209,6 +2250,7 @@ describe('webServer integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
@@ -2270,6 +2312,7 @@ describe('webServer integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2298,6 +2341,7 @@ describe('webServer integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2328,6 +2372,7 @@ describe('webServer integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2435,6 +2480,7 @@ describe('webServer new routes integration', () => {
     });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2487,6 +2533,7 @@ describe('webServer new routes integration', () => {
     const consoleErrorReporter = jest.fn(async () => {});
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2516,6 +2563,7 @@ describe('webServer new routes integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2585,6 +2633,7 @@ describe('webServer new routes integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: dataDir,
       inTmuxDataDir: null,
@@ -2627,6 +2676,7 @@ describe('webServer new routes integration', () => {
     issueRepository.getIssueOrPullRequestBody.mockResolvedValue('body text');
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2664,6 +2714,7 @@ describe('webServer new routes integration', () => {
     const resolvedUrls: string[] = [];
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2707,6 +2758,7 @@ describe('webServer new routes integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2748,6 +2800,7 @@ describe('webServer new routes integration', () => {
     });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2794,6 +2847,7 @@ describe('webServer new routes integration', () => {
     });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -2894,6 +2948,7 @@ describe('webServer new routes integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: dataDir,
       inTmuxDataDir: null,
@@ -2979,6 +3034,7 @@ describe('webServer new routes integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -3068,6 +3124,7 @@ describe('webServer new routes integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -3172,6 +3229,7 @@ describe('webServer new routes integration', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -3222,6 +3280,7 @@ describe('webServer new routes integration', () => {
     const consoleErrorReporter = jest.fn(async () => {});
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -3265,6 +3324,7 @@ describe('webServer new routes integration', () => {
     });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -3306,6 +3366,7 @@ describe('webServer new routes integration', () => {
     const consoleErrorReporter = jest.fn(async () => {});
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
@@ -3364,6 +3425,7 @@ describe('webServer new routes integration', () => {
     const consoleErrorReporter = jest.fn(async () => {});
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
@@ -3468,6 +3530,7 @@ describe('webServer new routes integration', () => {
     const consoleErrorReporter = jest.fn(async () => {});
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -3562,6 +3625,7 @@ describe('webServer new routes integration', () => {
     const consoleErrorReporter = jest.fn(async () => {});
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
@@ -3669,6 +3733,7 @@ describe('webServer new routes integration', () => {
     const consoleErrorReporter = jest.fn(async () => {});
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
@@ -3723,6 +3788,7 @@ describe('webServer new routes integration', () => {
     const issueRepository = mock<IssueRepository>();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -3777,6 +3843,7 @@ describe('webServer new routes integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -3835,6 +3902,7 @@ describe('webServer new routes integration', () => {
     const issueRepository = mock<IssueRepository>();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -3918,6 +3986,7 @@ describe('webServer new routes integration', () => {
     const issueRepository = mock<IssueRepository>();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -4252,6 +4321,7 @@ describe('webServer new routes integration', () => {
     };
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -4290,6 +4360,7 @@ describe('webServer new routes integration', () => {
     const issueRepository = mock<IssueRepository>();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -4504,6 +4575,7 @@ describe('webServer flat in-tmux-by-human route integration', () => {
     fs.writeFileSync(path.join(tmpDir, 'secret.json'), '{"secret":true}');
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir,
@@ -4620,6 +4692,7 @@ describe('webServer flat in-tmux-by-human route integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -4805,6 +4878,7 @@ describe('webServer dashboard /tdpm.txt route integration', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -5417,6 +5491,7 @@ describe('webServer image proxy', () => {
       const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
       const server = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: null,
         inTmuxDataDir: null,
@@ -5624,6 +5699,7 @@ describe('webServer image proxy', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -5752,6 +5828,7 @@ describe('webServer token cookie redirect', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -5894,6 +5971,7 @@ describe('webServer token cookie redirect', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: dataDir,
       inTmuxDataDir: null,
@@ -5923,6 +6001,7 @@ describe('webServer token cookie redirect', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -6006,6 +6085,7 @@ describe('webServer token cookie authentication', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: dataDir,
       inTmuxDataDir: null,
@@ -6187,6 +6267,7 @@ describe('webServer owner call file route', () => {
     ownerCallFileAppend({ dataDir: inTmuxDataDir, projectCode, ownerCall });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir,
@@ -6450,6 +6531,7 @@ describe('webServer GET /api/projects', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -6485,6 +6567,7 @@ describe('webServer GET /api/projects', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -6521,6 +6604,7 @@ describe('webServer GET /api/projects', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -6577,6 +6661,7 @@ describe('webServer GET /api/projects', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: dataDir,
       inTmuxDataDir: null,
@@ -6669,6 +6754,7 @@ describe('webServer GET /api/projects', () => {
       const workflowOwningProject = buildWorkflowOwningProject();
       const server = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: dataDir,
         inTmuxDataDir: null,
@@ -6727,6 +6813,7 @@ describe('webServer GET /api/projects', () => {
       writeDefaultNameWithOwner(dataDir, 'alpha', 'alpha-org/alpha-repo');
       const server = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: dataDir,
         inTmuxDataDir: null,
@@ -6762,6 +6849,7 @@ describe('webServer GET /api/projects', () => {
       writeDefaultNameWithOwner(dataDir, 'fleet', 'fleet-org/fleet-repo');
       const server = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: dataDir,
         inTmuxDataDir: null,
@@ -6828,6 +6916,7 @@ describe('webServer GET /api/projects', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -6883,6 +6972,7 @@ describe('webServer GET /api/projects', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -6915,6 +7005,7 @@ describe('webServer GET /api/projects', () => {
     const dataDir = path.join(tmpDir, 'data');
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -6946,6 +7037,7 @@ describe('webServer GET /api/projects', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7039,6 +7131,7 @@ describe('webServer GET /api/projects', () => {
       }
       const server = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: null,
         inTmuxDataDir: null,
@@ -7072,6 +7165,7 @@ describe('webServer GET /api/projects', () => {
     fs.writeFileSync(path.join(configDir, 'acme.config.yaml'), 'foo: [1, 2,\n');
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7099,6 +7193,7 @@ describe('webServer GET /api/projects', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7120,6 +7215,7 @@ describe('webServer GET /api/projects', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-server-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7147,6 +7243,7 @@ describe('webServer GET /api/projects', () => {
     const issueRepository = mock<IssueRepository>();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
@@ -7194,6 +7291,7 @@ describe('webServer GET /api/projects', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: tmpDir,
       inTmuxDataDir: null,
@@ -7230,6 +7328,7 @@ describe('webServer GET /api/projects', () => {
     const issueRepository = mock<IssueRepository>();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7423,6 +7522,7 @@ describe('webServer client disconnect handling', () => {
 
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7449,6 +7549,7 @@ describe('webServer client disconnect handling', () => {
 
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7484,6 +7585,7 @@ describe('webServer aborted error without ECONNRESET code', () => {
       .mockImplementation(() => {});
     const server = createWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7583,6 +7685,7 @@ describe('webServer sendDataResponse gzip compression', () => {
     fs.writeFileSync(path.join(listDir, 'list.json'), bodyJson);
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: dataDir,
       inTmuxDataDir: null,
@@ -7821,6 +7924,7 @@ describe('webServer HTTPS certificate handling', () => {
     const httpsPort = await reserveHttpsPort();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7866,6 +7970,7 @@ describe('webServer HTTPS certificate handling', () => {
     const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'console-http-'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -7923,6 +8028,7 @@ describe('webServer HTTPS certificate handling', () => {
       const httpsPort = await reserveHttpsPort();
       const server = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: null,
         inTmuxDataDir: null,
@@ -7982,6 +8088,7 @@ describe('webServer HTTPS certificate handling', () => {
       const httpsPort = await reserveHttpsPort();
       const server = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: null,
         inTmuxDataDir: null,
@@ -8029,6 +8136,7 @@ describe('webServer HTTPS certificate handling', () => {
     });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8112,6 +8220,7 @@ describe('webServer HTTPS certificate handling', () => {
     });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8161,6 +8270,7 @@ describe('webServer HTTPS certificate handling', () => {
     });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8197,6 +8307,7 @@ describe('webServer HTTPS certificate handling', () => {
     );
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8266,6 +8377,7 @@ describe('webServer HTTPS certificate handling', () => {
     const intervalSpy = jest.spyOn(global, 'setInterval');
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8310,6 +8422,7 @@ describe('webServer HTTPS certificate handling', () => {
     const intervalSpy = jest.mocked(jest.spyOn(global, 'setInterval'));
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8362,6 +8475,7 @@ describe('webServer HTTPS certificate handling', () => {
     });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8417,6 +8531,7 @@ describe('webServer HTTPS certificate handling', () => {
         .mockResolvedValue({ exitCode: 1, output: '' });
       const server = await startWebServer({
         accessToken: testToken,
+        repositoryNameWithOwner: 'test-owner/test-repo',
         uiDistDir: path.join(tmpDir, 'ui-dist'),
         consoleDataOutputDir: null,
         inTmuxDataDir: null,
@@ -8474,6 +8589,7 @@ describe('webServer HTTPS certificate handling', () => {
     });
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8534,6 +8650,7 @@ describe('webServer HTTPS certificate handling', () => {
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8570,6 +8687,7 @@ describe('webServer HTTPS certificate handling', () => {
     const consoleErrorSpy = jest.spyOn(console, 'error').mockImplementation();
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8610,6 +8728,7 @@ describe('webServer HTTPS certificate handling', () => {
       .mockImplementation(() => undefined);
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8744,6 +8863,7 @@ describe('webServer security headers', () => {
     fs.writeFileSync(path.join(dashboardDir, 'tdpm.txt'), 'dashboard');
     const server = await startWebServer({
       accessToken: securityHeaderToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8841,6 +8961,7 @@ describe('webServer security headers', () => {
     );
     const server = await startWebServer({
       accessToken: securityHeaderToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8919,6 +9040,7 @@ describe('webServer security headers', () => {
     );
     const server = await startWebServer({
       accessToken: securityHeaderToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -8974,6 +9096,7 @@ describe('webServer security headers', () => {
     );
     const server = await startWebServer({
       accessToken: securityHeaderToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist-not-built'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,
@@ -9067,6 +9190,7 @@ describe('duplicate sweep production wiring across a process restart', () => {
 
   const serverOptions = (): WebServerOptions & { port: number } => ({
     accessToken: restartToken,
+    repositoryNameWithOwner: 'test-owner/test-repo',
     uiDistDir: path.join(dataDir, 'ui-dist'),
     consoleDataOutputDir: dataDir,
     consoleActionStoreDir: dataDir,
@@ -9239,6 +9363,7 @@ describe('console status label sync wiring in the web server', () => {
   }): Promise<http.Server> => {
     const server = await startWebServer({
       accessToken: testToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(tmpDir, 'ui-dist'),
       consoleDataOutputDir: null,
       inTmuxDataDir: null,

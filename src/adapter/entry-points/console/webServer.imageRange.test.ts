@@ -52,6 +52,7 @@ const listen = async (
 
 const baseOptions = (body: Buffer): WebServerOptions => ({
   accessToken: 'access-token',
+  repositoryNameWithOwner: 'test-owner/test-repo',
   uiDistDir: '/tmp',
   consoleDataOutputDir: null,
   inTmuxDataDir: null,

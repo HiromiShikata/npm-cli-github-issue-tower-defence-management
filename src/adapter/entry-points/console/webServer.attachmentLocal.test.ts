@@ -11,6 +11,7 @@ const baseOptions = (
   attachmentOutbox: ConsoleAttachmentOutbox,
 ): WebServerOptions => ({
   accessToken: 'access-token',
+  repositoryNameWithOwner: 'test-owner/test-repo',
   uiDistDir: '/tmp',
   consoleDataOutputDir: null,
   inTmuxDataDir: null,

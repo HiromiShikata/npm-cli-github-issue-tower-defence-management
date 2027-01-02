@@ -15,6 +15,7 @@ const baseOptions = (
   overrides: Partial<WebServerOptions> = {},
 ): WebServerOptions => ({
   accessToken: 'access-token',
+  repositoryNameWithOwner: 'test-owner/test-repo',
   uiDistDir: '/tmp',
   consoleDataOutputDir: null,
   inTmuxDataDir: null,

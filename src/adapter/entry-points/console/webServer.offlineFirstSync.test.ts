@@ -151,6 +151,7 @@ describe('console offline-first sync routes', () => {
     writeUiDist(uiDistDir);
     server = await startWebServer({
       accessToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir,
       consoleDataOutputDir: dataDirectory,
       inTmuxDataDir: null,
@@ -526,6 +527,7 @@ describe('console offline-first sync routes', () => {
     });
     const options = {
       accessToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: path.join(restartDirectory, 'ui-dist'),
       consoleDataOutputDir: restartData,
       consoleActionStoreDir: actionStore,
@@ -579,6 +581,7 @@ describe('console offline-first sync routes', () => {
     writeUiDist(stopUiDistDirectory);
     const stopServer = await startWebServer({
       accessToken,
+      repositoryNameWithOwner: 'test-owner/test-repo',
       uiDistDir: stopUiDistDirectory,
       consoleDataOutputDir: stopDataDirectory,
       inTmuxDataDir: null,

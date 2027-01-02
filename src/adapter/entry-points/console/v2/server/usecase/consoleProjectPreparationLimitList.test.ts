@@ -3,6 +3,35 @@ import type { ConsoleProjectPreparationLimitSource } from './adapter-interface/c
 import { consoleProjectPreparationLimitList } from './consoleProjectPreparationLimitList';
 
 describe('consoleProjectPreparationLimitList', () => {
+  it('returns every settings-screen project with its code, name, and current limit', async () => {
+    const source = {
+      listProjectCodes: async () => ['project-b', 'project-a'],
+      listProjects: async () => [
+        { pjcode: 'project-b', name: 'Project B' },
+        { pjcode: 'project-a', name: 'Project A' },
+      ],
+      readMaximumPreparingIssuesCount: async (projectCode: string) =>
+        projectCode === 'project-b' ? 12 : null,
+    };
+
+    await expect(
+      consoleProjectPreparationLimitList({
+        projectPreparationLimitSource: source,
+      })(),
+    ).resolves.toEqual([
+      {
+        pjcode: 'project-b',
+        name: 'Project B',
+        maximumPreparingIssuesCount: 12,
+      },
+      {
+        pjcode: 'project-a',
+        name: 'Project A',
+        maximumPreparingIssuesCount: null,
+      },
+    ]);
+  });
+
   it('lists every project in source order with its current limit', async () => {
     const calls: string[] = [];
     const source: ConsoleProjectPreparationLimitSource = {

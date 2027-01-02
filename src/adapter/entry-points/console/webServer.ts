@@ -711,6 +711,8 @@ export type WebServerOptions = {
   accessToken: string;
   requestBodyMaxBytes?: number;
   enableConsoleV2IssueOperations?: boolean;
+  v2ProjectOperationWritesEnabled?: boolean;
+  repositoryNameWithOwner?: string;
   listenHost?: string;
   previousAccessToken?: PreviousConsoleAccessToken | null;
   previousAccessTokens?: PreviousConsoleAccessToken[];
@@ -3651,6 +3653,7 @@ const createRequestHandler = (
         attachmentOutbox === undefined
           ? undefined
           : (id: string) => attachmentOutbox.readAttachment(id),
+      v2ProjectOperationWritesEnabled: options.v2ProjectOperationWritesEnabled,
       changeLogBaseDirectory:
         options.consoleDataOutputDir === null
           ? null
@@ -3659,6 +3662,15 @@ const createRequestHandler = (
         options.v2UiDistDir ??
         path.join(path.dirname(options.uiDistDir), 'v2-ui-dist'),
       logError: (error) => console.error('console v2 request failed', error),
+      readV1ActionState: async (actionId) => {
+        const context = operationContextOf(options);
+        if (context === null) return null;
+        const result = await handleActionStatus(context, { actionId });
+        return actionStateOf(result.body);
+      },
+      repositoryNameWithOwner: options.repositoryNameWithOwner,
+      isProjectCodeConfigured: options.isPjcodeConfigured ?? undefined,
+      consoleDataOutputDir: options.consoleDataOutputDir,
       projectIssuesCacheRepository,
       projectIssuesCacheRepositoryResolver,
       resolveProjectId:
@@ -3709,6 +3721,13 @@ type ConsoleWebServer = http.Server & {
 export const createWebServer = (
   options: WebServerOptions,
 ): ConsoleWebServer => {
+  if (
+    options.v2ProjectOperationWritesEnabled === true &&
+    (typeof options.repositoryNameWithOwner !== 'string' ||
+      options.repositoryNameWithOwner.trim() === '')
+  ) {
+    throw new Error('repository name with owner is required');
+  }
   dashboardComposeRunners.set(
     options,
     createCoalescedRunner(runDashboardComposeInWorker),

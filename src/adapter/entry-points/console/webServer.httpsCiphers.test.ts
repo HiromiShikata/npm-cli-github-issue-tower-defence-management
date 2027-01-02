@@ -109,6 +109,7 @@ const startHttpsServer = async (
 ) =>
   startWebServer({
     accessToken: 'https-test-token',
+    repositoryNameWithOwner: 'test-owner/test-repo',
     uiDistDir: path.join(acmeDataDirectory, 'ui-dist'),
     consoleDataOutputDir: null,
     inTmuxDataDir: null,

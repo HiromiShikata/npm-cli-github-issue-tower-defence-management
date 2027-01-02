@@ -11,11 +11,21 @@ export const consoleProjectPreparationLimitList =
   }: ConsoleProjectPreparationLimitListDependencies) =>
   async (): Promise<ConsoleProjectPreparationLimit[]> => {
     const projectCodes = await projectPreparationLimitSource.listProjectCodes();
+    const projects =
+      projectPreparationLimitSource.listProjects === undefined
+        ? []
+        : await projectPreparationLimitSource.listProjects();
+    const projectNamesByCode = new Map(
+      projects.map((project) => [project.pjcode, project.name]),
+    );
     const results = await Promise.all(
       projectCodes.map(async (pjcode) => {
         try {
           return {
             pjcode,
+            ...(projectNamesByCode.has(pjcode)
+              ? { name: projectNamesByCode.get(pjcode) }
+              : {}),
             maximumPreparingIssuesCount:
               await projectPreparationLimitSource.readMaximumPreparingIssuesCount(
                 pjcode,

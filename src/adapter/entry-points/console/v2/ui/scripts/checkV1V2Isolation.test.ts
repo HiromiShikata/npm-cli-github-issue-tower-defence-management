@@ -152,6 +152,30 @@ describe('findConsoleV1V2Violations', () => {
     }
   });
 
+  it('reports a V2 test file that imports a V1 module', () => {
+    const { consoleDir, fixtureRoot } = createFixture({
+      'console/v2/entry.test.ts': `import '../ui/target';\n`,
+      'console/ui/target.ts': 'export const target = true\n',
+    });
+
+    expect(findConsoleV1V2Violations({ consoleDir })).toEqual([
+      {
+        kind: 'v2-imports-v1',
+        from: join(fixtureRoot, 'console/v2/entry.test.ts'),
+        to: join(fixtureRoot, 'console/ui/target.ts'),
+      },
+    ]);
+  });
+
+  it('allows a V2 file to import a TDPM core module outside the console directory', () => {
+    const { consoleDir } = createFixture({
+      'console/v2/entry.ts': `import { core } from '../../domain/core';\nexport const entry = core;\n`,
+      'domain/core.ts': 'export const core = true\n',
+    });
+
+    expect(findConsoleV1V2Violations({ consoleDir })).toEqual([]);
+  });
+
   it('returns absolute paths with the declared violation kinds', () => {
     const { consoleDir, fixtureRoot } = createFixture({
       'console/v2/entry.ts': `import '../ui/target';\n`,

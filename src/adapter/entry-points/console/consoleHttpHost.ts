@@ -1,5 +1,9 @@
 import * as http from 'node:http';
 import {
+  readBoundedRequestBody,
+  type BoundedRequestBody,
+} from '../../http/boundedRequestBody';
+import {
   handleConsoleV2NodeHttpRequest,
   consoleV2WaitMilliseconds,
 } from './v2/server/adapter/http/consoleV2NodeHttpServer';
@@ -18,12 +22,16 @@ import type { ConsoleV2LocalAttachmentReader } from './v2/server/adapter/http/co
 import { consoleProjectItemDetailRead } from './v2/server/usecase/consoleProjectItemDetailRead';
 import { consoleOperationApply } from './v2/server/usecase/consoleOperationApply';
 import { consoleOperationDispatcher } from './v2/server/usecase/consoleOperationDispatcher';
-import { githubConsoleOperationKindApplierFactories } from './v2/server/adapter/repository/githubConsoleOperationKindApplierFactories';
+import {
+  githubConsoleIssueOperationKindApplierFactories,
+  githubConsoleProjectOperationKindApplierFactories,
+} from './v2/server/adapter/repository/githubConsoleOperationKindApplierFactories';
 import { createNodeFsConsoleOperationLedgerRepository } from './v2/server/adapter/repository/nodeFsConsoleOperationLedgerRepository';
 import { createTdpmCacheConsoleProjectItemLocator } from './v2/server/adapter/repository/tdpmCacheConsoleProjectItemLocator';
 import { createTdpmConsoleProjectSettingsReader } from './v2/server/adapter/repository/tdpmConsoleProjectSettingsReader';
 import { createTdpmCacheConsoleProjectPreparationLimitSource } from './v2/server/adapter/repository/tdpmCacheConsoleProjectPreparationLimitSource';
 import { consoleProjectPreparationLimitList } from './v2/server/usecase/consoleProjectPreparationLimitList';
+import { createGithubProjectReadmeGateway } from './v2/server/adapter/repository/githubConsoleProjectOperationApplier';
 import type { IssueRepository } from '../../../domain/usecases/adapter-interfaces/IssueRepository';
 import type { ProjectIssuesCacheRepository } from '../../repositories/ProjectIssuesCacheRepository';
 import type { Project } from '../../../domain/entities/Project';
@@ -33,6 +41,13 @@ import { LocalStorageRepository } from '../../repositories/LocalStorageRepositor
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { fetchProjectReadmeWithCache } from '../cli/projectConfig';
 import type { ConsoleGithubTokenResolver } from './consoleGithubTokenResolver';
+import type { ConsoleProjectOperationReadmeGateway } from './v2/server/adapter/repository/githubConsoleOperationApplierContext';
+import { createConsoleV2TimerSettingsStore } from './v2/server/adapter/repository/consoleV2TimerSettingsStore';
+import {
+  consoleV2StoryWriteTurn,
+  runConsoleV2StoryWriteExclusively,
+  type ConsoleV2StoryWriteTurn,
+} from './v2/server/adapter/repository/consoleV2StoryWriteQueue';
 import type { IssueAttachmentRepository } from '../../../domain/usecases/adapter-interfaces/IssueAttachmentRepository';
 
 const repositoryTokenResolverOf = (
@@ -41,6 +56,7 @@ const repositoryTokenResolverOf = (
   resolveGithubToken === null
     ? undefined
     : (owner) => resolveGithubToken(owner);
+export { createConsoleV2StoryWriteTurn } from './v2/server/adapter/repository/consoleV2StoryWriteQueue';
 
 export type ConsoleHttpRequestListener = (
   request: http.IncomingMessage,
@@ -50,6 +66,40 @@ export type ConsoleHttpRequestListener = (
 export const consoleHttpRequestPathIsV2 = (pathname: string): boolean =>
   pathname === '/v2' || pathname.startsWith('/v2/');
 
+const consoleV1StoryRequestPaths: ReadonlySet<string> = new Set([
+  '/api/addstory',
+  '/api/deletestory',
+  '/api/renamestory',
+  '/api/reorderstory',
+  '/api/sortstoriesbycolor',
+  '/api/storycolor',
+  '/api/storydescription',
+]);
+
+const v1StoryAnswerOf = (
+  body: string | Buffer | Uint8Array | undefined,
+): { actionId: string } | null => {
+  if (body === undefined) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(body).toString('utf8'));
+  } catch {
+    return null;
+  }
+  if (
+    parsed === null ||
+    typeof parsed !== 'object' ||
+    !('ok' in parsed) ||
+    !('state' in parsed) ||
+    !('actionId' in parsed) ||
+    parsed.ok !== true ||
+    parsed.state !== 'in_progress' ||
+    typeof parsed.actionId !== 'string'
+  )
+    return null;
+  return { actionId: parsed.actionId };
+};
+
 type ConsoleV2HostInput = {
   handleV1?: ConsoleHttpRequestListener;
   projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
@@ -58,10 +108,13 @@ type ConsoleV2HostInput = {
   ) => Pick<ProjectIssuesCacheRepository, 'read'>;
   v2: {
     accessToken: string;
+    v2ProjectOperationWritesEnabled?: boolean;
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
     readLocalAttachment?: ConsoleV2LocalAttachmentReader;
+    readV1ActionState?: (actionId: string) => Promise<string | null>;
+    repositoryNameWithOwner?: string;
     resolveProjectId?: (projectCode: string) => Promise<string | null>;
     resolveProject?: (projectCode: string) => Promise<Project | null>;
     listProjectCodes?: () => Promise<string[]>;
@@ -84,12 +137,22 @@ type ConsoleV2HostInput = {
     isRepositoryConfigured?: (owner: string, repository: string) => boolean;
     writeLogLine?: (line: string) => void;
     now?: () => Date;
+    isProjectCodeConfigured?: (projectCode: string) => boolean;
+    projectReadmeGateway?: ConsoleProjectOperationReadmeGateway;
+    consoleDataOutputDir?: string | null;
   };
 };
 
 export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
   input: ConsoleV2HostInput,
 ): ConsoleHttpRequestListener => {
+  if (
+    input.v2.v2ProjectOperationWritesEnabled === true &&
+    (typeof input.v2.repositoryNameWithOwner !== 'string' ||
+      input.v2.repositoryNameWithOwner.trim() === '')
+  )
+    throw new Error('repository name with owner is required');
+  const repositoryNameWithOwner = input.v2.repositoryNameWithOwner ?? '';
   const projectIssuesCacheRepositoryByProjectId = new Map<
     string,
     Pick<ProjectIssuesCacheRepository, 'read'>
@@ -181,26 +244,51 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
         baseDirectory: changeLogBaseDirectory,
         fileSystem: createNodeFsConsoleDurableFileSystem(),
       });
+    const issueOperationKindApplierEnabled =
+      input.v2.isRepositoryConfigured !== undefined &&
+      input.v2.attachmentRepository !== undefined;
     return consoleOperationApply({
       operationApplier: consoleOperationDispatcher(
-        input.v2.isRepositoryConfigured === undefined ||
-          input.v2.attachmentRepository === undefined
-          ? []
-          : githubConsoleOperationKindApplierFactories.map((factory) =>
-              factory({
-                resolveProject,
-                resolveContentRepository: resolveUnqueuedContentRepository,
-                resolveProjectRepository:
-                  input.v2.resolveUnqueuedProjectRepository ?? null,
-                projectItemLocator,
-                attachmentRepository: input.v2.attachmentRepository,
-                operationLedgerRepository,
-                isRepositoryConfigured: input.v2.isRepositoryConfigured,
-                writeLogLine,
-                logError: input.v2.logError,
-                now,
-              }),
+        [
+          ...(input.v2.v2ProjectOperationWritesEnabled === true
+            ? githubConsoleProjectOperationKindApplierFactories
+            : []),
+          ...(issueOperationKindApplierEnabled
+            ? githubConsoleIssueOperationKindApplierFactories
+            : []),
+        ].map((factory) =>
+          factory({
+            resolveProject,
+            repositoryNameWithOwner,
+            isProjectCodeConfigured: input.v2.isProjectCodeConfigured,
+            projectReadmeGateway:
+              input.v2.projectReadmeGateway ??
+              (input.v2.resolveGithubToken === undefined ||
+              input.v2.resolveGithubToken === null
+                ? undefined
+                : createGithubProjectReadmeGateway(
+                    (owner) =>
+                      input.v2.resolveGithubToken?.(owner) ??
+                      (() => {
+                        throw new Error('GitHub token is unavailable');
+                      })(),
+                  )),
+            timerSettingsStore: createConsoleV2TimerSettingsStore(
+              input.v2.consoleDataOutputDir,
             ),
+            runStoryWriteExclusively: runConsoleV2StoryWriteExclusively,
+            resolveContentRepository: resolveUnqueuedContentRepository,
+            resolveProjectRepository:
+              input.v2.resolveUnqueuedProjectRepository ?? null,
+            projectItemLocator,
+            attachmentRepository: input.v2.attachmentRepository,
+            operationLedgerRepository,
+            isRepositoryConfigured: input.v2.isRepositoryConfigured,
+            writeLogLine,
+            logError: input.v2.logError,
+            now,
+          }),
+        ),
       ),
       operationLedgerRepository,
       projectItemSource,
@@ -275,18 +363,152 @@ export const createConsoleHttpRequestListenerWithProjectIssuesCache = (
     v2Handler,
     v2UiListener,
     logError: input.v2.logError,
+    readV1ActionState: input.v2.readV1ActionState,
+    storyWriteTurn:
+      input.v2.v2ProjectOperationWritesEnabled === true
+        ? consoleV2StoryWriteTurn
+        : null,
   });
 };
 
-const createConsoleHttpRequestListenerCore =
+export const createConsoleHttpRequestListenerCore =
   (input: {
     handleV1: ConsoleHttpRequestListener | undefined;
     accessToken: string;
     v2Handler: ReturnType<typeof createHandler>;
     v2UiListener: ConsoleHttpRequestListener;
     logError: (error: unknown) => void;
+    readV1ActionState?: (actionId: string) => Promise<string | null>;
+    storyWriteTurn: ConsoleV2StoryWriteTurn | null;
   }): ConsoleHttpRequestListener =>
   (request, response) => {
+    const handleV1Request = (
+      requestPath: string | null,
+      handleV1: ConsoleHttpRequestListener,
+    ): void => {
+      if (
+        input.storyWriteTurn === null ||
+        requestPath === null ||
+        !consoleV1StoryRequestPaths.has(requestPath)
+      ) {
+        handleV1(request, response);
+        return;
+      }
+      let bodyResult: Promise<BoundedRequestBody | null> | undefined;
+      let admittedSynchronously = false;
+      const run = (
+        release: () => void,
+        handledRequest: http.IncomingMessage,
+      ): void => {
+        let responseBody: string | Buffer | Uint8Array | undefined;
+        let finished = false;
+        const originalEnd = response.end.bind(response);
+        const releaseAfterActionFinished = (): void => {
+          if (finished) return;
+          finished = true;
+          const answer = v1StoryAnswerOf(responseBody);
+          if (answer === null || input.readV1ActionState === undefined) {
+            release();
+            return;
+          }
+          const readUntilFinished = async (): Promise<void> => {
+            try {
+              while (
+                (await input.readV1ActionState?.(answer.actionId)) ===
+                'in_progress'
+              )
+                await new Promise<void>((resolve) => setTimeout(resolve, 25));
+            } catch (error) {
+              input.logError(error);
+            }
+            release();
+          };
+          void readUntilFinished();
+        };
+        const capturingEnd = (
+          chunk?: unknown,
+          ...args: unknown[]
+        ): http.ServerResponse => {
+          if (
+            typeof chunk === 'string' ||
+            Buffer.isBuffer(chunk) ||
+            chunk instanceof Uint8Array
+          )
+            responseBody = chunk;
+          Reflect.apply(originalEnd, response, [chunk, ...args]);
+          releaseAfterActionFinished();
+          return response;
+        };
+        Object.defineProperty(response, 'end', {
+          value: capturingEnd,
+          configurable: true,
+          writable: true,
+        });
+        try {
+          handleV1(handledRequest, response);
+        } catch (error) {
+          release();
+          throw error;
+        }
+      };
+      const admit = (release: () => void): void => {
+        if (bodyResult === undefined) {
+          run(release, request);
+          return;
+        }
+        void bodyResult
+          .then((body) => {
+            if (body === null) {
+              release();
+              return;
+            }
+            if (!body.ok) {
+              if (response.req?.httpVersionMajor !== 2)
+                response.setHeader('Connection', 'close');
+              response.writeHead(413, {
+                'Content-Type': 'application/json; charset=utf-8',
+                'Cache-Control': 'no-store',
+              });
+              response.end(
+                JSON.stringify({ error: 'request body is too large' }),
+              );
+              release();
+              return;
+            }
+            const bufferedRequest = new http.IncomingMessage(request.socket);
+            bufferedRequest.method = request.method;
+            bufferedRequest.url = request.url;
+            bufferedRequest.headers = { ...request.headers };
+            bufferedRequest.httpVersion = request.httpVersion;
+            bufferedRequest.complete = true;
+            bufferedRequest.push(Buffer.from(body.raw));
+            bufferedRequest.push(null);
+            run(release, bufferedRequest);
+          })
+          .catch((error: unknown) => {
+            input.logError(error);
+            if (response.headersSent) response.end();
+            else {
+              response.writeHead(500, {
+                'Content-Type': 'text/plain; charset=utf-8',
+                'Cache-Control': 'no-store',
+              });
+              response.end('Internal Server Error');
+            }
+            release();
+          });
+      };
+      input.storyWriteTurn.runV1StoryRequest((release) => {
+        admittedSynchronously = true;
+        admit(release);
+      });
+      if (!admittedSynchronously)
+        bodyResult = readBoundedRequestBody(request)
+          .then((body) =>
+            request.destroyed && !request.complete ? null : body,
+          )
+          .catch(() => null);
+    };
     let requestPath: string;
     try {
       requestPath = new URL(request.url ?? '/', 'http://localhost').pathname;
@@ -305,7 +527,7 @@ const createConsoleHttpRequestListenerCore =
         response.end();
         return;
       }
-      input.handleV1(request, response);
+      handleV1Request(requestPath, input.handleV1);
       return;
     }
     if (requestPath.startsWith('/v2/api/')) {
@@ -327,10 +549,16 @@ export const createConsoleHttpRequestListener = (input: {
   handleV1?: ConsoleHttpRequestListener;
   v2: {
     accessToken: string;
+    v2ProjectOperationWritesEnabled?: boolean;
     changeLogBaseDirectory: string | null;
     uiDistDir: string;
     logError: (error: unknown) => void;
     readLocalAttachment?: ConsoleV2LocalAttachmentReader;
+    readV1ActionState?: (actionId: string) => Promise<string | null>;
+    repositoryNameWithOwner?: string;
+    isProjectCodeConfigured?: (projectCode: string) => boolean;
+    projectReadmeGateway?: ConsoleProjectOperationReadmeGateway;
+    consoleDataOutputDir?: string | null;
     projectIssuesCacheRepository?: Pick<ProjectIssuesCacheRepository, 'read'>;
     projectIssuesCacheRepositoryResolver?: (
       pjcode: string,
@@ -360,6 +588,12 @@ export const createConsoleHttpRequestListener = (input: {
   };
 }): ConsoleHttpRequestListener => {
   if (
+    input.v2.v2ProjectOperationWritesEnabled === true &&
+    (typeof input.v2.repositoryNameWithOwner !== 'string' ||
+      input.v2.repositoryNameWithOwner.trim() === '')
+  )
+    throw new Error('repository name with owner is required');
+  if (
     input.v2.projectIssuesCacheRepository === undefined &&
     input.v2.projectIssuesCacheRepositoryResolver === undefined
   ) {
@@ -382,6 +616,7 @@ export const createConsoleHttpRequestListener = (input: {
         uiDistDir: input.v2.uiDistDir,
       }),
       logError: input.v2.logError,
+      storyWriteTurn: null,
     });
   }
   return createConsoleHttpRequestListenerWithProjectIssuesCache({

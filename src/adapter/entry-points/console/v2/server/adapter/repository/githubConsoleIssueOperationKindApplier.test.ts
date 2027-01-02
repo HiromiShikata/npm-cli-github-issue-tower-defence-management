@@ -19,6 +19,7 @@ import { consoleOperationApply } from '../../usecase/consoleOperationApply';
 import { consoleOperationDispatcher } from '../../usecase/consoleOperationDispatcher';
 import type { ConsoleProjectItemLocateResult } from '../../usecase/adapter-interface/consoleProjectItemLocator';
 import type { ConsoleOperationLedgerRepository } from '../../usecase/adapter-interface/consoleOperationLedgerRepository';
+import type { ConsoleStoryWriteExclusively } from './githubConsoleOperationApplierContext';
 import { createGitHubConsoleIssueOperationKindApplier } from './githubConsoleIssueOperationKindApplier';
 
 const itemUrl = 'https://github.com/example/repository/issues/12';
@@ -223,7 +224,14 @@ const createAttachmentRepositoryFake = (): IssueAttachmentRepositoryFake => ({
 const createOptionalOperationLedgerRepository = ():
   ConsoleOperationLedgerRepository | undefined => undefined;
 
+const runStoryWriteExclusively: ConsoleStoryWriteExclusively = async (task) =>
+  task(
+    async (write) => write(),
+    () => false,
+  );
+
 const createContext = (repository: IssueRepository) => ({
+  runStoryWriteExclusively,
   resolveProject: jest.fn().mockResolvedValue(project),
   resolveContentRepository: jest.fn().mockReturnValue(repository),
   resolveProjectRepository: null,

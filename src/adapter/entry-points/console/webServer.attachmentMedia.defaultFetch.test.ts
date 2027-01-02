@@ -8,6 +8,7 @@ const consoleTokenHeaders = { 'x-pv-token': 'access-token' };
 
 const baseOptions = (): WebServerOptions => ({
   accessToken: 'access-token',
+  repositoryNameWithOwner: 'test-owner/test-repo',
   uiDistDir: '/tmp',
   consoleDataOutputDir: null,
   inTmuxDataDir: null,

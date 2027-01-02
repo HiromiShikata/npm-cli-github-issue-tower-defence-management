@@ -81,6 +81,8 @@ describe('console HTTP request body limit', () => {
     );
     server = await startWebServer({
       accessToken: token,
+      repositoryNameWithOwner:
+        'HiromiShikata/npm-cli-github-issue-tower-defence-management',
       uiDistDir: path.join(dataDirectory, 'ui-dist'),
       consoleDataOutputDir: dataDirectory,
       inTmuxDataDir: null,
@@ -117,6 +119,8 @@ describe('console HTTP request body limit', () => {
     const liveSessionRepository = new RecordingLiveSessionRepository();
     server = await startWebServer({
       accessToken: token,
+      repositoryNameWithOwner:
+        'HiromiShikata/npm-cli-github-issue-tower-defence-management',
       uiDistDir: path.join(dataDirectory, 'ui-dist'),
       consoleDataOutputDir: dataDirectory,
       inTmuxDataDir: null,
