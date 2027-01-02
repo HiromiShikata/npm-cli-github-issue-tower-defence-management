@@ -514,6 +514,29 @@ describe('ProcRunningSubagentFactsRepository subagent end rule', () => {
     });
   });
 
+  it('does not count a foreground subagent whose tool result sits before a later quoted copy of its id', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        [
+          '{"type":"assistant","message":{"content":[{"type":"tool_use","id":"toolu_a"}]}}',
+          TOOL_RESULT('toolu_a'),
+          JSON.stringify({ type: 'assistant', text: 'x'.repeat(256 * 1024) }),
+          '{"type":"assistant","tool_name":"Agent","tool_use_id":"toolu_a"}',
+        ],
+        [
+          {
+            id: 'a',
+            meta: { requestShape: 'foreground', toolUseId: 'toolu_a' },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(0);
+    });
+  });
+
   it('does not count a foreground subagent once its tool result is in the session transcript', () => {
     withProcess((procDirectory, configDirectory) => {
       writeAgentSession(
@@ -588,6 +611,24 @@ describe('ProcRunningSubagentFactsRepository subagent end rule', () => {
         ],
       );
       expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(1);
+    });
+  });
+
+  it('ends a background subagent on its task notification when its launch is in an earlier file', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        [NOTIFICATION('toolu_bg')],
+        [
+          {
+            id: 'bg',
+            meta: { requestShape: 'background', toolUseId: 'toolu_bg' },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(0);
     });
   });
 

@@ -87,7 +87,7 @@ const collectLineEvidence = (
 };
 
 const TAIL_CONTEXT_BYTES = 64 * 1024;
-const BACKWARD_CHUNK_BYTES = 1024 * 1024;
+const SCAN_CHUNK_BYTES = 1024 * 1024;
 
 const readBytes = (fd: number, start: number, end: number): Buffer => {
   const buffer = Buffer.alloc(Math.max(0, end - start));
@@ -106,10 +106,6 @@ const readBytes = (fd: number, start: number, end: number): Buffer => {
   return buffer.subarray(0, filled);
 };
 
-// The earliest byte offset, over `ids`, of the last occurrence of each id in
-// the file, searched from the end backwards. An id that is not in the file is
-// ignored: its launch is absent, so no result for it can be in the file either.
-// Returns `size` when no id is found.
 const earliestLaunchOffset = (
   fd: number,
   size: number,
@@ -118,21 +114,21 @@ const earliestLaunchOffset = (
   const pending = new Map(
     ids.map((id) => [id, Buffer.from(JSON.stringify(id), 'utf8')] as const),
   );
+  const longest = Math.max(0, ...[...pending.values()].map((n) => n.length));
   let earliest = size;
-  let end = size;
-  while (end > 0 && pending.size > 0) {
-    const begin = Math.max(0, end - BACKWARD_CHUNK_BYTES);
-    const longest = Math.max(...[...pending.values()].map((n) => n.length));
-    const chunk = readBytes(fd, begin, Math.min(size, end + longest - 1));
+  let begin = 0;
+  while (begin < size && pending.size > 0) {
+    const end = Math.min(size, begin + SCAN_CHUNK_BYTES + longest - 1);
+    const chunk = readBytes(fd, begin, end);
     for (const [id, needle] of [...pending]) {
-      const at = chunk.lastIndexOf(needle, end - begin - 1);
+      const at = chunk.indexOf(needle);
       if (at === -1) continue;
       earliest = Math.min(earliest, begin + at);
       pending.delete(id);
     }
-    end = begin;
+    begin += SCAN_CHUNK_BYTES;
   }
-  return earliest;
+  return pending.size > 0 ? 0 : earliest;
 };
 
 const firstLineOf = (fd: number, size: number): string => {
