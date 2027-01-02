@@ -3,6 +3,7 @@ import type { FakeFetchRequest } from './sw.cachedFirstNavigation.testHarness';
 import {
   createFetchEvent,
   createSwHarness,
+  flushMicrotasks,
   ORIGIN,
   SHELL_CACHE_NAME,
 } from './sw.cachedFirstNavigation.testHarness';
@@ -71,4 +72,88 @@ describe('sw.js token-bearing navigation', () => {
       expect(resolvedResponse).toBe(cachedShellResponse);
     },
   );
+
+  it.each(navigationCases)(
+    '$name falls back to the saved shell after the navigation network timeout',
+    async ({ tokenPath }) => {
+      jest.useFakeTimers();
+      try {
+        const harness = createSwHarness({ consoleCachedFirstNavigation: true });
+        const cachedShellResponse = new UndiciResponse('cached-shell');
+        harness.seedCacheEntry(SHELL_CACHE_NAME, '/', cachedShellResponse);
+        harness.mockFetch.mockImplementation(() => new Promise(() => {}));
+
+        const tokenEvent = createFetchEvent(
+          {
+            method: 'GET',
+            url: `${ORIGIN}${tokenPath}`,
+            mode: 'navigate',
+          },
+          [],
+        );
+        const fetchHandler = harness.listeners.fetch;
+        if (fetchHandler === undefined) {
+          throw new Error('sw.js did not register a fetch listener');
+        }
+        fetchHandler(tokenEvent);
+        const responsePromise = tokenEvent.respondWith.mock
+          .calls[0][0] as Promise<unknown>;
+
+        expect(harness.mockFetch).toHaveBeenCalledWith(
+          expect.objectContaining({ url: `${ORIGIN}${tokenPath}` }),
+        );
+        let resolvedResponse: unknown;
+        responsePromise.then((response) => {
+          resolvedResponse = response;
+        });
+        await jest.advanceTimersByTimeAsync(1500);
+        await flushMicrotasks();
+
+        expect(resolvedResponse).toBe(cachedShellResponse);
+      } finally {
+        jest.useRealTimers();
+      }
+    },
+  );
+
+  it('leaves a token-bearing root navigation unanswered without the feature flag', async () => {
+    jest.useFakeTimers();
+    try {
+      const harness = createSwHarness();
+      harness.seedCacheEntry(
+        SHELL_CACHE_NAME,
+        '/',
+        new UndiciResponse('cached-shell'),
+      );
+      harness.mockFetch.mockImplementation(() => new Promise(() => {}));
+
+      const tokenEvent = createFetchEvent(
+        {
+          method: 'GET',
+          url: `${ORIGIN}/?k=token`,
+          mode: 'navigate',
+        },
+        [],
+      );
+      const fetchHandler = harness.listeners.fetch;
+      if (fetchHandler === undefined) {
+        throw new Error('sw.js did not register a fetch listener');
+      }
+      fetchHandler(tokenEvent);
+      const responsePromise = tokenEvent.respondWith.mock
+        .calls[0][0] as Promise<unknown>;
+      const timeoutMarker = Symbol('network-timeout');
+      const afterBoundWait = new Promise<symbol>((resolve) =>
+        setTimeout(() => resolve(timeoutMarker), 1500),
+      );
+
+      await jest.advanceTimersByTimeAsync(1500);
+
+      await expect(Promise.race([responsePromise, afterBoundWait])).resolves.toBe(
+        timeoutMarker,
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
