@@ -52,6 +52,10 @@ import {
   writeProjectTimer,
 } from './consoleProjectTimerStore';
 import {
+  readAppliedProjectSettingsSequence,
+  writeAppliedProjectSettingsSequence,
+} from './consoleProjectSettingsSaveOrderStore';
+import {
   fetchProjectReadme,
   setProjectReadmeMaxPreparingIssuesCount,
   updateProjectV2Readme,
@@ -6254,6 +6258,42 @@ type ProjectSettingsSaveOrder = {
 const projectSettingsWriteChainByPjcode = new Map<string, Promise<void>>();
 const latestAppliedProjectSettingsSequenceByOrigin = new Map<string, number>();
 
+const readLatestAppliedProjectSettingsSequence = (
+  context: ConsoleOperationContext,
+  pjcode: string,
+  clientId: string,
+): number | undefined =>
+  context.consoleDataOutputDir === null
+    ? latestAppliedProjectSettingsSequenceByOrigin.get(
+        `${clientId}\u0000${pjcode}`,
+      )
+    : readAppliedProjectSettingsSequence(
+        context.consoleDataOutputDir,
+        pjcode,
+        clientId,
+      );
+
+const recordAppliedProjectSettingsSequence = (
+  context: ConsoleOperationContext,
+  pjcode: string,
+  clientId: string,
+  sequence: number,
+): void => {
+  if (context.consoleDataOutputDir === null) {
+    latestAppliedProjectSettingsSequenceByOrigin.set(
+      `${clientId}\u0000${pjcode}`,
+      sequence,
+    );
+    return;
+  }
+  writeAppliedProjectSettingsSequence(
+    context.consoleDataOutputDir,
+    pjcode,
+    clientId,
+    sequence,
+  );
+};
+
 type ProjectSettingsSaveOrderRead =
   | { kind: 'absent' }
   | { kind: 'present'; order: ProjectSettingsSaveOrder }
@@ -6360,18 +6400,13 @@ export const handleProjectMaxPreparingUpdate = async (
     projectSettingsWriteChainByPjcode.get(pjcode) ?? Promise.resolve();
   const write = previousWrite.then(
     async (): Promise<ConsoleOperationResponse> => {
-      const origin =
-        order === null
-          ? null
-          : {
-              key: `${order.clientId}\u0000${pjcode}`,
-              sequence: order.sequence,
-            };
-      if (origin !== null) {
-        const latestSequence = latestAppliedProjectSettingsSequenceByOrigin.get(
-          origin.key,
+      if (order !== null) {
+        const latestSequence = readLatestAppliedProjectSettingsSequence(
+          context,
+          pjcode,
+          order.clientId,
         );
-        if (latestSequence !== undefined && origin.sequence <= latestSequence) {
+        if (latestSequence !== undefined && order.sequence <= latestSequence) {
           return ok();
         }
       }
@@ -6382,10 +6417,12 @@ export const handleProjectMaxPreparingUpdate = async (
         projectOwner,
         count,
       );
-      if (response.statusCode === 200 && origin !== null) {
-        latestAppliedProjectSettingsSequenceByOrigin.set(
-          origin.key,
-          origin.sequence,
+      if (response.statusCode === 200 && order !== null) {
+        recordAppliedProjectSettingsSequence(
+          context,
+          pjcode,
+          order.clientId,
+          order.sequence,
         );
       }
       return response;

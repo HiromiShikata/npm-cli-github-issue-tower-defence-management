@@ -70,6 +70,7 @@ import {
   handleTimer,
   handleTriage,
 } from './consoleOperationApi';
+import { writeAppliedProjectSettingsSequence } from './consoleProjectSettingsSaveOrderStore';
 import { createConsoleProjectResolver } from './consoleProjectResolver';
 import { readProjectTimer } from './consoleProjectTimerStore';
 import {
@@ -15589,6 +15590,23 @@ describe('consoleOperationApi', () => {
             /maximumPreparingIssuesCount:\s*(\d+)/.exec(String(readme))?.[1],
           ),
         );
+
+      it('does not apply an older save after a restart, using the sequence record kept on disk', async () => {
+        const clientId = 'terminal-after-restart';
+        writeAppliedProjectSettingsSequence(baseDir, 'acme', clientId, 5);
+        const older = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody(clientId, 3, 9),
+        );
+        const newer = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody(clientId, 6, 7),
+        );
+        expect([older.statusCode, newer.statusCode]).toEqual([200, 200]);
+        expect(writtenCounts()).toEqual([7]);
+      });
 
       it('returns success without writing when a lower sequence arrives after a higher one', async () => {
         const clientId = 'terminal-lower-after-higher';

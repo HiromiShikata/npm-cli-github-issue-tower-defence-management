@@ -107,12 +107,23 @@ const writeStoredProjectSettingsSaveOrder = (
   }
 };
 
+const newerProjectSettingsSaveOrder = (
+  first: ProjectSettingsSaveOrder | null,
+  second: ProjectSettingsSaveOrder | null,
+): ProjectSettingsSaveOrder | null => {
+  if (first === null) return second;
+  if (second === null) return first;
+  return second.sequence > first.sequence ? second : first;
+};
+
 const nextProjectSettingsSaveOrder = (): ProjectSettingsSaveOrder => {
-  const current = readStoredProjectSettingsSaveOrder() ??
-    memoryProjectSettingsSaveOrder ?? {
-      clientId: createProjectSettingsClientId(),
-      sequence: 0,
-    };
+  const current = newerProjectSettingsSaveOrder(
+    readStoredProjectSettingsSaveOrder(),
+    memoryProjectSettingsSaveOrder,
+  ) ?? {
+    clientId: createProjectSettingsClientId(),
+    sequence: 0,
+  };
   const next: ProjectSettingsSaveOrder = {
     clientId: current.clientId,
     sequence: current.sequence + 1,
