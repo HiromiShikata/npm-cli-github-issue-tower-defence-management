@@ -105,6 +105,27 @@ describe('projectItemDetailSync', () => {
     });
   });
 
+  it('does not fetch backslash-normalized image URLs from another origin', async () => {
+    const localStore = createInMemoryLocalStore();
+    const result = {
+      kind: 'found',
+      detail: {
+        ...detail,
+        body: '![Remote image](/\\evil.example/a.png)',
+      },
+      comments: [],
+    } satisfies ServerProjectItemDetailReadResult;
+    const gateway = { readProjectItemDetail: async () => result };
+    const requested: string[] = [];
+
+    await projectItemDetailSync(gateway, localStore, async (url) => {
+      requested.push(new URL(String(url), 'https://app.example/').href);
+      return new Response(Uint8Array.from([1]), { status: 200 });
+    })('project-a', 'item-a');
+
+    expect(requested).not.toContain('https://evil.example/a.png');
+  });
+
   it('saves the detail without the image when the image request stalls', async () => {
     vi.useFakeTimers();
     const localStore = createInMemoryLocalStore();

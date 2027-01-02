@@ -40,100 +40,6 @@ const primeShell = async (page: Page) => {
 const storedImageDataUrl =
   'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=';
 
-const seedStoredData = async (page: Page) => {
-  await page.evaluate(
-    async ({
-      seededProjectCode,
-      seededProjectItemId,
-      seededAssignee,
-      seededImage,
-    }) => {
-      await new Promise<void>((resolve, reject) => {
-        const request = indexedDB.open('tdpm-console-v2');
-        request.onerror = () => reject(request.error);
-        request.onsuccess = () => {
-          const database = request.result;
-          const transaction = database.transaction(
-            [
-              'projects',
-              'projectItems',
-              'projectItemDetails',
-              'comments',
-              'stories',
-            ],
-            'readwrite',
-          );
-          transaction.objectStore('projects').put({
-            pjcode: seededProjectCode,
-            name: 'Fictional Project',
-            githubProjectUrl: 'https://github.com/example/fictitious',
-            assigneeLogin: seededAssignee,
-            statusOptions: [{ name: 'Awaiting Workspace', color: 'GREEN' }],
-            agentOptions: [],
-          });
-          transaction.objectStore('stories').put({
-            pjcode: seededProjectCode,
-            storyOptionId: 'fictional-story',
-            name: 'Fictional story',
-            color: 'BLUE',
-            description: 'Stored story',
-            order: 0,
-          });
-          transaction.objectStore('projectItems').put({
-            pjcode: seededProjectCode,
-            projectItemId: seededProjectItemId,
-            kind: 'Issue',
-            number: 42,
-            title: 'Stored task title',
-            status: 'Todo by human',
-            storyOptionId: 'fictional-story',
-            agent: null,
-            nextActionDate: null,
-            nextActionHour: null,
-            updatedAt: '2026-12-25T00:00:00.000Z',
-            isClosed: false,
-            assigneeLogins: [seededAssignee],
-            dependedIssueUrls: [],
-            statusLabelTargetStatus: null,
-            hasStatusLabelMismatch: false,
-          });
-          transaction.objectStore('projectItemDetails').put({
-            projectItemId: seededProjectItemId,
-            title: 'Stored task title',
-            body: `Stored body ![Stored image](${seededImage})`,
-            updatedAt: '2026-12-25T00:00:00.000Z',
-            url: 'https://github.com/example/fictitious/issues/42',
-            labels: ['stored-label'],
-            state: 'open',
-            stateReason: null,
-            crossReferences: [],
-            pullRequest: null,
-            relatedPullRequests: [],
-          });
-          transaction.objectStore('comments').put({
-            projectItemId: seededProjectItemId,
-            commentId: 'stored-comment',
-            author: 'stored-author',
-            body: 'Stored comment',
-            createdAt: '2026-12-24T00:00:00.000Z',
-          });
-          transaction.oncomplete = () => {
-            database.close();
-            resolve();
-          };
-          transaction.onerror = () => reject(transaction.error);
-        };
-      });
-    },
-    {
-      seededProjectCode: projectCode,
-      seededProjectItemId: projectItemId,
-      seededAssignee: assigneeLogin,
-      seededImage: storedImageDataUrl,
-    },
-  );
-};
-
 const readPendingOperations = async (page: Page) =>
   page.evaluate(async (seededProjectCode) => {
     const request = indexedDB.open('tdpm-console-v2');
@@ -188,8 +94,34 @@ test('shows stored list, detail, comments, image, and settings during a stalled 
   context,
   page,
 }) => {
+  const fakeServer = createFakeProjectServer(0);
+  await context.route(apiRoutePattern, fakeServer.answer);
   await primeShell(page);
-  await seedStoredData(page);
+  await page.goto(tabAddress, { waitUntil: 'domcontentloaded', timeout: 3000 });
+  await expect(
+    page.getByText('Stored task title', { exact: true }),
+  ).toBeVisible({ timeout: 3000 });
+  await page.goto(taskAddress, {
+    waitUntil: 'domcontentloaded',
+    timeout: 3000,
+  });
+  await expect(
+    page.getByRole('heading', { name: 'Stored task title #42', exact: true }),
+  ).toBeVisible({ timeout: 3000 });
+  await expect(page.getByText('Stored comment', { exact: true })).toBeVisible({
+    timeout: 3000,
+  });
+  await page.getByRole('button', { name: '▸ Description', exact: true }).click();
+  await expect(page.locator('img[alt="Stored image"]')).toBeVisible({
+    timeout: 3000,
+  });
+  await page.goto(settingsAddress, {
+    waitUntil: 'domcontentloaded',
+    timeout: 3000,
+  });
+  await expect(
+    page.getByRole('heading', { name: 'Project settings', exact: true }),
+  ).toBeVisible({ timeout: 3000 });
   await context.route('**/*', () => neverAnswer());
   await page.goto(tabAddress, { waitUntil: 'domcontentloaded', timeout: 2000 });
   await expect(
@@ -273,7 +205,7 @@ const fixtureDetail = {
   projectItemId: projectItemId,
   url: 'https://github.com/example/fictitious/issues/42',
   title: 'Stored task title',
-  body: 'Stored body',
+  body: `Stored body ![Stored image](${storedImageDataUrl})`,
   labels: ['stored-label'],
   state: 'open',
   stateReason: null,
@@ -392,7 +324,6 @@ const createFakeProjectServer = (answeredRoundTripMilliseconds: number) => {
 };
 
 test.describe('stalled connection with stored lists and queued operations', () => {
-  test.setTimeout(180000);
   for (const latencyCase of latencyCases) {
     test(`queues three operations during a stall and delivers each once at ${latencyCase.name}`, async ({
       context,
@@ -409,7 +340,7 @@ test.describe('stalled connection with stored lists and queued operations', () =
       });
       await expect(
         page.getByText('Stored task title', { exact: true }),
-      ).toBeVisible({ timeout: 30000 });
+      ).toBeVisible();
       await page.goto(taskAddress, {
         waitUntil: 'domcontentloaded',
         timeout: 3000,
@@ -419,9 +350,9 @@ test.describe('stalled connection with stored lists and queued operations', () =
           name: 'Stored task title #42',
           exact: true,
         }),
-      ).toBeVisible({ timeout: 30000 });
+      ).toBeVisible();
       await expect
-        .poll(() => fakeServer.servedPaths, { timeout: 30000 })
+        .poll(() => fakeServer.servedPaths)
         .toEqual(
           expect.arrayContaining([`GET ${snapshotPath}`, `GET ${detailPath}`]),
         );
@@ -453,7 +384,7 @@ test.describe('stalled connection with stored lists and queued operations', () =
 
       await context.unroute(apiRoutePattern, stall);
       await expect
-        .poll(() => readPendingOperations(page), { timeout: 30000 })
+        .poll(() => readPendingOperations(page))
         .toHaveLength(0);
       const changes: {
         entries: Array<{ change: { projectItem: { status: string } } }>;
