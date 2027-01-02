@@ -132,3 +132,116 @@ it('registers a notificationclick listener that focuses the open console or open
   expect(focus).toHaveBeenCalledTimes(1);
   expect(openWindow).not.toHaveBeenCalled();
 });
+
+type ShownNotification = { close: jest.Mock };
+
+const runPushEvent = async (input: {
+  fetch: ServiceWorkerHarness['fetch'];
+  shown: ShownNotification[];
+}): Promise<{ waited: Promise<void> }> => {
+  const listeners: Array<(event: PushEvent) => void> = [];
+  const registration = {
+    scope: 'https://console.example.test/',
+    showNotification: async () => {
+      input.shown.push({ close: jest.fn() });
+    },
+    getNotifications: async () => [...input.shown],
+  };
+  const serviceWorker: ServiceWorkerHarness = {
+    addEventListener: (type, listener) => {
+      if (type === 'push')
+        listeners.push(listener as (event: PushEvent) => void);
+    },
+    fetch: input.fetch,
+    registration,
+    clients: { matchAll: async () => [], openWindow: async () => undefined },
+  };
+  Object.defineProperty(globalThis, 'self', {
+    configurable: true,
+    value: serviceWorker,
+  });
+  await writeStoredConsoleLists({ pjcode: 'project-a', revision: 1, tabs: {} });
+  jest.isolateModules(() => {
+    require('./consolePush.serviceWorker');
+  });
+  let waitedPromise: Promise<void> | undefined;
+  listeners[0]({
+    waitUntil: (promise) => {
+      waitedPromise = promise;
+    },
+  });
+  return { waited: waitedPromise as Promise<void> };
+};
+
+const originalSetTimeout = globalThis.setTimeout;
+
+const flushMicrotasks = () =>
+  new Promise<void>((resolve) => originalSetTimeout(resolve, 0));
+
+it('keeps the notification shown when the push ends, then closes every notification after 3 seconds', async () => {
+  const scheduled: Array<() => void> = [];
+  const setTimeoutSpy = jest
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation(((callback: () => void, delay?: number) => {
+      if (delay === 3_000) {
+        scheduled.push(callback);
+        return 0;
+      }
+      return originalSetTimeout(callback, delay);
+    }) as typeof setTimeout);
+  const leftover: ShownNotification = { close: jest.fn() };
+  const shown: ShownNotification[] = [leftover];
+  const fetchLists = async () => ({
+    ok: true,
+    json: async () => ({
+      revision: 2,
+      mode: 'full',
+      tabs: {},
+      removedTabs: [],
+    }),
+  });
+
+  try {
+    const { waited } = await runPushEvent({ fetch: fetchLists, shown });
+    await waited;
+
+    expect(leftover.close).toHaveBeenCalledTimes(1);
+    expect(shown).toHaveLength(2);
+    expect(shown[1].close).not.toHaveBeenCalled();
+    expect(scheduled).toHaveLength(1);
+
+    scheduled[0]();
+    await flushMicrotasks();
+
+    expect(shown[1].close).toHaveBeenCalledTimes(1);
+  } finally {
+    setTimeoutSpy.mockRestore();
+  }
+});
+
+it('still schedules the close and rejects the push when saving fails', async () => {
+  const scheduled: Array<() => void> = [];
+  const setTimeoutSpy = jest
+    .spyOn(globalThis, 'setTimeout')
+    .mockImplementation(((callback: () => void, delay?: number) => {
+      if (delay === 3_000) {
+        scheduled.push(callback);
+        return 0;
+      }
+      return originalSetTimeout(callback, delay);
+    }) as typeof setTimeout);
+  const shown: ShownNotification[] = [];
+  const failingFetch = async () => {
+    throw new Error('offline');
+  };
+
+  try {
+    const { waited } = await runPushEvent({ fetch: failingFetch, shown });
+    await expect(waited).rejects.toThrow();
+
+    expect(shown).toHaveLength(1);
+    expect(scheduled).toHaveLength(1);
+  } finally {
+    setTimeoutSpy.mockRestore();
+  }
+});

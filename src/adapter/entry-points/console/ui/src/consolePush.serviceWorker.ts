@@ -28,16 +28,35 @@ declare const self: {
     openWindow: (url: string) => Promise<unknown>;
   };
 };
+const CONSOLE_SYNC_NOTIFICATION_CLOSE_DELAY_MS = 3_000;
+
+const warnWhenCloseFails = (message: string) => (error: unknown) => {
+  console.warn(message, error);
+};
+
 self.addEventListener('push', (event) => {
-  event.waitUntil(
-    handleConsolePush({
-      indexedDb: indexedDB,
-      fetch: self.fetch.bind(self),
-      showNotification: self.registration.showNotification.bind(
-        self.registration,
-      ),
-    }).finally(() => closeConsoleSyncNotifications(self.registration)),
-  );
+  const handled = closeConsoleSyncNotifications(self.registration)
+    .catch(
+      warnWhenCloseFails('Closing leftover console sync notifications failed:'),
+    )
+    .then(() =>
+      handleConsolePush({
+        indexedDb: indexedDB,
+        fetch: self.fetch.bind(self),
+        showNotification: self.registration.showNotification.bind(
+          self.registration,
+        ),
+      }),
+    );
+  event.waitUntil(handled);
+  const closeAfterDelay = () => {
+    setTimeout(() => {
+      closeConsoleSyncNotifications(self.registration).catch(
+        warnWhenCloseFails('Closing the console sync notifications failed:'),
+      );
+    }, CONSOLE_SYNC_NOTIFICATION_CLOSE_DELAY_MS);
+  };
+  handled.then(closeAfterDelay, closeAfterDelay);
 });
 self.addEventListener('notificationclick', (event) => {
   event.waitUntil(
