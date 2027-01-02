@@ -61,19 +61,35 @@ type VideoDownload = {
 
 const CONTENT_RANGE_PATTERN = /^bytes (\d+)-(\d+)\/(\d+)$/;
 
+// MEASUREMENT ONLY - never merge
+const markPrefetch = (event: string, detail: string): void => {
+  const w = window as unknown as {
+    __videoPrefetchMarks?: { t: number; event: string; detail: string }[];
+  };
+  w.__videoPrefetchMarks = w.__videoPrefetchMarks ?? [];
+  w.__videoPrefetchMarks.push({ t: performance.now(), event, detail });
+};
+const targetLabelOf = (url: string): string =>
+  decodeURIComponent(url).match(/production-video-target-\d+/)?.[0] ?? url.slice(0, 60);
+
 const storeAssembledVideoCopy = async (
   cacheKey: string,
   chunks: Uint8Array[],
   contentType: string,
 ): Promise<void> => {
   if (typeof caches === 'undefined') return;
+  markPrefetch('store-start', cacheKey.slice(-40));
   const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
+  markPrefetch('store-opened', cacheKey.slice(-40));
+  const blob = new Blob(chunks as BlobPart[], { type: contentType });
+  markPrefetch('assembled', cacheKey.slice(-40));
   await cache.put(
     cacheKey,
-    new Response(new Blob(chunks as BlobPart[], { type: contentType }), {
+    new Response(blob, {
       headers: { 'Content-Type': contentType },
     }),
   );
+  markPrefetch('store-done', cacheKey.slice(-40));
 };
 
 const acceptVideoResponse = (
@@ -117,9 +133,17 @@ const readVideoBody = async (
 ): Promise<void> => {
   if (response.body === null) return;
   const reader = response.body.getReader();
+  let firstChunkMarked = false;
   for (;;) {
     const next = await reader.read();
-    if (next.done) return;
+    if (next.done) {
+      markPrefetch('body-done', `bytes=${download.receivedBytes}`);
+      return;
+    }
+    if (!firstChunkMarked) {
+      firstChunkMarked = true;
+      markPrefetch('first-chunk', `bytes=${next.value.byteLength}`);
+    }
     download.chunks.push(next.value);
     download.receivedBytes += next.value.byteLength;
   }
@@ -151,6 +175,7 @@ const downloadVideo = async (
   let attemptsWithoutProgress = 0;
   while (retryInterruptedDownload) {
     retryInterruptedDownload = false;
+    markPrefetch('attempt-wait', targetLabelOf(proxyUrl));
     await whenImagesIdle();
     let release = await waitForBackgroundSlot(gate);
     while (!isImagesIdle()) {
@@ -158,6 +183,7 @@ const downloadVideo = async (
       await whenImagesIdle();
       release = await waitForBackgroundSlot(gate);
     }
+    markPrefetch('slot-acquired', targetLabelOf(proxyUrl));
     const controller = new AbortController();
     const receivedAtAttemptStart = download.receivedBytes;
     let foregroundStarted = false;
@@ -174,7 +200,9 @@ const downloadVideo = async (
         download.receivedBytes > 0
           ? { Range: `bytes=${download.receivedBytes}-` }
           : undefined;
+      markPrefetch('request-start', `${targetLabelOf(proxyUrl)} range=${headers?.Range ?? '-'}`);
       const response = await fetchUrl(proxyUrl, controller.signal, headers);
+      markPrefetch('response-headers', `${targetLabelOf(proxyUrl)} status=${response.status}`);
       try {
         acceptVideoResponse(response, download);
       } catch (cause: unknown) {
@@ -200,6 +228,7 @@ const downloadVideo = async (
       if (hasCompleteVideo) {
         completed = true;
       }
+      markPrefetch('attempt-end', `${targetLabelOf(proxyUrl)} completed=${completed} foreground=${foregroundStarted}`);
       if (completed && download.responses > 1 && cacheKey !== null) {
         await storeAssembledVideo(
           cacheKey,
@@ -208,6 +237,7 @@ const downloadVideo = async (
         );
       }
     } catch (cause: unknown) {
+      markPrefetch('attempt-error', `${targetLabelOf(proxyUrl)} foreground=${foregroundStarted} ${String(cause).slice(0, 80)}`);
       if (!foregroundStarted) {
         console.warn('Failed to prefetch an attachment video:', cause);
       }
@@ -236,16 +266,22 @@ export const prefetchAttachmentVideos = async (
   gate: ConsoleRequestPriorityGate = sharedConsoleRequestPriorityGate,
   dependencies: VideoPrefetchDependencies = {},
 ): Promise<void> => {
+  markPrefetch('prefetch-start', itemUrl.slice(-30));
   await prefetchAttachmentKinds(itemUrl, sources, fetchUrl);
+  markPrefetch('kinds-done', String(sources.length));
   for (const src of sources) {
     try {
       const kind = readCachedAttachmentKind(itemUrl, src);
       if (kind !== 'video') continue;
       const proxyUrl = buildAttachmentMediaUrl(src, itemUrl);
       const cacheKey = storedMediaCacheKeyOf(proxyUrl);
+      markPrefetch('video-begin', targetLabelOf(proxyUrl));
       if (cacheKey !== null && typeof caches !== 'undefined') {
         const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
-        if ((await cache.match(cacheKey)) !== undefined) continue;
+        if ((await cache.match(cacheKey)) !== undefined) {
+          markPrefetch('cache-hit', targetLabelOf(proxyUrl));
+          continue;
+        }
       }
       await downloadVideo(proxyUrl, cacheKey, fetchUrl, gate, dependencies);
     } catch (cause: unknown) {

@@ -398,7 +398,13 @@ test('shows every cached production-size list video within 200 ms', async ({
       name: 'issueOpen Priority issue 2 #',
     });
     await expect(row).toBeVisible();
+    await page.evaluate(() => {
+      const w = window as unknown as { __videoPrefetchMarks?: { t: number; event: string; detail: string }[] };
+      w.__videoPrefetchMarks = w.__videoPrefetchMarks ?? [];
+      w.__videoPrefetchMarks.push({ t: performance.now(), event: 'spec-row-click', detail: '' });
+    });
     await row.click();
+    try {
     await expect
       .poll(() => page.locator('.console-detail-body video').count())
       .toBe(8);
@@ -428,6 +434,11 @@ test('shows every cached production-size list video within 200 ms', async ({
         )
         .toBe(true);
     }
+    } catch (error) {
+      console.log('VIDEO_PREFETCH_MARKS_FAILED ' + JSON.stringify(await page.evaluate(() => (window as unknown as { __videoPrefetchMarks?: unknown }).__videoPrefetchMarks ?? [])));
+      throw error;
+    }
+    console.log('VIDEO_PREFETCH_MARKS_OK ' + JSON.stringify(await page.evaluate(() => (window as unknown as { __videoPrefetchMarks?: unknown }).__videoPrefetchMarks ?? [])));
     harness.setMediaResponseDelayMs(2_000);
     await page.goto(harness.appRootUrl);
     await page.getByText('Awaiting Owner', { exact: true }).click();
