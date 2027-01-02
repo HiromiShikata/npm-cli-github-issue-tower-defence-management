@@ -21,6 +21,7 @@ import {
 import { withDistinctiveNameExtraction } from '../../../domain/usecases/inboundTriageTestHelper';
 import * as githubAppTokenMinter from './githubAppTokenMinter';
 import * as inboundOperations from './inboundOperations';
+import * as processInboundModule from '../../../domain/usecases/ProcessInboundMessagesUseCase';
 import { GooglePubSubInboundPushSubscription } from '../../repositories/GooglePubSubInboundPushSubscription';
 import { NodeFileInboundThreadAnswerRepository } from '../../repositories/NodeFileInboundThreadAnswerRepository';
 
@@ -43,6 +44,7 @@ const writeConfig = (
     skillsDirectoryPath: string;
   },
   counterpartyRules = false,
+  forwardingAddresses?: string[],
 ): string => {
   const criteria = path.join(directory, 'criteria.md');
   fs.writeFileSync(criteria, 'criteria');
@@ -106,6 +108,9 @@ const writeConfig = (
           renewalMarginMinutes: 60,
           gmail: {
             mailboxAddress: 'user@example.com',
+            ...(forwardingAddresses === undefined
+              ? {}
+              : { forwardingAddresses }),
             topicName: 'projects/example/topics/gmail',
             subscriptionName: 'projects/example/subscriptions/gmail',
             serviceAccountKeyFilePath: '/tmp/key',
@@ -372,6 +377,53 @@ const fakes = (
 const runner = { runCommand: jest.fn(), spawnInteractive: jest.fn() };
 
 describe('serveInboundMessageIngest', () => {
+  test.each([
+    {
+      name: 'includes the configured forwarding address',
+      forwardingAddresses: ['forwarding-placeholder@gmail.com'],
+      expected: ['user@example.com', 'forwarding-placeholder@gmail.com'],
+    },
+    {
+      name: 'uses only the mailbox address when forwarding is unset',
+      forwardingAddresses: undefined,
+      expected: ['user@example.com'],
+    },
+  ])(
+    'passes the trusted sender list to the use case: $name',
+    async ({ forwardingAddresses, expected }) => {
+      let ownMailboxAddresses: readonly string[] | undefined;
+      const processSpy = jest
+        .spyOn(processInboundModule, 'ProcessInboundMessagesUseCase')
+        .mockImplementation((dependencies) => {
+          ownMailboxAddresses = dependencies.ownMailboxAddresses;
+          throw new Error('captured use case dependencies');
+        });
+      const f = fakes(async () => []);
+      try {
+        await expect(
+          serveInboundMessageIngest(
+            {
+              configFilePath: writeConfig(
+                undefined,
+                undefined,
+                undefined,
+                false,
+                forwardingAddresses,
+              ),
+              projectCode: 'example',
+              dryRun: true,
+            },
+            runner,
+            f.factory,
+          ),
+        ).rejects.toThrow('captured use case dependencies');
+        expect(ownMailboxAddresses).toEqual(expected);
+      } finally {
+        processSpy.mockRestore();
+      }
+    },
+  );
+
   it('forwards parsed counterparty rules to the counterparty record query', async () => {
     const queriedRules: unknown[] = [];
     let gmailPulls = 0;

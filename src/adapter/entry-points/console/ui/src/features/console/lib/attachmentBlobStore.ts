@@ -1,8 +1,8 @@
 export class AttachmentFilesMissingError extends Error {
-  constructor() {
-    super(
-      'The attachment files for this task are no longer stored in this browser. Discard this entry and create the task again.',
-    );
+  constructor(
+    message = 'The attachment files for this task are no longer stored in this browser. Discard this entry and create the task again.',
+  ) {
+    super(message);
     this.name = 'AttachmentFilesMissingError';
   }
 }

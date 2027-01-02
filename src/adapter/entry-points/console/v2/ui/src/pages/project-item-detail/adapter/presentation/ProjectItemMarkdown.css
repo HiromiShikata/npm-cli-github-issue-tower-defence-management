@@ -43,9 +43,9 @@
 .console-mermaid-diagram {
   overflow-x: auto;
 }
-.console-mermaid-diagram svg {
-  max-width: 100%;
-  height: auto;
+.console-mermaid-frame {
+  display: block;
+  border: 0;
 }
 .console-markdown svg {
   max-width: 100%;
@@ -102,10 +102,6 @@
   flex: 1;
   overflow: auto;
   padding: 12px;
-}
-.console-mermaid-modal-canvas svg {
-  width: 100%;
-  height: auto;
 }
 .console-mermaid-failed p {
   color: #f85149;

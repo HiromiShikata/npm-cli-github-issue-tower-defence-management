@@ -30,6 +30,15 @@ export type FullBoardWriteResult = {
   changesMadeSinceFetchStarted: PendingPatchEntry[];
 };
 
+export const CACHE_CHANGED_BEFORE_FULL_BOARD_WRITE_MESSAGE =
+  'Cache changed before full-board write; next sync must retry';
+
+export const isCacheChangedBeforeFullBoardWriteError = (
+  error: unknown,
+): boolean =>
+  error instanceof Error &&
+  error.message === CACHE_CHANGED_BEFORE_FULL_BOARD_WRITE_MESSAGE;
+
 export const runFullBoardWrite = async (
   storage: ProjectIssuesCacheDependencies,
   key: string,
@@ -48,9 +57,7 @@ export const runFullBoardWrite = async (
           fingerprint.mtimeNs !== expected.mtimeNs ||
           fingerprint.ctimeNs !== expected.ctimeNs)
       )
-        throw new Error(
-          'Cache changed before full-board write; next sync must retry',
-        );
+        throw new Error(CACHE_CHANGED_BEFORE_FULL_BOARD_WRITE_MESSAGE);
       const pendingFileNames = await session.readPendingFileNames();
       const changesMadeSinceFetchStarted = session.changesMadeSinceFetchStarted(
         new Set(request.pendingFileNamesBeforeFetch),

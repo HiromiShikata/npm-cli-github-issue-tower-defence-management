@@ -294,14 +294,106 @@ const seedDatabase = async (page: Page) => {
   );
 };
 
-const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
-  const ids = await page
+const delayTabClicksAndDatabaseReads = () => {
+  const replayDelayMs = 300;
+  let replayingClick = false;
+  document.addEventListener(
+    'click',
+    (event: MouseEvent) => {
+      if (replayingClick || !(event.target instanceof Element)) return;
+      const link = event.target.closest('a');
+      if (link === null) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setTimeout(() => {
+        replayingClick = true;
+        link.click();
+        replayingClick = false;
+      }, replayDelayMs);
+    },
+    true,
+  );
+  const delayRequest = <T extends IDBRequest>(request: T): T => {
+    let replayingSuccess = false;
+    request.addEventListener('success', (event) => {
+      if (replayingSuccess) return;
+      event.stopImmediatePropagation();
+      setTimeout(() => {
+        replayingSuccess = true;
+        request.dispatchEvent(new Event('success'));
+        replayingSuccess = false;
+      }, replayDelayMs);
+    });
+    return request;
+  };
+  const storeGet = IDBObjectStore.prototype.get;
+  IDBObjectStore.prototype.get = function (
+    this: IDBObjectStore,
+    query: IDBValidKey | IDBKeyRange,
+  ) {
+    return delayRequest(storeGet.call(this, query));
+  };
+  const storeGetAll = IDBObjectStore.prototype.getAll;
+  IDBObjectStore.prototype.getAll = function (
+    this: IDBObjectStore,
+    query?: IDBValidKey | IDBKeyRange | null,
+    count?: number,
+  ) {
+    return delayRequest(storeGetAll.call(this, query, count));
+  };
+  const storeOpenCursor = IDBObjectStore.prototype.openCursor;
+  IDBObjectStore.prototype.openCursor = function (
+    this: IDBObjectStore,
+    query?: IDBValidKey | IDBKeyRange | null,
+    direction?: IDBCursorDirection,
+  ) {
+    return delayRequest(storeOpenCursor.call(this, query, direction));
+  };
+  const indexGet = IDBIndex.prototype.get;
+  IDBIndex.prototype.get = function (
+    this: IDBIndex,
+    query: IDBValidKey | IDBKeyRange,
+  ) {
+    return delayRequest(indexGet.call(this, query));
+  };
+  const indexGetAll = IDBIndex.prototype.getAll;
+  IDBIndex.prototype.getAll = function (
+    this: IDBIndex,
+    query?: IDBValidKey | IDBKeyRange | null,
+    count?: number,
+  ) {
+    return delayRequest(indexGetAll.call(this, query, count));
+  };
+  const indexOpenCursor = IDBIndex.prototype.openCursor;
+  IDBIndex.prototype.openCursor = function (
+    this: IDBIndex,
+    query?: IDBValidKey | IDBKeyRange | null,
+    direction?: IDBCursorDirection,
+  ) {
+    return delayRequest(indexOpenCursor.call(this, query, direction));
+  };
+};
+
+const readRowIds = (page: Page) =>
+  page
     .getByTestId('item-row')
     .evaluateAll((rows) =>
       rows.map((row) =>
         row.closest('[data-item-id]')?.getAttribute('data-item-id'),
       ),
     );
+
+const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
+  await expect
+    .poll(() => readRowIds(page))
+    .toEqual(
+      Array.from(
+        { length: 40 },
+        (_, itemIndex) =>
+          `item-${expectedPrefix}-${String(itemIndex).padStart(2, '0')}`,
+      ),
+    );
+  const ids = await readRowIds(page);
   expect(ids).toEqual(
     Array.from(
       { length: 40 },
@@ -309,6 +401,12 @@ const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
         `item-${expectedPrefix}-${String(itemIndex).padStart(2, '0')}`,
     ),
   );
+};
+
+const expectFirstRowOfTabDrawn = async (page: Page, prefix: string) => {
+  await expect(
+    page.locator(`[data-item-id="item-${prefix}-00"]`),
+  ).toBeVisible();
 };
 
 const openTab = async (
@@ -319,6 +417,9 @@ const openTab = async (
   expectedCount = 40,
 ) => {
   await page.getByRole('link', { name }).click();
+  if (expectedCount > 0) {
+    await expectFirstRowOfTabDrawn(page, prefix);
+  }
   await expect(page.getByTestId('item-row')).toHaveCount(expectedCount);
   if (expectedCount > 0) {
     await expectRowsInOrder(page, prefix);
@@ -337,6 +438,7 @@ const expectNoOkAndAwaitingWorkspaceButton = async (page: Page) => {
 test('lists all item tabs, pins the drawn screen, and redraws ok and undo within 50ms', async ({
   page,
 }) => {
+  await page.addInitScript(delayTabClicksAndDatabaseReads);
   await seedDatabase(page);
   await page.goto(`/v2/projects/${projectCode}`);
   await openTab(page, 'Todo by human', 'todo', 'Alpha Delivery Story');
@@ -363,6 +465,7 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   await expect(page.getByText('No items')).toBeVisible();
   await page.goto(`/v2/projects/${projectCode}`);
   await page.getByRole('link', { name: 'Todo by human' }).click();
+  await expectFirstRowOfTabDrawn(page, 'todo');
   await expect(page.getByTestId('item-row')).toHaveCount(40);
   await page
     .locator('[data-item-id="item-todo-00"]')
@@ -398,6 +501,7 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.getByRole('link', { name: 'Awaiting Owner' }).click();
+  await expectFirstRowOfTabDrawn(page, 'awaiting');
   await expect(page.getByTestId('item-row')).toHaveCount(40);
   const okElapsed = await page.evaluate(() => {
     const clickElement = (selector: string) => {

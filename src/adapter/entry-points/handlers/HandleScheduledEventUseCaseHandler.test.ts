@@ -889,6 +889,22 @@ allowedIssueAuthors: 'user1, user2, user3'
       ).toBeUndefined();
     });
 
+    it('passes the configured defaultTaskNameWithOwner to the start-preparation use case', async () => {
+      jest.mocked(fs.readFileSync).mockReturnValue(
+        YAML.stringify({
+          ...configWithStartPreparation,
+          defaultTaskNameWithOwner: 'Example-Org/decision-tasks',
+        }),
+      );
+
+      const handler = new HandleScheduledEventUseCaseHandler();
+      await handler.handle('config.yml', false);
+
+      expect(capturedRunInputs[0][0].startPreparation).toMatchObject({
+        defaultTaskNameWithOwner: 'Example-Org/decision-tasks',
+      });
+    });
+
     it('should use the config file values for preparationProcessCheckCommand and allowedIssueAuthors when the README sets them', async () => {
       const readmeContent = `<details>
 <summary>config</summary>
