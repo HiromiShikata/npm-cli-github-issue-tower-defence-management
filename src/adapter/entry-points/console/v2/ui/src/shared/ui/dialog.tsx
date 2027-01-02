@@ -9,9 +9,14 @@ export const DialogContent = ({
   ...props
 }: ComponentProps<typeof RadixDialog.Content>) => (
   <RadixDialog.Portal>
-    <RadixDialog.Overlay className="fixed inset-0 bg-black/60" />
+    <div
+      aria-hidden="true"
+      className="fixed inset-0 bg-black/60 pointer-events-auto touch-none"
+      data-slot="dialog-overlay"
+      data-state="open"
+    />
     <RadixDialog.Content
-      className={`fixed left-1/2 top-1/2 max-h-[85vh] w-[calc(100vw-32px)] max-w-[640px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-lg border border-[#30363d] bg-[#161b22] p-6 text-[#e6edf3] shadow-2xl focus:outline-none ${className}`}
+      className={`fixed left-1/2 top-1/2 max-h-[85vh] w-[calc(100vw-32px)] max-w-[640px] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-lg border border-[#30363d] bg-[#161b22] p-6 text-[#e6edf3] shadow-2xl focus:outline-none ${className}`}
       {...props}
     />
   </RadixDialog.Portal>

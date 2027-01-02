@@ -39,7 +39,13 @@ const isMermaidFrameResponse = (
   return response.type === 'failed' && typeof response.message === 'string';
 };
 
-export const ProjectItemMermaidDiagram = ({ code }: { code: string }) => {
+export const ProjectItemMermaidDiagram = ({
+  code,
+  framePath = MERMAID_FRAME_PATH,
+}: {
+  code: string;
+  framePath?: string;
+}) => {
   const frameRef = useRef<HTMLIFrameElement>(null);
   const requestIdRef = useRef(0);
   const codeRef = useRef(code);
@@ -108,11 +114,6 @@ export const ProjectItemMermaidDiagram = ({ code }: { code: string }) => {
   }, [clearResponseTimer]);
 
   useEffect(() => {
-    if (isEnlarged || renderState.status === 'failed') return;
-    frameRef.current?.setAttribute('height', String(renderState.height));
-  }, [isEnlarged, renderState]);
-
-  useEffect(() => {
     if (!isEnlarged) return;
     const handleKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
@@ -146,7 +147,7 @@ export const ProjectItemMermaidDiagram = ({ code }: { code: string }) => {
       className="console-mermaid-frame"
       title="Mermaid diagram"
       sandbox="allow-scripts"
-      src={MERMAID_FRAME_PATH}
+      src={framePath}
       width={isEnlarged ? projectItemMermaidZoomCanvasWidth(scale) : '100%'}
       height={renderState.height}
       onLoad={() => {
