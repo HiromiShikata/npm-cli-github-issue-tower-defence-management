@@ -3876,7 +3876,9 @@ describe('getIssueByUrl for a board read by project id', () => {
     const { resolver, appRepository, ownRepository } = await buildRepositories(
       new Set(['project']),
     );
-    appRepository.getProjectItemById.mockResolvedValue(null);
+    appRepository.getProjectItemById.mockResolvedValue(
+      mock<NonNullable<Awaited<ReturnType<IssueRepository['getProjectItemById']>>>>(),
+    );
 
     await resolver(issueUrl).getProjectItemById('project-item-id');
 
