@@ -164,24 +164,28 @@ describe('deferConsoleWriteUntilLockIsFree', () => {
 
   test.each([
     ['stale', 30_001, true],
-    ['fresh', 29_999, false],
+    ['stale at the expiry boundary', 30_000, true],
+    ['fresh just before the expiry boundary', 29_999, false],
   ])(
     '%s lock is handled according to the 30 second expiry',
     (name, ageMs, removed) => {
-      const lockPath = createLock(name);
-      fs.utimesSync(
-        lockPath,
-        new Date(Date.now() - ageMs),
-        new Date(Date.now() - ageMs),
-      );
-      const result = deferConsoleWriteUntilLockIsFree({
-        queueKey: name,
-        lockPath,
-        write: () => undefined,
-        onError: () => undefined,
-      });
-      expect(result).toBe(removed ? 'written' : 'deferred');
-      expect(fs.existsSync(lockPath)).toBe(!removed);
+      const fixedNow = 1_800_000_000_000;
+      const dateNowSpy = jest.spyOn(Date, 'now').mockReturnValue(fixedNow);
+      try {
+        const lockPath = createLock(name);
+        const mtime = new Date(fixedNow - ageMs);
+        fs.utimesSync(lockPath, mtime, mtime);
+        const result = deferConsoleWriteUntilLockIsFree({
+          queueKey: name,
+          lockPath,
+          write: () => undefined,
+          onError: () => undefined,
+        });
+        expect(result).toBe(removed ? 'written' : 'deferred');
+        expect(fs.existsSync(lockPath)).toBe(!removed);
+      } finally {
+        dateNowSpy.mockRestore();
+      }
     },
   );
 
