@@ -1,5 +1,5 @@
 import { SpreadsheetRepository } from '../../domain/usecases/adapter-interfaces/SpreadsheetRepository';
-import { google } from 'googleapis';
+import type { google as GoogleApis } from 'googleapis';
 import { LocalStorageRepository } from './LocalStorageRepository';
 import dotenv from 'dotenv';
 dotenv.config();
@@ -41,6 +41,53 @@ interface SheetsApiClient {
   };
 }
 
+type GoogleSheetsApi = ReturnType<typeof GoogleApis.sheets>;
+
+const lazyGoogleSheetsClient = (keyFile: string): SheetsApiClient => {
+  let googleSheets: Promise<GoogleSheetsApi> | undefined;
+  const loadGoogleSheets = (): Promise<GoogleSheetsApi> => {
+    googleSheets ??= (async () => {
+      const { google } = await import('googleapis');
+      const auth = new google.auth.GoogleAuth({
+        keyFile,
+        scopes: ['https://www.googleapis.com/auth/spreadsheets'],
+      });
+      return google.sheets({ version: 'v4', auth });
+    })();
+    return googleSheets;
+  };
+  return {
+    spreadsheets: {
+      get: async (params: { spreadsheetId: string }) =>
+        (await loadGoogleSheets()).spreadsheets.get(params),
+      values: {
+        get: async (params: { spreadsheetId: string; range: string }) =>
+          (await loadGoogleSheets()).spreadsheets.values.get(params),
+        update: async (params: {
+          spreadsheetId: string;
+          range: string;
+          valueInputOption: string;
+          requestBody: { values: string[][] };
+        }) => (await loadGoogleSheets()).spreadsheets.values.update(params),
+        append: async (params: {
+          spreadsheetId: string;
+          range: string;
+          valueInputOption: string;
+          requestBody: { values: string[][] };
+        }) => (await loadGoogleSheets()).spreadsheets.values.append(params),
+      },
+      batchUpdate: async (params: {
+        spreadsheetId: string;
+        requestBody: {
+          requests: Array<{
+            addSheet?: { properties?: { title?: string } };
+          }>;
+        };
+      }) => (await loadGoogleSheets()).spreadsheets.batchUpdate(params),
+    },
+  };
+};
+
 export class GoogleSpreadsheetRepository implements SpreadsheetRepository {
   keyFile = './tmp/service-account-key.json';
   private readonly sheetsClient: SheetsApiClient;
@@ -58,43 +105,7 @@ export class GoogleSpreadsheetRepository implements SpreadsheetRepository {
     this.localStorageRepository.write(this.keyFile, serviceAccountKey);
     this.sheetsClient = sheetsClientFactory
       ? sheetsClientFactory()
-      : (() => {
-          const auth = new google.auth.GoogleAuth({
-            keyFile: this.keyFile,
-            scopes: ['https://www.googleapis.com/auth/spreadsheets'],
-          });
-          const googleSheets = google.sheets({ version: 'v4', auth });
-          return {
-            spreadsheets: {
-              get: (params: { spreadsheetId: string }) =>
-                googleSheets.spreadsheets.get(params),
-              values: {
-                get: (params: { spreadsheetId: string; range: string }) =>
-                  googleSheets.spreadsheets.values.get(params),
-                update: (params: {
-                  spreadsheetId: string;
-                  range: string;
-                  valueInputOption: string;
-                  requestBody: { values: string[][] };
-                }) => googleSheets.spreadsheets.values.update(params),
-                append: (params: {
-                  spreadsheetId: string;
-                  range: string;
-                  valueInputOption: string;
-                  requestBody: { values: string[][] };
-                }) => googleSheets.spreadsheets.values.append(params),
-              },
-              batchUpdate: (params: {
-                spreadsheetId: string;
-                requestBody: {
-                  requests: Array<{
-                    addSheet?: { properties?: { title?: string } };
-                  }>;
-                };
-              }) => googleSheets.spreadsheets.batchUpdate(params),
-            },
-          };
-        })();
+      : lazyGoogleSheetsClient(this.keyFile);
   }
 
   private callWithRetry = async <T>(fn: () => Promise<T>): Promise<T> => {

@@ -74,6 +74,7 @@ jobs:
               consoleOfflineProjectSettings.spec.ts
               consoleSettingsDirectUrlStoredLimits.spec.ts
               consoleSharedSocketRetry.spec.ts
+              consoleStalledNetworkLaunch.spec.ts
           - shard: 2
             files: >-
               consoleStoryReorderLatency.spec.ts

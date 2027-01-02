@@ -2198,6 +2198,7 @@ export const startConsoleE2eHarness = async (options?: {
   offlineFirstListLayout?: boolean;
   offlineFirstListExecutiveSummaryLength?: number;
   consoleWebPush?: ConsoleWebPushOptions;
+  consoleCachedFirstNavigationEnabled?: boolean;
   commentSync?: ConsoleE2eCommentSyncOptions;
   extraGithubIssues?: readonly Issue[];
 }): Promise<ConsoleE2eHarness> => {
@@ -2671,6 +2672,12 @@ export const startConsoleE2eHarness = async (options?: {
       ...(options?.consoleWebPush === undefined
         ? {}
         : { consoleWebPush: options.consoleWebPush }),
+      ...(options?.consoleCachedFirstNavigationEnabled === undefined
+        ? {}
+        : {
+            consoleCachedFirstNavigationEnabled:
+              options.consoleCachedFirstNavigationEnabled,
+          }),
       isRepositoryConfigured: () => true,
       createdIssueListingDelaysMs: [],
       uiDistDir,

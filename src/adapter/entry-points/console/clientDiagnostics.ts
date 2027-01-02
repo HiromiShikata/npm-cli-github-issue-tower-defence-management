@@ -132,6 +132,19 @@ const FIELD_SPECS: Record<
     kind: 'string',
     maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.activeTab,
   },
+  surface: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.surface,
+  },
+  outcome: {
+    kind: 'string',
+    maxLength: CLIENT_DIAGNOSTIC_TEXT_FIELD_MAX_LENGTH.outcome,
+  },
+  hiddenMs: {
+    kind: 'count',
+    maxLength: CLIENT_DIAGNOSTIC_COUNT_FIELD_MAX.hiddenMs,
+  },
+  online: { kind: 'boolean', maxLength: 0 },
 };
 
 export type ClientDiagnosticBatchParseResult =
@@ -151,6 +164,19 @@ const isSource = (value: unknown): value is ClientDiagnosticSource =>
 const isHydrationPhase = (value: unknown): boolean =>
   CLIENT_DIAGNOSTIC_LIST_HYDRATION_PHASES.some((phase) => phase === value);
 
+const PAGE_DISPLAY_TIMING_FIELDS = {
+  surface: ['list', 'detail_body', 'detail_comments'],
+  origin: ['page_open', 'row_press'],
+  outcome: ['shown', 'left_before_shown'],
+} as const;
+
+const isPageDisplayTimingField = (
+  field: keyof typeof PAGE_DISPLAY_TIMING_FIELDS,
+  value: unknown,
+): boolean =>
+  typeof value === 'string' &&
+  PAGE_DISPLAY_TIMING_FIELDS[field].some((allowed) => allowed === value);
+
 const isCountInRange = (value: unknown, maxValue: number): boolean =>
   typeof value === 'number' &&
   Number.isInteger(value) &&
@@ -169,6 +195,19 @@ const validateEvent = (
     return { ok: false, error: `${where}.type is not an allowed event type` };
   }
   const event: ClientDiagnosticEvent = { type };
+  if (type === 'page_display_timing') {
+    for (const field of ['surface', 'origin', 'outcome'] as const) {
+      if (
+        raw[field] !== undefined &&
+        !isPageDisplayTimingField(field, raw[field])
+      ) {
+        return {
+          ok: false,
+          error: `${where}.${field} is not an allowed page display timing value`,
+        };
+      }
+    }
+  }
   for (const key of Object.keys(raw)) {
     if (key === 'type') continue;
     if (!hasOwnField(key)) {
