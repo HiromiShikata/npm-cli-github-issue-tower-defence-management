@@ -4097,9 +4097,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       });
 
       it('passes the comment-derived failure boundary when the issue has not been reopened', async () => {
-        const failedPreparationCommentAt = new Date(
-          '2026-12-30T00:00:00.000Z',
-        );
+        const failedPreparationCommentAt = new Date('2026-12-30T00:00:00.000Z');
         const issue = { url: workerSessionIssueUrl };
         mockGetCommentsFromIssue.mockResolvedValue([
           {
@@ -4141,9 +4139,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
       });
 
       it('starts the failure boundary at an owner reopen without a comment', async () => {
-        const failedPreparationCommentAt = new Date(
-          '2026-12-30T00:00:00.000Z',
-        );
+        const failedPreparationCommentAt = new Date('2026-12-30T00:00:00.000Z');
         const reopenedAt = new Date('2026-12-31T00:00:00.000Z');
         const reopenedIssue = { url: workerSessionIssueUrl };
         mockGetCommentsFromIssue.mockResolvedValue([
