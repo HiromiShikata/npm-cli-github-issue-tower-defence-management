@@ -2367,8 +2367,7 @@ export const startConsoleE2eHarness = async (options?: {
       ws: 0,
       dep: 0,
       blocker: 0,
-      consoleTodoByHumanCount:
-        secondProjectHasTodoByHumanItem ? 1 : 0,
+      consoleTodoByHumanCount: secondProjectHasTodoByHumanItem ? 1 : 0,
       consoleAwaitingOwnerCount:
         secondProjectAwaitingOwnerItemTitle === undefined ? 0 : 1,
     }),
