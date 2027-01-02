@@ -3767,3 +3767,122 @@ describe('read token order by remaining quota', () => {
     ).toHaveBeenCalledWith(issueUrl);
   });
 });
+
+describe('getIssueByUrl for a board read by project id', () => {
+  const issueUrl = 'https://github.com/owner/repository/issues/1';
+  const projectId = 'project-id';
+  const appToken = 'app-token';
+  const ownerToken = 'owner-token';
+
+  const buildRepositories = async (userOwnedBoardProjectNames: ReadonlySet<string>) => {
+    const appRepository = mock<IssueRepository>();
+    const ownRepository = mock<IssueRepository>();
+    const readRemainingQuotaForToken = jest.fn(async () => ({
+      core: 100,
+      graphql: 100,
+    }));
+    const resolver = await buildReadIssueRepositoryResolver(
+      { project: ['/project.pem'] },
+      jest.fn().mockResolvedValue([appToken]),
+      jest.fn((token: string): IssueRepository =>
+        token === appToken ? appRepository : ownRepository,
+      ),
+      jest.fn().mockReturnValue(ownerToken),
+      jest.fn().mockReturnValue('project'),
+      () => 0,
+      undefined,
+      undefined,
+      readRemainingQuotaForToken,
+      userOwnedBoardProjectNames,
+    );
+    return { resolver, appRepository, ownRepository, readRemainingQuotaForToken };
+  };
+
+  it.each([
+    {
+      name: 'a user-owned board reads the issue with the owner token only',
+      userOwnedBoardProjectNames: new Set(['project']),
+      options: { bypassCache: true, projectId, onRequest: jest.fn() },
+      ownResult: mock<Issue>(),
+      expectedAppReads: 0,
+      expectedOwnReads: 1,
+      expectsQuotaCheck: false,
+      expectedResult: 'own',
+    },
+    {
+      name: 'a user-owned board with an issue missing from it returns null from the owner token only',
+      userOwnedBoardProjectNames: new Set(['project']),
+      options: { bypassCache: true, projectId, onRequest: jest.fn() },
+      ownResult: null,
+      expectedAppReads: 0,
+      expectedOwnReads: 1,
+      expectsQuotaCheck: false,
+      expectedResult: null,
+    },
+    {
+      name: 'an organization-owned board keeps the App read first',
+      userOwnedBoardProjectNames: new Set<string>(),
+      options: { bypassCache: true, projectId, onRequest: jest.fn() },
+      ownResult: mock<Issue>(),
+      expectedAppReads: 1,
+      expectedOwnReads: 0,
+      expectsQuotaCheck: true,
+      expectedResult: 'app',
+    },
+    {
+      name: 'a user-owned board read without a projectId keeps the App read first',
+      userOwnedBoardProjectNames: new Set(['project']),
+      options: { bypassCache: true },
+      ownResult: mock<Issue>(),
+      expectedAppReads: 1,
+      expectedOwnReads: 0,
+      expectsQuotaCheck: true,
+      expectedResult: 'app',
+    },
+  ])(
+    '$name',
+    async ({
+      userOwnedBoardProjectNames,
+      options,
+      ownResult,
+      expectedAppReads,
+      expectedOwnReads,
+      expectsQuotaCheck,
+      expectedResult,
+    }) => {
+      const { resolver, appRepository, ownRepository, readRemainingQuotaForToken } =
+        await buildRepositories(userOwnedBoardProjectNames);
+      const appIssue = mock<Issue>();
+      appRepository.getIssueByUrl.mockResolvedValue(appIssue);
+      ownRepository.getIssueByUrl.mockResolvedValue(ownResult);
+
+      const result = await resolver(issueUrl).getIssueByUrl(issueUrl, options);
+
+      expect(appRepository.getIssueByUrl.mock.calls.length).toBe(expectedAppReads);
+      expect(ownRepository.getIssueByUrl.mock.calls.length).toBe(expectedOwnReads);
+      expect(readRemainingQuotaForToken.mock.calls.length > 0).toBe(
+        expectsQuotaCheck,
+      );
+      if (expectedResult === 'app') expect(result).toBe(appIssue);
+      if (expectedResult === 'own') expect(result).toBe(ownResult);
+      if (expectedResult === null) expect(result).toBeNull();
+      if (expectedOwnReads === 1) {
+        expect(ownRepository.getIssueByUrl).toHaveBeenCalledWith(issueUrl, options);
+      }
+    },
+  );
+
+  it('keeps the App rotation for other reads on a user-owned board', async () => {
+    const { resolver, appRepository, ownRepository } = await buildRepositories(
+      new Set(['project']),
+    );
+    appRepository.getProjectItemById.mockResolvedValue(null);
+
+    await resolver(issueUrl).getProjectItemById('project-item-id');
+
+    expect(appRepository.getProjectItemById.mock.calls).toEqual([
+      ['project-item-id'],
+    ]);
+    expect(ownRepository.getProjectItemById.mock.calls).toEqual([]);
+  });
+});
