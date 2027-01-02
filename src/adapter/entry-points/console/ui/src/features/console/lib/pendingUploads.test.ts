@@ -222,7 +222,9 @@ describe('claimPendingUploads', () => {
       ['pair.png'],
       second.promise,
     );
-    second.resolve(uploadedResult('![second](https://example.test/second.png)'));
+    second.resolve(
+      uploadedResult('![second](https://example.test/second.png)'),
+    );
     await new Promise((resolve) => setTimeout(resolve, 0));
     releaseSecond();
     first.resolve(uploadedResult('![first](https://example.test/first.png)'));
@@ -252,7 +254,9 @@ describe('claimPendingUploads', () => {
       ['twin.png'],
       second.promise,
     );
-    second.resolve(uploadedResult('![second](https://example.test/second.png)'));
+    second.resolve(
+      uploadedResult('![second](https://example.test/second.png)'),
+    );
     first.resolve(uploadedResult('![first](https://example.test/first.png)'));
     await new Promise((resolve) => setTimeout(resolve, 0));
     releaseFirst();
