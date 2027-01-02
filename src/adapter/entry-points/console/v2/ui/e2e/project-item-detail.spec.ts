@@ -1091,6 +1091,7 @@ test('renders a Mermaid diagram with visible labels and no script', async ({
   await finishLabel.scrollIntoViewIfNeeded();
   const finishLabelBox = await finishLabel.boundingBox();
   expect(finishLabelBox).not.toBeNull();
+  if (finishLabelBox === null) throw new Error('Mermaid label has no bounds');
   const hitElement = await page.evaluate(
     ({ x, y }) => {
       const element = document.elementFromPoint(x, y);
