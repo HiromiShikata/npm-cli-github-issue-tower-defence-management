@@ -4418,9 +4418,6 @@ export const createConsoleListsRebuilder = (
         },
       });
     if (options.refreshCachedList) {
-      // The status-change path never enqueues. It tries the lock once and
-      // reports false, so consoleListsRewriteQueue retries after 1 s. A
-      // waiting deferred write for the same project keeps this write behind it.
       const written =
         !hasPendingDeferredConsoleWritesFor(queueKey) && writeLists();
       if (!written) {

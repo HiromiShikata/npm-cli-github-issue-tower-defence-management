@@ -77,7 +77,6 @@ const tryCreateLock = (lockPath: string): boolean => {
   }
 };
 
-// waitTimeoutMs 0 makes a single attempt and never blocks the calling thread.
 const acquireLock = (lockPath: string, waitTimeoutMs: number): boolean => {
   const deadline = Date.now() + waitTimeoutMs;
   for (;;) {
