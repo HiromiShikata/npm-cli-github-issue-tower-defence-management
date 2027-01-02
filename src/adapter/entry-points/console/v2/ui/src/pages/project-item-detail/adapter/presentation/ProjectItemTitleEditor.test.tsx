@@ -49,6 +49,34 @@ describe('ProjectItemTitleEditor', () => {
     },
   );
 
+  it('does not save on the Enter that ends an IME composition in Safari', () => {
+    const onRename = vi.fn();
+    const { container, root } = renderEditor('Original issue', onRename);
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Edit title"]')
+      ?.click();
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Edit title"]',
+    );
+    expect(input).not.toBeNull();
+    act(() => {
+      input?.dispatchEvent(
+        new KeyboardEvent('keydown', {
+          key: 'Enter',
+          keyCode: 229,
+          bubbles: true,
+          isComposing: false,
+        }),
+      );
+    });
+    expect(onRename).not.toHaveBeenCalled();
+    expect(
+      container.querySelector('input[aria-label="Edit title"]') !== null,
+    ).toBe(true);
+    root.unmount();
+    container.remove();
+  });
+
   it.each([
     {
       name: 'changed title',

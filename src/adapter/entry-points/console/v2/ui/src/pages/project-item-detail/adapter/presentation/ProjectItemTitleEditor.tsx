@@ -40,7 +40,7 @@ export const ProjectItemTitleEditor = ({
           ref={inputRef}
           onChange={(event) => setEditValue(event.target.value)}
           onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing) return;
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
             if (event.key === 'Enter') save();
             if (event.key === 'Escape') cancel();
           }}
