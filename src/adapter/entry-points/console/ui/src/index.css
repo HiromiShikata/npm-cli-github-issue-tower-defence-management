@@ -216,8 +216,7 @@ body {
   width: 56px;
 }
 
-.console-tabbar-tabrow[data-version-selector='present']
-  .console-tabbar-bottom {
+.console-tabbar-tabrow[data-version-selector='present'] .console-tabbar-bottom {
   padding-right: 64px;
 }
 
