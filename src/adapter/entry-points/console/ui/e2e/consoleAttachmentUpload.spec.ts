@@ -420,6 +420,13 @@ test('never shows a notice when an attachment fails once and the automatic retry
 
   try {
     await page.clock.install();
+    await page.route('**/api/upload-chunk-status', async (route) => {
+      await route.fulfill({
+        status: 404,
+        contentType: 'application/json',
+        body: '{}',
+      });
+    });
     await page.route('**/api/upload', async (route) => {
       uploadRequestCount += 1;
       if (uploadRequestCount === 1) {

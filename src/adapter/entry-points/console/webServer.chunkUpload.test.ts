@@ -77,9 +77,13 @@ const request = async (
         response.on('data', (chunk: Buffer) => chunks.push(chunk));
         response.on('end', () => {
           const text = Buffer.concat(chunks).toString('utf8');
+          const contentType = response.headers['content-type'] ?? '';
           resolve({
             status: response.statusCode ?? 0,
-            body: text ? JSON.parse(text) : null,
+            body:
+              text && contentType.includes('application/json')
+                ? JSON.parse(text)
+                : text || null,
           });
         });
       },
@@ -197,9 +201,11 @@ describe('chunk upload web routes', () => {
         await expect(
           request(third, statusPath, statusBody('restart')),
         ).resolves.toMatchObject({
-          body: { receivedBytes: 0, result: { ok: true } },
+          body: { receivedBytes: 3, result: { ok: true } },
         });
-        const files = await readdir(directory);
+        const files = (await readdir(directory, { withFileTypes: true }))
+          .filter((entry) => entry.isFile())
+          .map((entry) => entry.name);
         expect(files.length).toBeGreaterThan(0);
         const contents = await Promise.all(
           files.map((name) => readFile(join(directory, name))),
@@ -231,6 +237,36 @@ describe('chunk upload web routes', () => {
         request(server, chunkPath, chunkBody('same', 0, 'AQID')),
       ]);
       expect(results[0]).toEqual(results[1]);
+      expect(uploadAttachment).toHaveBeenCalledTimes(1);
+    } finally {
+      server.close();
+      await rm(directory, { recursive: true, force: true });
+    }
+  });
+
+  it('returns the completed upload to a lower-offset second screen without reuploading', async () => {
+    const directory = await mkdtemp(
+      join(tmpdir(), 'console-chunk-completed-replay-'),
+    );
+    const uploadAttachment = jest.fn(async () => uploadResult('screen.png'));
+    const server = createWebServer(
+      options(directory, () => 1, uploadAttachment),
+    );
+    await listen(server);
+    try {
+      await expect(
+        request(server, chunkPath, chunkBody('completed-replay', 0, 'AQID')),
+      ).resolves.toMatchObject({
+        body: { receivedBytes: 3, result: { ok: true } },
+      });
+      await expect(
+        request(server, chunkPath, chunkBody('completed-replay', 0, 'AQ==')),
+      ).resolves.toMatchObject({
+        body: {
+          receivedBytes: 3,
+          result: { ok: true, results: uploadResult('screen.png') },
+        },
+      });
       expect(uploadAttachment).toHaveBeenCalledTimes(1);
     } finally {
       server.close();
@@ -315,6 +351,7 @@ describe('chunk upload web routes', () => {
     const server = createWebServer(serverOptions);
     await listen(server);
     try {
+      serverOptions.requestBodyMaxBytes = 1024;
       await expect(
         request(server, statusPath, statusBody('safe'), 'wrong-token'),
       ).resolves.toMatchObject({ status: 401 });
@@ -324,6 +361,7 @@ describe('chunk upload web routes', () => {
           fileName: 'screen.exe',
         }),
       ).resolves.toMatchObject({ status: 400 });
+      serverOptions.requestBodyMaxBytes = 32;
       await expect(
         request(server, chunkPath, {
           ...chunkBody('safe', 0, 'AQI='),

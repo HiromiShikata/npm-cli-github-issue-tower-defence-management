@@ -136,7 +136,7 @@ describe('deliverConsoleAction with held attachments', () => {
     ).rejects.toThrow();
   });
 
-  it('sends one held marker once when two screens deliver it concurrently', async () => {
+  it('uploads one held marker once when two screens deliver it concurrently', async () => {
     const chunkCalls: string[] = [];
     let completed = false;
     global.fetch = jest.fn(
@@ -193,24 +193,27 @@ describe('deliverConsoleAction with held attachments', () => {
       deliverConsoleAction(makeCommentAction('a9', HELD_BODY)),
     ]);
 
-    expect(chunkCalls).toEqual([]);
+    expect(chunkCalls).toEqual(['held-1']);
   });
 
   it('keeps the held file and posts nothing when the upload fails', async () => {
     const calls: string[] = [];
-    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
-      calls.push(String(url));
-      if (String(url) === '/api/upload-chunk-status') {
-        return jsonResponse(200, { ok: true, receivedBytes: 0, result: null });
-      }
-      return jsonResponse(500, { error: 'upload rejected by server' });
-    }) as unknown as typeof fetch;
+    const uploadFetch = jest.fn(
+      async (url: RequestInfo | URL, _init?: RequestInit) => {
+        calls.push(String(url));
+        return jsonResponse(500, { error: 'upload rejected by server' });
+      },
+    );
+    global.fetch = (async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === '/api/upload-chunk-status'
+        ? jsonResponse(404, {})
+        : uploadFetch(url, init)) as typeof fetch;
 
     await expect(
       deliverConsoleAction(makeCommentAction('a2', HELD_BODY)),
     ).rejects.toThrow();
 
-    expect(calls).toEqual(['/api/upload-chunk-status', '/api/upload-chunk']);
+    expect(calls).toEqual(['/api/upload']);
     await expect(
       attachmentBlobStore.loadAttachments('held-1', 1),
     ).resolves.toHaveLength(1);

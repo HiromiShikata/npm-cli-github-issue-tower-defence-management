@@ -121,7 +121,7 @@ describe('a comment whose held image files are missing from this browser', () =>
     (recordClientDiagnostic as jest.Mock).mockClear();
     originalFetch = global.fetch;
     commentPosts = 0;
-    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+    const uploadFetch = jest.fn(async (url: RequestInfo | URL) => {
       const requestUrl = String(url);
       if (requestUrl === '/api/upload')
         return response({
@@ -136,7 +136,14 @@ describe('a comment whose held image files are missing from this browser', () =>
         });
       if (requestUrl === COMMENT_OPERATION_PATH) commentPosts += 1;
       return response({ ok: true, commentPosted: true, statusSet: true });
-    }) as unknown as typeof fetch;
+    });
+    global.fetch = (async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : uploadFetch(url, init)) as typeof fetch;
     jest.spyOn(console, 'error').mockImplementation(() => undefined);
     jest.spyOn(console, 'warn').mockImplementation(() => undefined);
   });

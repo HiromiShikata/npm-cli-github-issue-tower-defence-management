@@ -111,6 +111,9 @@ describe('ConsolePage offline comment attachment (criteria 1, page level)', () =
   it('holds an image attached while offline and holds the comment in the offline queue', async () => {
     const uploadRequests: string[] = [];
     global.fetch = jest.fn(async (url: string, init?: RequestInit) => {
+      if (url === '/api/upload-chunk-status') {
+        return new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } });
+      }
       if (init?.method === 'POST') {
         throw new TypeError('Failed to fetch');
       }

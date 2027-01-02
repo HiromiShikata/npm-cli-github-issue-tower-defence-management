@@ -220,7 +220,7 @@ describe('attachmentMarkdownFromResult failure classes', () => {
 
 describe('postConsoleAttachment failure responses', () => {
   const respondWith = (status: number, payload: unknown): void => {
-    globalThis.fetch = jest.fn(
+    const uploadFetch = jest.fn(
       async () =>
         ({
           ok: status >= 200 && status < 300,
@@ -229,6 +229,13 @@ describe('postConsoleAttachment failure responses', () => {
           json: async () => payload,
         }) as Response,
     );
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : uploadFetch(input, init)) as typeof fetch;
   };
   const originalFetch = globalThis.fetch;
 

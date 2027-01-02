@@ -1064,6 +1064,12 @@ describe('ConsolePage story-list create recovery', () => {
             json: async () => responseBody,
           };
         }
+        if (url === '/api/upload-chunk-status') {
+          return { ok: false, status: 404, json: async () => ({}) };
+        }
+        if (url === '/api/upload-chunk-status') {
+          return { ok: false, status: 404, json: async () => ({}) };
+        }
         if (url === '/api/upload') {
           return {
             ok: true,
@@ -2032,6 +2038,9 @@ describe('ConsolePage', () => {
           json: async () => ({ pjcodes: ['acme'] }),
         };
       }
+      if (url === '/api/upload-chunk-status') {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
       if (url === '/api/upload') {
         return new Promise((resolve) => {
           resolveUpload = resolve;
@@ -2111,6 +2120,9 @@ describe('ConsolePage', () => {
           json: async () => ({ pjcodes: ['acme'] }),
         };
       }
+      if (url === '/api/upload-chunk-status') {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
       if (url === '/api/upload') {
         return new Promise((resolve) => {
           resolvers.push(resolve);
@@ -2179,6 +2191,9 @@ describe('ConsolePage', () => {
           json: async () => ({ pjcodes: ['acme'] }),
         };
       }
+      if (url === '/api/upload-chunk-status') {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
       if (url === '/api/upload') {
         throw new Error('upload request rejected');
       }
@@ -2236,6 +2251,9 @@ describe('ConsolePage', () => {
           status: 200,
           json: async () => ({ pjcodes: ['acme'] }),
         };
+      }
+      if (url === '/api/upload-chunk-status') {
+        return { ok: false, status: 404, json: async () => ({}) };
       }
       if (url === '/api/upload') {
         return {
@@ -2302,6 +2320,9 @@ describe('ConsolePage', () => {
           status: 200,
           json: async () => ({ pjcodes: ['acme'] }),
         };
+      }
+      if (url === '/api/upload-chunk-status') {
+        return { ok: false, status: 404, json: async () => ({}) };
       }
       if (url === '/api/upload') {
         return {
@@ -6054,6 +6075,9 @@ describe('ConsolePage draft preservation', () => {
               : { ...twoItemPrPayload(), items: [] },
         };
       }
+      if (url === '/api/upload-chunk-status') {
+        return { ok: false, status: 404, json: async () => ({}) };
+      }
       if (url === '/api/upload') {
         return new Promise((_, reject) => {
           rejectUpload = reject;
@@ -6123,6 +6147,9 @@ describe('ConsolePage draft preservation', () => {
               ? twoItemPrPayload()
               : { ...twoItemPrPayload(), items: [] },
         };
+      }
+      if (url === '/api/upload-chunk-status') {
+        return { ok: false, status: 404, json: async () => ({}) };
       }
       if (url === '/api/upload') {
         return new Promise((_, reject) => {
@@ -10669,6 +10696,12 @@ describe('ConsolePage task creation action queue', () => {
             json: async () => ({ ok: true, issueUrl }),
           };
         }
+        if (url === '/api/upload-chunk-status') {
+          return { ok: false, status: 404, json: async () => ({}) };
+        }
+        if (url === '/api/upload-chunk-status') {
+          return { ok: false, status: 404, json: async () => ({}) };
+        }
         if (url === '/api/upload') {
           return {
             ok: false,
@@ -10842,6 +10875,12 @@ describe('ConsolePage task creation action queue', () => {
               error: 'story update failed',
             }),
           };
+        }
+        if (url === '/api/upload-chunk-status') {
+          return { ok: false, status: 404, json: async () => ({}) };
+        }
+        if (url === '/api/upload-chunk-status') {
+          return { ok: false, status: 404, json: async () => ({}) };
         }
         if (url === '/api/upload') {
           return {
@@ -11423,6 +11462,12 @@ describe('ConsolePage task creation action queue', () => {
               json: async () => ({ issueUrl }),
             };
           }
+          if (url === '/api/upload-chunk-status') {
+            return { ok: false, status: 404, json: async () => ({}) };
+          }
+          if (url === '/api/upload-chunk-status') {
+            return { ok: false, status: 404, json: async () => ({}) };
+          }
           if (url === '/api/upload') {
             const requestBody = JSON.parse(options?.body ?? '{}') as {
               fileName: string;
@@ -11864,6 +11909,9 @@ describe('ConsolePage workflow issue creation', () => {
               'https://github.com/HiromiShikata/test-secretary-repo/issues/100',
           }),
         };
+      }
+      if (url === '/api/upload-chunk-status') {
+        return { ok: false, status: 404, json: async () => ({}) };
       }
       if (url === '/api/upload') {
         return {

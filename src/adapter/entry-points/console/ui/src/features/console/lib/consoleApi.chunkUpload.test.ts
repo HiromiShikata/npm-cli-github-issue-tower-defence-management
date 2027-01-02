@@ -238,6 +238,53 @@ describe('held attachment chunk resend', () => {
     }
   });
 
+  it('does not include contentBase64 in the upload status request', async () => {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+    let statusBody: RecordValue | null = null;
+    const fakeFetch = async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      if (String(input) === '/api/upload-chunk-status') {
+        statusBody = JSON.parse(String(init?.body)) as RecordValue;
+        return response(200, {
+          ok: true,
+          receivedBytes: 0,
+          result: null,
+        });
+      }
+      return response(200, {
+        ok: true,
+        receivedBytes: 2,
+        result: {
+          ok: true,
+          results: [
+            {
+              fileName: 'screen.png',
+              status: 'uploaded',
+              markdown: '![screen.png](https://example/screen.png)',
+            },
+          ],
+        },
+      });
+    };
+    Object.defineProperty(globalThis, 'fetch', {
+      configurable: true,
+      writable: true,
+      value: fakeFetch,
+    });
+    try {
+      await uploadConsoleAttachmentFile(
+        'project',
+        itemUrl,
+      )(makeSmallFile('screen.png', 'ab'));
+      expect(statusBody).not.toHaveProperty('contentBase64');
+    } finally {
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'fetch');
+      else Object.defineProperty(globalThis, 'fetch', descriptor);
+    }
+  });
+
   it('applies the abort limit independently to each chunk', async () => {
     jest.useFakeTimers();
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');

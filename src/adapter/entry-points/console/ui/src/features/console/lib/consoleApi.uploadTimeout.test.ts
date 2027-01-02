@@ -8,14 +8,21 @@ describe('postConsoleAttachment timeout', () => {
   it('reports an upload that passes the browser abort as a network failure', async () => {
     jest.useFakeTimers();
     const originalFetch = global.fetch;
-    global.fetch = jest.fn(
+    const uploadFetch = jest.fn(
       (_url: RequestInfo | URL, init?: RequestInit) =>
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener('abort', () => {
             reject(new DOMException('aborted', 'AbortError'));
           });
         }),
-    ) as unknown as typeof fetch;
+    );
+    global.fetch = (async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : uploadFetch(url, init)) as typeof fetch;
     try {
       const upload = postConsoleAttachment({
         pjcode: 'pj',

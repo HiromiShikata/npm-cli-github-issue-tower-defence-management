@@ -1,7 +1,7 @@
 import 'fake-indexeddb/auto';
 
-import { ConsoleOperationRejectedError } from '../lib/consoleApi';
 import { attachmentBlobStore } from '../lib/attachmentBlobStore';
+import { ConsoleOperationRejectedError } from '../lib/consoleApi';
 import { CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX } from '../logic/clientDiagnosticsRecorder';
 import { overlayStorageKey } from '../logic/overlay';
 import type {
