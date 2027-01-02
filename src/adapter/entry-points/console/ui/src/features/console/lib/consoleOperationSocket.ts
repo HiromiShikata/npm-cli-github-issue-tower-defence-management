@@ -131,6 +131,8 @@ const finishSharedRequest = (
   }
   if (sharedRequests.length === 0 && sharedConnecting !== undefined)
     closeSharedSocket(sharedConnecting);
+  if (sharedRequests.length === 0)
+    sharedLastConnectionStartedAt = Number.NEGATIVE_INFINITY;
   for (const state of [...sharedSockets]) closeSharedSocketIfUnused(state);
   if (sharedSendChannel === undefined) scheduleSharedConnection();
 };
@@ -529,7 +531,7 @@ export const createStatusSocketFallback = (input: {
       typeof WebSocket !== 'undefined' &&
       input.signal?.aborted !== true
     )
-      socketAttempt = sendConsoleOperationOverStaggeredSockets({
+      socketAttempt = sendConsoleOperationOverSharedSocket({
         apiPath: input.apiPath,
         body: input.body,
         signal: attempts.signal,

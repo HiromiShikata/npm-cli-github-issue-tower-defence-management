@@ -45,10 +45,8 @@ class TestSocket {
 describe('operation delivery on fresh connections', () => {
   const originalFetch = globalThis.fetch;
   const originalSocket = globalThis.WebSocket;
-  let clockEpoch = Date.now();
   beforeEach(() => {
-    clockEpoch += 3_600_000;
-    jest.useFakeTimers({ now: clockEpoch });
+    jest.useFakeTimers();
     TestSocket.instances = [];
     globalThis.WebSocket = TestSocket as unknown as typeof WebSocket;
     globalThis.fetch = jest.fn(

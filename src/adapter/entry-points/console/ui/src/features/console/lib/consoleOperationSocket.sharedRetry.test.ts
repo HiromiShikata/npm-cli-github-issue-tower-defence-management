@@ -70,6 +70,71 @@ const reply = (
   );
 };
 
+const installSerialSocketModel = (): {
+  sends: Array<{ actionId: string; at: number }>;
+  maxEstablishing: () => number;
+  restore: () => void;
+} => {
+  const previous = globalThis.WebSocket;
+  const sends: Array<{ actionId: string; at: number }> = [];
+  const waiting: SerialSocket[] = [];
+  let progressing: SerialSocket | undefined;
+  let establishing = 0;
+  let peak = 0;
+  const pump = (): void => {
+    if (progressing !== undefined) return;
+    const next = waiting.shift();
+    if (next === undefined) return;
+    progressing = next;
+    next.timer = setTimeout(() => {
+      progressing = undefined;
+      next.open = true;
+      establishing -= 1;
+      next.onopen?.();
+      pump();
+    }, 2_000);
+  };
+  class SerialSocket {
+    onopen: (() => void) | null = null;
+    onmessage: ((event: MessageEvent) => void) | null = null;
+    onerror: (() => void) | null = null;
+    onclose: (() => void) | null = null;
+    open = false;
+    closed = false;
+    timer?: ReturnType<typeof setTimeout>;
+    send = jest.fn((data: string) => {
+      const body = (JSON.parse(data) as { body: { actionId: string } }).body;
+      sends.push({ actionId: body.actionId, at: Date.now() });
+    });
+    close = jest.fn(() => {
+      if (this.closed) return;
+      this.closed = true;
+      if (!this.open) establishing -= 1;
+      const index = waiting.indexOf(this);
+      if (index !== -1) waiting.splice(index, 1);
+      if (progressing === this) {
+        clearTimeout(this.timer);
+        progressing = undefined;
+      }
+      pump();
+    });
+    constructor(_url: string | URL) {
+      establishing += 1;
+      peak = Math.max(peak, establishing);
+      waiting.push(this);
+      pump();
+    }
+  }
+  globalThis.WebSocket = SerialSocket as unknown as typeof WebSocket;
+  return {
+    sends,
+    maxEstablishing: () => peak,
+    restore: () => {
+      globalThis.WebSocket = previous;
+    },
+  };
+};
+
 describe('shared operation retry socket', () => {
   const original = globalThis.WebSocket;
   let abort: AbortController;
@@ -439,5 +504,40 @@ describe('shared operation retry socket', () => {
       statusCode: 200,
       payload: 'unanswered',
     });
+  });
+
+  it('sends a later result check within 2.5 seconds while earlier result checks wait for serial connections', async () => {
+    const model = installSerialSocketModel();
+    const controllers: AbortController[] = [];
+    const askStatus = (actionId: string): number => {
+      const controller = new AbortController();
+      controllers.push(controller);
+      const fallback = operationSocket.createStatusSocketFallback({
+        apiPath: '/api/actionstatus',
+        body: { actionId },
+        signal: controller.signal,
+      });
+      void fallback.ask(() => Promise.resolve(null));
+      return Date.now();
+    };
+    try {
+      for (const actionId of ['op-1', 'op-2', 'op-3']) {
+        askStatus(actionId);
+        await jest.advanceTimersByTimeAsync(1_000);
+      }
+      const startedAt = askStatus('op-4');
+      await jest.advanceTimersByTimeAsync(
+        operationSocket.CONSOLE_SOCKET_STAGGER_MS,
+      );
+      const sent = model.sends.find((item) => item.actionId === 'op-4');
+      expect(sent).toBeDefined();
+      expect(
+        (sent?.at ?? Number.POSITIVE_INFINITY) - startedAt,
+      ).toBeLessThanOrEqual(operationSocket.CONSOLE_SOCKET_STAGGER_MS);
+      expect(model.maxEstablishing()).toBeLessThanOrEqual(1);
+    } finally {
+      for (const controller of controllers) controller.abort();
+      model.restore();
+    }
   });
 });
