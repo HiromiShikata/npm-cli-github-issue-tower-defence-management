@@ -166,7 +166,7 @@ export const createConsoleReloadGate = (
         return;
       }
       if (typeof result === 'boolean') {
-        reloaded = result;
+        reloaded = true;
         return;
       }
       reloadPending = true;

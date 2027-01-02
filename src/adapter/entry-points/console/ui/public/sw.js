@@ -735,10 +735,19 @@ const precacheAppShell = async () => {
       return;
     }
   }
-  for (const { url, bundle } of bundles) {
-    await cache.put(url, bundle);
+  const cacheBundlesBeforeShell =
+    self.__CONSOLE_FEATURE_FLAGS__?.consoleCachedFirstNavigation === true;
+  if (cacheBundlesBeforeShell) {
+    for (const { url, bundle } of bundles) {
+      await cache.put(url, bundle);
+    }
   }
   await cache.put(SHELL_DOCUMENT_URL, response);
+  if (!cacheBundlesBeforeShell) {
+    for (const { url, bundle } of bundles) {
+      await cache.put(url, bundle);
+    }
+  }
   await pruneStaleHashedBundles(cache, bundleUrls);
 };
 
