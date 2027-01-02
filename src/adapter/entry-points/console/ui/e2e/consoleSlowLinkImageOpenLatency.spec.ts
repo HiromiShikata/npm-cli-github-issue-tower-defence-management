@@ -261,10 +261,10 @@ const runVariant = async (variant: 'before' | 'after', page: Page) => {
     const rows = page.locator('.console-item-row');
     await expect(rows).toHaveCount(ITEM_COUNT);
     for (let index = 0; index < ITEM_COUNT; index += 1) {
-      await expect(rows.nth(index)).toContainText([
+      await expect(rows.nth(index)).toContainText(
         `Priority issue ${index + 1}`,
-        `#${4000 + index}`,
-      ]);
+      );
+      await expect(rows.nth(index)).toContainText(`#${4000 + index}`);
     }
     await expect
       .poll(() => prefetchRequests.size, { timeout: 10_000 })

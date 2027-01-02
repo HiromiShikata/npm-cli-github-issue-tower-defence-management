@@ -30,6 +30,9 @@ test('opens the original image in a new tab and uses the stored copy offline', a
   });
   try {
     await page.goto(harness.appUrl);
+    await page
+      .locator('.console-tab', { hasText: 'Failed Preparation' })
+      .click();
     await page.locator('.console-item-row', { hasText: ITEM_TITLE }).click();
     const image = page.locator('.console-comment img').first();
     await expect(image).toBeVisible();

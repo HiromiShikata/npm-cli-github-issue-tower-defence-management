@@ -467,8 +467,12 @@ describe('createImageWebpCache', () => {
 
     expect(result.contentType).toBe('image/webp');
     expect(result.body).toEqual(converted);
-    expect(logs).toHaveLength(1);
-    expect(logs[0]).toContain(SOURCE_URL);
+    expect(
+      logs.some(
+        (log) => log.includes(SOURCE_URL) && log.includes('cache read failed'),
+      ),
+    ).toBe(true);
+    logs.forEach((log) => expect(log).toContain(SOURCE_URL));
   });
 
   it('does not log when a cache entry is missing', async () => {
