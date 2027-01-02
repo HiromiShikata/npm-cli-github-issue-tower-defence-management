@@ -129,6 +129,7 @@ test('shows stored list, detail, comments, image, and settings during a stalled 
       ),
     )
     .toBe(true);
+  await page.reload({ waitUntil: 'domcontentloaded', timeout: 3000 });
   await expect(
     page.getByText('Stored task title', { exact: true }),
   ).toBeVisible({ timeout: 3000 });
@@ -401,6 +402,7 @@ test.describe('stalled connection with stored lists and queued operations', () =
           ),
         )
         .toBe(true);
+      await page.reload({ waitUntil: 'domcontentloaded', timeout: 3000 });
       await expect(
         page.getByText('Stored task title', { exact: true }),
       ).toBeVisible();
