@@ -282,3 +282,62 @@ describe('installStandardStreamAsyncLog in a child process', () => {
     },
   );
 });
+
+describe('installStandardStreamAsyncLog on a pipe', () => {
+  let workDir: string;
+  let scriptPath: string;
+
+  beforeAll(() => {
+    workDir = mkdtempSync(join(tmpdir(), 'standard-stream-async-log-pipe-'));
+    const sourceText = readFileSync(
+      join(__dirname, 'standardStreamAsyncLog.ts'),
+      'utf8',
+    );
+    const transpiled = ts.transpileModule(sourceText, {
+      compilerOptions: {
+        module: ts.ModuleKind.CommonJS,
+        target: ts.ScriptTarget.ES2020,
+      },
+    }).outputText;
+    const modulePath = join(workDir, 'standardStreamAsyncLog.js');
+    scriptPath = join(workDir, 'pipe-child.js');
+    writeFileSync(modulePath, transpiled);
+    writeFileSync(
+      scriptPath,
+      [
+        `const { installStandardStreamAsyncLog } = require(${JSON.stringify(modulePath)});`,
+        'const originalStdoutWrite = process.stdout.write;',
+        'const uninstall = installStandardStreamAsyncLog();',
+        'const patched = process.stdout.write !== originalStdoutWrite;',
+        'process.stdout.write(`patched=${patched}\\n`);',
+        'process.stdout.write("pipe line\\n");',
+        'uninstall();',
+      ].join('\n'),
+    );
+  });
+
+  afterAll(() => {
+    rmSync(workDir, { recursive: true, force: true });
+  });
+
+  it('leaves a pipe unpatched and its output byte-identical', async () => {
+    const stdout = await new Promise<string>((resolve, reject) => {
+      const child = spawn(process.execPath, [scriptPath], {
+        stdio: ['ignore', 'pipe', 'ignore'],
+      });
+      let collected = '';
+      child.stdout.on('data', (chunk: Buffer) => {
+        collected += chunk.toString('utf8');
+      });
+      child.on('error', reject);
+      child.on('exit', (code) => {
+        if (code === 0) {
+          resolve(collected);
+          return;
+        }
+        reject(new Error(`pipe child exited with ${String(code)}`));
+      });
+    });
+    expect(stdout).toBe('patched=false\npipe line\n');
+  });
+});
