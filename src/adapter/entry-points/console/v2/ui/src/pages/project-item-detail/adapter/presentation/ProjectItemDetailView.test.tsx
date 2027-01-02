@@ -90,7 +90,7 @@ const makeScreen = (options?: {
   },
   ...(!Object.hasOwn(options ?? {}, 'issueOperationsEnabled')
     ? {}
-    : { issueOperationsEnabled: options.issueOperationsEnabled }),
+    : { issueOperationsEnabled: options?.issueOperationsEnabled }),
 });
 
 describe('ProjectItemDetailView', () => {
