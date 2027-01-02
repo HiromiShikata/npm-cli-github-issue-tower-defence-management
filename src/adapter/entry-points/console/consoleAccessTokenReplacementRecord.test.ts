@@ -3,6 +3,7 @@ import * as os from 'os';
 import * as path from 'path';
 import {
   CONSOLE_ACCESS_TOKEN_GRACE_PERIOD_MS,
+  defaultConsoleAccessTokenReplacementRecordBackupFilePath,
   defaultConsoleAccessTokenReplacementRecordFilePath,
   isConsoleAccessTokenInReplacementGrace,
   loadConsoleAccessTokenReplacementRecord,
@@ -245,6 +246,85 @@ describe('loadConsoleAccessTokenReplacementRecord', () => {
       }).replacedTokens,
     ).toHaveLength(1);
   });
+
+  it('loads a replaced token from the mirror after the main record and backup are corrupt', () => {
+    const mainDirectory = path.join(directory, 'main');
+    const mirrorDirectory = path.join(directory, 'mirror');
+    const filePath = path.join(mainDirectory, 'record.json');
+    const mirrorFilePath = path.join(mirrorDirectory, 'record.json');
+    const reportError = jest.fn();
+    saveConsoleAccessTokenReplacementRecord({
+      filePath: mirrorFilePath,
+      record: {
+        currentTokenSha256: validRecord.currentTokenSha256,
+        replacedTokens: [
+          {
+            tokenSha256: validRecord.replacedTokens[0].tokenSha256,
+            replacedAt: new Date(validRecord.replacedTokens[0].replacedAt),
+          },
+        ],
+      },
+      reportError,
+    });
+    fs.mkdirSync(mainDirectory, { recursive: true });
+    fs.writeFileSync(filePath, '{');
+    fs.writeFileSync(`${filePath}.bak`, '{');
+
+    const store = createConsoleAccessTokenReplacementStoreAtStartup({
+      filePath,
+      mirrorFilePath,
+      currentToken: 'test-current-token',
+      now,
+      clock: () => now,
+      reportError,
+    });
+
+    expect(store.snapshot().replacedTokens).toEqual([
+      expect.objectContaining({
+        tokenSha256: sha256Hex('test-previous-token'),
+      }),
+    ]);
+  });
+
+  it('loads a replaced token from the mirror after the main record directory is removed', () => {
+    const mainDirectory = path.join(directory, 'main');
+    const mirrorDirectory = path.join(directory, 'mirror');
+    const filePath = path.join(mainDirectory, 'record.json');
+    const mirrorFilePath = path.join(mirrorDirectory, 'record.json');
+    const reportError = jest.fn();
+    saveConsoleAccessTokenReplacementRecord({
+      filePath: mirrorFilePath,
+      record: {
+        currentTokenSha256: validRecord.currentTokenSha256,
+        replacedTokens: [
+          {
+            tokenSha256: validRecord.replacedTokens[0].tokenSha256,
+            replacedAt: new Date(validRecord.replacedTokens[0].replacedAt),
+          },
+        ],
+      },
+      reportError,
+    });
+    fs.mkdirSync(mainDirectory, { recursive: true });
+    fs.writeFileSync(filePath, JSON.stringify(validRecord));
+    fs.writeFileSync(`${filePath}.bak`, JSON.stringify(validRecord));
+    fs.rmSync(mainDirectory, { recursive: true, force: true });
+
+    const store = createConsoleAccessTokenReplacementStoreAtStartup({
+      filePath,
+      mirrorFilePath,
+      currentToken: 'test-current-token',
+      now,
+      clock: () => now,
+      reportError,
+    });
+
+    expect(store.snapshot().replacedTokens).toEqual([
+      expect.objectContaining({
+        tokenSha256: sha256Hex('test-previous-token'),
+      }),
+    ]);
+  });
 });
 
 describe('saveConsoleAccessTokenReplacementRecord', () => {
@@ -319,6 +399,71 @@ describe('saveConsoleAccessTokenReplacementRecord', () => {
       reportError,
     });
     expect(result).toBe(false);
+    expect(reportError).toHaveBeenCalled();
+  });
+
+  it('writes a mode 600 mirror without either token value', () => {
+    const filePath = path.join(directory, 'main', 'record.json');
+    const mirrorFilePath = path.join(directory, 'mirror', 'record.json');
+    const reportError = jest.fn();
+    expect(
+      saveConsoleAccessTokenReplacementRecord({
+        filePath,
+        mirrorFilePath,
+        record: {
+          currentTokenSha256: sha256Hex('test-current-token'),
+          replacedTokens: [
+            {
+              tokenSha256: sha256Hex('test-previous-token'),
+              replacedAt: new Date('2026-12-30T00:00:00.000Z'),
+            },
+          ],
+        },
+        reportError,
+      }),
+    ).toBe(true);
+    expect(fs.statSync(mirrorFilePath).mode & 0o777).toBe(0o600);
+    expect(fs.readFileSync(mirrorFilePath, 'utf8')).not.toContain(
+      'test-current-token',
+    );
+    expect(fs.readFileSync(mirrorFilePath, 'utf8')).not.toContain(
+      'test-previous-token',
+    );
+  });
+
+  it('writes the main record when the mirror directory cannot be written', () => {
+    const filePath = path.join(directory, 'main', 'record.json');
+    const mirrorParent = path.join(directory, 'mirror-parent');
+    fs.writeFileSync(mirrorParent, 'not a directory');
+    const reportError = jest.fn();
+
+    expect(
+      saveConsoleAccessTokenReplacementRecord({
+        filePath,
+        mirrorFilePath: path.join(mirrorParent, 'record.json'),
+        record: { currentTokenSha256: null, replacedTokens: [] },
+        reportError,
+      }),
+    ).toBe(false);
+    expect(fs.existsSync(filePath)).toBe(true);
+    expect(reportError).toHaveBeenCalled();
+  });
+
+  it('writes the mirror when the main record cannot be written', () => {
+    const mainParent = path.join(directory, 'main-parent');
+    const mirrorFilePath = path.join(directory, 'mirror', 'record.json');
+    fs.writeFileSync(mainParent, 'not a directory');
+    const reportError = jest.fn();
+
+    expect(
+      saveConsoleAccessTokenReplacementRecord({
+        filePath: path.join(mainParent, 'record.json'),
+        mirrorFilePath,
+        record: { currentTokenSha256: null, replacedTokens: [] },
+        reportError,
+      }),
+    ).toBe(false);
+    expect(fs.existsSync(mirrorFilePath)).toBe(true);
     expect(reportError).toHaveBeenCalled();
   });
 });
@@ -454,6 +599,26 @@ describe('defaultConsoleAccessTokenReplacementRecordFilePath', () => {
     };
     expect(defaultConsoleAccessTokenReplacementRecordFilePath(input)).toBe(
       defaultConsoleAccessTokenReplacementRecordFilePath(input),
+    );
+  });
+
+  it.each([
+    [{ XDG_DATA_HOME: '/data' }, '/data'],
+    [{ XDG_DATA_HOME: '  ' }, '/home/test/.local/share'],
+    [{}, '/home/test/.local/share'],
+  ])('selects the backup data path for %j', (env, expected) => {
+    const input = {
+      env,
+      homeDirectory: '/home/test',
+      configFilePath,
+      port,
+    };
+    expect(defaultConsoleAccessTokenReplacementRecordBackupFilePath(input)).toBe(
+      path.join(
+        expected,
+        'github-issue-tower-defence-management',
+        path.basename(defaultConsoleAccessTokenReplacementRecordFilePath(input)),
+      ),
     );
   });
 
@@ -949,6 +1114,27 @@ describe('createConsoleAccessTokenReplacementStoreAtStartup', () => {
     ).toBe(startupTime.toISOString());
     expect(fs.readFileSync(filePath, 'utf8')).not.toContain('startup-current');
   });
+
+  it('writes each acceptance to the mirror while applying the one-hour throttle', () => {
+    const filePath = path.join(directory, 'main', 'record.json');
+    const mirrorFilePath = path.join(directory, 'mirror', 'record.json');
+    const startupTime = new Date('2026-12-31T06:00:00.000Z');
+    const store = createConsoleAccessTokenReplacementStoreAtStartup({
+      filePath,
+      mirrorFilePath,
+      currentToken: 'startup-current',
+      now: startupTime,
+      clock: () => startupTime,
+      reportError: jest.fn(),
+    });
+
+    store.recordAcceptance(sha256Hex('startup-old'));
+
+    expect(readSavedRecord(filePath)).toEqual(readSavedRecord(mirrorFilePath));
+    expect(readSavedRecord(mirrorFilePath).replacedTokens).toEqual([
+      expect.objectContaining({ tokenSha256: sha256Hex('startup-old') }),
+    ]);
+  });
 });
 
 describe('saveConsoleAccessTokenReplacementRecord keeps a valid previous generation', () => {
@@ -1151,5 +1337,77 @@ describe('record recovery inherits the replaced tokens from a sibling record fil
     expect(record).toEqual({ currentTokenSha256: null, replacedTokens: [] });
     expect(errorLines.length).toBeGreaterThanOrEqual(2);
     expect(infoLines).toEqual([]);
+  });
+
+  it('starts empty and reports all errors when the main, backup, and mirror are corrupt', () => {
+    const ownPath = path.join(directory, siblingName(3001));
+    const mirrorDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-mirror-corrupt-'),
+    );
+    const mirrorPath = path.join(mirrorDirectory, siblingName(3001));
+    try {
+      fs.writeFileSync(ownPath, '{not json', 'utf8');
+      fs.writeFileSync(`${ownPath}.bak`, '{also not json', 'utf8');
+      fs.writeFileSync(mirrorPath, '{still not json', 'utf8');
+
+      const record = loadConsoleAccessTokenReplacementRecordAtStartup({
+        filePath: ownPath,
+        mirrorFilePath: mirrorPath,
+        currentToken,
+        now: startupTime,
+        reportError: (message) => errorLines.push(message),
+        reportInfo: (message) => infoLines.push(message),
+      });
+
+      expect(record).toEqual({ currentTokenSha256: null, replacedTokens: [] });
+      expect(errorLines.length).toBeGreaterThanOrEqual(3);
+      expect(infoLines).toEqual([]);
+    } finally {
+      fs.rmSync(mirrorDirectory, { recursive: true, force: true });
+    }
+  });
+
+  it('inherits a sibling record from the mirror directory', () => {
+    const mirrorDirectory = fs.mkdtempSync(
+      path.join(os.tmpdir(), 'console-access-token-record-mirror-inherit-'),
+    );
+    const ownPath = path.join(directory, siblingName(3001));
+    const mirrorPath = path.join(mirrorDirectory, siblingName(3001));
+    const siblingPath = path.join(
+      mirrorDirectory,
+      siblingName(3000),
+    );
+    try {
+      saveConsoleAccessTokenReplacementRecord({
+        filePath: siblingPath,
+        record: {
+          currentTokenSha256: sha256Hex(currentToken),
+          replacedTokens: [
+            {
+              tokenSha256: sha256Hex(previousToken),
+              replacedAt: new Date('2026-12-30T00:00:00.000Z'),
+            },
+          ],
+        },
+        reportError: (message) => errorLines.push(message),
+      });
+
+      const record = loadConsoleAccessTokenReplacementRecordAtStartup({
+        filePath: ownPath,
+        mirrorFilePath: mirrorPath,
+        currentToken,
+        now: startupTime,
+        reportError: (message) => errorLines.push(message),
+        reportInfo: (message) => infoLines.push(message),
+      });
+
+      expect(record.replacedTokens.map((entry) => entry.tokenSha256)).toEqual([
+        sha256Hex(previousToken),
+      ]);
+      expect(infoLines).toHaveLength(1);
+      expect(infoLines[0]).toContain(path.basename(siblingPath));
+    } finally {
+      fs.rmSync(mirrorDirectory, { recursive: true, force: true });
+    }
   });
 });
