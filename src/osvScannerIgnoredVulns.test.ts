@@ -107,12 +107,13 @@ describe('npm is replaced by an empty package that ships no bin', () => {
 });
 
 describe('osv-scanner.toml excludes no advisory of copies bundled inside npm', () => {
-  it('has no [[IgnoredVulns]] entry whose reason names npm', () => {
-    const npmEntries = readIgnoredVulns().filter((entry) =>
-      /\bnpm\b/.test(entry.reason),
-    );
+  it('has no [[IgnoredVulns]] entries', () => {
+    const text = readFileSync(join(repositoryRoot, 'osv-scanner.toml'), 'utf8');
+    const ignoredVulnBlocks = text.match(/^\[\[IgnoredVulns\]\]/gm) ?? [];
+    const ignoredVulns = readIgnoredVulns();
 
-    expect(npmEntries).toEqual([]);
+    expect(ignoredVulnBlocks).toHaveLength(0);
+    expect(ignoredVulns).toHaveLength(0);
   });
 });
 
