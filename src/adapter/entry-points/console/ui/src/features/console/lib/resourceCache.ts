@@ -301,7 +301,6 @@ export class ResourceCache<T> {
         return;
     }
     this.asOfByKey.set(key, asOf ?? null);
-    this.appliedSequenceByKey.set(key, this.requestSequence);
     storeWithinBound(this.cache, key, value);
     if (notify) {
       for (const listener of this.listeners) listener(key);
