@@ -13,7 +13,7 @@ import { SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE } from './autoStatusCheck
 
 type TestComment = { author: string; content: string; createdAt: Date };
 
-const BOT = 'umino-bot';
+const BOT = 'tdpm-bot';
 const OWNER = 'HiromiShikata';
 const isTrustedAuthor = (author: string): boolean => author === BOT;
 
