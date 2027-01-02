@@ -123,6 +123,7 @@ export class RevertFailedPreparationAfterRecoveryUseCase {
     const transition = findFailedPreparationTransition(
       comments,
       context.isTrustedAuthor,
+      isAgentReportBody,
       issue.statusEnteredAt ?? null,
     );
     if (transition === null) {

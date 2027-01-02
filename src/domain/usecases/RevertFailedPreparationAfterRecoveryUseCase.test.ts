@@ -121,6 +121,7 @@ const runUseCase = async (scenario: {
   listingsByUrl: Record<string, Listing>;
   updateStatusImplementation?: (issue: Issue) => Promise<void>;
   liveStatusByUrl?: Record<string, string>;
+  throwingWorkerUrls?: string[];
 }) => {
   const updateStatus = jest.fn(async (_project: Project, issue: Issue) => {
     if (scenario.updateStatusImplementation) {
@@ -142,10 +143,12 @@ const runUseCase = async (scenario: {
     },
   );
   const workerProcessSnapshot: WorkerProcessSnapshot = {
-    findWorker: jest.fn(
-      async (url: string): Promise<Listing> =>
-        scenario.listingsByUrl[url] ?? 'notListed',
-    ),
+    findWorker: jest.fn(async (url: string): Promise<Listing> => {
+      if (scenario.throwingWorkerUrls?.includes(url)) {
+        throw new Error('ps failed');
+      }
+      return scenario.listingsByUrl[url] ?? 'notListed';
+    }),
   };
   const useCase = new RevertFailedPreparationAfterRecoveryUseCase(
     { get, updateStatus },
@@ -388,5 +391,58 @@ describe('RevertFailedPreparationAfterRecoveryUseCase', () => {
     });
     expect(failures).toEqual([]);
     expect(updateStatus).toHaveBeenCalledTimes(0);
+  });
+
+  test('a worker check that throws is logged and the other workers still return the task', async () => {
+    const failingWorkerUrl = 'https://github.com/user/repo/issues/901';
+    const issues = [failedIssue(1), workerIssue(901), workerIssue(900)];
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      const { failures, updateStatus } = await runUseCase({
+        issues,
+        commentsByUrl: {
+          [issues[0].url]: [comment(TRUSTED, ORPHANED_COMMENT, at(0))],
+        },
+        listingsByUrl: { [WORKER_URL]: 'checkCommandMatched' },
+        throwingWorkerUrls: [failingWorkerUrl],
+      });
+      expect(failures).toEqual([]);
+      expect(updateStatus).toHaveBeenCalledTimes(1);
+      expect(updateStatus).toHaveBeenCalledWith(
+        project,
+        issues[0],
+        AWAITING_WORKSPACE_OPTION_ID,
+      );
+      expect(consoleError).toHaveBeenCalledWith(
+        `Failed to check the worker process for recovery evidence. issueUrl: ${failingWorkerUrl}`,
+        expect.any(Error),
+      );
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  test('when the only worker check throws, no task is returned', async () => {
+    const failingWorkerUrl = 'https://github.com/user/repo/issues/901';
+    const issues = [failedIssue(1), workerIssue(901)];
+    const consoleError = jest
+      .spyOn(console, 'error')
+      .mockImplementation(() => undefined);
+    try {
+      const { failures, updateStatus } = await runUseCase({
+        issues,
+        commentsByUrl: {
+          [issues[0].url]: [comment(TRUSTED, ORPHANED_COMMENT, at(0))],
+        },
+        listingsByUrl: {},
+        throwingWorkerUrls: [failingWorkerUrl],
+      });
+      expect(failures).toEqual([]);
+      expect(updateStatus).toHaveBeenCalledTimes(0);
+    } finally {
+      consoleError.mockRestore();
+    }
   });
 });

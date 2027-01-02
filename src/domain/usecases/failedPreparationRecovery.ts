@@ -1,5 +1,8 @@
 import type { Comment } from '../entities/Comment';
-import { SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE } from './autoStatusCheckComments';
+import {
+  isAutoStatusCheckComment,
+  SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+} from './autoStatusCheckComments';
 
 export const FAILED_PREPARATION_RECOVERY_COMMENT_PREFIX =
   'Auto Status Check: RETURNED_FROM_FAILED_PREPARATION_AFTER_RECOVERY';
@@ -46,9 +49,37 @@ export type FailedPreparationTransition = {
   transitionAt: Date;
 };
 
+type FailedPreparationCommentKind =
+  'recovery' | 'automatic' | 'agentReport' | 'human';
+
+const isAutomaticTdpmComment = (content: string): boolean =>
+  isFailedPreparationRecoveryComment(content) ||
+  isAutoStatusCheckComment(content) ||
+  classifyFailedPreparationTransition(content) !== null;
+
+const classifyFailedPreparationComment = (
+  comment: Comment,
+  isTrustedAuthor: (author: string) => boolean,
+  isAgentReport: (content: string) => boolean,
+): FailedPreparationCommentKind => {
+  if (isTrustedAuthor(comment.author)) {
+    if (isFailedPreparationRecoveryComment(comment.content)) {
+      return 'recovery';
+    }
+    if (isAutomaticTdpmComment(comment.content)) {
+      return 'automatic';
+    }
+  }
+  if (isAgentReport(comment.content)) {
+    return 'agentReport';
+  }
+  return 'human';
+};
+
 export const findFailedPreparationTransition = (
   comments: Comment[],
   isTrustedAuthor: (author: string) => boolean,
+  isAgentReport: (content: string) => boolean,
   failedPreparationEnteredAt: Date | null,
 ): FailedPreparationTransition | null => {
   const transitionIndex = comments.reduce(
@@ -68,14 +99,17 @@ export const findFailedPreparationTransition = (
   if (kind === null || !isTrustedAuthor(transitionComment.author)) {
     return null;
   }
-  const commentsAfterTransitionAreRecoveryOnly = comments
+  const humanCommentAfterTransition = comments
     .slice(transitionIndex + 1)
-    .every(
+    .some(
       (comment) =>
-        isFailedPreparationRecoveryComment(comment.content) &&
-        isTrustedAuthor(comment.author),
+        classifyFailedPreparationComment(
+          comment,
+          isTrustedAuthor,
+          isAgentReport,
+        ) === 'human',
     );
-  if (!commentsAfterTransitionAreRecoveryOnly) {
+  if (humanCommentAfterTransition) {
     return null;
   }
   if (
@@ -93,11 +127,15 @@ export const countFailedPreparationRecoveryReturns = (
   isAgentReport: (content: string) => boolean,
 ): number =>
   comments.reduce((count, comment) => {
-    const isTrusted = isTrustedAuthor(comment.author);
-    if (isTrusted && isFailedPreparationRecoveryComment(comment.content)) {
+    const kind = classifyFailedPreparationComment(
+      comment,
+      isTrustedAuthor,
+      isAgentReport,
+    );
+    if (kind === 'recovery') {
       return count + 1;
     }
-    if (!isTrusted || isAgentReport(comment.content)) {
+    if (kind === 'human' || kind === 'agentReport') {
       return 0;
     }
     return count;
