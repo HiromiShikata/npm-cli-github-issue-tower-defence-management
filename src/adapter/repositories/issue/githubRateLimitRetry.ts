@@ -266,6 +266,7 @@ export const fetchWithGitHubRateLimitRetry = async (
   isContentCreating: boolean = false,
   stateFilePath: string = secondaryRateLimitStateFilePath(),
   requestInfo: GithubRestRequestInfo = {},
+  token?: string,
 ): Promise<Response> => {
   const caller = captureRestCallSite();
   const startMs = now();
@@ -308,6 +309,7 @@ export const fetchWithGitHubRateLimitRetry = async (
         method: requestInfo.method ?? 'UNKNOWN',
         path: requestInfo.path ?? 'UNKNOWN',
         caller,
+        token,
       });
       return response;
     }

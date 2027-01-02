@@ -394,6 +394,7 @@ export class RestIssueRepository
       true,
       this.stateFilePath,
       { method: 'POST', path: `/repos/${owner}/${repo}/issues` },
+      this.ghToken,
     );
     if (!response.ok) {
       const bodyText = await response.text();

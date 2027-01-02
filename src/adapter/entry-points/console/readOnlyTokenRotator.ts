@@ -676,7 +676,6 @@ const createReprovisionableReadRepositories = (
   mintTokens: (paths: string[]) => Promise<string[]>,
   buildIssueRepositoryForToken: (token: string) => IssueRepository,
   getCurrentEpochMilliseconds: () => number,
-  blockedReadState: BlockedReadState,
 ): ReprovisionableReadRepositories => {
   let heldSnapshot: ReadRepositoriesSnapshot = initialSnapshot;
   let remintInFlight: Promise<ReadRepositoriesSnapshot | null> | null = null;
@@ -696,9 +695,6 @@ const createReprovisionableReadRepositories = (
     const mintStartedAtEpochMilliseconds = getCurrentEpochMilliseconds();
     const inFlight = (async (): Promise<ReadRepositoriesSnapshot | null> => {
       const tokens = await mintTokensForProject();
-      if (tokens.length === 0 && blockedReadState.size > 0) {
-        return heldSnapshot;
-      }
       if (tokens.length === 0) {
         console.error(
           `[readOnlyTokenRotator] failed to re-mint the GitHub App read token for project ${projectName}`,
@@ -790,7 +786,6 @@ export const buildReadIssueRepositoryResolver = async (
           mintTokens,
           buildIssueRepositoryForToken,
           getCurrentEpochMilliseconds,
-          blockedReadState,
         ),
       );
     }

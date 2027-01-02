@@ -3887,7 +3887,10 @@ describe('App-level read rate-limit blocks', () => {
 
   it('uses the blocked App again after its reset time', async () => {
     const fixture = buildAppQuotaFixture(
-      [['app-a-token', 'app-b-token']],
+      [
+        ['app-a-token', 'app-b-token'],
+        ['app-a-token', 'app-b-token'],
+      ],
       new Map([
         ['app-a-token', { core: 100, graphql: 100 }],
         ['app-b-token', { core: 50, graphql: 50 }],
