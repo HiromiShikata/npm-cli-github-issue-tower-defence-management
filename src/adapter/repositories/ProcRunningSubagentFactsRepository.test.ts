@@ -175,109 +175,6 @@ describe('ProcRunningSubagentFactsRepository', () => {
     }
   });
 
-  it('does not count a subagent whose transcript has not been written within the active window', () => {
-    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
-    try {
-      const configDirectory = path.join(procDirectory, 'config');
-      writeProcess(
-        procDirectory,
-        10,
-        1,
-        ['claude', '-p', 'Take ownership of issue'],
-        {
-          CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
-          CLAUDE_CONFIG_DIR: configDirectory,
-        },
-      );
-      writeSession(
-        configDirectory,
-        'session',
-        [{ requestShape: 'foreground' }],
-        1_000_000,
-      );
-      const facts = new ProcRunningSubagentFactsRepository(
-        procDirectory,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        () => 2_000_000,
-      ).listFacts();
-      expect(facts[0].unfinishedClaudeSubagentCount).toBe(0);
-    } finally {
-      fs.rmSync(procDirectory, { recursive: true, force: true });
-    }
-  });
-
-  it('counts a background subagent whose transcript is still being written', () => {
-    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
-    try {
-      const configDirectory = path.join(procDirectory, 'config');
-      writeProcess(
-        procDirectory,
-        10,
-        1,
-        ['claude', '-p', 'Take ownership of issue'],
-        {
-          CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
-          CLAUDE_CONFIG_DIR: configDirectory,
-        },
-      );
-      writeSession(
-        configDirectory,
-        'session',
-        [{ requestShape: 'background' }],
-        1_500_000,
-      );
-      const facts = new ProcRunningSubagentFactsRepository(
-        procDirectory,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        () => 2_000_000,
-      ).listFacts();
-      expect(facts[0].unfinishedClaudeSubagentCount).toBe(1);
-    } finally {
-      fs.rmSync(procDirectory, { recursive: true, force: true });
-    }
-  });
-
-  it('does not count a subagent that belonged to an earlier life of a resumed session', () => {
-    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
-    try {
-      const configDirectory = path.join(procDirectory, 'config');
-      writeProcess(
-        procDirectory,
-        10,
-        1,
-        ['claude', '-p', 'Take ownership of issue'],
-        {
-          CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
-          CLAUDE_CONFIG_DIR: configDirectory,
-        },
-      );
-      const subagentsDirectory = writeSession(
-        configDirectory,
-        'session',
-        [{ finished: false }],
-        1_500_000,
-      );
-      fs.utimesSync(path.join(subagentsDirectory, 'agent-0.jsonl'), 900, 900);
-      const facts = new ProcRunningSubagentFactsRepository(
-        procDirectory,
-        undefined,
-        undefined,
-        undefined,
-        undefined,
-        () => 2_000_000,
-      ).listFacts();
-      expect(facts[0].unfinishedClaudeSubagentCount).toBe(0);
-    } finally {
-      fs.rmSync(procDirectory, { recursive: true, force: true });
-    }
-  });
-
   it('does not count a subagent whose metadata says finished', () => {
     const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
     try {
@@ -325,7 +222,6 @@ describe('ProcRunningSubagentFactsRepository', () => {
         undefined,
         undefined,
         undefined,
-        () => 2_000_000,
       ).listFacts()[0];
       expect(fact.sessionIds).toEqual(['at-start', 'new-session']);
     } finally {
@@ -503,5 +399,314 @@ describe('ProcRunningSubagentFactsRepository', () => {
     } finally {
       fs.rmSync(procDirectory, { recursive: true, force: true });
     }
+  });
+});
+
+type AgentFixture = {
+  id: string;
+  meta: Record<string, unknown>;
+  transcript: string[];
+  transcriptPresent?: boolean;
+};
+
+const TOOL_RESULT = (toolUseId: string, content = 'done'): string =>
+  JSON.stringify({
+    type: 'user',
+    message: {
+      role: 'user',
+      content: [{ type: 'tool_result', tool_use_id: toolUseId, content }],
+    },
+  });
+
+const LAUNCH_RESULT = (toolUseId: string): string =>
+  TOOL_RESULT(toolUseId, 'Async agent launched successfully.');
+
+const NOTIFICATION = (toolUseId: string): string =>
+  JSON.stringify({
+    type: 'queue-operation',
+    operation: 'enqueue',
+    content: `<task-notification>\n<task-id>x</task-id>\n<tool-use-id>${toolUseId}</tool-use-id>\n<status>completed</status>\n</task-notification>`,
+  });
+
+const AGENT_LINE = (timestamp = '2026-12-13T02:33:56.139Z'): string =>
+  JSON.stringify({ type: 'user', timestamp, agentId: 'x' });
+
+const writeAgentSession = (
+  configDirectory: string,
+  session: string,
+  sessionLines: string[],
+  agents: AgentFixture[],
+): void => {
+  const projectDirectory = path.join(
+    configDirectory,
+    'projects',
+    PROJECT_DIRECTORY_NAME,
+  );
+  const subagentsDirectory = path.join(projectDirectory, session, 'subagents');
+  fs.mkdirSync(subagentsDirectory, { recursive: true });
+  fs.writeFileSync(
+    path.join(projectDirectory, `${session}.jsonl`),
+    `${sessionLines.join('\n')}\n`,
+  );
+  for (const agent of agents) {
+    fs.writeFileSync(
+      path.join(subagentsDirectory, `agent-${agent.id}.meta.json`),
+      JSON.stringify(agent.meta),
+    );
+    if (agent.transcriptPresent === false) continue;
+    fs.writeFileSync(
+      path.join(subagentsDirectory, `agent-${agent.id}.jsonl`),
+      `${agent.transcript.join('\n')}\n`,
+    );
+    fs.utimesSync(
+      path.join(subagentsDirectory, `agent-${agent.id}.jsonl`),
+      1_000,
+      1_000,
+    );
+  }
+};
+
+const countWorkerSubagents = (
+  procDirectory: string,
+  configDirectory: string,
+): number | null | undefined => {
+  writeProcess(
+    procDirectory,
+    10,
+    1,
+    ['claude', '-p', 'Take ownership of issue'],
+    {
+      CLAUDE_CODE_OAUTH_TOKEN: 'token-alpha',
+      CLAUDE_CONFIG_DIR: configDirectory,
+    },
+  );
+  return new ProcRunningSubagentFactsRepository(procDirectory).listFacts()[0]
+    ?.unfinishedClaudeSubagentCount;
+};
+
+describe('ProcRunningSubagentFactsRepository subagent end rule', () => {
+  const withProcess = (run: (procDirectory: string, configDirectory: string) => void): void => {
+    const procDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'tdpm-proc-'));
+    try {
+      run(procDirectory, path.join(procDirectory, 'config'));
+    } finally {
+      fs.rmSync(procDirectory, { recursive: true, force: true });
+    }
+  };
+
+  it('counts a foreground subagent with no tool result, though its transcript is over ten minutes old', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(configDirectory, 'session', ['{"type":"assistant"}'], [
+        {
+          id: 'a',
+          meta: { requestShape: 'foreground', toolUseId: 'toolu_a' },
+          transcript: [AGENT_LINE()],
+        },
+      ]);
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(1);
+    });
+  });
+
+  it('does not count a foreground subagent once its tool result is in the session transcript', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        ['{"type":"assistant"}', TOOL_RESULT('toolu_a')],
+        [
+          {
+            id: 'a',
+            meta: { requestShape: 'foreground', toolUseId: 'toolu_a' },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(0);
+    });
+  });
+
+  it('does not count a subagent whose interrupted session wrote its tool result when it was resumed', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        [
+          TOOL_RESULT('toolu_a', '[Request interrupted by user]'),
+          '{"type":"assistant"}',
+        ],
+        [
+          {
+            id: 'a',
+            meta: { requestShape: 'foreground', toolUseId: 'toolu_a' },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(0);
+    });
+  });
+
+  it('ignores a tool result that names another tool use id', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        [TOOL_RESULT('toolu_other')],
+        [
+          {
+            id: 'a',
+            meta: { requestShape: 'foreground', toolUseId: 'toolu_a' },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(1);
+    });
+  });
+
+  it('counts a background subagent that has only its launch result', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        [LAUNCH_RESULT('toolu_bg')],
+        [
+          {
+            id: 'bg',
+            meta: { requestShape: 'background', toolUseId: 'toolu_bg' },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(1);
+    });
+  });
+
+  it('does not count a background subagent once its task notification is written', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        [LAUNCH_RESULT('toolu_bg'), NOTIFICATION('toolu_bg')],
+        [
+          {
+            id: 'bg',
+            meta: { requestShape: 'background', toolUseId: 'toolu_bg' },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(0);
+    });
+  });
+
+  it('does not count a nested subagent whose parent has a tool result', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        [TOOL_RESULT('toolu_parent')],
+        [
+          {
+            id: 'parent',
+            meta: { requestShape: 'foreground', toolUseId: 'toolu_parent' },
+            transcript: [AGENT_LINE(), TOOL_RESULT('toolu_child')],
+          },
+          {
+            id: 'child',
+            meta: {
+              requestShape: 'foreground',
+              toolUseId: 'toolu_child',
+              parentAgentId: 'parent',
+            },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(0);
+    });
+  });
+
+  it('counts a nested subagent while its parent has no tool result', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        ['{"type":"assistant"}'],
+        [
+          {
+            id: 'parent',
+            meta: { requestShape: 'foreground', toolUseId: 'toolu_parent' },
+            transcript: [AGENT_LINE()],
+          },
+          {
+            id: 'child',
+            meta: {
+              requestShape: 'foreground',
+              toolUseId: 'toolu_child',
+              parentAgentId: 'parent',
+            },
+            transcript: [AGENT_LINE()],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(2);
+    });
+  });
+
+  it('does not count a subagent that started before the worker process started', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        ['{"type":"assistant"}'],
+        [
+          {
+            id: 'a',
+            meta: { requestShape: 'foreground', toolUseId: 'toolu_a' },
+            transcript: [AGENT_LINE('1970-01-01T00:10:00.000Z')],
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(0);
+    });
+  });
+
+  it('does not count a subagent whose transcript has vanished', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        ['{"type":"assistant"}'],
+        [
+          {
+            id: 'a',
+            meta: { requestShape: 'foreground', toolUseId: 'toolu_a' },
+            transcript: [],
+            transcriptPresent: false,
+          },
+        ],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(0);
+    });
+  });
+
+  it('counts a subagent with no tool use id, since no record can end it', () => {
+    withProcess((procDirectory, configDirectory) => {
+      writeAgentSession(
+        configDirectory,
+        'session',
+        [TOOL_RESULT('toolu_a')],
+        [{ id: 'a', meta: { requestShape: 'foreground' }, transcript: [AGENT_LINE()] }],
+      );
+      expect(countWorkerSubagents(procDirectory, configDirectory)).toBe(1);
+    });
+  });
+
+  it('reports no worker and no count once the worker process has exited', () => {
+    withProcess((procDirectory) => {
+      const facts = new ProcRunningSubagentFactsRepository(procDirectory).listFacts();
+      expect(facts.filter((fact) => fact.kind === 'claude-worker')).toEqual([]);
+    });
   });
 });

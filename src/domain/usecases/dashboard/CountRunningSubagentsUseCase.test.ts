@@ -1,7 +1,172 @@
 import {
   ProcessFact,
+  SubagentEndEvidence,
+  SubagentRecord,
   countRunningSubagentsByWorkerKey,
+  countUnfinishedSubagents,
 } from './CountRunningSubagentsUseCase';
+
+const STARTED_AT_MS = 1_000_000;
+
+const subagent = (
+  agentId: string,
+  overrides: Partial<SubagentRecord> = {},
+): SubagentRecord => ({
+  agentId,
+  finished: false,
+  requestShape: 'foreground',
+  toolUseId: `toolu_${agentId}`,
+  parentAgentId: null,
+  startedAtMs: STARTED_AT_MS + 1,
+  ...overrides,
+});
+
+const evidence = (
+  toolResultIds: string[] = [],
+  notificationIds: string[] = [],
+): SubagentEndEvidence => ({
+  toolResultIds: new Set(toolResultIds),
+  notificationIds: new Set(notificationIds),
+});
+
+describe('countUnfinishedSubagents', () => {
+  it('counts a foreground subagent that has no tool result yet', () => {
+    expect(
+      countUnfinishedSubagents([subagent('a')], evidence(), STARTED_AT_MS),
+    ).toBe(1);
+  });
+
+  it('does not count a foreground subagent once its tool result exists', () => {
+    expect(
+      countUnfinishedSubagents(
+        [subagent('a')],
+        evidence(['toolu_a']),
+        STARTED_AT_MS,
+      ),
+    ).toBe(0);
+  });
+
+  it('counts a background subagent that has only its launch result', () => {
+    expect(
+      countUnfinishedSubagents(
+        [subagent('a', { requestShape: 'background' })],
+        evidence(['toolu_a']),
+        STARTED_AT_MS,
+      ),
+    ).toBe(1);
+  });
+
+  it('does not count a background subagent once its task notification exists', () => {
+    expect(
+      countUnfinishedSubagents(
+        [subagent('a', { requestShape: 'background' })],
+        evidence(['toolu_a'], ['toolu_a']),
+        STARTED_AT_MS,
+      ),
+    ).toBe(0);
+  });
+
+  it('does not count a subagent whose metadata says finished', () => {
+    expect(
+      countUnfinishedSubagents(
+        [subagent('a', { finished: true })],
+        evidence(),
+        STARTED_AT_MS,
+      ),
+    ).toBe(0);
+  });
+
+  it('counts a subagent without a tool use id, since nothing can end it', () => {
+    expect(
+      countUnfinishedSubagents(
+        [subagent('a', { toolUseId: null })],
+        evidence(['toolu_a']),
+        STARTED_AT_MS,
+      ),
+    ).toBe(1);
+  });
+
+  it('does not count a subagent that started before the worker started', () => {
+    expect(
+      countUnfinishedSubagents(
+        [subagent('a', { startedAtMs: STARTED_AT_MS - 1 })],
+        evidence(),
+        STARTED_AT_MS,
+      ),
+    ).toBe(0);
+  });
+
+  it('counts a subagent with no start time that is not ended by any other rule', () => {
+    expect(
+      countUnfinishedSubagents(
+        [subagent('a', { startedAtMs: null })],
+        evidence(),
+        STARTED_AT_MS,
+      ),
+    ).toBe(1);
+  });
+
+  it('does not count a nested subagent whose parent has ended', () => {
+    expect(
+      countUnfinishedSubagents(
+        [
+          subagent('parent', { finished: true }),
+          subagent('child', {
+            toolUseId: 'toolu_child',
+            parentAgentId: 'parent',
+          }),
+        ],
+        evidence(),
+        STARTED_AT_MS,
+      ),
+    ).toBe(0);
+  });
+
+  it('does not count a nested subagent whose parent tool use has a result', () => {
+    expect(
+      countUnfinishedSubagents(
+        [
+          subagent('parent', { toolUseId: 'toolu_parent' }),
+          subagent('child', { parentAgentId: 'parent' }),
+        ],
+        evidence(['toolu_parent']),
+        STARTED_AT_MS,
+      ),
+    ).toBe(0);
+  });
+
+  it('counts a nested subagent while its parent is still running', () => {
+    expect(
+      countUnfinishedSubagents(
+        [
+          subagent('parent', { toolUseId: 'toolu_parent' }),
+          subagent('child', { parentAgentId: 'parent' }),
+        ],
+        evidence(),
+        STARTED_AT_MS,
+      ),
+    ).toBe(2);
+  });
+
+  it('terminates when a parent chain refers back to itself', () => {
+    expect(
+      countUnfinishedSubagents(
+        [
+          subagent('a', { parentAgentId: 'b', toolUseId: null }),
+          subagent('b', { parentAgentId: 'a', toolUseId: null }),
+        ],
+        evidence(),
+        STARTED_AT_MS,
+      ),
+    ).toBe(2);
+  });
+
+  it('counts a subagent silent for over ten minutes as long as no end record exists', () => {
+    expect(
+      countUnfinishedSubagents([subagent('a')], evidence(), STARTED_AT_MS),
+    ).toBe(1);
+  });
+});
 
 const worker = (
   pid: number,
