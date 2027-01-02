@@ -83,6 +83,10 @@ const recordReceivedUpload = (
   entry: PendingUpload,
 ): void => {
   const key = pendingUploadKey(scope, fileName);
+  const pending = pendingUploads.get(key) ?? [];
+  if (pending.length > 0 && pending[pending.length - 1] !== entry) {
+    return;
+  }
   receivedUploads.set(key, [...(receivedUploads.get(key) ?? []), entry]);
 };
 
@@ -92,6 +96,7 @@ export const registerPendingUploadBatch = (
   upload: Promise<string>,
 ): (() => void) => {
   const entries = fileNames.map((fileName, index) => {
+    receivedUploads.delete(pendingUploadKey(scope, fileName));
     const markdown = upload.then((rawResult) =>
       markdownFromUploadResult(rawResult, index, fileNames.length, fileName),
     );
