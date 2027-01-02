@@ -1258,7 +1258,9 @@ export const ConsolePage = () => {
           commentDrafts.current.get(item.projectItemId) ?? '';
         if (
           selectedFiles.length === 1 &&
-          currentDraft.includes(uploadingPlaceholderFor(displayNames[0] as string))
+          currentDraft.includes(
+            uploadingPlaceholderFor(displayNames[0] as string),
+          )
         ) {
           const draft = replacePlaceholderWithMarkdown(
             currentDraft,

@@ -6,8 +6,10 @@ const placeholderIdentifierFor = (displayName: string): string =>
 const fileNameFromPlaceholderIdentifier = (identifier: string): string =>
   decodeURIComponent(identifier);
 
-export const uploadDisplayNameFor = (fileName: string, ordinal: number): string =>
-  ordinal === 1 ? fileName : `${fileName} (${ordinal})`;
+export const uploadDisplayNameFor = (
+  fileName: string,
+  ordinal: number,
+): string => (ordinal === 1 ? fileName : `${fileName} (${ordinal})`);
 
 export class PendingUploadFailedError extends Error {
   readonly fileName: string;
@@ -33,7 +35,10 @@ export const assertNoUnfinishedUploadPlaceholder = (body: string): void => {
   }
 };
 
-type PendingUpload = { readonly markdown: Promise<string>; readonly order: number };
+type PendingUpload = {
+  readonly markdown: Promise<string>;
+  readonly order: number;
+};
 
 const pendingUploads = new Map<string, PendingUpload[]>();
 const receivedUploads = new Map<string, PendingUpload[]>();
@@ -124,7 +129,12 @@ export const registerPendingUploadBatch = (
   const entries = displayNames.map((displayName, index) => {
     receivedUploads.delete(pendingUploadKey(scope, displayName));
     const markdown = upload.then((rawResult) =>
-      markdownFromUploadResult(rawResult, index, displayNames.length, displayName),
+      markdownFromUploadResult(
+        rawResult,
+        index,
+        displayNames.length,
+        displayName,
+      ),
     );
     const entry = registerPendingUpload(scope, displayName, markdown);
     markdown.then(
@@ -213,7 +223,10 @@ export const claimPendingUploads = (
         ),
       );
     }
-    claimed.push({ displayName, entry: candidates[claimedCount] as PendingUpload });
+    claimed.push({
+      displayName,
+      entry: candidates[claimedCount] as PendingUpload,
+    });
   }
   return {
     resolve: async () => {
@@ -226,7 +239,10 @@ export const claimPendingUploads = (
         }
       }
       let occurrence = 0;
-      return body.replace(UPLOAD_PLACEHOLDER_PATTERN, () => markdowns[occurrence++]);
+      return body.replace(
+        UPLOAD_PLACEHOLDER_PATTERN,
+        () => markdowns[occurrence++],
+      );
     },
   };
 };

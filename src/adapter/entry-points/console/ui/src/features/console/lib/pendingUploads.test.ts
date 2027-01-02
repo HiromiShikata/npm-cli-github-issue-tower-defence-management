@@ -33,7 +33,11 @@ describe('claimPendingUploads', () => {
     const succeeded = Promise.resolve(
       uploadedResult('![second](https://example.test/second.png)'),
     );
-    registerPendingUploadBatch('scope-same-name-failure', ['image.png'], failed);
+    registerPendingUploadBatch(
+      'scope-same-name-failure',
+      ['image.png'],
+      failed,
+    );
     registerPendingUploadBatch(
       'scope-same-name-failure',
       ['image.png (2)'],
@@ -90,7 +94,9 @@ describe('claimPendingUploads', () => {
     registerPendingUploadBatch(
       'scope-both-same-name',
       ['image.png'],
-      Promise.resolve(uploadedResult('![first](https://example.test/first.png)')),
+      Promise.resolve(
+        uploadedResult('![first](https://example.test/first.png)'),
+      ),
     );
     registerPendingUploadBatch(
       'scope-both-same-name',
@@ -121,9 +127,9 @@ describe('claimPendingUploads', () => {
     expect(
       allocateUploadDisplayName('scope-allocation', 'image.png', 'Draft'),
     ).toBe('image.png (2)');
-    expect(
-      allocateUploadDisplayName('scope-empty', 'image.png', 'Draft'),
-    ).toBe('image.png');
+    expect(allocateUploadDisplayName('scope-empty', 'image.png', 'Draft')).toBe(
+      'image.png',
+    );
     expect(
       allocateUploadDisplayName(
         'scope-empty',
