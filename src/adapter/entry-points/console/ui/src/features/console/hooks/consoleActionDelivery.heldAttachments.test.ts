@@ -84,16 +84,27 @@ describe('deliverConsoleAction with held attachments', () => {
       async (url: RequestInfo | URL, init?: RequestInit) => {
         const body: unknown = JSON.parse(String(init?.body ?? 'null'));
         calls.push({ url: String(url), body });
-        if (String(url) === '/api/upload') {
+        if (String(url) === '/api/upload-chunk-status') {
           return jsonResponse(200, {
             ok: true,
-            results: [
-              {
-                fileName: 'shot.png',
-                status: 'uploaded',
-                markdown: UPLOADED_MARKDOWN,
-              },
-            ],
+            receivedBytes: 0,
+            result: null,
+          });
+        }
+        if (String(url) === '/api/upload-chunk') {
+          return jsonResponse(200, {
+            ok: true,
+            receivedBytes: 3,
+            result: {
+              ok: true,
+              results: [
+                {
+                  fileName: 'shot.png',
+                  status: 'uploaded',
+                  markdown: UPLOADED_MARKDOWN,
+                },
+              ],
+            },
           });
         }
         return jsonResponse(200, { ok: true, posted: true });
@@ -103,15 +114,21 @@ describe('deliverConsoleAction with held attachments', () => {
     await deliverConsoleAction(makeCommentAction('a1', `note\n${HELD_BODY}`));
 
     expect(calls.map((call) => call.url)).toEqual([
-      '/api/upload',
+      '/api/upload-chunk-status',
+      '/api/upload-chunk',
       COMMENT_OPERATION_PATH,
     ]);
     expect(calls[0]?.body).toMatchObject({
       pjcode: 'pj',
       url: ITEM_URL,
       fileName: 'shot.png',
+      uploadKey: 'held-1',
     });
     expect(calls[1]?.body).toMatchObject({
+      offset: 0,
+      uploadKey: 'held-1',
+    });
+    expect(calls[2]?.body).toMatchObject({
       body: `note\n${UPLOADED_MARKDOWN}`,
     });
     await expect(
@@ -119,10 +136,73 @@ describe('deliverConsoleAction with held attachments', () => {
     ).rejects.toThrow();
   });
 
+  it('sends one held marker once when two screens deliver it concurrently', async () => {
+    const chunkCalls: string[] = [];
+    let completed = false;
+    global.fetch = jest.fn(
+      async (url: RequestInfo | URL, init?: RequestInit) => {
+        const body: unknown = JSON.parse(String(init?.body ?? 'null'));
+        if (String(url) === '/api/upload-chunk-status') {
+          return jsonResponse(200, {
+            ok: true,
+            receivedBytes: completed ? 3 : 0,
+            result: completed
+              ? {
+                  ok: true,
+                  results: [
+                    {
+                      fileName: 'shot.png',
+                      status: 'uploaded',
+                      markdown: UPLOADED_MARKDOWN,
+                    },
+                  ],
+                }
+              : null,
+          });
+        }
+        if (String(url) === '/api/upload-chunk') {
+          if (
+            body !== null &&
+            typeof body === 'object' &&
+            'uploadKey' in body &&
+            typeof body.uploadKey === 'string'
+          )
+            chunkCalls.push(body.uploadKey);
+          completed = true;
+          return jsonResponse(200, {
+            ok: true,
+            receivedBytes: 3,
+            result: {
+              ok: true,
+              results: [
+                {
+                  fileName: 'shot.png',
+                  status: 'uploaded',
+                  markdown: UPLOADED_MARKDOWN,
+                },
+              ],
+            },
+          });
+        }
+        return jsonResponse(200, { ok: true, posted: true });
+      },
+    ) as unknown as typeof fetch;
+
+    await Promise.all([
+      deliverConsoleAction(makeCommentAction('a8', HELD_BODY)),
+      deliverConsoleAction(makeCommentAction('a9', HELD_BODY)),
+    ]);
+
+    expect(chunkCalls).toEqual([]);
+  });
+
   it('keeps the held file and posts nothing when the upload fails', async () => {
     const calls: string[] = [];
     global.fetch = jest.fn(async (url: RequestInfo | URL) => {
       calls.push(String(url));
+      if (String(url) === '/api/upload-chunk-status') {
+        return jsonResponse(200, { ok: true, receivedBytes: 0, result: null });
+      }
       return jsonResponse(500, { error: 'upload rejected by server' });
     }) as unknown as typeof fetch;
 
@@ -130,14 +210,17 @@ describe('deliverConsoleAction with held attachments', () => {
       deliverConsoleAction(makeCommentAction('a2', HELD_BODY)),
     ).rejects.toThrow();
 
-    expect(calls).toEqual(['/api/upload']);
+    expect(calls).toEqual(['/api/upload-chunk-status', '/api/upload-chunk']);
     await expect(
       attachmentBlobStore.loadAttachments('held-1', 1),
     ).resolves.toHaveLength(1);
   });
 
   it('keeps the held file when the connection drops during the upload', async () => {
-    global.fetch = jest.fn(async () => {
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+      if (String(url) === '/api/upload-chunk-status') {
+        return jsonResponse(200, { ok: true, receivedBytes: 0, result: null });
+      }
       throw new TypeError('Failed to fetch');
     }) as unknown as typeof fetch;
 
@@ -154,8 +237,24 @@ describe('deliverConsoleAction with held attachments', () => {
     const calls: string[] = [];
     global.fetch = jest.fn(async (url: RequestInfo | URL) => {
       calls.push(String(url));
-      if (String(url) === '/api/upload') {
-        return jsonResponse(200, { ok: true, results: [{ fileName: 'shot.png', status: 'uploaded', markdown: UPLOADED_MARKDOWN }] });
+      if (String(url) === '/api/upload-chunk-status') {
+        return jsonResponse(200, { ok: true, receivedBytes: 0, result: null });
+      }
+      if (String(url) === '/api/upload-chunk') {
+        return jsonResponse(200, {
+          ok: true,
+          receivedBytes: 3,
+          result: {
+            ok: true,
+            results: [
+              {
+                fileName: 'shot.png',
+                status: 'uploaded',
+                markdown: UPLOADED_MARKDOWN,
+              },
+            ],
+          },
+        });
       }
       return jsonResponse(200, { ok: true, posted: true });
     }) as unknown as typeof fetch;
@@ -163,7 +262,11 @@ describe('deliverConsoleAction with held attachments', () => {
     await persistConsoleActionAndWait(action, 'queued_action');
     await expect(flushPersistedConsoleActions()).resolves.toBe('drained');
 
-    expect(calls).toEqual(['/api/upload', COMMENT_OPERATION_PATH]);
+    expect(calls).toEqual([
+      '/api/upload-chunk-status',
+      '/api/upload-chunk',
+      COMMENT_OPERATION_PATH,
+    ]);
   });
 
   it('does not contact the upload API for a comment without held placeholders', async () => {
