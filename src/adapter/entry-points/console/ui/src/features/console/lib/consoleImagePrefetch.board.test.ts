@@ -194,4 +194,51 @@ describe('board item image protection', () => {
       `other-item:${asset('other')}`,
     ]);
   });
+
+  it('sends every board when one board image set changes', () => {
+    const protectImages = jest.fn();
+    const asset = (name: string): string =>
+      `https://github.com/user-attachments/assets/${name}`;
+    const prefetcher = createImagePrefetcher({
+      concurrency: 1,
+      buildProxyUrl: (src, itemUrl) => `${itemUrl}:${src}`,
+      fetchImage: () => Promise.resolve(),
+      protectImages,
+    });
+
+    prefetcher.enqueue('alpha-item', [`![alpha](${asset('alpha')})`]);
+    prefetcher.enqueue('beta-item', [`![beta](${asset('beta')})`]);
+    prefetcher.protectItems(
+      ['alpha-item', 'beta-item'],
+      [
+        { boardKey: 'alpha', itemUrls: ['alpha-item'] },
+        { boardKey: 'beta', itemUrls: ['beta-item'] },
+      ],
+    );
+
+    prefetcher.enqueue('alpha-next', [`![alpha-next](${asset('alpha-next')})`]);
+    prefetcher.protectItems(
+      ['alpha-next', 'beta-item'],
+      [
+        { boardKey: 'alpha', itemUrls: ['alpha-next'] },
+        { boardKey: 'beta', itemUrls: ['beta-item'] },
+      ],
+    );
+
+    expect(protectImages).toHaveBeenLastCalledWith(
+      [`alpha-next:${asset('alpha-next')}`, `beta-item:${asset('beta')}`],
+      [
+        {
+          boardKey: 'alpha',
+          imageProxyUrls: [`alpha-next:${asset('alpha-next')}`],
+          releasedImageProxyUrls: [`alpha-item:${asset('alpha')}`],
+        },
+        {
+          boardKey: 'beta',
+          imageProxyUrls: [`beta-item:${asset('beta')}`],
+          releasedImageProxyUrls: [],
+        },
+      ],
+    );
+  });
 });

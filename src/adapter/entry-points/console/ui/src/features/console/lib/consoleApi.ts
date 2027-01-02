@@ -486,18 +486,32 @@ const storeLocalCopyJson = async (
   }
 };
 
+const pendingNetworkCopyWrites = new Map<string, Promise<void>>();
+
+const storeNetworkCopyJson = (url: string, payload: unknown): void => {
+  pendingNetworkCopyWrites.set(url, storeLocalCopyJson(url, payload));
+};
+
+const claimNetworkCopyWrite = (url: string): Promise<void> | undefined => {
+  const pendingWrite = pendingNetworkCopyWrites.get(url);
+  pendingNetworkCopyWrites.delete(url);
+  return pendingWrite;
+};
+
 export const storeLocalItemDetailCopies = async (
   itemUrl: string,
   body: string,
   comments: ConsoleComment[],
+  options: { reuseNetworkWrite?: boolean } = {},
 ): Promise<void> => {
+  const bodyKey = consoleItemDetailCacheKey('/api/itembody', itemUrl);
+  const commentsKey = consoleItemDetailCacheKey('/api/comments', itemUrl);
   await Promise.all([
-    storeLocalCopyJson(consoleItemDetailCacheKey('/api/itembody', itemUrl), {
-      body,
-    }),
-    storeLocalCopyJson(consoleItemDetailCacheKey('/api/comments', itemUrl), {
-      comments,
-    }),
+    (options.reuseNetworkWrite ? claimNetworkCopyWrite(bodyKey) : undefined) ??
+      storeLocalCopyJson(bodyKey, { body }),
+    (options.reuseNetworkWrite
+      ? claimNetworkCopyWrite(commentsKey)
+      : undefined) ?? storeLocalCopyJson(commentsKey, { comments }),
   ]);
 };
 
@@ -585,7 +599,7 @@ export const readJsonWithLocalCopy = async (
       if (result.ok) {
         onSource?.(false);
         onNetworkSource?.(result.value);
-        void storeLocalCopyJson(url, result.value);
+        storeNetworkCopyJson(url, result.value);
         announceServerReachable(requestStartedAt);
       } else {
         onNetworkFailure?.(result.cause);
@@ -616,7 +630,7 @@ export const readJsonWithLocalCopy = async (
   }
   onSource?.(false);
   onNetworkSource?.(result.value);
-  void storeLocalCopyJson(url, result.value);
+  storeNetworkCopyJson(url, result.value);
   announceServerReachable(requestStartedAt);
   return result.value;
 };
