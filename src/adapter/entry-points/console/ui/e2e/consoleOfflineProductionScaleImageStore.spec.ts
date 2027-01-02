@@ -82,7 +82,9 @@ const readChromiumCpuTicks = async (): Promise<Map<string, number>> => {
     const tids = await readdir(`/proc/${pid}/task`).catch(() => []);
     for (const tid of tids) {
       try {
-        const comm = (await readFile(`/proc/${pid}/task/${tid}/comm`, 'utf8')).trim();
+        const comm = (
+          await readFile(`/proc/${pid}/task/${tid}/comm`, 'utf8')
+        ).trim();
         const stat = await readFile(`/proc/${pid}/task/${tid}/stat`, 'utf8');
         const fields = stat.slice(stat.lastIndexOf(')') + 2).split(' ');
         // utime is field 14 and stime is field 15; after ")" the indexes shift by 3.
@@ -175,8 +177,7 @@ test('stores every image of 1,324 production-sized tasks within the 10-minute wi
       : undefined;
     if (traceEnabled) {
       await cdp.send('Tracing.start', {
-        categories:
-          'devtools.timeline,ServiceWorker,CacheStorage,net,loading',
+        categories: 'devtools.timeline,ServiceWorker,CacheStorage,net,loading',
         transferMode: 'ReturnAsStream',
       });
     }
