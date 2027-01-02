@@ -1600,6 +1600,9 @@ export const postConsoleComment = async (
 
 export const ATTACHMENT_UPLOAD_OPERATION_PATH = '/api/upload';
 export const ATTACHMENT_UPLOAD_BROWSER_ABORT_MS = 360000;
+export const ATTACHMENT_UPLOAD_CHUNK_SIZE_BYTES = 262144;
+const ATTACHMENT_UPLOAD_STATUS_PATH = '/api/upload-chunk-status';
+const ATTACHMENT_UPLOAD_CHUNK_PATH = '/api/upload-chunk';
 
 export type ConsoleAttachmentUploadBatchRequest = {
   pjcode: string;
@@ -1612,7 +1615,28 @@ export type ConsoleAttachmentUploadSingleRequest = {
   url: string;
   fileName: string;
   contentBase64: string;
+  uploadKey?: string;
 };
+
+export type ConsoleAttachmentUploadDiagnostics = {
+  attachmentByteSize: number;
+  attachmentReceivedBytes: number;
+};
+
+export class ConsoleAttachmentUploadFailureError extends TypeError {
+  readonly attachmentByteSize: number;
+  readonly attachmentReceivedBytes: number;
+
+  constructor(
+    message: string,
+    diagnostics: ConsoleAttachmentUploadDiagnostics,
+  ) {
+    super(message);
+    this.name = 'ConsoleAttachmentUploadFailureError';
+    this.attachmentByteSize = diagnostics.attachmentByteSize;
+    this.attachmentReceivedBytes = diagnostics.attachmentReceivedBytes;
+  }
+}
 
 export const encodeAttachmentContent = (bytes: Uint8Array): string => {
   let binary = '';
@@ -1620,6 +1644,219 @@ export const encodeAttachmentContent = (bytes: Uint8Array): string => {
     binary += String.fromCharCode(byte);
   }
   return btoa(binary);
+};
+
+const decodeAttachmentContent = (contentBase64: string): Uint8Array => {
+  const binary = atob(contentBase64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+};
+
+const attachmentUploadResponse = (payload: unknown): string => {
+  if (isRecord(payload) && typeof payload.markdown === 'string') {
+    return payload.markdown;
+  }
+  if (!isRecord(payload) || !Array.isArray(payload.results)) {
+    throw new Error('attachment results were not returned');
+  }
+  return JSON.stringify(payload.results);
+};
+
+const singleAttachmentUploadResponse = (payload: unknown): string => {
+  const response = attachmentUploadResponse(payload);
+  try {
+    const parsed: unknown = JSON.parse(response);
+    if (
+      Array.isArray(parsed) &&
+      parsed.length === 1 &&
+      isRecord(parsed[0]) &&
+      typeof parsed[0].markdown === 'string'
+    ) {
+      return parsed[0].markdown;
+    }
+  } catch {
+    return response;
+  }
+  return response;
+};
+
+const fetchAttachmentUploadPart = async (
+  path: string,
+  body: Record<string, unknown>,
+): Promise<Response> => {
+  const controller = new AbortController();
+  const timeout = globalThis.setTimeout(
+    () => controller.abort(),
+    ATTACHMENT_UPLOAD_BROWSER_ABORT_MS,
+  );
+  try {
+    const response = await fetch(path, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: controller.signal,
+    });
+    return response;
+  } catch (error) {
+    if (controller.signal.aborted)
+      throw new ConsoleNetworkError('upload timed out');
+    throw error;
+  } finally {
+    globalThis.clearTimeout(timeout);
+  }
+};
+
+const randomAttachmentUploadKey = (): string =>
+  typeof globalThis.crypto?.randomUUID === 'function'
+    ? globalThis.crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+const activeAttachmentUploads = new Map<string, Promise<string>>();
+
+const postChunkedAttachment = async (
+  request: ConsoleAttachmentUploadSingleRequest,
+): Promise<string> => {
+  const uploadKey = request.uploadKey ?? randomAttachmentUploadKey();
+  const existing = activeAttachmentUploads.get(uploadKey);
+  if (existing !== undefined) return existing;
+  const upload = (async (): Promise<string> => {
+    const bytes = decodeAttachmentContent(request.contentBase64);
+    let receivedBytes = 0;
+    try {
+      const statusResponse = await fetchAttachmentUploadPart(
+        ATTACHMENT_UPLOAD_STATUS_PATH,
+        { ...request, totalBytes: bytes.length, uploadKey },
+      );
+      if (statusResponse.status === 404) {
+        return postLegacyAttachment(request);
+      }
+      if (statusResponse.ok === false) {
+        throw new ConsoleAttachmentUploadFailureError(
+          await readOperationErrorReason(statusResponse),
+          { attachmentByteSize: bytes.length, attachmentReceivedBytes: 0 },
+        );
+      }
+      const statusPayload: unknown = await statusResponse.json();
+      if (!isRecord(statusPayload))
+        throw new Error('attachment status was not returned');
+      if (
+        typeof statusPayload.receivedBytes !== 'number' &&
+        statusPayload.result === undefined
+      ) {
+        return postLegacyAttachment(request);
+      }
+      receivedBytes = getNumber(statusPayload.receivedBytes);
+      if (statusPayload.result !== null && statusPayload.result !== undefined) {
+        return singleAttachmentUploadResponse(statusPayload.result);
+      }
+      while (receivedBytes < bytes.length) {
+        const chunk = bytes.slice(
+          receivedBytes,
+          Math.min(
+            receivedBytes + ATTACHMENT_UPLOAD_CHUNK_SIZE_BYTES,
+            bytes.length,
+          ),
+        );
+        const chunkResponse = await fetchAttachmentUploadPart(
+          ATTACHMENT_UPLOAD_CHUNK_PATH,
+          {
+            ...request,
+            totalBytes: bytes.length,
+            uploadKey,
+            offset: receivedBytes,
+            contentBase64: encodeAttachmentContent(chunk),
+          },
+        );
+        if (chunkResponse.ok === false) {
+          throw new ConsoleAttachmentUploadFailureError(
+            await readOperationErrorReason(chunkResponse),
+            {
+              attachmentByteSize: bytes.length,
+              attachmentReceivedBytes: receivedBytes,
+            },
+          );
+        }
+        const chunkPayload: unknown = await chunkResponse.json();
+        if (!isRecord(chunkPayload))
+          throw new Error('attachment chunk result was not returned');
+        receivedBytes = getNumber(chunkPayload.receivedBytes);
+        if (chunkPayload.result !== null && chunkPayload.result !== undefined) {
+          return singleAttachmentUploadResponse(chunkPayload.result);
+        }
+      }
+      const finalizeResponse = await fetchAttachmentUploadPart(
+        ATTACHMENT_UPLOAD_CHUNK_PATH,
+        {
+          ...request,
+          totalBytes: bytes.length,
+          uploadKey,
+          offset: receivedBytes,
+          contentBase64: '',
+        },
+      );
+      if (finalizeResponse.ok === false) {
+        throw new ConsoleAttachmentUploadFailureError(
+          await readOperationErrorReason(finalizeResponse),
+          {
+            attachmentByteSize: bytes.length,
+            attachmentReceivedBytes: receivedBytes,
+          },
+        );
+      }
+      const finalizePayload: unknown = await finalizeResponse.json();
+      if (
+        !isRecord(finalizePayload) ||
+        finalizePayload.result === null ||
+        finalizePayload.result === undefined
+      ) {
+        throw new ConsoleAttachmentUploadFailureError(
+          'attachment result was not returned',
+          {
+            attachmentByteSize: bytes.length,
+            attachmentReceivedBytes: receivedBytes,
+          },
+        );
+      }
+      return singleAttachmentUploadResponse(finalizePayload.result);
+    } catch (error) {
+      if (error instanceof ConsoleAttachmentUploadFailureError) throw error;
+      throw new ConsoleAttachmentUploadFailureError(
+        error instanceof Error ? error.message : String(error),
+        {
+          attachmentByteSize: bytes.length,
+          attachmentReceivedBytes: receivedBytes,
+        },
+      );
+    }
+  })();
+  activeAttachmentUploads.set(uploadKey, upload);
+  try {
+    return await upload;
+  } finally {
+    if (activeAttachmentUploads.get(uploadKey) === upload)
+      activeAttachmentUploads.delete(uploadKey);
+  }
+};
+
+const postLegacyAttachment = async (
+  request: ConsoleAttachmentUploadSingleRequest,
+): Promise<string> => {
+  const response = await fetch(ATTACHMENT_UPLOAD_OPERATION_PATH, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      pjcode: request.pjcode,
+      url: request.url,
+      fileName: request.fileName,
+      contentBase64: request.contentBase64,
+    }),
+  });
+  if (response.ok === false)
+    throw new Error(await readOperationErrorReason(response));
+  return attachmentUploadResponse(await response.json());
 };
 
 export class ConsoleAttachmentPermanentFailureError extends Error {
@@ -1694,23 +1931,13 @@ export async function postConsoleAttachment(
   request:
     ConsoleAttachmentUploadBatchRequest | ConsoleAttachmentUploadSingleRequest,
 ): Promise<string> {
+  if (!('files' in request)) return postChunkedAttachment(request);
   const controller = new AbortController();
   const timeout = globalThis.setTimeout(
     () => controller.abort(),
     ATTACHMENT_UPLOAD_BROWSER_ABORT_MS,
   );
-  const normalizedRequest =
-    'files' in request
-      ? request
-      : {
-          ...request,
-          files: [
-            {
-              fileName: request.fileName,
-              contentBase64: request.contentBase64,
-            },
-          ],
-        };
+  const normalizedRequest = request;
   try {
     const response = await fetch(ATTACHMENT_UPLOAD_OPERATION_PATH, {
       method: 'POST',
@@ -1726,13 +1953,7 @@ export async function postConsoleAttachment(
       throw new Error(reason);
     }
     const payload: unknown = await response.json();
-    if (isRecord(payload) && typeof payload.markdown === 'string') {
-      return payload.markdown;
-    }
-    if (!isRecord(payload) || !Array.isArray(payload.results)) {
-      throw new Error('attachment results were not returned');
-    }
-    return JSON.stringify(payload.results);
+    return attachmentUploadResponse(payload);
   } catch (error) {
     if (controller.signal.aborted) {
       throw new ConsoleNetworkError('upload timed out');

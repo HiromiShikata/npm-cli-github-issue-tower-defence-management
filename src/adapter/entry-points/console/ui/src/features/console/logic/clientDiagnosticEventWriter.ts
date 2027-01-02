@@ -27,6 +27,11 @@ export type ClientDiagnosticFields = {
   presentInQueue?: boolean;
   source?: ClientDiagnosticSource;
   reason?: string;
+  failedStage?: 'attachment_upload' | 'operation_send';
+  attachmentByteSize?: number;
+  attachmentReceivedBytes?: number;
+  attachmentsSentCount?: number;
+  attachmentsTotalCount?: number;
   to?: 'offline' | 'online';
   errorName?: string;
   errorMessage?: string;

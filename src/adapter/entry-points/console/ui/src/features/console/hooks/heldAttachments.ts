@@ -232,11 +232,12 @@ export const uploadOrHoldAttachments = async (options: {
 
 export const uploadConsoleAttachmentFile =
   (pjcode: string, url: string) =>
-  async (file: File): Promise<string> =>
+  async (file: File, uploadKey?: string): Promise<string> =>
     postConsoleAttachment({
       pjcode,
       url,
       fileName: file.name,
+      uploadKey,
       contentBase64: encodeAttachmentContent(
         new Uint8Array(await file.arrayBuffer()),
       ),
@@ -245,7 +246,7 @@ export const uploadConsoleAttachmentFile =
 export const uploadHeldAttachmentsInText = async (options: {
   text: string;
   store: HeldAttachmentStore;
-  uploadFile: (file: File) => Promise<string>;
+  uploadFile: (file: File, uploadKey: string) => Promise<string>;
 }): Promise<{ text: string; heldIds: string[] }> => {
   const heldIds = heldAttachmentIdsIn(options.text);
   let text = options.text;
@@ -273,7 +274,7 @@ export const uploadHeldAttachmentsInText = async (options: {
       throw new Error(`The held attachment ${heldId} is not stored.`);
     }
     try {
-      const uploadedAttachment = await options.uploadFile(file);
+      const uploadedAttachment = await options.uploadFile(file, heldId);
       const markdown = attachmentMarkdownFromResult(uploadedAttachment);
       text = text.replace(
         heldAttachmentMarkdownPattern(heldId, file.name),
@@ -321,7 +322,7 @@ export const requestBodyHasHeldAttachments = (
 export const uploadHeldAttachmentsInRequestBody = async (options: {
   requestBody: Record<string, unknown>;
   store: HeldAttachmentStore;
-  uploadFile: (file: File) => Promise<string>;
+  uploadFile: (file: File, uploadKey: string) => Promise<string>;
 }): Promise<{ requestBody: Record<string, unknown>; heldIds: string[] }> => {
   const requestBody: Record<string, unknown> = { ...options.requestBody };
   const heldIds: string[] = [];
