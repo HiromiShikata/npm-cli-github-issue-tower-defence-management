@@ -247,9 +247,9 @@ describe('useConsoleProjectSettings', () => {
   });
 
   it('starts delivery within two seconds when an online save is made', async () => {
-    const flushSpy = jest
-      .spyOn(consoleActionDelivery, 'flushPersistedConsoleActions')
-      .mockResolvedValue('drained');
+    const replaySpy = jest
+      .spyOn(consoleActionDelivery, 'requestConsoleReplay')
+      .mockImplementation(() => undefined);
     Object.defineProperty(navigator, 'onLine', {
       configurable: true,
       value: true,
@@ -259,8 +259,56 @@ describe('useConsoleProjectSettings', () => {
     await waitFor(() => expect(result.current.isLoading).toBe(false));
     act(() => result.current.changeInput('acme', '4'));
     await act(async () => result.current.save());
-    await waitFor(() => expect(flushSpy).toHaveBeenCalled());
-    expect(flushSpy).toHaveBeenCalledTimes(1);
+    expect(replaySpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('sends the terminal identifier and an increasing sequence with each save', async () => {
+    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '4'));
+    await act(async () => result.current.save());
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '5'));
+    await act(async () => result.current.save());
+    const bodies = queueMock.mock.calls.map(
+      ([action]) =>
+        action.requestBody as { clientId: string; sequence: number },
+    );
+    expect(bodies).toHaveLength(2);
+    const [first, second] = bodies;
+    expect(first?.clientId).toEqual(expect.any(String));
+    expect(second?.clientId).toBe(first?.clientId);
+    expect(second?.sequence).toBe((first?.sequence ?? 0) + 1);
+  });
+
+  it('keeps only the newest unsent save of a project in the queue', async () => {
+    jest
+      .spyOn(consoleActionDelivery, 'flushPersistedConsoleActions')
+      .mockResolvedValue('drained');
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: false,
+    });
+    const { result } = renderHook(() => useConsoleProjectSettings(['acme']));
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '4'));
+    await act(async () => result.current.save());
+    act(() => result.current.open());
+    await waitFor(() => expect(result.current.isLoading).toBe(false));
+    act(() => result.current.changeInput('acme', '5'));
+    await act(async () => result.current.save());
+    const unsent = consoleActionDelivery
+      .loadUnsettledConsoleActions()
+      .filter((action) => action.projectItemId === 'project-settings:acme');
+    expect(unsent).toHaveLength(1);
+    expect(unsent[0]?.requestBody.maximumPreparingIssuesCount).toBe(5);
+    Object.defineProperty(navigator, 'onLine', {
+      configurable: true,
+      value: true,
+    });
   });
 
   it('save skips projects with empty or invalid values', async () => {

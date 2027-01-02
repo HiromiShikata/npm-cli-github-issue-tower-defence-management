@@ -72,7 +72,7 @@ import {
   setPersistedSubmitFailureHandler,
   subscribeConsoleActionDelivered,
   subscribeConsoleActionQueueChanged,
-  subscribeConsolePersistedSubmitFailure,
+  subscribeConsoleReplayRequested,
   whenConsoleActionQueueHydrated,
 } from './consoleActionDelivery';
 import { useConsoleConnectivity } from './useConsoleConnectivity';
@@ -618,17 +618,6 @@ export const useConsoleActionQueue = (
       setElapsedCommentFailureHandler(null);
     };
   }, [appendError]);
-  useEffect(
-    () =>
-      subscribeConsolePersistedSubmitFailure((action, cause) => {
-        if (!action.projectItemId.startsWith('project-settings:')) return;
-        appendError({
-          message: action.saveFailedMessage ?? action.message,
-          reason: errorReason(cause),
-        });
-      }),
-    [appendError],
-  );
   useEffect(() => {
     setPersistedSubmitFailureHandler((action, cause) => {
       appendError({
@@ -1334,7 +1323,11 @@ export const useConsoleActionQueue = (
     window.addEventListener('online', onWindowOnline);
     window.addEventListener('pagehide', deliverPending);
     document.addEventListener('visibilitychange', onVisibilityChange);
+    const unsubscribeReplayRequested = subscribeConsoleReplayRequested(() =>
+      replayRef.current(),
+    );
     return () => {
+      unsubscribeReplayRequested();
       unsubscribeRetryResponse();
       window.removeEventListener('online', onWindowOnline);
       window.removeEventListener('pagehide', deliverPending);

@@ -38,6 +38,8 @@ test('opens and saves console settings offline, then delivers the value after re
       actionId: expect.stringMatching(/^project-settings-acme-/),
       pjcode: 'acme',
       maximumPreparingIssuesCount: 8,
+      clientId: expect.any(String),
+      sequence: expect.any(Number),
     });
   } finally {
     await page.context().setOffline(false);

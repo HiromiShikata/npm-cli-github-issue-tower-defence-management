@@ -8,9 +8,11 @@ import {
   storeConsoleProjectSettingsServerValue,
 } from '../logic/consoleProjectSettings';
 import {
-  flushPersistedConsoleActions,
-  notifyConsolePersistedSubmitFailure,
-  persistConsoleProjectSettingsActionAndWait,
+  isConsoleActionInFlight,
+  loadUnsettledConsoleActions,
+  persistConsoleActionAndWait,
+  removePersistedConsoleAction,
+  requestConsoleReplay,
 } from './consoleActionDelivery';
 import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 import { SETTINGS_HASH } from './useConsoleNavigation';
@@ -46,6 +48,92 @@ const loadStoredProjectCodes = (): string[] => {
       .map(([pjcode]) => pjcode);
   } catch {
     return [];
+  }
+};
+
+const PROJECT_SETTINGS_SAVE_ORDER_STORAGE_KEY =
+  'console-project-settings-save-order';
+
+type ProjectSettingsSaveOrder = {
+  clientId: string;
+  sequence: number;
+};
+
+let memoryProjectSettingsSaveOrder: ProjectSettingsSaveOrder | null = null;
+
+const createProjectSettingsClientId = (): string =>
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
+
+const isProjectSettingsSaveOrder = (
+  value: unknown,
+): value is ProjectSettingsSaveOrder => {
+  if (typeof value !== 'object' || value === null) return false;
+  const candidate = value as Record<string, unknown>;
+  return (
+    typeof candidate.clientId === 'string' &&
+    candidate.clientId.length > 0 &&
+    typeof candidate.sequence === 'number' &&
+    Number.isSafeInteger(candidate.sequence) &&
+    candidate.sequence >= 0
+  );
+};
+
+const readStoredProjectSettingsSaveOrder =
+  (): ProjectSettingsSaveOrder | null => {
+    try {
+      const raw = window.localStorage.getItem(
+        PROJECT_SETTINGS_SAVE_ORDER_STORAGE_KEY,
+      );
+      if (raw === null) return null;
+      const parsed: unknown = JSON.parse(raw);
+      return isProjectSettingsSaveOrder(parsed) ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+
+const writeStoredProjectSettingsSaveOrder = (
+  order: ProjectSettingsSaveOrder,
+): void => {
+  try {
+    window.localStorage.setItem(
+      PROJECT_SETTINGS_SAVE_ORDER_STORAGE_KEY,
+      JSON.stringify(order),
+    );
+  } catch {
+    memoryProjectSettingsSaveOrder = order;
+  }
+};
+
+const nextProjectSettingsSaveOrder = (): ProjectSettingsSaveOrder => {
+  const current = readStoredProjectSettingsSaveOrder() ??
+    memoryProjectSettingsSaveOrder ?? {
+      clientId: createProjectSettingsClientId(),
+      sequence: 0,
+    };
+  const next: ProjectSettingsSaveOrder = {
+    clientId: current.clientId,
+    sequence: current.sequence + 1,
+  };
+  memoryProjectSettingsSaveOrder = next;
+  writeStoredProjectSettingsSaveOrder(next);
+  return next;
+};
+
+const discardOlderUnsentProjectSettingsActions = (
+  newActionId: string,
+  pjcode: string,
+): void => {
+  for (const unsent of loadUnsettledConsoleActions()) {
+    if (
+      unsent.projectItemId !== `project-settings:${pjcode}` ||
+      unsent.id === newActionId ||
+      isConsoleActionInFlight(unsent.id)
+    )
+      continue;
+    removePersistedConsoleAction(unsent.id, 'discarded');
   }
 };
 
@@ -195,6 +283,7 @@ export const useConsoleProjectSettings = (
       saveConsoleProjectSettings(Object.fromEntries(changed));
       await Promise.all(
         changed.map(async ([pjcode, value]) => {
+          const order = nextProjectSettingsSaveOrder();
           const action = {
             id: createProjectSettingsActionId(pjcode),
             message: 'Save project settings',
@@ -211,6 +300,8 @@ export const useConsoleProjectSettings = (
             requestBody: {
               pjcode,
               maximumPreparingIssuesCount: Number.parseInt(value, 10),
+              clientId: order.clientId,
+              sequence: order.sequence,
             },
             pjcode,
             maximumPreparingIssuesCount: Number.parseInt(value, 10),
@@ -218,14 +309,10 @@ export const useConsoleProjectSettings = (
             pjcode: string;
             maximumPreparingIssuesCount: number;
           };
-          await persistConsoleProjectSettingsActionAndWait(action);
+          await persistConsoleActionAndWait(action);
+          discardOlderUnsentProjectSettingsActions(action.id, pjcode);
           if (typeof navigator === 'undefined' || navigator.onLine)
-            void flushPersistedConsoleActions({
-              onFailed: (failed, cause, kind) => {
-                if (kind === 'rejected')
-                  notifyConsolePersistedSubmitFailure(failed, cause);
-              },
-            });
+            requestConsoleReplay();
         }),
       );
       close();

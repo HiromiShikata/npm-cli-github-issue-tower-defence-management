@@ -89,16 +89,9 @@ export {
 
 const inFlightActionIds = new Set<string>();
 const inFlightDeliveries = new Map<string, Promise<unknown>>();
-let persistedFlushInProgress = false;
-let persistedFlushCompletion: Promise<void> | null = null;
-let resolvePersistedFlushCompletion: (() => void) | null = null;
-const durablePutAction = durableSubmitQueueStore.putAction.bind(
-  durableSubmitQueueStore,
-);
-const deferredProjectSettingsRemovals = new Set<Promise<void>>();
 
 export const isConsoleActionInFlight = (id: string): boolean =>
-  inFlightDeliveries.has(id) || persistedDeliveryPromises.has(id);
+  inFlightDeliveries.has(id);
 const deliveryControllers = new Map<string, AbortController>();
 const persistSourceByActionId = new Map<string, ClientDiagnosticSource>();
 const LEGACY_DELIVERY_STORAGE_KEY = 'console-action-delivery-queue';
@@ -174,7 +167,6 @@ const inFlightPersistedWrites = new Set<Promise<void>>();
 let hydration: Promise<void> | null = null;
 let queueVersion = 0;
 const heldSubmitIds = new Set<string>();
-const projectSettingsRecoveryWrites = new Map<string, Promise<void>>();
 const persistedSubmitFailureListeners = new Set<
   (action: ConsoleOfflineQueuedAction, cause: unknown) => void
 >();
@@ -214,6 +206,21 @@ export const subscribeConsoleActionQueueChanged = (
 
 const notifyConsoleActionQueueChanged = (): void => {
   for (const listener of consoleActionQueueChangedListeners) listener();
+};
+
+const consoleReplayRequestedListeners = new Set<() => void>();
+
+export const subscribeConsoleReplayRequested = (
+  listener: () => void,
+): (() => void) => {
+  consoleReplayRequestedListeners.add(listener);
+  return () => {
+    consoleReplayRequestedListeners.delete(listener);
+  };
+};
+
+export const requestConsoleReplay = (): void => {
+  for (const listener of consoleReplayRequestedListeners) listener();
 };
 
 export type PersistedSubmitFailureHandler = (
@@ -373,17 +380,9 @@ const refreshPersistedConsoleActions = async (): Promise<void> => {
     await whenPersistedWritesSettled();
     const stored = await durableSubmitQueueStore.listActions();
     if (versionBeforeRead === queueVersion) {
-      const storedIds = new Set(stored.map((action) => action.id));
-      const notYetDurable = persistedActions.filter(
-        (action) =>
-          action.projectItemId.startsWith('project-settings:') &&
-          !storedIds.has(action.id) &&
-          committedWriteByActionId.has(action.id),
+      persistedActions = stored.filter(
+        (action) => !acceptedActions.has(action.id),
       );
-      persistedActions = [
-        ...stored.filter((action) => !acceptedActions.has(action.id)),
-        ...notYetDurable.filter((action) => !acceptedActions.has(action.id)),
-      ];
       return;
     }
   }
@@ -587,80 +586,13 @@ export const persistConsoleAction = (
 ): void => {
   persistSourceByActionId.set(action.id, source);
   const existing = loadPersistedConsoleActions();
-  let replacedInFlight = false;
-  const replaced = action.projectItemId.startsWith('project-settings:')
-    ? existing.filter(
-        (entry) =>
-          entry.projectItemId === action.projectItemId &&
-          entry.id !== action.id,
-      )
-    : [];
-  if (action.projectItemId.startsWith('project-settings:')) {
-    const replacedInFlightEntries = replaced.filter((entry) =>
-      isConsoleActionInFlight(entry.id),
-    );
-    persistedActions = existing.filter(
-      (entry) =>
-        entry.projectItemId !== action.projectItemId ||
-        entry.id === action.id ||
-        replacedInFlightEntries.some((inFlight) => inFlight.id === entry.id),
-    );
-    replacedInFlight =
-      replacedInFlightEntries.length > 0 || persistedFlushInProgress;
-  }
   if (existing.some((entry) => entry.id === action.id)) {
     savePersistedConsoleActions(
-      persistedActions.map((entry) =>
-        entry.id === action.id ? action : entry,
-      ),
+      existing.map((entry) => (entry.id === action.id ? action : entry)),
     );
-    if (replacedInFlight) deliverPersistedConsoleActionInBackground(action);
     return;
   }
-  savePersistedConsoleActions([...persistedActions, action]);
-  if (replaced.length > 0) {
-    for (const entry of replaced)
-      supersededByNewerSaveId.set(entry.id, action.id);
-    const newerWrite = awaitPersistedConsoleAction(action.id);
-    newerWrite.then(
-      async () => {
-        projectSettingsRecoveryWrites.delete(action.id);
-        const removeReplaced = async (): Promise<void> => {
-          if (persistedFlushInProgress && persistedFlushCompletion !== null)
-            await persistedFlushCompletion;
-          for (const entry of replaced) {
-            const previousWrite = awaitPersistedConsoleAction(entry.id);
-            const removal = previousWrite.then(
-              () => removeSubmitRowWithAudit(entry.id, 'undone'),
-              () => removeSubmitRowWithAudit(entry.id, 'undone'),
-            );
-            trackPersistedRemoval(entry.id, removal);
-          }
-        };
-        const removal = removeReplaced();
-        deferredProjectSettingsRemovals.add(removal);
-        removal.finally(() => deferredProjectSettingsRemovals.delete(removal));
-      },
-      () => {
-        for (const entry of replaced)
-          if (supersededByNewerSaveId.get(entry.id) === action.id)
-            supersededByNewerSaveId.delete(entry.id);
-        const recovery = Promise.all(
-          replaced.map((entry) => durablePutAction(entry)),
-        ).then(() => {
-          savePersistedConsoleActions([
-            ...loadPersistedConsoleActions().filter(
-              (queuedAction) => queuedAction.id !== action.id,
-            ),
-            ...replaced,
-          ]);
-        });
-        projectSettingsRecoveryWrites.set(action.id, recovery);
-      },
-    );
-  }
-  if (replacedInFlight)
-    queueMicrotask(() => deliverPersistedConsoleActionInBackground(action));
+  savePersistedConsoleActions([...existing, action]);
 };
 
 export const persistConsoleActionAndWait = (
@@ -669,19 +601,6 @@ export const persistConsoleActionAndWait = (
 ): Promise<void> => {
   persistConsoleAction(action, source);
   return awaitPersistedConsoleAction(action.id);
-};
-
-export const persistConsoleProjectSettingsActionAndWait = async (
-  action: ConsoleOfflineQueuedAction,
-): Promise<void> => {
-  persistConsoleAction(action);
-  try {
-    await awaitPersistedConsoleAction(action.id);
-  } catch (cause: unknown) {
-    await projectSettingsRecoveryWrites.get(action.id);
-    projectSettingsRecoveryWrites.delete(action.id);
-    throw cause;
-  }
 };
 
 export const markPersistedSubmitFailed = (id: string, reason: string): void => {
@@ -1457,64 +1376,6 @@ const startAcceptedActionPolling = (
   });
 };
 
-const persistedDeliveryPromises = new Map<string, Promise<void>>();
-
-const supersededByNewerSaveId = new Map<string, string>();
-
-const isSupersededByDurableNewerSave = async (
-  action: ConsoleOfflineQueuedAction,
-): Promise<boolean> => {
-  const newerId = supersededByNewerSaveId.get(action.id);
-  if (newerId === undefined) return false;
-  try {
-    await awaitPersistedConsoleAction(newerId);
-  } catch {
-    return false;
-  }
-  return supersededByNewerSaveId.get(action.id) === newerId;
-};
-
-const SUPERSEDED_SAVE = Symbol('superseded-project-save');
-
-const awaitOlderSameProjectDeliveries = async (
-  action: ConsoleOfflineQueuedAction,
-): Promise<void> => {
-  if (!action.projectItemId.startsWith('project-settings:')) return;
-  for (;;) {
-    const older = [...persistedDeliveryPromises].filter(
-      ([id]) =>
-        id !== action.id &&
-        persistedActions.some(
-          (entry) =>
-            entry.id === id && entry.projectItemId === action.projectItemId,
-        ),
-    );
-    if (older.length === 0) return;
-    await Promise.all(older.map(([, delivery]) => delivery));
-  }
-};
-
-const trackPersistedDelivery = <T>(
-  action: ConsoleOfflineQueuedAction,
-  run: () => Promise<T>,
-): Promise<T> => {
-  const delivery = (async (): Promise<T> => {
-    await awaitPersistedConsoleAction(action.id);
-    await awaitOlderSameProjectDeliveries(action);
-    return run();
-  })();
-  const settled = delivery.then(
-    () => undefined,
-    () => undefined,
-  );
-  persistedDeliveryPromises.set(action.id, settled);
-  void settled.then(() => {
-    if (persistedDeliveryPromises.get(action.id) === settled)
-      persistedDeliveryPromises.delete(action.id);
-  });
-  return delivery;
-};
-
 export const deliverPersistedConsoleAction = async (
   action: ConsoleOfflineQueuedAction,
   keepalive = false,
@@ -1522,12 +1383,9 @@ export const deliverPersistedConsoleAction = async (
   if (inFlightActionIds.has(action.id)) return undefined;
   inFlightActionIds.add(action.id);
   try {
-    const result = await trackPersistedDelivery(action, async () => {
-      if (await isSupersededByDurableNewerSave(action)) return SUPERSEDED_SAVE;
-      submitKeepalive = keepalive;
-      return deliverUntilAnsweredOrOffline(action);
-    });
-    if (result === SUPERSEDED_SAVE) return undefined;
+    await awaitPersistedConsoleAction(action.id);
+    submitKeepalive = keepalive;
+    const result = await deliverUntilAnsweredOrOffline(action);
     removePersistedConsoleAction(action.id, 'delivered');
     notifyConsoleActionQueueChanged();
     return result;
@@ -1559,23 +1417,6 @@ export type PersistedSubmitFlushOptions = {
 };
 
 let submitKeepalive = false;
-
-const deliverPersistedConsoleActionInBackground = (
-  action: ConsoleOfflineQueuedAction,
-): void => {
-  void deliverPersistedConsoleAction(action).catch((cause: unknown) => {
-    if (cause instanceof ConsoleSubmitTimeoutError) {
-      void persistedSubmitQueue.flush().catch((flushCause: unknown) => {
-        console.error(
-          'Failed to continue the persisted console action send-timeout path:',
-          flushCause,
-        );
-      });
-      return;
-    }
-    console.error('Failed to deliver persisted console action:', cause);
-  });
-};
 
 const deliverUntilAnsweredOrOffline = async (
   action: ConsoleOfflineQueuedAction,
@@ -1726,22 +1567,21 @@ const persistedSubmitQueue =
       save: (actions) =>
         savePersistedConsoleActions(mergeSaveWithHeldSubmits(actions)),
     },
-    deliver: (action) =>
-      trackPersistedDelivery(action, async () => {
-        if (await isSupersededByDurableNewerSave(action)) return;
-        const result = await deliverUntilAnsweredOrOffline(action, true);
-        if (!isAcceptedActionResponse(result)) {
-          removePersistedConsoleAction(action.id, 'delivered');
-          try {
-            await awaitPersistedConsoleAction(action.id);
-          } catch (error) {
-            console.error('Failed to await delivered console action:', error);
-          }
-          notifyConsoleActionDelivered(action);
-          return;
+    deliver: async (action) => {
+      await awaitPersistedConsoleAction(action.id);
+      const result = await deliverUntilAnsweredOrOffline(action, true);
+      if (!isAcceptedActionResponse(result)) {
+        removePersistedConsoleAction(action.id, 'delivered');
+        try {
+          await awaitPersistedConsoleAction(action.id);
+        } catch (error) {
+          console.error('Failed to await delivered console action:', error);
         }
-        startAcceptedActionPolling(action);
-      }),
+        notifyConsoleActionDelivered(action);
+        return;
+      }
+      startAcceptedActionPolling(action);
+    },
     isDeferral: (cause: unknown): boolean =>
       cause instanceof HeldUploadWaitingError,
     isNetworkFailure: (cause: unknown): boolean =>
@@ -1782,43 +1622,31 @@ const scheduleHeldUploadRetry = (action: ConsoleOfflineQueuedAction): void => {
 export const flushPersistedConsoleActions = async (
   options: PersistedSubmitFlushOptions = {},
 ): Promise<PersistentSubmitFlushOutcome> => {
-  persistedFlushInProgress = true;
-  persistedFlushCompletion = new Promise<void>((resolve) => {
-    resolvePersistedFlushCompletion = resolve;
+  await refreshPersistedConsoleActions();
+  for (const action of acceptedActions.values())
+    startAcceptedActionPolling(action);
+  submitKeepalive = options.keepalive ?? false;
+  return persistedSubmitQueue.flush({
+    onDelivered: options.onDelivered,
+    onDeferred: (action) => scheduleHeldUploadRetry(action),
+    onFailed: (action, cause, kind) => {
+      try {
+        recordClientDiagnostic({
+          type: 'submit_resend_failed',
+          actionId: action.id,
+          apiPath: action.apiPath,
+          reason: kind,
+          ...(cause instanceof Error ? errorFieldsOf(cause) : {}),
+        });
+      } catch (diagnosticCause: unknown) {
+        console.error(
+          'Failed to record a submit resend failure diagnostic:',
+          diagnosticCause,
+        );
+      }
+      options.onFailed?.(action, cause, kind);
+    },
   });
-  try {
-    await refreshPersistedConsoleActions();
-    for (const action of acceptedActions.values())
-      startAcceptedActionPolling(action);
-    submitKeepalive = options.keepalive ?? false;
-    return await persistedSubmitQueue.flush({
-      onDelivered: options.onDelivered,
-      onDeferred: (action) => scheduleHeldUploadRetry(action),
-      onFailed: (action, cause, kind) => {
-        try {
-          recordClientDiagnostic({
-            type: 'submit_resend_failed',
-            actionId: action.id,
-            apiPath: action.apiPath,
-            reason: kind,
-            ...(cause instanceof Error ? errorFieldsOf(cause) : {}),
-          });
-        } catch (diagnosticCause: unknown) {
-          console.error(
-            'Failed to record a submit resend failure diagnostic:',
-            diagnosticCause,
-          );
-        }
-        options.onFailed?.(action, cause, kind);
-      },
-    });
-  } finally {
-    persistedFlushInProgress = false;
-    resolvePersistedFlushCompletion?.();
-    resolvePersistedFlushCompletion = null;
-    persistedFlushCompletion = null;
-    await Promise.allSettled([...deferredProjectSettingsRemovals]);
-  }
 };
 
 export const deliverPersistedConsoleActions = async (): Promise<void> => {

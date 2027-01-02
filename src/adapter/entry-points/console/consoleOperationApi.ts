@@ -6246,29 +6246,60 @@ export const handleTimer = (
   return ok();
 };
 
-export const handleProjectMaxPreparingUpdate = async (
-  context: ConsoleOperationContext,
-  resolveGithubToken: ((owner: string) => string) | null,
+type ProjectSettingsSaveOrder = {
+  clientId: string;
+  sequence: number;
+};
+
+const projectSettingsWriteChainByPjcode = new Map<string, Promise<void>>();
+const latestAppliedProjectSettingsSequenceByOrigin = new Map<string, number>();
+
+type ProjectSettingsSaveOrderRead =
+  | { kind: 'absent' }
+  | { kind: 'present'; order: ProjectSettingsSaveOrder }
+  | { kind: 'invalid'; response: ConsoleOperationResponse };
+
+const readProjectSettingsSaveOrder = (
   body: Record<string, unknown>,
+): ProjectSettingsSaveOrderRead => {
+  const hasClientId = body.clientId !== undefined;
+  const hasSequence = body.sequence !== undefined;
+  if (!hasClientId && !hasSequence) {
+    return { kind: 'absent' };
+  }
+  if (!hasClientId || !hasSequence) {
+    return {
+      kind: 'invalid',
+      response: badRequest('clientId and sequence must be sent together'),
+    };
+  }
+  const { clientId, sequence } = body;
+  if (!isNonEmptyString(clientId)) {
+    return {
+      kind: 'invalid',
+      response: badRequest('clientId must be a non-empty string'),
+    };
+  }
+  if (
+    typeof sequence !== 'number' ||
+    !Number.isSafeInteger(sequence) ||
+    sequence < 0
+  ) {
+    return {
+      kind: 'invalid',
+      response: badRequest('sequence must be a non-negative safe integer'),
+    };
+  }
+  return { kind: 'present', order: { clientId, sequence } };
+};
+
+const writeProjectMaxPreparingIssuesCount = async (
+  context: ConsoleOperationContext,
+  resolveGithubToken: (owner: string) => string,
+  project: Project,
+  projectOwner: string,
+  count: number,
 ): Promise<ConsoleOperationResponse> => {
-  if (resolveGithubToken === null) {
-    return badGateway('github token is not configured');
-  }
-  const count = body.maximumPreparingIssuesCount;
-  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
-    return badRequest(
-      'maximumPreparingIssuesCount must be a non-negative integer',
-    );
-  }
-  const binding = await resolveBinding(context, body);
-  if (isOperationResponse(binding)) {
-    return binding;
-  }
-  const { project } = binding;
-  const projectOwner = extractProjectOwner(project.url);
-  if (projectOwner === null) {
-    return badGateway('cannot determine project owner from project URL');
-  }
   const githubToken = resolveGithubToken(projectOwner);
   try {
     const updateReadme = async (token: string): Promise<void> => {
@@ -6295,4 +6326,79 @@ export const handleProjectMaxPreparingUpdate = async (
     );
   }
   return ok();
+};
+
+export const handleProjectMaxPreparingUpdate = async (
+  context: ConsoleOperationContext,
+  resolveGithubToken: ((owner: string) => string) | null,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> => {
+  if (resolveGithubToken === null) {
+    return badGateway('github token is not configured');
+  }
+  const count = body.maximumPreparingIssuesCount;
+  if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+    return badRequest(
+      'maximumPreparingIssuesCount must be a non-negative integer',
+    );
+  }
+  const orderRead = readProjectSettingsSaveOrder(body);
+  if (orderRead.kind === 'invalid') {
+    return orderRead.response;
+  }
+  const order = orderRead.kind === 'present' ? orderRead.order : null;
+  const binding = await resolveBinding(context, body);
+  if (isOperationResponse(binding)) {
+    return binding;
+  }
+  const { pjcode, project } = binding;
+  const projectOwner = extractProjectOwner(project.url);
+  if (projectOwner === null) {
+    return badGateway('cannot determine project owner from project URL');
+  }
+  const previousWrite =
+    projectSettingsWriteChainByPjcode.get(pjcode) ?? Promise.resolve();
+  const write = previousWrite.then(
+    async (): Promise<ConsoleOperationResponse> => {
+      const origin =
+        order === null
+          ? null
+          : {
+              key: `${order.clientId}\u0000${pjcode}`,
+              sequence: order.sequence,
+            };
+      if (origin !== null) {
+        const latestSequence =
+          latestAppliedProjectSettingsSequenceByOrigin.get(origin.key);
+        if (latestSequence !== undefined && origin.sequence <= latestSequence) {
+          return ok();
+        }
+      }
+      const response = await writeProjectMaxPreparingIssuesCount(
+        context,
+        resolveGithubToken,
+        project,
+        projectOwner,
+        count,
+      );
+      if (response.statusCode === 200 && origin !== null) {
+        latestAppliedProjectSettingsSequenceByOrigin.set(
+          origin.key,
+          origin.sequence,
+        );
+      }
+      return response;
+    },
+  );
+  const settled = write.then(
+    () => undefined,
+    () => undefined,
+  );
+  projectSettingsWriteChainByPjcode.set(pjcode, settled);
+  void settled.then(() => {
+    if (projectSettingsWriteChainByPjcode.get(pjcode) === settled) {
+      projectSettingsWriteChainByPjcode.delete(pjcode);
+    }
+  });
+  return write;
 };

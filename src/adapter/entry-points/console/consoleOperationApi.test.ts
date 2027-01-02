@@ -15571,6 +15571,143 @@ describe('consoleOperationApi', () => {
         'example-org-token',
       );
     });
+    describe('saves ordered by terminal and sequence', () => {
+      const saveBody = (
+        clientId: string,
+        sequence: number,
+        count: number,
+      ): Record<string, unknown> => ({
+        pjcode: 'acme',
+        maximumPreparingIssuesCount: count,
+        clientId,
+        sequence,
+      });
+      const tokenOf = (): string => 'token';
+      const writtenCounts = (): number[] =>
+        updateProjectV2ReadmeSpy.mock.calls.map(([, readme]) =>
+          Number(/maximumPreparingIssuesCount:\s*(\d+)/.exec(String(readme))?.[1]),
+        );
+
+      it('returns success without writing when a lower sequence arrives after a higher one', async () => {
+        const clientId = 'terminal-lower-after-higher';
+        const first = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody(clientId, 2, 5),
+        );
+        const late = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody(clientId, 1, 9),
+        );
+        const repeated = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody(clientId, 2, 5),
+        );
+        expect([first.statusCode, late.statusCode, repeated.statusCode]).toEqual(
+          [200, 200, 200],
+        );
+        expect(writtenCounts()).toEqual([5]);
+      });
+
+      it('writes one save at a time for one project, so the later value is the one that remains', async () => {
+        const clientId = 'terminal-serial-writes';
+        let releaseFirstWrite: () => void = () => undefined;
+        const firstWriteReleased = new Promise<void>((resolve) => {
+          releaseFirstWrite = resolve;
+        });
+        let activeWrites = 0;
+        let maxActiveWrites = 0;
+        updateProjectV2ReadmeSpy.mockImplementation(async () => {
+          activeWrites += 1;
+          maxActiveWrites = Math.max(maxActiveWrites, activeWrites);
+          if (updateProjectV2ReadmeSpy.mock.calls.length === 1)
+            await firstWriteReleased;
+          activeWrites -= 1;
+        });
+        const firstSave = handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody(clientId, 1, 2),
+        );
+        const secondSave = handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody(clientId, 2, 3),
+        );
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        expect(updateProjectV2ReadmeSpy).toHaveBeenCalledTimes(1);
+        releaseFirstWrite();
+        const responses = await Promise.all([firstSave, secondSave]);
+        expect(responses.map((response) => response.statusCode)).toEqual([
+          200, 200,
+        ]);
+        expect(maxActiveWrites).toBe(1);
+        expect(writtenCounts()).toEqual([2, 3]);
+      });
+
+      it('processes a re-sent sequence after the earlier attempt failed', async () => {
+        const clientId = 'terminal-retry-after-failure';
+        updateProjectV2ReadmeSpy.mockRejectedValueOnce(new Error('update failed'));
+        const failed = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody(clientId, 1, 4),
+        );
+        const retried = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody(clientId, 1, 4),
+        );
+        expect([failed.statusCode, retried.statusCode]).toEqual([502, 200]);
+        expect(writtenCounts()).toEqual([4, 4]);
+      });
+
+      it('processes a lower sequence from another terminal', async () => {
+        await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody('terminal-a-higher', 5, 2),
+        );
+        const other = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody('terminal-b-lower', 1, 7),
+        );
+        expect(other.statusCode).toBe(200);
+        expect(writtenCounts()).toEqual([2, 7]);
+      });
+
+      it('processes every save that carries no terminal identifier, as before', async () => {
+        await handleProjectMaxPreparingUpdate(context, tokenOf, {
+          pjcode: 'acme',
+          maximumPreparingIssuesCount: 2,
+        });
+        await handleProjectMaxPreparingUpdate(context, tokenOf, {
+          pjcode: 'acme',
+          maximumPreparingIssuesCount: 1,
+        });
+        expect(writtenCounts()).toEqual([2, 1]);
+      });
+
+      it('returns 400 when only one of the terminal identifier and the sequence is given', async () => {
+        const missingSequence = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          { pjcode: 'acme', maximumPreparingIssuesCount: 2, clientId: 'x' },
+        );
+        const negativeSequence = await handleProjectMaxPreparingUpdate(
+          context,
+          tokenOf,
+          saveBody('terminal-negative', -1, 2),
+        );
+        expect([missingSequence.statusCode, negativeSequence.statusCode]).toEqual(
+          [400, 400],
+        );
+        expect(updateProjectV2ReadmeSpy).not.toHaveBeenCalled();
+      });
+    });
   });
 
   describe('handleCreateWorkflowIssue', () => {
