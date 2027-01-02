@@ -1,4 +1,5 @@
 import { IssueRejectionEvaluator } from './IssueRejectionEvaluator';
+import { ChangeTargetPullRequestApprover } from './ChangeTargetPullRequestApprover';
 import { RelatedPullRequest } from './adapter-interfaces/IssueRepository';
 
 const createReadyPr = (
@@ -27,6 +28,7 @@ describe('IssueRejectionEvaluator', () => {
     getOpenPullRequest: jest.Mock;
     getPullRequestChangedFilePaths: jest.Mock;
     requestChangesWithInlineComment: jest.Mock;
+    approvePullRequest: jest.Mock;
   };
   let evaluator: IssueRejectionEvaluator;
 
@@ -38,6 +40,7 @@ describe('IssueRejectionEvaluator', () => {
       getOpenPullRequest: jest.fn(),
       getPullRequestChangedFilePaths: jest.fn().mockResolvedValue([]),
       requestChangesWithInlineComment: jest.fn().mockResolvedValue(undefined),
+      approvePullRequest: jest.fn().mockResolvedValue(undefined),
     };
 
     evaluator = new IssueRejectionEvaluator(mockIssueRepository);
@@ -62,6 +65,38 @@ describe('IssueRejectionEvaluator', () => {
 
       expect(result.rejections).toHaveLength(0);
       expect(result.approvedPrUrl).toBe('https://github.com/user/repo/pull/1');
+    });
+
+    it('should not call approvePullRequest for a change-target PR accepted only because CI is absent', async () => {
+      const prUrl = 'https://github.com/user/repo/pull/1';
+      mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([
+        createReadyPr(prUrl, {
+          isPassedAllCiJob: true,
+          isCiStateSuccess: false,
+        }),
+      ]);
+      mockIssueRepository.getPullRequestChangedFilePaths.mockResolvedValue([
+        'src/domain/entities/Foo.ts',
+      ]);
+
+      const result = await evaluator.evaluate(
+        {
+          url: 'https://github.com/user/repo/issues/1',
+          labels: ['change-target:src/domain'],
+          isPr: false,
+          agent: 'developer',
+        },
+        [],
+        { developerAgentNames: ['developer'] },
+      );
+      const approver = new ChangeTargetPullRequestApprover(mockIssueRepository);
+
+      await approver.approveIfConfined(
+        ['change-target:src/domain'],
+        result.approvedPrUrl,
+      );
+
+      expect(mockIssueRepository.approvePullRequest).not.toHaveBeenCalled();
     });
 
     it('should reject with PULL_REQUEST_IS_DRAFT when PR is in draft state', async () => {

@@ -188,6 +188,7 @@ export class IssueRejectionEvaluator {
           !pr.isDraft &&
           !pr.isConflicted &&
           pr.isPassedAllCiJob &&
+          pr.isCiStateSuccess &&
           pr.isResolvedAllReviewComments &&
           pr.reviewDecision !== 'CHANGES_REQUESTED' &&
           rejections.filter(

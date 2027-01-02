@@ -17,8 +17,10 @@ type FetchRoutes = {
   reviewThreadsBatch?: (variables: Record<string, unknown>) => FetchRoute;
   mergeability?: () => FetchRoute;
   branchRules?: () => FetchRoute;
+  branchDetail?: () => FetchRoute;
   checkRuns?: () => FetchRoute;
   combinedStatus?: () => FetchRoute;
+  changedFiles?: () => FetchRoute;
 };
 
 type FetchSpy = ReturnType<typeof mockFetchRoutes>;
@@ -228,13 +230,22 @@ const mockFetchRoutes = (routes: FetchRoutes) =>
         }
         if (url.includes('/rules/branches/'))
           return toResponse(routes.branchRules?.() ?? []);
-        if (/\/branches\/[^/?]+$/.test(url)) return toResponse({});
+        if (/\/branches\/[^/?]+$/.test(url))
+          return toResponse(routes.branchDetail?.() ?? {});
         if (/\/commits\/[^/]+\/check-runs/.test(url))
           return toResponse(
             routes.checkRuns?.() ?? { total_count: 0, check_runs: [] },
           );
         if (url.includes('/status?'))
           return toResponse(routes.combinedStatus?.() ?? { statuses: [] });
+        if (/\/pulls\/\d+\/files\?/.test(url))
+          return toResponse(routes.changedFiles?.() ?? []);
+        if (url.includes('/actions/workflows'))
+          return toResponse({ workflows: [] });
+        if (url.includes('/contents/.github/workflows'))
+          return new Response('Not Found', { status: 404 });
+        if (url.includes('/contents'))
+          return toResponse([{ name: 'README.md', type: 'file' }]);
         throw new Error(`Unexpected fetch URL: ${url}`);
       },
     );
@@ -317,6 +328,82 @@ describe('ApiV3CheerioRestIssueRepository pull request status batch migration', 
       missingRequiredCheckNames: [],
     });
     expect(countSingleQueries(fetchSpy)).toBe(1);
+  });
+
+  it('passes a pull request with no checks when the repository has no workflow directory', async () => {
+    const fetchSpy = mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result[0]).toMatchObject({
+      isPassedAllCiJob: true,
+    });
+    expect(
+      fetchSpy.mock.calls.some(([input]) =>
+        requestUrlOf(input).includes('/actions/workflows'),
+      ),
+    ).toBe(true);
+  });
+
+  it('does not pass a pull request with no checks when the branch rules are forbidden', async () => {
+    mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+      branchRules: () => new Response('{}', { status: 403 }),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result.some((pullRequest) => pullRequest.isPassedAllCiJob)).toBe(
+      false,
+    );
+  });
+
+  it('passes a pull request with one successful check run when branch rules and branch detail are forbidden', async () => {
+    mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+      branchRules: () => new Response('{}', { status: 403 }),
+      branchDetail: () => new Response('{}', { status: 403 }),
+      checkRuns: () => ({
+        total_count: 1,
+        check_runs: [{ id: 1, name: 'ci', conclusion: 'success' }],
+      }),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result[0]).toMatchObject({
+      isCiStateSuccess: true,
+      isPassedAllCiJob: true,
+    });
+  });
+
+  it('does not pass a pull request with no checks when the branch detail is forbidden', async () => {
+    mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+      branchDetail: () => new Response('{}', { status: 403 }),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result).toEqual([]);
+  });
+
+  it('does not pass a pull request with no checks when the check runs are unreadable', async () => {
+    mockFetchRoutes({
+      timeline: () => buildIssueTimelineResponse([buildTimelineNode(1)]),
+      slimPullRequest: () => buildSlimPullRequestResponse(1),
+      checkRuns: () => new Response('boom', { status: 500 }),
+    });
+
+    const result = await createRepository().findRelatedOpenPRs(issueUrl);
+
+    expect(result).toEqual([]);
   });
 
   it('excludes a closed timeline related pull request', async () => {
@@ -534,7 +621,7 @@ describe('ApiV3CheerioRestIssueRepository pull request status batch migration', 
         isDraft: false,
         isConflicted: false,
         mergeable: 'MERGEABLE',
-        isPassedAllCiJob: false,
+        isPassedAllCiJob: true,
         isCiStateSuccess: false,
         isCiFailing: false,
         isResolvedAllReviewComments: true,
@@ -568,7 +655,7 @@ describe('ApiV3CheerioRestIssueRepository pull request status batch migration', 
         isDraft: false,
         isConflicted: false,
         mergeable: 'MERGEABLE',
-        isPassedAllCiJob: false,
+        isPassedAllCiJob: true,
         isCiStateSuccess: false,
         isCiFailing: false,
         isResolvedAllReviewComments: true,
@@ -613,7 +700,7 @@ describe('ApiV3CheerioRestIssueRepository pull request status batch migration', 
         isDraft: false,
         isConflicted: false,
         mergeable: 'MERGEABLE',
-        isPassedAllCiJob: false,
+        isPassedAllCiJob: true,
         isCiStateSuccess: false,
         isCiFailing: false,
         isResolvedAllReviewComments: true,
@@ -661,7 +748,7 @@ describe('ApiV3CheerioRestIssueRepository pull request status batch migration', 
       isDraft: false,
       isConflicted: true,
       mergeable: 'CONFLICTING',
-      isPassedAllCiJob: false,
+      isPassedAllCiJob: true,
       isCiStateSuccess: false,
       isCiFailing: false,
       isResolvedAllReviewComments: true,
