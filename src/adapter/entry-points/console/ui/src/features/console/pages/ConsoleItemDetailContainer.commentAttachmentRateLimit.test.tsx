@@ -95,6 +95,75 @@ const storedClientDiagnosticsRaw = (): string =>
   );
 
 describe('ConsoleItemDetailContainer pending comment with a rate-limited upload', () => {
+  it('posts a received image when its uploading line remains in the draft', async () => {
+    let resolveUpload!: (rawResult: string) => void;
+    const operations = buildOperations();
+    operations.uploadAttachment = jest.fn(
+      () =>
+        new Promise<string>((resolve) => {
+          resolveUpload = resolve;
+        }),
+    ) as typeof operations.uploadAttachment;
+    const onCommentError = jest.fn();
+    const view = render(
+      <ConsoleItemDetailContainer
+        tab="todo-by-human"
+        item={item}
+        caches={buildCaches()}
+        operations={operations}
+        pjcode="acme"
+        statusOptions={consoleStatusOptionsFixture}
+        storyOptions={[]}
+        agentOptions={[]}
+        storyColors={consoleStoryColorsFixture}
+        storyName="TDPM Console port"
+        overlayStatus={null}
+        now={Date.now()}
+        onQueueAction={jest.fn()}
+        onCommentError={onCommentError}
+      />,
+    );
+    const file = new File(['image'], 'received.png', { type: 'image/png' });
+    fireEvent.change(view.getByLabelText('Attach files'), {
+      target: { files: [file] },
+    });
+    await waitFor(() =>
+      expect(operations.uploadAttachment).toHaveBeenCalledTimes(1),
+    );
+
+    resolveUpload(
+      JSON.stringify([
+        {
+          fileName: 'received.png',
+          status: 'uploaded',
+          markdown: '![received.png](https://example.test/received.png)',
+        },
+      ]),
+    );
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    fireEvent.change(view.getByPlaceholderText('Leave a comment…'), {
+      target: {
+        value: 'Keep this text\n\n![uploading received.png]()',
+      },
+    });
+    fireEvent.click(view.getByText('Comment'));
+
+    await waitFor(() => {
+      const body = (operations.addComment as jest.Mock).mock.calls[0]?.[1];
+      expect(body).toContain(
+        '![received.png](https://example.test/received.png)',
+      );
+    });
+    expect(onCommentError).not.toHaveBeenCalledWith(
+      expect.stringContaining('Comment not posted'),
+      expect.anything(),
+    );
+  });
+
   it('queues the comment with the held image reference when the upload settles as held', async () => {
     registerPendingUploadBatch(
       item.projectItemId,

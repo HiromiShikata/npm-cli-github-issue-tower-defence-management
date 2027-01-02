@@ -20,6 +20,37 @@ const submitComment = async (body: string): Promise<ConsoleComment> => ({
 });
 
 describe('ConsoleCommentComposer same-name concurrent upload failure', () => {
+  it('numbers the second same-name placeholder with a literal space', () => {
+    expect(insertUploadPlaceholder('', 'same.png')).toBe(
+      '![uploading same.png]()\n',
+    );
+    expect(
+      insertUploadPlaceholder('![uploading same.png]()\n', 'same.png', 2),
+    ).toBe('![uploading same.png]()\n\n\n![uploading same.png (2)]()\n');
+  });
+
+  it('keeps typed text when sending is refused', async () => {
+    const onSubmit = jest.fn(
+      async (): Promise<ConsoleComment> => {
+        throw new Error('sending refused');
+      },
+    );
+    const { getByPlaceholderText, getByRole, findByRole } = render(
+      <ConsoleCommentComposer
+        initiallyOpen
+        onSubmit={onSubmit}
+      />,
+    );
+    const textarea = getByPlaceholderText('Leave a comment…');
+    fireEvent.change(textarea, { target: { value: 'Keep this typed text' } });
+    fireEvent.click(getByRole('button', { name: 'Comment' }));
+
+    await expect(findByRole('alert')).resolves.toHaveTextContent(
+      'sending refused',
+    );
+    expect(textarea).toHaveValue('Keep this typed text');
+  });
+
   it('removes only the failed upload placeholder', async () => {
     let resolveFirst!: (value: string) => void;
     let rejectSecond!: (cause: Error) => void;
