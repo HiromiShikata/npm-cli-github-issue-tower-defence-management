@@ -1,5 +1,4 @@
 import {
-  CONSOLE_PUSH_NOTIFICATION_TAG,
   closeConsoleSyncNotifications,
   closeConsoleSyncNotificationsWhenReady,
 } from './consolePushSync';
@@ -8,7 +7,7 @@ type NotificationRegistration = Parameters<
   typeof closeConsoleSyncNotifications
 >[0];
 
-it('closes every notification carrying the console sync tag', async () => {
+it('closes every notification of the registration, including the one Chrome shows itself', async () => {
   const firstClose = jest.fn();
   const secondClose = jest.fn();
   const getNotifications = jest.fn(async () => [
@@ -19,9 +18,7 @@ it('closes every notification carrying the console sync tag', async () => {
 
   await closeConsoleSyncNotifications(registration);
 
-  expect(getNotifications).toHaveBeenCalledWith({
-    tag: CONSOLE_PUSH_NOTIFICATION_TAG,
-  });
+  expect(getNotifications).toHaveBeenCalledWith();
   expect(firstClose).toHaveBeenCalledTimes(1);
   expect(secondClose).toHaveBeenCalledTimes(1);
 });

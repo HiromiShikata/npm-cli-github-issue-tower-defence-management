@@ -12,18 +12,16 @@ export const CONSOLE_PUSH_NOTIFICATION_BODY =
   'Open the console to see the lists.';
 
 type ConsoleSyncNotificationRegistration = {
-  getNotifications?: (options: {
-    tag: string;
-  }) => Promise<ReadonlyArray<{ close: () => void }>>;
+  getNotifications?: () => Promise<ReadonlyArray<{ close: () => void }>>;
 };
 
+// Closes every notification of this site, including the one Chrome shows by itself
+// (its tag is user_visible_auto_notification), so none is left in the notification area.
 export const closeConsoleSyncNotifications = async (
   registration: ConsoleSyncNotificationRegistration,
 ): Promise<void> => {
   if (registration.getNotifications === undefined) return;
-  const notifications = await registration.getNotifications({
-    tag: CONSOLE_PUSH_NOTIFICATION_TAG,
-  });
+  const notifications = await registration.getNotifications();
   for (const notification of notifications) {
     notification.close();
   }
