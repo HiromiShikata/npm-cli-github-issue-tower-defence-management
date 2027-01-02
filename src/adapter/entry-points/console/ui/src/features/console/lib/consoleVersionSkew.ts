@@ -140,7 +140,7 @@ export type ConsoleReloadGate = {
 };
 
 export const createConsoleReloadGate = (
-  reload: (serverVersion: string) => boolean | Promise<boolean>,
+  reload: (serverVersion: string) => void | boolean | Promise<boolean>,
 ): ConsoleReloadGate => {
   let busyCount = 0;
   let unsentInputActive = false;
@@ -161,6 +161,10 @@ export const createConsoleReloadGate = (
       isPageHidden()
     ) {
       const result = reload(requestedServerVersion);
+      if (result === undefined) {
+        reloaded = true;
+        return;
+      }
       if (typeof result === 'boolean') {
         reloaded = result;
         return;
