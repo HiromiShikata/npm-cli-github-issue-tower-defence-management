@@ -1720,8 +1720,7 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
-    const { renameSpy, waitForAttachmentRecordRenames } =
-      observeAttachmentRecordRenames();
+    const { renameSpy } = observeAttachmentRecordRenames();
     try {
       let now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
