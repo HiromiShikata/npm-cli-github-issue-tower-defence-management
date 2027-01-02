@@ -66,6 +66,35 @@ describe('ProjectItemMarkdown block elements', () => {
     },
   );
 
+  it('maps enabled task clicks to checkbox indexes while ignoring both fence styles', async () => {
+    const toggles: number[] = [];
+    const body = [
+      '```',
+      '- [ ] fenced backtick',
+      '```',
+      '~~~',
+      '- [ ] fenced tilde',
+      '~~~',
+      '- [ ] parent',
+      '  - [ ] nested',
+      '1. [ ] ordered',
+    ].join('\n');
+    await act(async () => {
+      root.render(
+        <ProjectItemMarkdown
+          body={body}
+          onToggleTask={(checkboxIndex: number) => toggles.push(checkboxIndex)}
+        />,
+      );
+    });
+    const boxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    );
+    expect(boxes).toHaveLength(3);
+    boxes.forEach((box) => box.click());
+    expect(toggles).toEqual([0, 1, 2]);
+  });
+
   it('renders a copy button next to each fenced code block', async () => {
     const root = await mount('```ts\nconst a = 1;\n```');
     const block = root.querySelector('.console-markdown-code-block');

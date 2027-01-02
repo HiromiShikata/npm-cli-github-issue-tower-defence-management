@@ -17,6 +17,39 @@ const renderEditor = (title: string, onRename: (value: string) => void) => {
 
 describe('ProjectItemTitleEditor', () => {
   it.each([
+    { key: 'Enter', name: 'saving', expectedEditing: true },
+    { key: 'Escape', name: 'closing', expectedEditing: true },
+  ])(
+    'does not finish $name while an IME composition is active',
+    ({ key, expectedEditing }) => {
+      const onRename = vi.fn();
+      const { container, root } = renderEditor('Original issue', onRename);
+      container
+        .querySelector<HTMLButtonElement>('[aria-label="Edit title"]')
+        ?.click();
+      const input = container.querySelector<HTMLInputElement>(
+        'input[aria-label="Edit title"]',
+      );
+      expect(input).not.toBeNull();
+      act(() => {
+        input?.dispatchEvent(
+          new KeyboardEvent('keydown', {
+            key,
+            bubbles: true,
+            isComposing: true,
+          }),
+        );
+      });
+      expect(onRename).not.toHaveBeenCalled();
+      expect(
+        container.querySelector('input[aria-label="Edit title"]') !== null,
+      ).toBe(expectedEditing);
+      root.unmount();
+      container.remove();
+    },
+  );
+
+  it.each([
     {
       name: 'changed title',
       value: '  Renamed issue  ',

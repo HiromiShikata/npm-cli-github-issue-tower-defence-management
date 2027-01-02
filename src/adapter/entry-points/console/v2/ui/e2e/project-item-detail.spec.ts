@@ -1205,6 +1205,55 @@ test('stores a checkbox toggle made offline and sends it when the connection ret
   expect(sent).toEqual(['IssueBodyUpdate']);
 });
 
+test('stores an offline rename and sends it exactly once after reconnecting', async ({
+  page,
+  context,
+}) => {
+  let offline = false;
+  const sent: string[] = [];
+  await page.route(
+    `**/v2/api/projects/${projectCode}/operations`,
+    async (route) => {
+      if (offline) {
+        await route.abort('internetdisconnected');
+        return;
+      }
+      sent.push(route.request().postDataJSON().kind as string);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'applied' }),
+      });
+    },
+  );
+  await routeServerDetail(page, checkboxBody);
+  await seedLocalDatabase(page, checkboxBody, 'Latest fictional comment', true);
+  await enableProjectSync(page);
+  await page.goto(detailUrl);
+  offline = true;
+  await context.setOffline(true);
+  await renameItem(page, 'Renamed offline item');
+  await expect(
+    page.getByText('Renamed offline item', { exact: true }),
+  ).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        (await readPendingOperations(page)).map(({ kind, state }) => ({
+          kind,
+          state,
+        })),
+      { timeout: 5000 },
+    )
+    .toEqual([{ kind: 'IssueRename', state: 'Queued' }]);
+  offline = false;
+  await context.setOffline(false);
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 15000 })
+    .toHaveLength(0);
+  expect(sent).toEqual(['IssueRename']);
+});
+
 const changedFilePatch = [
   '@@ -1,2 +1,2 @@',
   ' fictional context',

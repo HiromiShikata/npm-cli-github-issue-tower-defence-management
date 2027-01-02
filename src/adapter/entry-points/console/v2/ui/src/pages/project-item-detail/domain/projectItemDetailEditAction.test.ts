@@ -11,22 +11,41 @@ describe('buildProjectItemDetailEditDraft', () => {
     expected: unknown;
   }> = [
     {
-      action: { type: 'RenameIssue', newTitle: 'New title' } as const,
-      expected: { kind: 'IssueRename', value: { newTitle: 'New title' } },
+      action: {
+        type: 'RenameIssue',
+        newTitle: 'New title',
+        previousTitle: 'Old title',
+      } as const,
+      expected: {
+        kind: 'IssueRename',
+        value: { newTitle: 'New title', previousTitle: 'Old title' },
+      },
     },
     {
-      action: { type: 'UpdateIssueBody', body: 'New body' } as const,
-      expected: { kind: 'IssueBodyUpdate', value: { body: 'New body' } },
+      action: {
+        type: 'UpdateIssueBody',
+        body: 'New body',
+        previousBody: 'Old body',
+      } as const,
+      expected: {
+        kind: 'IssueBodyUpdate',
+        value: { body: 'New body', previousBody: 'Old body' },
+      },
     },
     {
       action: {
         type: 'UpdateIssueCommentBody',
         commentId: 'comment-1',
         body: 'New comment',
+        previousBody: 'Old comment',
       } as const,
       expected: {
         kind: 'IssueCommentBodyUpdate',
-        value: { commentId: 'comment-1', body: 'New comment' },
+        value: {
+          commentId: 'comment-1',
+          body: 'New comment',
+          previousBody: 'Old comment',
+        },
       },
     },
   ];

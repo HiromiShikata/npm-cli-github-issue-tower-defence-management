@@ -149,6 +149,27 @@ describe('overlayProjectItemDetailWithPendingOperations', () => {
     ]);
     expect(result).toBe(detail);
   });
+
+  it('replays a pending checkbox operation over a newer server body', () => {
+    const serverDetail = {
+      ...detail,
+      body: '- [ ] first\n- [x] second\nServer addition',
+    };
+    const result = overlayProjectItemDetailWithPendingOperations(serverDetail, [
+      operation(
+        'body-toggle',
+        'item-1',
+        'Queued',
+        'IssueBodyUpdate',
+        {
+          body: '- [x] first\n- [x] second',
+          previousBody: '- [ ] first\n- [x] second',
+        },
+        '2026-12-28T00:02:00Z',
+      ),
+    ]);
+    expect(result.body).toBe('- [x] first\n- [x] second\nServer addition');
+  });
 });
 
 describe('overlayCommentBodiesWithPendingOperations', () => {

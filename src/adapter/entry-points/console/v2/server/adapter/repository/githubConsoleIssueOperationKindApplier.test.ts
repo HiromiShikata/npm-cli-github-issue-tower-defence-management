@@ -382,6 +382,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       operation: createOperation('IssueRename', {
         kind: 'IssueRename',
         newTitle: 'Renamed',
+        previousTitle: 'Issue',
       }),
       expectedWrites: (repository) => {
         expect(repository.updateIssueTitle).toHaveBeenCalledWith(
@@ -395,6 +396,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       operation: createOperation('IssueBodyUpdate', {
         kind: 'IssueBodyUpdate',
         body: 'Updated',
+        previousBody: 'body',
       }),
       expectedWrites: (repository) => {
         expect(repository.updateIssueBody).toHaveBeenCalledWith(
@@ -409,6 +411,7 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
         kind: 'IssueCommentBodyUpdate',
         commentId: '1',
         body: 'Updated comment',
+        previousBody: 'Original comment',
       }),
       expectedWrites: (repository) => {
         expect(repository.updateIssueCommentBody).toHaveBeenCalledWith(
@@ -2021,6 +2024,117 @@ describe('createGitHubConsoleIssueOperationKindApplier', () => {
       ),
     ).resolves.toEqual({ kind: 'rejected', reason: 'operationNotApplicable' });
     expect(repository.updateIssueCommentBody).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { currentTitle: 'Issue', expected: { kind: 'applied' } },
+    { currentTitle: 'Renamed', expected: { kind: 'applied' } },
+    {
+      currentTitle: 'Changed elsewhere',
+      expected: { kind: 'rejected', reason: 'serverValueChanged' },
+    },
+  ])(
+    'applies a rename only from the current server title: $currentTitle',
+    async ({ currentTitle, expected }) => {
+      const repository = createIssueRepositoryFake();
+      repository.getIssueByUrl.mockResolvedValue({
+        ...issue,
+        title: currentTitle,
+      });
+      const operation = createOperation('IssueRename', {
+        kind: 'IssueRename',
+        newTitle: 'Renamed',
+        previousTitle: 'Issue',
+      } as unknown as ConsoleOperationValue);
+      const result = await createGitHubConsoleIssueOperationKindApplier(
+        createContext(repository),
+      ).apply('example', operation);
+      expect(result).toEqual(expected);
+      if (currentTitle === 'Issue') {
+        expect(repository.updateIssueTitle).toHaveBeenCalledWith(
+          issue,
+          'Renamed',
+        );
+      } else {
+        expect(repository.updateIssueTitle).not.toHaveBeenCalled();
+      }
+    },
+  );
+
+  it('merges checkbox-only body changes over a newer server body and is idempotent', async () => {
+    const repository = createIssueRepositoryFake();
+    const previousBody = '- [ ] first\n- [x] second';
+    const requestedBody = '- [x] first\n- [x] second';
+    repository.getIssueOrPullRequestBody
+      .mockResolvedValueOnce('- [ ] first\n- [x] second\nServer addition')
+      .mockResolvedValueOnce('- [x] first\n- [x] second\nServer addition');
+    const operation = createOperation('IssueBodyUpdate', {
+      kind: 'IssueBodyUpdate',
+      body: requestedBody,
+      previousBody,
+    } as unknown as ConsoleOperationValue);
+    const applier = createGitHubConsoleIssueOperationKindApplier(
+      createContext(repository),
+    );
+    await expect(applier.apply('example', operation)).resolves.toEqual({
+      kind: 'applied',
+    });
+    expect(repository.updateIssueBody).toHaveBeenCalledWith(
+      { org: 'example', repo: 'repository', number: 12 },
+      '- [x] first\n- [x] second\nServer addition',
+    );
+    await expect(applier.apply('example', operation)).resolves.toEqual({
+      kind: 'applied',
+    });
+    expect(repository.updateIssueBody).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    '- [x] first\n- [x] second\nChanged text',
+    '- [ ] first\n- [x] other',
+  ])(
+    'rejects a body operation when server text is not checkbox-only changed: %s',
+    async (currentBody) => {
+      const repository = createIssueRepositoryFake();
+      repository.getIssueOrPullRequestBody.mockResolvedValue(currentBody);
+      const operation = createOperation('IssueBodyUpdate', {
+        kind: 'IssueBodyUpdate',
+        body: '- [x] first\n- [x] second',
+        previousBody: '- [ ] first\n- [x] second',
+      } as unknown as ConsoleOperationValue);
+      await expect(
+        createGitHubConsoleIssueOperationKindApplier(
+          createContext(repository),
+        ).apply('example', operation),
+      ).resolves.toEqual({ kind: 'rejected', reason: 'serverValueChanged' });
+      expect(repository.updateIssueBody).not.toHaveBeenCalled();
+    },
+  );
+
+  it('applies the same concurrent checkbox merge rule to issue comments', async () => {
+    const repository = createIssueRepositoryFake();
+    repository.getIssueOrPullRequestComments.mockResolvedValue([
+      {
+        id: 1,
+        body: '- [ ] comment task\nServer addition',
+      } as IssueComment,
+    ]);
+    const operation = createOperation('IssueCommentBodyUpdate', {
+      kind: 'IssueCommentBodyUpdate',
+      commentId: '1',
+      body: '- [x] comment task',
+      previousBody: '- [ ] comment task',
+    } as unknown as ConsoleOperationValue);
+    await expect(
+      createGitHubConsoleIssueKindApplier(createContext(repository)).apply(
+        'example',
+        operation,
+      ),
+    ).resolves.toEqual({ kind: 'applied' });
+    expect(repository.updateIssueCommentBody).toHaveBeenCalledWith(
+      { org: 'example', repo: 'repository', commentId: 1 },
+      '- [x] comment task\nServer addition',
+    );
   });
 
   it.each([

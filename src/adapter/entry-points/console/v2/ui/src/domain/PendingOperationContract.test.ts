@@ -76,4 +76,20 @@ describe('PendingOperation shared contract', () => {
       contractKinds,
     );
   });
+
+  it('requires previous values for issue content operations', () => {
+    expect(PENDING_OPERATION_VALUE_FIELD_NAMES.IssueRename).toEqual([
+      'newTitle',
+      'previousTitle',
+    ]);
+    expect(PENDING_OPERATION_VALUE_FIELD_NAMES.IssueBodyUpdate).toEqual([
+      'body',
+      'previousBody',
+    ]);
+    expect(PENDING_OPERATION_VALUE_FIELD_NAMES.IssueCommentBodyUpdate).toEqual([
+      'commentId',
+      'body',
+      'previousBody',
+    ]);
+  });
 });
