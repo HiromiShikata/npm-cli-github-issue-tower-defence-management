@@ -3647,6 +3647,7 @@ const createRequestHandler = (
     handleV1,
     v2: {
       accessToken: options.accessToken,
+      issueOperationsEnabled: options.enableConsoleV2IssueOperations === true,
       readLocalAttachment:
         attachmentOutbox === undefined
           ? undefined

@@ -40,6 +40,7 @@ const body = {
   ],
   pullRequest: null,
   relatedPullRequests: [],
+  issueOperationsEnabled: true,
   updatedAt: '2026-12-24T01:02:03.000Z',
 };
 
@@ -68,6 +69,7 @@ describe('createHttpServerProjectItemDetailGateway', () => {
         labels: body.labels,
         state: 'closed',
         stateReason: 'not_planned',
+        issueOperationsEnabled: true,
         crossReferences: [
           {
             referencedAt: new Date('2026-12-23T00:00:00.000Z'),
@@ -147,6 +149,14 @@ describe('createHttpServerProjectItemDetailGateway', () => {
   it('rejects malformed response fields by naming the field', async () => {
     const invalidBodies = [
       { field: 'projectItemId', body: { ...body, projectItemId: '' } },
+      {
+        field: 'issueOperationsEnabled',
+        body: { ...body, issueOperationsEnabled: undefined },
+      },
+      {
+        field: 'issueOperationsEnabled',
+        body: { ...body, issueOperationsEnabled: 'true' },
+      },
       { field: 'updatedAt', body: { ...body, updatedAt: 'invalid' } },
       {
         field: 'comments',

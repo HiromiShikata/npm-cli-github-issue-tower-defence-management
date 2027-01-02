@@ -9,11 +9,13 @@ import type {
   PullRequestMergeStatus,
 } from '../../../../domain/PullRequestContent';
 import type { ScreenData } from '../../../../usecase/screenData';
+import type { ProjectItemDetailSubmitAction } from '../../domain/projectItemDetailSubmitNotice';
 import { ProjectItemDetailView } from './ProjectItemDetailView';
 
 const makeScreen = (options?: {
   body?: string;
   commentCount?: number;
+  commentBodies?: string[];
   agent?: string | null;
   story?: boolean;
   pullRequest?: PullRequestMergeStatus | null;
@@ -82,7 +84,7 @@ const makeScreen = (options?: {
         commentId: `comment-${index}`,
         projectItemId: 'item',
         author: 'owner',
-        body: `Comment ${index}`,
+        body: options?.commentBodies?.[index] ?? `Comment ${index}`,
         createdAt: new Date(0),
       }),
     ),
@@ -182,6 +184,7 @@ describe('ProjectItemDetailView', () => {
         <ProjectItemDetailView
           screen={makeScreen({ body })}
           projectItemId="item"
+          issueOperationsEnabled={true}
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
           notice={null}
@@ -244,6 +247,7 @@ describe('ProjectItemDetailView', () => {
           <ProjectItemDetailView
             screen={makeScreen()}
             projectItemId="item"
+            issueOperationsEnabled={true}
             foldSettings={{ oldestCount: 2, latestCount: 2 }}
             onSubmit={onSubmit}
             notice={null}
@@ -300,6 +304,7 @@ describe('ProjectItemDetailView', () => {
         <ProjectItemDetailView
           screen={makeScreen({ commentCount })}
           projectItemId="item"
+          issueOperationsEnabled={true}
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
           notice={null}
@@ -329,6 +334,7 @@ describe('ProjectItemDetailView', () => {
         <ProjectItemDetailView
           screen={makeScreen({ body: `[click](${target})` })}
           projectItemId="item"
+          issueOperationsEnabled={true}
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
           notice={null}
@@ -367,6 +373,7 @@ describe('ProjectItemDetailView', () => {
       <ProjectItemDetailView
         screen={makeScreen(options)}
         projectItemId="item"
+        issueOperationsEnabled={true}
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
         notice={null}
@@ -406,6 +413,7 @@ describe('ProjectItemDetailView', () => {
           ],
         })}
         projectItemId="item"
+        issueOperationsEnabled={true}
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
         notice={null}
@@ -462,6 +470,7 @@ describe('ProjectItemDetailView', () => {
               <ProjectItemDetailView
                 screen={makeScreen({ body: input })}
                 projectItemId="item"
+                issueOperationsEnabled={true}
                 foldSettings={{ oldestCount: 2, latestCount: 2 }}
                 onSubmit={async () => true}
                 notice={null}
@@ -574,6 +583,7 @@ describe('ProjectItemDetailView', () => {
       <ProjectItemDetailView
         screen={makeScreen({ body, repositoryNameWithOwner: 'example/repo' })}
         projectItemId="item"
+        issueOperationsEnabled={true}
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
         notice={null}
@@ -638,6 +648,7 @@ describe('ProjectItemDetailView', () => {
         <ProjectItemDetailView
           screen={makeScreen({ body: `![alt](${source})` })}
           projectItemId="item"
+          issueOperationsEnabled={true}
           foldSettings={{ oldestCount: 2, latestCount: 2 }}
           onSubmit={async () => true}
           notice={null}
@@ -679,6 +690,7 @@ describe('ProjectItemDetailView', () => {
       <ProjectItemDetailView
         screen={makeScreen({ body })}
         projectItemId="item"
+        issueOperationsEnabled={true}
         foldSettings={{ oldestCount: 2, latestCount: 2 }}
         onSubmit={async () => true}
         notice={null}
@@ -701,4 +713,450 @@ describe('ProjectItemDetailView', () => {
     expect(container.textContent).toContain('-top level removed');
     expect(container.textContent).toContain('next item');
   });
+});
+
+describe('ProjectItemDetailView editing affordances', () => {
+  const renderView = (
+    screen: ScreenData,
+    onSubmit: ReturnType<
+      typeof vi.fn<(action: ProjectItemDetailSubmitAction) => Promise<boolean>>
+    >,
+    issueOperationsEnabled = true,
+  ) => {
+    const container = document.createElement('div');
+    document.body.append(container);
+    const root = createRoot(container);
+    act(() => {
+      root.render(
+        <ProjectItemDetailView
+          screen={screen}
+          projectItemId="item"
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={onSubmit}
+          notice={null}
+          issueOperationsEnabled={issueOperationsEnabled}
+        />,
+      );
+    });
+    return { container, root };
+  };
+  const setValue = (
+    element: HTMLInputElement | HTMLTextAreaElement,
+    value: string,
+  ) => {
+    const prototype =
+      element instanceof HTMLInputElement
+        ? HTMLInputElement.prototype
+        : HTMLTextAreaElement.prototype;
+    Object.getOwnPropertyDescriptor(prototype, 'value')?.set?.call(
+      element,
+      value,
+    );
+    element.dispatchEvent(new Event('input', { bubbles: true }));
+    element.dispatchEvent(new Event('change', { bubbles: true }));
+  };
+
+  it.each([
+    {
+      name: 'tilde fence',
+      body: '~~~\ninside fence\n~~~',
+      expected: '<p>~<del>\ninside fence\n</del>~</p>',
+    },
+    {
+      name: 'indented backtick fence',
+      body: '  ```\ninside fence\n  ```',
+      expected:
+        '<p>  ``<button class="console-inline-code-copy-trigger" type="button"><code>\ninside fence\n  </code></button><button class="console-inline-code-copy-trigger" type="button"><code></code></button></p>',
+    },
+    {
+      name: 'parenthesized ordered list marker',
+      body: '1) first\n1) second',
+      expected: '<p>1) first<br>1) second</p>',
+    },
+  ])(
+    'keeps $name in the origin markdown paragraph form when the write flag is off',
+    ({ body, expected }) => {
+      const markup = renderToStaticMarkup(
+        <ProjectItemDetailView
+          screen={makeScreen({ body })}
+          projectItemId="item"
+          issueOperationsEnabled={false}
+          foldSettings={{ oldestCount: 2, latestCount: 2 }}
+          onSubmit={async () => true}
+          notice={null}
+        />,
+      );
+      const rendered = document.createElement('div');
+      rendered.innerHTML = markup;
+      const markdown = rendered.querySelector('.console-markdown');
+      expect(markdown?.querySelector('pre')).toBeNull();
+      expect(markdown?.querySelector('ol')).toBeNull();
+      expect(markdown?.innerHTML).toBe(expected);
+    },
+  );
+
+  it('renders a task list checkbox as disabled when the write flag is off', () => {
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({ body: '- [ ] task' })}
+        projectItemId="item"
+        issueOperationsEnabled={false}
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+    const rendered = document.createElement('div');
+    rendered.innerHTML = markup;
+    const checkbox = rendered.querySelector<HTMLInputElement>(
+      'input[type="checkbox"]',
+    );
+    expect(checkbox).not.toBeNull();
+    expect(checkbox?.disabled).toBe(true);
+  });
+
+  it('keeps a blockquote task list in the origin markdown form when the write flag is off', () => {
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({ body: '> - [ ] quoted task' })}
+        projectItemId="item"
+        issueOperationsEnabled={false}
+        foldSettings={{ oldestCount: 2, latestCount: 2 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+    const rendered = document.createElement('div');
+    rendered.innerHTML = markup;
+    const markdown = rendered.querySelector('.console-markdown');
+    expect(markdown?.innerHTML).toBe(
+      '<blockquote><ul class="console-markdown-task-list"><li class="console-markdown-task-item"><input disabled="" type="checkbox">quoted task</li></ul></blockquote>',
+    );
+    expect(
+      markdown?.querySelector<HTMLInputElement>('input[type="checkbox"]')
+        ?.disabled,
+    ).toBe(true);
+  });
+
+  it('keeps a folded comment task list in the origin markdown form when the write flag is off', () => {
+    const markup = renderToStaticMarkup(
+      <ProjectItemDetailView
+        screen={makeScreen({
+          commentCount: 3,
+          commentBodies: ['Comment 0', '- [ ] folded task', 'Comment 2'],
+        })}
+        projectItemId="item"
+        issueOperationsEnabled={false}
+        foldSettings={{ oldestCount: 1, latestCount: 1 }}
+        onSubmit={async () => true}
+        notice={null}
+      />,
+    );
+    const rendered = document.createElement('div');
+    rendered.innerHTML = markup;
+    const foldedCommentList = rendered.querySelector(
+      'article.console-comment.hidden ul',
+    );
+    expect(foldedCommentList?.innerHTML).toBe(
+      '<li class="console-markdown-task-item"><input disabled="" type="checkbox">folded task</li>',
+    );
+    expect(
+      foldedCommentList?.querySelector<HTMLInputElement>(
+        'input[type="checkbox"]',
+      )?.disabled,
+    ).toBe(true);
+  });
+
+  it('toggles a body checkbox, shows it at once and saves the whole body', async () => {
+    const onSubmit = vi.fn<
+      (action: ProjectItemDetailSubmitAction) => Promise<boolean>
+    >(() => new Promise<boolean>(() => undefined));
+    const { container, root } = renderView(
+      makeScreen({ body: '- [ ] first\n- [ ] second' }),
+      onSubmit,
+    );
+    const checkboxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    );
+    expect(checkboxes).toHaveLength(2);
+    await act(async () => {
+      checkboxes[1]?.click();
+    });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({
+      type: 'UpdateIssueBody',
+      body: '- [ ] first\n- [x] second',
+      previousBody: '- [ ] first\n- [ ] second',
+    });
+    const shown = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    ).map((checkbox) => checkbox.checked);
+    expect(shown).toEqual([false, true]);
+    root.unmount();
+    container.remove();
+  });
+
+  it('builds each toggle on the body left by the previous toggle', async () => {
+    const onSubmit = vi.fn<
+      (action: ProjectItemDetailSubmitAction) => Promise<boolean>
+    >(() => new Promise<boolean>(() => undefined));
+    const { container, root } = renderView(
+      makeScreen({ body: '- [ ] a\n- [ ] b\n- [x] c' }),
+      onSubmit,
+    );
+    const checkboxes = () =>
+      Array.from(
+        container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+      );
+    await act(async () => {
+      checkboxes()[0]?.click();
+    });
+    await act(async () => {
+      checkboxes()[1]?.click();
+    });
+    expect(onSubmit.mock.calls.map((call) => call[0])).toEqual([
+      {
+        type: 'UpdateIssueBody',
+        body: '- [x] a\n- [ ] b\n- [x] c',
+        previousBody: '- [ ] a\n- [ ] b\n- [x] c',
+      },
+      {
+        type: 'UpdateIssueBody',
+        body: '- [x] a\n- [x] b\n- [x] c',
+        previousBody: '- [x] a\n- [ ] b\n- [x] c',
+      },
+    ]);
+    root.unmount();
+    container.remove();
+  });
+
+  it('does not render a checkbox inside a code block, and counts only the real ones', async () => {
+    const onSubmit = vi.fn<
+      (action: ProjectItemDetailSubmitAction) => Promise<boolean>
+    >(() => new Promise<boolean>(() => undefined));
+    const body = [
+      '```',
+      '- [ ] inside a code block',
+      '```',
+      '- [ ] nested parent',
+      '  - [ ] nested child',
+    ].join('\n');
+    const { container, root } = renderView(makeScreen({ body }), onSubmit);
+    const checkboxes = Array.from(
+      container.querySelectorAll<HTMLInputElement>('input[type="checkbox"]'),
+    );
+    expect(checkboxes).toHaveLength(2);
+    expect(container.querySelector('pre')?.textContent).toBe(
+      '- [ ] inside a code block',
+    );
+    await act(async () => {
+      checkboxes[1]?.click();
+    });
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({
+      type: 'UpdateIssueBody',
+      body: [
+        '```',
+        '- [ ] inside a code block',
+        '```',
+        '- [ ] nested parent',
+        '  - [x] nested child',
+      ].join('\n'),
+      previousBody: body,
+    });
+    root.unmount();
+    container.remove();
+  });
+
+  it('toggles a checkbox of a comment and saves that comment body', async () => {
+    const onSubmit = vi.fn<
+      (action: ProjectItemDetailSubmitAction) => Promise<boolean>
+    >(() => new Promise<boolean>(() => undefined));
+    const base = makeScreen();
+    const screen: ScreenData = {
+      ...base,
+      itemDetail: base.itemDetail
+        ? {
+            ...base.itemDetail,
+            comments: [
+              {
+                commentId: 'comment-0',
+                projectItemId: 'item',
+                author: 'owner',
+                body: 'Plain comment',
+                createdAt: new Date(0),
+              },
+              {
+                commentId: 'comment-1',
+                projectItemId: 'item',
+                author: 'owner',
+                body: '* [ ] comment task',
+                createdAt: new Date(0),
+              },
+            ],
+          }
+        : base.itemDetail,
+    };
+    const { container, root } = renderView(screen, onSubmit);
+    const toggles = Array.from(
+      container.querySelectorAll<HTMLInputElement>(
+        'article.console-comment input[type="checkbox"]',
+      ),
+    );
+    expect(toggles).toHaveLength(1);
+    await act(async () => {
+      toggles[0]?.click();
+    });
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({
+      type: 'UpdateIssueCommentBody',
+      commentId: 'comment-1',
+      body: '* [x] comment task',
+      previousBody: '* [ ] comment task',
+    });
+    root.unmount();
+    container.remove();
+  });
+
+  it('has no free-text body or comment editor', () => {
+    const { container, root } = renderView(
+      makeScreen({ body: '- [ ] task', commentCount: 1 }),
+      vi.fn<(action: ProjectItemDetailSubmitAction) => Promise<boolean>>(
+        async () => true,
+      ),
+    );
+    expect(
+      container.querySelector('textarea[aria-label="Edit markdown"]'),
+    ).toBeNull();
+    expect(
+      Array.from(container.querySelectorAll('button')).some((button) =>
+        /Edit (body|comment)/.test(button.textContent ?? ''),
+      ),
+    ).toBe(false);
+    root.unmount();
+    container.remove();
+  });
+
+  it('saves an edited title as a rename action', async () => {
+    const onSubmit = vi.fn<
+      (action: ProjectItemDetailSubmitAction) => Promise<boolean>
+    >(async () => true);
+    const { container, root } = renderView(makeScreen(), onSubmit);
+    container
+      .querySelector<HTMLButtonElement>('[aria-label="Edit title"]')
+      ?.click();
+    const input = container.querySelector<HTMLInputElement>(
+      'input[aria-label="Edit title"]',
+    );
+    expect(input).not.toBeNull();
+    await act(async () => {
+      setValue(input as HTMLInputElement, 'Renamed item');
+      input?.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    expect(onSubmit).toHaveBeenCalledTimes(1);
+    expect(onSubmit.mock.calls[0]?.[0]).toEqual({
+      type: 'RenameIssue',
+      newTitle: 'Renamed item',
+      previousTitle: 'Item',
+    });
+    root.unmount();
+    container.remove();
+  });
+
+  it.each([
+    {
+      name: 'the write flag is on',
+      issueOperationsEnabled: true,
+      bodyCheckboxCount: 2,
+      commentCheckboxCount: 1,
+      titleEditorCount: 1,
+    },
+    {
+      name: 'the write flag is off',
+      issueOperationsEnabled: false,
+      bodyCheckboxCount: 2,
+      commentCheckboxCount: 1,
+      titleEditorCount: 0,
+    },
+  ])(
+    'renders title edit control only when $name and keeps checkboxes visible',
+    async ({
+      issueOperationsEnabled,
+      bodyCheckboxCount,
+      commentCheckboxCount,
+      titleEditorCount,
+    }) => {
+      const onSubmit = vi.fn<
+        (action: ProjectItemDetailSubmitAction) => Promise<boolean>
+      >(async () => true);
+
+      const bodyView = renderView(
+        makeScreen({ body: '- [ ] task\n- [x] completed task' }),
+        onSubmit,
+        issueOperationsEnabled,
+      );
+      const bodyCheckboxes = Array.from(
+        bodyView.container.querySelectorAll<HTMLInputElement>(
+          'input[type="checkbox"]',
+        ),
+      );
+      expect(bodyCheckboxes).toHaveLength(bodyCheckboxCount);
+      if (!issueOperationsEnabled) {
+        expect(bodyCheckboxes.map((checkbox) => checkbox.disabled)).toEqual([
+          true,
+          true,
+        ]);
+        expect(bodyCheckboxes.map((checkbox) => checkbox.checked)).toEqual([
+          false,
+          true,
+        ]);
+        await act(async () => bodyCheckboxes[0]?.click());
+        expect(onSubmit).not.toHaveBeenCalled();
+      }
+      act(() => bodyView.root.unmount());
+      bodyView.container.remove();
+
+      const commentBase = makeScreen({ commentCount: 1 });
+      if (!commentBase.itemDetail) throw new Error('missing item detail');
+      const commentScreen: ScreenData = {
+        ...commentBase,
+        itemDetail: {
+          ...commentBase.itemDetail,
+          comments: commentBase.itemDetail.comments.map((comment) => ({
+            ...comment,
+            body: '- [x] comment task',
+          })),
+        },
+      };
+      const commentView = renderView(
+        commentScreen,
+        onSubmit,
+        issueOperationsEnabled,
+      );
+      const commentCheckboxes = Array.from(
+        commentView.container.querySelectorAll<HTMLInputElement>(
+          'article.console-comment input[type="checkbox"]',
+        ),
+      );
+      expect(commentCheckboxes).toHaveLength(commentCheckboxCount);
+      if (!issueOperationsEnabled) {
+        expect(commentCheckboxes.map((checkbox) => checkbox.disabled)).toEqual([
+          true,
+        ]);
+        expect(commentCheckboxes.map((checkbox) => checkbox.checked)).toEqual([
+          true,
+        ]);
+        await act(async () => commentCheckboxes[0]?.click());
+        expect(onSubmit).not.toHaveBeenCalled();
+      }
+      expect(
+        commentView.container.querySelectorAll('[aria-label="Edit title"]'),
+      ).toHaveLength(titleEditorCount);
+      act(() => commentView.root.unmount());
+      commentView.container.remove();
+
+      expect(onSubmit).not.toHaveBeenCalled();
+    },
+  );
 });

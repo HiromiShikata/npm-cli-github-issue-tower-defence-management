@@ -153,6 +153,7 @@ const valueOperations: PendingOperation[] = [
   operation({
     operationId: 'issue-rename',
     kind: 'IssueRename',
+    previousTitle: 'Previous title',
     projectItemId: 'item-1',
     value: { newTitle: 'New title' },
     state: 'Queued',
@@ -163,6 +164,7 @@ const valueOperations: PendingOperation[] = [
   operation({
     operationId: 'issue-body-update',
     kind: 'IssueBodyUpdate',
+    previousBody: 'Previous body',
     projectItemId: 'item-1',
     value: { body: 'body' },
     state: 'Queued',
@@ -173,6 +175,7 @@ const valueOperations: PendingOperation[] = [
   operation({
     operationId: 'issue-comment-body-update',
     kind: 'IssueCommentBodyUpdate',
+    previousBody: 'Previous body',
     projectItemId: 'item-1',
     value: { commentId: 'comment-1', body: 'body' },
     state: 'Queued',
@@ -578,9 +581,9 @@ describe('PendingOperation value contract', () => {
       Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
       Comment: ['commentBody'],
       DeleteAllComments: [],
-      IssueRename: ['newTitle'],
-      IssueBodyUpdate: ['body'],
-      IssueCommentBodyUpdate: ['commentId', 'body'],
+      IssueRename: ['newTitle', 'previousTitle'],
+      IssueBodyUpdate: ['body', 'previousBody'],
+      IssueCommentBodyUpdate: ['commentId', 'body', 'previousBody'],
       ReviewComment: ['path', 'line', 'side', 'body'],
       AttachmentUpload: ['fileName', 'contentBase64'],
       StoryAdd: ['storyName', 'color'],

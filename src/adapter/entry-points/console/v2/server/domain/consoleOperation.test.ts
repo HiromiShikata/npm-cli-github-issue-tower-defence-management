@@ -65,10 +65,15 @@ const canonicalOperationValues: ReadonlyArray<
   { kind: 'Triage', triageAction: 'snooze1Hour', commentBody: null },
   { kind: 'Comment', commentBody: 'Comment body' },
   { kind: 'DeleteAllComments' },
-  { kind: 'IssueRename', newTitle: 'New title' },
-  { kind: 'IssueBodyUpdate', body: '' },
+  {
+    kind: 'IssueRename',
+    newTitle: 'New title',
+    previousTitle: 'Previous title',
+  },
+  { kind: 'IssueBodyUpdate', body: '', previousBody: 'Previous body' },
   {
     kind: 'IssueCommentBodyUpdate',
+    previousBody: 'Previous body',
     commentId: 'comment-id',
     body: '',
   },
@@ -230,6 +235,7 @@ describe('consoleOperationRejectionReasons', () => {
       'projectFieldOptionNotFound',
       'pullRequestNotMergeable',
       'operationNotApplicable',
+      'serverValueChanged',
     ]);
   });
 });
@@ -250,9 +256,9 @@ describe('consoleOperationValueFieldNames', () => {
       Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
       Comment: ['commentBody'],
       DeleteAllComments: [],
-      IssueRename: ['newTitle'],
-      IssueBodyUpdate: ['body'],
-      IssueCommentBodyUpdate: ['commentId', 'body'],
+      IssueRename: ['newTitle', 'previousTitle'],
+      IssueBodyUpdate: ['body', 'previousBody'],
+      IssueCommentBodyUpdate: ['commentId', 'body', 'previousBody'],
       ReviewComment: ['path', 'line', 'side', 'body'],
       AttachmentUpload: ['fileName', 'contentBase64'],
       StoryAdd: ['storyName', 'color'],
@@ -809,11 +815,20 @@ describe('consoleOperationCreate', () => {
         expected: { kind: 'emptyValueField', field: 'commentBody' },
       },
       {
-        value: { kind: 'IssueRename', newTitle: ' ' },
+        value: {
+          kind: 'IssueRename',
+          newTitle: ' ',
+          previousTitle: 'Previous title',
+        },
         expected: { kind: 'emptyValueField', field: 'newTitle' },
       },
       {
-        value: { kind: 'IssueCommentBodyUpdate', commentId: '', body: '' },
+        value: {
+          kind: 'IssueCommentBodyUpdate',
+          commentId: '',
+          body: '',
+          previousBody: 'Previous body',
+        },
         expected: { kind: 'emptyValueField', field: 'commentId' },
       },
       {
@@ -939,8 +954,13 @@ describe('consoleOperationCreate', () => {
       { kind: 'Status', statusName: 'Status', commentBody: '' },
       { kind: 'Review', reviewAction: 'requestChanges', commentBody: '' },
       { kind: 'Triage', triageAction: 'unnecessary', commentBody: '' },
-      { kind: 'IssueBodyUpdate', body: '' },
-      { kind: 'IssueCommentBodyUpdate', commentId: 'comment-id', body: '' },
+      { kind: 'IssueBodyUpdate', body: '', previousBody: 'Previous body' },
+      {
+        kind: 'IssueCommentBodyUpdate',
+        commentId: 'comment-id',
+        body: '',
+        previousBody: 'Previous body',
+      },
       {
         kind: 'ReviewComment',
         path: 'src/example.ts',

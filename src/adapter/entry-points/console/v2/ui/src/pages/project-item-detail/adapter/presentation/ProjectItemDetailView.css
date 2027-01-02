@@ -24,7 +24,61 @@
   color: #3fb950;
 }
 .console-detail-title-text {
+  flex: 1;
   min-width: 0;
+}
+.console-detail-title-text--editing {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+}
+.console-detail-title-input {
+  padding: 6px 10px;
+  background: #0d1117;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  color: #e6edf3;
+  font-size: 0.875rem;
+  flex: 1;
+  min-width: 0;
+}
+.console-detail-title-input:focus {
+  outline: none;
+  border-color: #58a6ff;
+}
+.console-detail-title-edit,
+.console-detail-title-save,
+.console-detail-title-cancel {
+  height: 24px;
+  padding: 0 8px;
+  border: 1px solid #30363d;
+  border-radius: 6px;
+  background: #21262d;
+  color: #c9d1d9;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+  line-height: 22px;
+}
+.console-detail-title-edit {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+.console-detail-title-save {
+  border-color: #2ea043;
+  background: #238636;
+  color: #ffffff;
+}
+.console-detail-title-save:hover {
+  background: #2ea043;
+}
+.console-detail-title-edit:hover,
+.console-detail-title-cancel:hover {
+  background: #30363d;
+  border-color: #8b949e;
 }
 .console-detail-number {
   margin-left: auto;
@@ -167,6 +221,9 @@
 }
 .console-markdown li {
   margin: 0.25em 0;
+}
+.console-markdown li:has(> input[type="checkbox"]) {
+  list-style-type: disc;
 }
 .console-markdown h1,
 .console-markdown h2,

@@ -39,6 +39,7 @@ const createServerFixture = async (
     projectCode: string,
     operation: ConsoleOperation,
   ) => Promise<ConsoleOperationApplyResult>,
+  issueOperationsEnabled = false,
 ) => {
   const logs = new Map<string, ConsoleChangeLog>();
   if (changeLog) logs.set(changeLog.projectCode, changeLog);
@@ -87,6 +88,7 @@ const createServerFixture = async (
     waitMilliseconds: async () => undefined,
     logError: () => undefined,
     operationApply,
+    issueOperationsEnabled,
   });
   const server = createConsoleV2NodeHttpServer({
     handle: handler,
@@ -239,18 +241,27 @@ describe('V2 server adapter integration', () => {
       {
         kind: 'IssueRename',
         projectItemId: 'item-1',
-        value: { kind: 'IssueRename', newTitle: 'New title' },
+        value: {
+          kind: 'IssueRename',
+          newTitle: 'New title',
+          previousTitle: 'Previous title',
+        },
       },
       {
         kind: 'IssueBodyUpdate',
         projectItemId: 'item-1',
-        value: { kind: 'IssueBodyUpdate', body: 'New body' },
+        value: {
+          kind: 'IssueBodyUpdate',
+          body: 'New body',
+          previousBody: 'Previous body',
+        },
       },
       {
         kind: 'IssueCommentBodyUpdate',
         projectItemId: 'item-1',
         value: {
           kind: 'IssueCommentBodyUpdate',
+          previousBody: 'Previous body',
           commentId: 'comment-1',
           body: 'Updated',
         },
@@ -406,6 +417,7 @@ describe('V2 server adapter integration', () => {
           receivedOperation = operation;
           return { kind: 'applied' };
         },
+        true,
       );
       try {
         const gateway = createHttpServerGateway({

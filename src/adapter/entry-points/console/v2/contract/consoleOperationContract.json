@@ -54,15 +54,15 @@
     },
     {
       "kind": "IssueRename",
-      "valueFields": ["newTitle"]
+      "valueFields": ["newTitle", "previousTitle"]
     },
     {
       "kind": "IssueBodyUpdate",
-      "valueFields": ["body"]
+      "valueFields": ["body", "previousBody"]
     },
     {
       "kind": "IssueCommentBodyUpdate",
-      "valueFields": ["commentId", "body"]
+      "valueFields": ["commentId", "body", "previousBody"]
     },
     {
       "kind": "ReviewComment",

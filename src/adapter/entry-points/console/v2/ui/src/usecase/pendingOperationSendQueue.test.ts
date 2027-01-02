@@ -27,9 +27,14 @@ const canonicalOperationValues = [
   { kind: 'Triage', triageAction: 'unnecessary', commentBody: null },
   { kind: 'Comment', commentBody: 'comment' },
   { kind: 'DeleteAllComments' },
-  { kind: 'IssueRename', newTitle: 'title' },
-  { kind: 'IssueBodyUpdate', body: 'body' },
-  { kind: 'IssueCommentBodyUpdate', commentId: 'comment-id', body: 'body' },
+  { kind: 'IssueRename', newTitle: 'title', previousTitle: 'Previous title' },
+  { kind: 'IssueBodyUpdate', body: 'body', previousBody: 'Previous body' },
+  {
+    kind: 'IssueCommentBodyUpdate',
+    commentId: 'comment-id',
+    body: 'body',
+    previousBody: 'Previous body',
+  },
   {
     kind: 'ReviewComment',
     path: 'file.ts',

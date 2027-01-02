@@ -20,9 +20,12 @@ const operationExamples: ReadonlyArray<
   ['Review', { reviewAction: 'approveAndMerge', commentBody: null }],
   ['Triage', { triageAction: 'snooze1Hour', commentBody: null }],
   ['Comment', { commentBody: 'Comment body' }],
-  ['IssueRename', { newTitle: 'New title' }],
-  ['IssueBodyUpdate', { body: '' }],
-  ['IssueCommentBodyUpdate', { commentId: 'comment-id', body: '' }],
+  ['IssueRename', { newTitle: 'New title', previousTitle: 'Old title' }],
+  ['IssueBodyUpdate', { body: '', previousBody: 'Previous body' }],
+  [
+    'IssueCommentBodyUpdate',
+    { commentId: 'comment-id', body: '', previousBody: 'Previous comment' },
+  ],
   [
     'ReviewComment',
     { path: 'src/example.ts', line: 1, side: 'RIGHT', body: '' },
@@ -113,6 +116,23 @@ describe('parseConsoleOperationRequestBody', () => {
     }),
   ])('returns null for invalid body %s', (body) => {
     expect(parseConsoleOperationRequestBody(body)).toBeNull();
+  });
+
+  it.each([
+    ['IssueRename', { newTitle: 'New title' }],
+    ['IssueBodyUpdate', { body: 'New body' }],
+    ['IssueCommentBodyUpdate', { commentId: 'comment-id', body: 'New body' }],
+  ] as const)('rejects %s without its previous value', (kind, value) => {
+    expect(
+      parseConsoleOperationRequestBody(
+        JSON.stringify({
+          operationId: 'operation-1',
+          kind,
+          projectItemId: 'item-1',
+          value: { kind, ...value },
+        }),
+      ),
+    ).toBeNull();
   });
 
   it.each([

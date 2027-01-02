@@ -77,6 +77,7 @@ const responseSchema = z.object({
   crossReferences: z.array(z.object({ referencedAt: date, source })),
   pullRequest: pullRequest.nullable(),
   relatedPullRequests: z.array(relatedPullRequest),
+  issueOperationsEnabled: z.boolean(),
   updatedAt: date,
 });
 
@@ -136,6 +137,7 @@ export const createHttpServerProjectItemDetailGateway = (
             authoredAt: new Date(commit.authoredAt),
           })),
         })),
+        issueOperationsEnabled: parsed.issueOperationsEnabled,
       },
       comments: parsed.comments.map((comment) => ({
         ...comment,

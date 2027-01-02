@@ -4,6 +4,10 @@ import type { ProjectOrItemPendingOperation } from '../domain/PendingOperation';
 import type { Project } from '../domain/Project';
 import type { ProjectItem } from '../domain/ProjectItem';
 import type { ProjectItemDetail } from '../domain/ProjectItemDetail';
+import {
+  overlayCommentBodiesWithPendingOperations,
+  overlayProjectItemDetailWithPendingOperations,
+} from '../domain/ProjectItemDetailOverlay';
 import type { ScreenSnapshot } from '../domain/ScreenSnapshot';
 import type { Story } from '../domain/Story';
 import { reconcileProjectItemsWithServer } from '../domain/SyncReconciliation';
@@ -43,11 +47,22 @@ export const screenDataBuild = (
   if (itemDetail)
     screen.itemDetail = {
       ...itemDetail,
-      comments: overlayCommentsWithPendingComments(
+      detail:
+        itemDetail.detail === null
+          ? null
+          : overlayProjectItemDetailWithPendingOperations(
+              itemDetail.detail,
+              pendingOperations,
+            ),
+      comments: overlayCommentBodiesWithPendingOperations(
         itemDetail.projectItemId,
-        itemDetail.comments,
+        overlayCommentsWithPendingComments(
+          itemDetail.projectItemId,
+          itemDetail.comments,
+          pendingOperations,
+          'You',
+        ),
         pendingOperations,
-        'You',
       ),
     };
   return screen;

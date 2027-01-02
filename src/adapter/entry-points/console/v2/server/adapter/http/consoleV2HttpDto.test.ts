@@ -325,6 +325,7 @@ describe('consoleV2ProjectItemDetailDtoOf', () => {
           commits: [],
         },
       ],
+      issueOperationsEnabled: true,
       updatedAt: new Date('2026-12-24T01:02:03.000Z'),
     };
 

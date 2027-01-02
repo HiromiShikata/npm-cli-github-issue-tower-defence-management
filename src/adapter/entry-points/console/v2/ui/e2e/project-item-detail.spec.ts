@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { expect, type Page, test } from '@playwright/test';
+import { expect, type Locator, type Page, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
 
@@ -30,6 +30,8 @@ const waitForLocalDatabase = async (page: Page) => {
 const seedLocalDatabase = async (
   page: Page,
   seededBody = '**Stored body text**',
+  seededLatestComment = 'Latest fictional comment',
+  seededIssueOperationsEnabled = true,
 ) => {
   await page.goto('/v2/icon.svg');
   await page.evaluate(() => {
@@ -43,7 +45,13 @@ const seedLocalDatabase = async (
   await page.goto('./');
   await waitForLocalDatabase(page);
   await page.evaluate(
-    async ({ seededProjectCode, seededProjectItemId, seededBody }) => {
+    async ({
+      seededProjectCode,
+      seededProjectItemId,
+      seededBody,
+      seededLatestComment,
+      seededIssueOperationsEnabled,
+    }) => {
       await new Promise<void>((resolve, reject) => {
         const request = indexedDB.open('tdpm-console-v2');
         request.onerror = () => reject(request.error);
@@ -127,6 +135,7 @@ const seedLocalDatabase = async (
           });
           transaction.objectStore('projectItemDetails').put({
             projectItemId: seededProjectItemId,
+            issueOperationsEnabled: seededIssueOperationsEnabled,
             title: 'Fictional pull request',
             body: seededBody,
             updatedAt: '2026-12-25T00:00:00.000Z',
@@ -160,6 +169,7 @@ const seedLocalDatabase = async (
           });
           transaction.objectStore('projectItemDetails').put({
             projectItemId: 'fictional-issue',
+            issueOperationsEnabled: seededIssueOperationsEnabled,
             title: 'Fictional issue',
             body: '**Fictional issue body**',
             updatedAt: '2026-12-25T00:00:00.000Z',
@@ -184,7 +194,7 @@ const seedLocalDatabase = async (
             ],
             [
               'fictional-comment-3',
-              'Latest fictional comment',
+              seededLatestComment,
               '2026-12-24T03:00:00.000Z',
             ],
           ]) {
@@ -208,6 +218,8 @@ const seedLocalDatabase = async (
       seededProjectCode: projectCode,
       seededProjectItemId: projectItemId,
       seededBody,
+      seededLatestComment,
+      seededIssueOperationsEnabled,
     },
   );
 };
@@ -238,11 +250,18 @@ const installSubmitMeasurement = async (page: Page, reflection: string) => {
     const measurements: number[] = [];
     (window as Window & { submitMeasurements?: number[] }).submitMeasurements =
       measurements;
+    const ownText = (element: Element) =>
+      [...element.childNodes]
+        .filter((node) => node.nodeType === Node.TEXT_NODE)
+        .map((node) => node.textContent ?? '')
+        .join('')
+        .trim();
     const hasReflection = () =>
       [...document.querySelectorAll('*')].some(
         (element) =>
-          element.children.length === 0 &&
-          element.textContent?.trim() === expectedReflection,
+          (element.children.length === 0 &&
+            element.textContent?.trim() === expectedReflection) ||
+          ownText(element) === expectedReflection,
       );
     const startMeasurement = (event: Event) => {
       if (!(event.target instanceof HTMLElement)) return;
@@ -395,6 +414,7 @@ test.beforeEach(async ({ page }) => {
       contentType: 'application/json',
       body: JSON.stringify({
         projectItemId,
+        issueOperationsEnabled: true,
         url: 'https://github.com/example/fictitious/pull/42',
         title: 'Server title',
         body: 'Changed server body',
@@ -417,6 +437,7 @@ test.beforeEach(async ({ page }) => {
         contentType: 'application/json',
         body: JSON.stringify({
           projectItemId: issueItemId,
+          issueOperationsEnabled: true,
           url: 'https://github.com/example/fictitious/issues/43',
           title: 'Fictional issue',
           body: '**Fictional issue body**',
@@ -441,7 +462,7 @@ test('displays stored detail and ignores background updates', async ({
   await page.goto(detailUrl);
   await expect(
     page.getByRole('heading', {
-      name: 'Fictional pull request PR #42',
+      name: 'Fictional pull request Edit title PR #42',
       exact: true,
     }),
   ).toBeVisible();
@@ -485,7 +506,10 @@ test('displays stored detail and ignores background updates', async ({
   await seedLocalDatabase(page);
   await page.goto(issueDetailUrl);
   await expect(
-    page.getByRole('heading', { name: 'Fictional issue #43', exact: true }),
+    page.getByRole('heading', {
+      name: 'Fictional issue Edit title #43',
+      exact: true,
+    }),
   ).toBeVisible();
   await expect(
     page.getByRole('button', { name: 'Unnecessary', exact: true }),
@@ -826,6 +850,414 @@ test('comment text totally wrong records Comment instead of Review', async ({
   expect(newRows[0]?.kind).not.toBe('Review');
 });
 
+const serverDetailAfterEdit = (overrides: Record<string, unknown>) => ({
+  projectItemId,
+  url: 'https://github.com/example/fictitious/pull/42',
+  title: 'Server title',
+  body: 'Server body',
+  labels: ['server-label'],
+  state: 'open',
+  stateReason: null,
+  crossReferences: [],
+  pullRequest: null,
+  relatedPullRequests: [],
+  updatedAt: '2026-12-25T01:00:00.000Z',
+  comments: [],
+  issueOperationsEnabled: true,
+  ...overrides,
+});
+
+test('edits title within 50 ms under CPU throttling', async ({ page }) => {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        serverDetailAfterEdit({ title: 'Edited fictional title' }),
+      ),
+    });
+  });
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page.getByRole('button', { name: 'Edit title', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Edit title', exact: true })
+    .fill('Edited fictional title');
+  await assertSubmit(page, 'Save', 'IssueRename', 'Edited fictional title');
+});
+
+test('title editor takes the title row at 1280 px as V1 does', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        serverDetailAfterEdit({ title: 'Fictional pull request' }),
+      ),
+    });
+  });
+  await seedLocalDatabase(page);
+  await page.goto(detailUrl);
+  await page.getByRole('button', { name: 'Edit title', exact: true }).click();
+  const input = page.getByRole('textbox', { name: 'Edit title', exact: true });
+  const inputBox = await input.boundingBox();
+  const headerBox = await page.locator('.console-detail-header').boundingBox();
+  expect(inputBox).not.toBeNull();
+  expect(headerBox).not.toBeNull();
+  expect(inputBox?.width ?? 0).toBeGreaterThanOrEqual(
+    (headerBox?.width ?? 0) * 0.5,
+  );
+});
+
+const installCheckboxMeasurement = async (page: Page) => {
+  await page.evaluate(() => {
+    const measurements: number[] = [];
+    (window as Window & { submitMeasurements?: number[] }).submitMeasurements =
+      measurements;
+    document.addEventListener(
+      'click',
+      (event) => {
+        if (
+          !(event.target instanceof HTMLInputElement) ||
+          event.target.type !== 'checkbox'
+        )
+          return;
+        const checkbox = event.target;
+        const expectedChecked = checkbox.checked;
+        const startedAt = performance.now();
+        const waitForReflection = () => {
+          if (checkbox.checked !== expectedChecked) {
+            requestAnimationFrame(waitForReflection);
+            return;
+          }
+          measurements.push(performance.now() - startedAt);
+        };
+        requestAnimationFrame(waitForReflection);
+      },
+      true,
+    );
+  });
+};
+
+const readSubmitMeasurements = (page: Page) =>
+  page.evaluate(
+    () =>
+      (window as Window & { submitMeasurements?: number[] })
+        .submitMeasurements ?? [],
+  );
+
+const assertCheckboxSubmit = async (
+  page: Page,
+  checkbox: Locator,
+  kind: string,
+  expectedValue: Record<string, string>,
+) => {
+  const before = await readPendingOperations(page);
+  await installCheckboxMeasurement(page);
+  await checkbox.click();
+  await expect(checkbox).toBeChecked();
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 3000 })
+    .toHaveLength(before.length + 1);
+  const after = await readPendingOperations(page);
+  const previousIds = new Set(before.map((row) => row.operationId));
+  const newRows = after.filter((row) => !previousIds.has(row.operationId));
+  expect(newRows).toHaveLength(1);
+  expect(newRows[0]?.kind).toBe(kind);
+  expect(JSON.parse(String(newRows[0]?.valueJson))).toEqual({
+    kind,
+    ...expectedValue,
+  });
+  await expect.poll(() => readSubmitMeasurements(page)).not.toHaveLength(0);
+  const measurements = await readSubmitMeasurements(page);
+  expect(measurements.at(-1)).toBeLessThanOrEqual(50);
+};
+
+const expandDescription = async (page: Page) => {
+  const toggle = page.getByRole('button', { name: 'Description' });
+  if ((await toggle.getAttribute('aria-expanded')) === 'false')
+    await toggle.click();
+};
+
+const checkboxBody = '- [ ] Fictional task\n- [ ] Second fictional task';
+
+test('toggles a body checkbox within 50 ms under CPU throttling', async ({
+  page,
+}) => {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(serverDetailAfterEdit({ body: checkboxBody })),
+    });
+  });
+  await seedLocalDatabase(page, checkboxBody);
+  await page.goto(detailUrl);
+  await expandDescription(page);
+  await assertCheckboxSubmit(
+    page,
+    page.getByRole('checkbox').nth(1),
+    'IssueBodyUpdate',
+    {
+      previousBody: checkboxBody,
+      body: '- [ ] Fictional task\n- [x] Second fictional task',
+    },
+  );
+});
+
+test('toggles a comment checkbox within 50 ms under CPU throttling', async ({
+  page,
+}) => {
+  const client = await page.context().newCDPSession(page);
+  await client.send('Emulation.setCPUThrottlingRate', { rate: 4 });
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        serverDetailAfterEdit({
+          comments: [
+            {
+              commentId: 'fictional-comment-3',
+              projectItemId,
+              author: 'fictional-author',
+              body: '* [ ] Fictional comment task',
+              createdAt: '2026-12-24T03:00:00.000Z',
+            },
+          ],
+        }),
+      ),
+    });
+  });
+  await seedLocalDatabase(page, undefined, '* [ ] Fictional comment task');
+  await page.goto(detailUrl);
+  await assertCheckboxSubmit(
+    page,
+    page.getByRole('checkbox').last(),
+    'IssueCommentBodyUpdate',
+    {
+      commentId: 'fictional-comment-3',
+      previousBody: '* [ ] Fictional comment task',
+      body: '* [x] Fictional comment task',
+    },
+  );
+});
+
+const checkedBody = '- [ ] Fictional task\n- [x] Second fictional task';
+
+const routeOperations = async (
+  page: Page,
+  replyFor: (kind: string) => { status: number; body: unknown },
+) => {
+  const sent: Array<{ kind: string; value: unknown }> = [];
+  await page.route(
+    `**/v2/api/projects/${projectCode}/operations`,
+    async (route) => {
+      const request = route.request().postDataJSON() as {
+        kind: string;
+        value: unknown;
+      };
+      sent.push({ kind: request.kind, value: request.value });
+      const reply = replyFor(request.kind);
+      await route.fulfill({
+        status: reply.status,
+        contentType: 'application/json',
+        body: JSON.stringify(reply.body),
+      });
+    },
+  );
+  return sent;
+};
+
+const routeServerDetail = (page: Page, body: string) =>
+  page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(serverDetailAfterEdit({ body })),
+    });
+  });
+
+const enableProjectSync = (page: Page) =>
+  page.evaluate(() => localStorage.setItem('tdpm-console-v2-sync', 'on'));
+
+const renameItem = async (page: Page, newTitle: string) => {
+  await page.getByRole('button', { name: 'Edit title', exact: true }).click();
+  await page
+    .getByRole('textbox', { name: 'Edit title', exact: true })
+    .fill(newTitle);
+  await page.keyboard.press('Enter');
+};
+
+test('sends a checkbox toggle and a title change, and clears them when the server applies them', async ({
+  page,
+}) => {
+  const sent = await routeOperations(page, () => ({
+    status: 200,
+    body: { kind: 'applied' },
+  }));
+  await routeServerDetail(page, checkboxBody);
+  await seedLocalDatabase(page, checkboxBody);
+  await enableProjectSync(page);
+  await page.goto(detailUrl);
+  await expandDescription(page);
+  await page.getByRole('checkbox').nth(1).click();
+  await renameItem(page, 'Renamed fictional item');
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 5000 })
+    .toHaveLength(0);
+  await expect
+    .poll(() => sent.map(({ kind }) => kind).sort(), { timeout: 5000 })
+    .toEqual(['IssueBodyUpdate', 'IssueRename']);
+  expect(sent.find(({ kind }) => kind === 'IssueBodyUpdate')?.value).toEqual({
+    kind: 'IssueBodyUpdate',
+    previousBody: checkboxBody,
+    body: checkedBody,
+  });
+  await expect(page.getByTestId('rejected-operation-count')).toHaveCount(0);
+});
+
+test('shows a rejected checkbox toggle as failed, returns it to the server value, and lets the title change go on', async ({
+  page,
+}) => {
+  const sent = await routeOperations(page, (kind) =>
+    kind === 'IssueBodyUpdate'
+      ? {
+          status: 501,
+          body: { kind: 'unsupportedKind', operationKind: 'IssueBodyUpdate' },
+        }
+      : { status: 200, body: { kind: 'applied' } },
+  );
+  await routeServerDetail(page, checkboxBody);
+  await seedLocalDatabase(page, checkboxBody);
+  await enableProjectSync(page);
+  await page.goto(detailUrl);
+  await expandDescription(page);
+  await page.getByRole('checkbox').nth(1).click();
+  await expect
+    .poll(
+      async () => (await readPendingOperations(page)).map(({ state }) => state),
+      { timeout: 5000 },
+    )
+    .toEqual(['Rejected']);
+  await renameItem(page, 'Renamed fictional item');
+  await expect(page.getByRole('checkbox').nth(1)).not.toBeChecked();
+  await page.reload();
+  await expect(page.getByTestId('rejected-operation-count')).toHaveText('1');
+  const rows = await readPendingOperations(page);
+  expect(rows.map(({ kind, state }) => ({ kind, state }))).toEqual([
+    { kind: 'IssueBodyUpdate', state: 'Rejected' },
+  ]);
+  expect(sent.map(({ kind }) => kind).sort()).toEqual([
+    'IssueBodyUpdate',
+    'IssueRename',
+  ]);
+});
+
+test('stores a checkbox toggle made offline and sends it when the connection returns', async ({
+  page,
+  context,
+}) => {
+  let offline = false;
+  const sent: string[] = [];
+  await page.route(
+    `**/v2/api/projects/${projectCode}/operations`,
+    async (route) => {
+      if (offline) {
+        await route.abort('internetdisconnected');
+        return;
+      }
+      sent.push(route.request().postDataJSON().kind as string);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'applied' }),
+      });
+    },
+  );
+  await routeServerDetail(page, checkboxBody);
+  await seedLocalDatabase(page, checkboxBody);
+  await enableProjectSync(page);
+  await page.goto(detailUrl);
+  await expandDescription(page);
+  offline = true;
+  await context.setOffline(true);
+  await page.getByRole('checkbox').nth(1).click();
+  await expect(page.getByRole('checkbox').nth(1)).toBeChecked();
+  await expect
+    .poll(
+      async () =>
+        (await readPendingOperations(page)).map(({ kind, state }) => ({
+          kind,
+          state,
+        })),
+      { timeout: 5000 },
+    )
+    .toEqual([{ kind: 'IssueBodyUpdate', state: 'Queued' }]);
+  offline = false;
+  await context.setOffline(false);
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 15000 })
+    .toHaveLength(0);
+  expect(sent).toEqual(['IssueBodyUpdate']);
+});
+
+test('stores an offline rename and sends it exactly once after reconnecting', async ({
+  page,
+  context,
+}) => {
+  let offline = false;
+  const sent: string[] = [];
+  await page.route(
+    `**/v2/api/projects/${projectCode}/operations`,
+    async (route) => {
+      if (offline) {
+        await route.abort('internetdisconnected');
+        return;
+      }
+      sent.push(route.request().postDataJSON().kind as string);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ kind: 'applied' }),
+      });
+    },
+  );
+  await routeServerDetail(page, checkboxBody);
+  await seedLocalDatabase(page, checkboxBody, 'Latest fictional comment', true);
+  await enableProjectSync(page);
+  await page.goto(detailUrl);
+  offline = true;
+  await context.setOffline(true);
+  await renameItem(page, 'Renamed offline item');
+  await expect(
+    page.getByText('Renamed offline item', { exact: true }),
+  ).toBeVisible();
+  await expect
+    .poll(
+      async () =>
+        (await readPendingOperations(page)).map(({ kind, state }) => ({
+          kind,
+          state,
+        })),
+      { timeout: 5000 },
+    )
+    .toEqual([{ kind: 'IssueRename', state: 'Queued' }]);
+  offline = false;
+  await context.setOffline(false);
+  await expect
+    .poll(() => readPendingOperations(page), { timeout: 15000 })
+    .toHaveLength(0);
+  expect(sent).toEqual(['IssueRename']);
+});
+
 const changedFilePatch = [
   '@@ -1,2 +1,2 @@',
   ' fictional context',
@@ -840,6 +1272,7 @@ const routeDetailWithChangedFile = async (page: Page) => {
       contentType: 'application/json',
       body: JSON.stringify({
         projectItemId,
+        issueOperationsEnabled: true,
         url: 'https://github.com/example/fictitious/pull/42',
         title: 'Server title',
         body: 'Changed server body',
@@ -1427,4 +1860,147 @@ test('shows a diff block in the description across the card width at 400 px', as
       'description: page does not overflow at 400 px',
     )
     .toBeLessThanOrEqual(400);
+});
+
+test('returns a rejected title change to the server value while operations are enabled', async ({
+  page,
+}) => {
+  const sent = await routeOperations(page, (kind) => ({
+    status: 501,
+    body: { kind: 'unsupportedKind', operationKind: kind },
+  }));
+  await routeServerDetail(page, checkboxBody);
+  await seedLocalDatabase(page, checkboxBody);
+  await enableProjectSync(page);
+  await page.goto(detailUrl);
+  await expect(
+    page.getByRole('button', { name: 'Edit title', exact: true }),
+  ).toBeVisible();
+  await expandDescription(page);
+  await expect(page.getByRole('checkbox').first()).toBeEnabled();
+  await renameItem(page, 'Renamed fictional item');
+  await expect
+    .poll(
+      async () => (await readPendingOperations(page)).map(({ state }) => state),
+      { timeout: 5000 },
+    )
+    .toEqual(['Rejected']);
+  await page.reload();
+  await expect(page.getByTestId('rejected-operation-count')).toHaveText('1');
+  await expect(
+    page.getByText('Renamed fictional item', { exact: true }),
+  ).toHaveCount(0);
+  expect(sent.map(({ kind }) => kind)).toEqual(['IssueRename']);
+});
+
+const writeFlagBody = '- [ ] Fictional task\n- [ ] Second fictional task';
+const writeFlagComment = '* [ ] Fictional comment task';
+
+const serverDetailForWriteFlag = (
+  issueOperationsEnabled: boolean,
+  body = writeFlagBody,
+  commentBody = writeFlagComment,
+) =>
+  serverDetailAfterEdit({
+    body,
+    issueOperationsEnabled,
+    comments: [
+      {
+        commentId: 'fictional-comment-3',
+        projectItemId,
+        author: 'fictional-author',
+        body: commentBody,
+        createdAt: '2026-12-24T03:00:00.000Z',
+      },
+    ],
+  });
+
+test('shows the title editor and the body and comment checkboxes, and submits a body toggle, when the write flag is on', async ({
+  page,
+}) => {
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(serverDetailForWriteFlag(true)),
+    });
+  });
+  await seedLocalDatabase(page, writeFlagBody, writeFlagComment, true);
+  await page.goto(detailUrl);
+  await expect(page.locator('h1.console-detail-title')).toContainText(
+    'Fictional pull request',
+  );
+  await expandDescription(page);
+  await expect(
+    page.getByRole('button', { name: 'Edit title', exact: true }),
+  ).toBeVisible();
+  await expect(
+    page
+      .locator('.console-detail-body > .console-panel')
+      .first()
+      .locator('.console-markdown')
+      .getByRole('checkbox'),
+  ).toHaveCount(2);
+  await expect(
+    page.locator('article.console-comment').getByRole('checkbox'),
+  ).toHaveCount(1);
+  await assertCheckboxSubmit(
+    page,
+    page.locator('.console-markdown').getByRole('checkbox').nth(1),
+    'IssueBodyUpdate',
+    {
+      body: '- [ ] Fictional task\n- [x] Second fictional task',
+    },
+  );
+});
+
+test('shows disabled body and comment checkboxes with their server state, and sends nothing, when the write flag is off', async ({
+  page,
+}) => {
+  await page.route(`**${detailPath}*`, async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        serverDetailForWriteFlag(
+          false,
+          '- [ ] Fictional task\n- [x] Completed fictional task',
+          '* [x] Completed fictional comment task',
+        ),
+      ),
+    });
+  });
+  await seedLocalDatabase(
+    page,
+    '- [ ] Fictional task\n- [x] Completed fictional task',
+    '* [x] Completed fictional comment task',
+    false,
+  );
+  await page.goto(detailUrl);
+  await expect(page.locator('h1.console-detail-title')).toContainText(
+    'Fictional pull request',
+  );
+  await expandDescription(page);
+  await expect(
+    page.getByRole('button', { name: 'Edit title', exact: true }),
+  ).toHaveCount(0);
+  const bodyCheckboxes = page
+    .locator('.console-detail-body > .console-panel')
+    .first()
+    .locator('.console-markdown')
+    .getByRole('checkbox');
+  const commentCheckboxes = page
+    .locator('article.console-comment')
+    .getByRole('checkbox');
+  await expect(bodyCheckboxes).toHaveCount(2);
+  await expect(commentCheckboxes).toHaveCount(1);
+  await expect(bodyCheckboxes.nth(0)).toBeDisabled();
+  await expect(bodyCheckboxes.nth(1)).toBeDisabled();
+  await expect(commentCheckboxes).toBeDisabled();
+  await expect(bodyCheckboxes.nth(0)).not.toBeChecked();
+  await expect(bodyCheckboxes.nth(1)).toBeChecked();
+  await expect(commentCheckboxes).toBeChecked();
+  await bodyCheckboxes.nth(0).click({ force: true });
+  await commentCheckboxes.click({ force: true });
+  await expect.poll(() => readPendingOperations(page)).toHaveLength(0);
 });

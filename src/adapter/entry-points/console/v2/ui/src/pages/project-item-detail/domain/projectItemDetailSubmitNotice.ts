@@ -1,8 +1,10 @@
 import type { ScreenData } from '../../../usecase/screenData';
 import type { ProjectItemDetailAction } from './projectItemDetailActionView';
+import type { ProjectItemDetailEditAction } from './projectItemDetailEditAction';
 
 export type ProjectItemDetailSubmitAction =
   | ProjectItemDetailAction
+  | ProjectItemDetailEditAction
   | { type: 'SetAgent'; agentOptionId: string }
   | {
       type: 'AddReviewComment';

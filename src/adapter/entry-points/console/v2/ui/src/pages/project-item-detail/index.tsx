@@ -37,6 +37,9 @@ export const ProjectItemDetailPage = () => {
       foldSettings={foldSettings}
       onSubmit={state.submit}
       notice={state.notice}
+      issueOperationsEnabled={
+        state.screen.itemDetail.detail.issueOperationsEnabled === true
+      }
     />
   );
 };
