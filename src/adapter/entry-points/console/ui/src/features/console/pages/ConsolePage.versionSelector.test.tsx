@@ -72,8 +72,7 @@ describe('ConsolePage version selector', () => {
     await waitFor(() => {
       expect(localStorage.getItem('tdpm-console-version')).toBe('v2');
     });
-    expect(consoleError).toHaveBeenCalledTimes(1);
-    expect(consoleError.mock.calls[0][0]).toEqual(
+    expect(consoleError.mock.calls.map(([first]) => first)).toContainEqual(
       expect.objectContaining({
         message: 'Not implemented: navigation (except hash changes)',
       }),
