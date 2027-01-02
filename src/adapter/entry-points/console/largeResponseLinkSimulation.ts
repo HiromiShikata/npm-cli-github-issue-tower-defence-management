@@ -54,16 +54,11 @@ export type PacingFixture = {
 export const sleep = (milliseconds: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, milliseconds));
 
-// Loads webServer in its own module registry. The unpaced variant replaces
-// largeResponsePacer with a stub that writes every body at once, which is the
-// behaviour before pacing was added.
 export const loadWebServer = async (
   pacing: 'paced' | 'unpaced',
 ): Promise<WebServerModule> => {
   let loaded: WebServerModule | undefined;
   await jest.isolateModulesAsync(async () => {
-    // virtual: the pacer module does not exist before pacing is added, and the
-    // unpaced stub must still load in that state so the latency assertion runs.
     if (pacing === 'unpaced')
       jest.doMock('./largeResponsePacer', () => UNPACED_PACER_MODULE, {
         virtual: true,
@@ -185,10 +180,6 @@ export const imagePath = (index: number): string => {
   return `/api/img?url=${imageUrl}&itemUrl=${itemUrl}`;
 };
 
-// Forwards bytes from source to destination after a one-way delay. With a link
-// rate, bytes leave no faster than that rate, and the relay stops reading from
-// the source once its own queue is full, so backpressure reaches the server's
-// socket the way a real slow link does.
 const shapedPipe = (
   source: net.Socket,
   destination: net.Socket,
@@ -197,8 +188,6 @@ const shapedPipe = (
 ): void => {
   let queuedBytes = 0;
   let transmitFreeAt = 0;
-  // Chunks leave in arrival order. One timer per chunk could fire out of order
-  // and corrupt the TLS record stream, so a single FIFO queue is drained instead.
   const queue: { chunk: Buffer; deliverAt: number }[] = [];
   let timer: ReturnType<typeof setTimeout> | undefined;
   const scheduleDelivery = (): void => {
@@ -291,9 +280,6 @@ export const openSession = async (
   return session;
 };
 
-// A reply that has not ended within OPERATION_TIMEOUT_MS is recorded as an
-// infinite latency, so a stalled reply fails the latency assertion instead of
-// the Jest timeout.
 export const timedOperation = (
   session: http2.ClientHttp2Session,
 ): Promise<number> =>
@@ -326,9 +312,6 @@ export type ImageLoadResult = {
   bytesReceived: number;
 };
 
-// Starts all images at once, then sends operations over the same session while
-// the images are still arriving. Returns the operation latencies and the time
-// until the last image ends.
 export const loadImagesWithOperations = async (
   session: http2.ClientHttp2Session,
   options: {

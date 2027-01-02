@@ -16,8 +16,6 @@ import {
 
 const IMAGES_DEADLINE_MS = 100_000;
 
-// Reads the images and the operations over a 1.5 Mbps, 260 ms round trip link,
-// with the server either unpaced (before pacing) or paced (after pacing).
 const measureSlowLink = async (
   pacing: 'paced' | 'unpaced',
 ): Promise<{ latencies: number[]; imagesReadMs: number }> => {

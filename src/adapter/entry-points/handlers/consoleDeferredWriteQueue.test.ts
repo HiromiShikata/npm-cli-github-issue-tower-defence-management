@@ -176,9 +176,6 @@ describe('deferConsoleWriteUntilLockIsFree', () => {
       const lockPath = createLock(name);
       const lockTime = new Date('2026-06-01T00:00:00.000Z');
       fs.utimesSync(lockPath, lockTime, lockTime);
-      // The clock is set from the mtime the filesystem stored, not from the
-      // requested one, so the lock's age is exactly ageMs whatever precision
-      // the filesystem keeps.
       const storedMtimeMs = fs.statSync(lockPath).mtimeMs;
       jest.spyOn(Date, 'now').mockReturnValue(storedMtimeMs + ageMs);
       const result = deferConsoleWriteUntilLockIsFree({
