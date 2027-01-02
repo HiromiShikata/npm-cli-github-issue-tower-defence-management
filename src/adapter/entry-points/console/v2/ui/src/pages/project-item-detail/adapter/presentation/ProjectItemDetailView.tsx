@@ -4,10 +4,12 @@ import { foldComments } from '../../../../domain/CommentFold';
 import type { ProjectItemAction } from '../../../../domain/ProjectItemAction';
 import type { PendingReviewComment } from '../../../../domain/ReviewCommentOverlay';
 import type { ScreenData } from '../../../../usecase/screenData';
+import { toggleMarkdownCheckbox } from '../../domain/markdownCheckbox';
 import {
   buildProjectItemDetailActionViews,
   type ProjectItemDetailAction,
 } from '../../domain/projectItemDetailActionView';
+import type { ProjectItemDetailEditAction } from '../../domain/projectItemDetailEditAction';
 import {
   buildProjectItemDetailSubmitNotice,
   type ProjectItemDetailSubmitAction,
@@ -18,6 +20,7 @@ import {
   type ProjectItemMarkdownReferences,
 } from './ProjectItemIssueReference';
 import { ProjectItemMarkdown, safeExternalHref } from './ProjectItemMarkdown';
+import { ProjectItemTitleEditor } from './ProjectItemTitleEditor';
 import './ProjectItemDetailView.css';
 
 export type ProjectItemDetailViewProps = {
@@ -27,9 +30,11 @@ export type ProjectItemDetailViewProps = {
   foldSettings: { oldestCount: number; latestCount: number };
   onSubmit: (action: ProjectItemDetailSubmitAction) => Promise<boolean>;
   notice: string | null;
+  issueOperationsEnabled?: boolean;
 };
 type AnnouncementAction =
   | ProjectItemDetailAction
+  | ProjectItemDetailEditAction
   | { type: 'SetAgent'; agentOptionId: string }
   | Extract<ProjectItemDetailSubmitAction, { type: 'AddReviewComment' }>;
 const dateText = (date: Date) =>
@@ -72,11 +77,17 @@ const CommentPanel = ({
   pendingComments,
   foldSettings,
   references,
+  onToggleTask,
 }: {
   comments: Comment[];
   pendingComments: Comment[];
   foldSettings: { oldestCount: number; latestCount: number };
   references: ProjectItemMarkdownReferences;
+  onToggleTask?: (
+    commentId: string,
+    body: string,
+    checkboxIndex: number,
+  ) => void;
 }) => {
   const [expanded, setExpanded] = useState(false);
   const displayedComments = [
@@ -112,6 +123,12 @@ const CommentPanel = ({
             body={comment.body}
             references={references}
             variant="comment"
+            onToggleTask={
+              onToggleTask === undefined
+                ? undefined
+                : (checkboxIndex) =>
+                    onToggleTask(comment.commentId, comment.body, checkboxIndex)
+            }
           />
         </article>
       ))}
@@ -131,6 +148,16 @@ const CommentPanel = ({
                 body={comment.body}
                 references={references}
                 variant="comment"
+                onToggleTask={
+                  onToggleTask === undefined
+                    ? undefined
+                    : (checkboxIndex) =>
+                        onToggleTask(
+                          comment.commentId,
+                          comment.body,
+                          checkboxIndex,
+                        )
+                }
               />
             </article>
           ))
@@ -153,6 +180,7 @@ export const ProjectItemDetailView = ({
   foldSettings,
   onSubmit,
   notice,
+  issueOperationsEnabled = false,
 }: ProjectItemDetailViewProps) => {
   const [showFields, setShowFields] = useState(false);
   const [showDangerousActions, setShowDangerousActions] = useState(false);
@@ -162,6 +190,12 @@ export const ProjectItemDetailView = ({
   const [comment, setComment] = useState('');
   const [localNotice, setLocalNotice] = useState<string | null>(null);
   const [pendingComments, setPendingComments] = useState<Comment[]>([]);
+  const [bodyOverrides, setBodyOverrides] = useState<Record<string, string>>(
+    {},
+  );
+  const [commentOverrides, setCommentOverrides] = useState<
+    Record<string, string>
+  >({});
   const comments = screen.itemDetail?.comments ?? [];
   const [descriptionExpanded, setDescriptionExpanded] = useState(
     comments.length === 0,
@@ -242,6 +276,32 @@ export const ProjectItemDetailView = ({
       }, 0);
     });
   };
+  const displayedBody = bodyOverrides[projectItemId] ?? detail.body;
+  const submitBodyToggle = (checkboxIndex: number) => {
+    const body = displayedBody;
+    const nextBody = toggleMarkdownCheckbox(body, checkboxIndex);
+    setBodyOverrides((current) => ({ ...current, [projectItemId]: nextBody }));
+    void announce({
+      type: 'UpdateIssueBody',
+      body: nextBody,
+      previousBody: body,
+    });
+  };
+  const submitCommentToggle = (
+    commentId: string,
+    body: string,
+    checkboxIndex: number,
+  ) => {
+    const currentBody = commentOverrides[commentId] ?? body;
+    const nextBody = toggleMarkdownCheckbox(currentBody, checkboxIndex);
+    setCommentOverrides((current) => ({ ...current, [commentId]: nextBody }));
+    void announce({
+      type: 'UpdateIssueCommentBody',
+      commentId,
+      body: nextBody,
+      previousBody: currentBody,
+    });
+  };
   const submitComment = async (action: ProjectItemAction) => {
     const body = commentBodyForAction(action);
     if (body !== null) {
@@ -260,9 +320,22 @@ export const ProjectItemDetailView = ({
           <span aria-hidden="true">
             {item.kind === 'PullRequest' ? '⑂' : '●'}{' '}
           </span>
-          <span className="console-detail-title-text">
-            {detail.title ?? item.title}
-          </span>{' '}
+          {issueOperationsEnabled ? (
+            <ProjectItemTitleEditor
+              title={detail.title ?? item.title}
+              onRename={(newTitle) =>
+                void announce({
+                  type: 'RenameIssue',
+                  newTitle,
+                  previousTitle: detail.title ?? item.title,
+                })
+              }
+            />
+          ) : (
+            <span className="console-detail-title-text">
+              {detail.title ?? item.title}
+            </span>
+          )}{' '}
           <span className="console-detail-number">
             {item.kind === 'PullRequest'
               ? `PR #${item.number}`
@@ -392,8 +465,11 @@ export const ProjectItemDetailView = ({
           </button>
           {descriptionExpanded ? (
             <ProjectItemMarkdown
-              body={detail.body}
+              body={displayedBody}
               references={markdownReferences}
+              onToggleTask={
+                issueOperationsEnabled ? submitBodyToggle : undefined
+              }
             />
           ) : null}
         </section>
@@ -445,10 +521,16 @@ export const ProjectItemDetailView = ({
           </section>
         ) : null}
         <CommentPanel
-          comments={comments}
+          comments={comments.map((comment) => ({
+            ...comment,
+            body: commentOverrides[comment.commentId] ?? comment.body,
+          }))}
           pendingComments={pendingComments}
           foldSettings={foldSettings}
           references={markdownReferences}
+          onToggleTask={
+            issueOperationsEnabled ? submitCommentToggle : undefined
+          }
         />
         {item.kind === 'PullRequest' && detail.pullRequest ? (
           <details className="console-panel" open>

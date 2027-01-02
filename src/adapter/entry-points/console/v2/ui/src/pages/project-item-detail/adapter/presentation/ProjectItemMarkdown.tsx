@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { listMarkdownCheckboxLines } from '../../domain/markdownCheckbox';
 import { ProjectItemAttachmentMedia } from './ProjectItemAttachmentMedia';
 import { ProjectItemCopyCodeButton } from './ProjectItemCopyCodeButton';
 import { replaceEmojiShortcodes } from './ProjectItemEmoji';
@@ -361,6 +362,8 @@ const listItemNode = (
   key: string,
   children: ReactNode[],
   references: ProjectItemMarkdownReferences,
+  checkboxIndex: number | undefined,
+  onToggleTask: ((checkboxIndex: number) => void) | undefined,
 ): ReactNode => {
   const task = TASK_ITEM_PATTERN.exec(content);
   if (task === null) {
@@ -373,7 +376,16 @@ const listItemNode = (
   }
   return (
     <li className="console-markdown-task-item" key={key}>
-      <input defaultChecked={task[1] !== ' '} disabled type="checkbox" />
+      <input
+        defaultChecked={task[1] !== ' '}
+        disabled={onToggleTask === undefined}
+        onChange={
+          checkboxIndex === undefined || onToggleTask === undefined
+            ? undefined
+            : () => onToggleTask(checkboxIndex)
+        }
+        type="checkbox"
+      />
       {inlineMarkdown(task[2], references)}
       {children}
     </li>
@@ -384,6 +396,8 @@ const parseListAt = (
   lines: string[],
   start: number,
   references: ProjectItemMarkdownReferences,
+  checkboxIndexByLine: Map<number, number>,
+  onToggleTask: ((checkboxIndex: number) => void) | undefined,
 ): { node: ReactNode; next: number } => {
   const first = LIST_ITEM_PATTERN.exec(lines[start]);
   if (first === null) {
@@ -404,12 +418,19 @@ const parseListAt = (
       break;
     }
     hasTaskItem = hasTaskItem || TASK_ITEM_PATTERN.test(match[3]);
+    const itemLineIndex = index;
     const children: ReactNode[] = [];
     index += 1;
     while (index < lines.length) {
       const nested = LIST_ITEM_PATTERN.exec(lines[index]);
       if (nested !== null && nested[1].length > baseIndent) {
-        const parsed = parseListAt(lines, index, references);
+        const parsed = parseListAt(
+          lines,
+          index,
+          references,
+          checkboxIndexByLine,
+          onToggleTask,
+        );
         children.push(parsed.node);
         index = parsed.next;
         continue;
@@ -427,6 +448,8 @@ const parseListAt = (
         `item-${start}-${items.length}`,
         children,
         references,
+        checkboxIndexByLine.get(itemLineIndex),
+        onToggleTask,
       ),
     );
   }
@@ -447,8 +470,13 @@ const parseListAt = (
 const markdown = (
   body: string,
   references: ProjectItemMarkdownReferences,
+  onToggleTask: ((checkboxIndex: number) => void) | undefined,
 ): ReactNode => {
   const lines = body.replace(/\r/g, '').split('\n');
+  const checkboxIndexByLine = new Map<number, number>();
+  listMarkdownCheckboxLines(body).forEach((checkbox, checkboxIndex) => {
+    checkboxIndexByLine.set(checkbox.lineIndex, checkboxIndex);
+  });
   const blocks: ReactNode[] = [];
   let index = 0;
   while (index < lines.length) {
@@ -479,11 +507,13 @@ const markdown = (
       index = indentedDiffFence.next;
       continue;
     }
-    if (line.startsWith('```')) {
-      const language = line.slice(3).trim();
+    const codeFence = /^(`{3,}|~{3,})(.*)$/.exec(line);
+    if (codeFence !== null) {
+      const marker = codeFence[1];
+      const language = marker.startsWith('`') ? codeFence[2].trim() : '';
       const code: string[] = [];
       index += 1;
-      while (index < lines.length && !lines[index].startsWith('```')) {
+      while (index < lines.length && !lines[index].trim().startsWith(marker)) {
         code.push(lines[index]);
         index += 1;
       }
@@ -535,7 +565,7 @@ const markdown = (
       }
       blocks.push(
         <blockquote key={`quote-${index}`}>
-          {markdown(quote.join('\n'), references)}
+          {markdown(quote.join('\n'), references, onToggleTask)}
         </blockquote>,
       );
       continue;
@@ -590,7 +620,13 @@ const markdown = (
       continue;
     }
     if (LIST_ITEM_PATTERN.test(line)) {
-      const parsed = parseListAt(lines, index, references);
+      const parsed = parseListAt(
+        lines,
+        index,
+        references,
+        checkboxIndexByLine,
+        onToggleTask,
+      );
       blocks.push(parsed.node);
       index = parsed.next;
       continue;
@@ -651,12 +687,14 @@ export type ProjectItemMarkdownProps = {
   body: string;
   variant?: 'body' | 'comment';
   references?: ProjectItemMarkdownReferences;
+  onToggleTask?: (checkboxIndex: number) => void;
 };
 
 export const ProjectItemMarkdown = ({
   body,
   variant = 'body',
   references = noProjectItemMarkdownReferences,
+  onToggleTask,
 }: ProjectItemMarkdownProps) => (
   <div
     className={
@@ -665,6 +703,6 @@ export const ProjectItemMarkdown = ({
         : 'console-markdown'
     }
   >
-    {markdown(body, references)}
+    {markdown(body, references, onToggleTask)}
   </div>
 );

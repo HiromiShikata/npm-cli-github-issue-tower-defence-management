@@ -1,21 +1,22 @@
+import { mergeMarkdownCheckboxOperation } from '../pages/project-item-detail/domain/markdownCheckbox';
 import type { Comment } from './Comment';
 import type { ProjectOrItemPendingOperation } from './PendingOperation';
 import type { ProjectItemDetail } from './ProjectItemDetail';
 
 const activeOperation = (operation: ProjectOrItemPendingOperation) =>
   operation.state === 'Queued' || operation.state === 'Sending';
-type IssueRenameOperation = ProjectOrItemPendingOperation & {
-  kind: 'IssueRename';
-  value: { newTitle: string };
-};
-type IssueBodyUpdateOperation = ProjectOrItemPendingOperation & {
-  kind: 'IssueBodyUpdate';
-  value: { body: string };
-};
-type IssueCommentBodyUpdateOperation = ProjectOrItemPendingOperation & {
-  kind: 'IssueCommentBodyUpdate';
-  value: { commentId: string; body: string };
-};
+type IssueRenameOperation = Extract<
+  ProjectOrItemPendingOperation,
+  { kind: 'IssueRename' }
+>;
+type IssueBodyUpdateOperation = Extract<
+  ProjectOrItemPendingOperation,
+  { kind: 'IssueBodyUpdate' }
+>;
+type IssueCommentBodyUpdateOperation = Extract<
+  ProjectOrItemPendingOperation,
+  { kind: 'IssueCommentBodyUpdate' }
+>;
 
 export const overlayProjectItemDetailWithPendingOperations = (
   detail: ProjectItemDetail,
@@ -33,18 +34,30 @@ export const overlayProjectItemDetailWithPendingOperations = (
     )
     .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
     .at(-1);
-  const body = applicable
+  const bodyOperations = applicable
     .filter(
       (operation): operation is IssueBodyUpdateOperation =>
         operation.kind === 'IssueBodyUpdate',
     )
-    .sort((left, right) => left.createdAt.getTime() - right.createdAt.getTime())
-    .at(-1);
-  if (!rename && !body) return detail;
+    .sort(
+      (left, right) => left.createdAt.getTime() - right.createdAt.getTime(),
+    );
+  const body = bodyOperations.reduce(
+    (current, operation) =>
+      operation.value.previousBody === undefined
+        ? operation.value.body
+        : (mergeMarkdownCheckboxOperation(
+            current,
+            operation.value.previousBody,
+            operation.value.body,
+          ) ?? current),
+    detail.body,
+  );
+  if (!rename && body === detail.body) return detail;
   return {
     ...detail,
     ...(rename ? { title: rename.value.newTitle } : {}),
-    ...(body ? { body: body.value.body } : {}),
+    ...(body !== detail.body ? { body } : {}),
   };
 };
 
@@ -73,6 +86,30 @@ export const overlayCommentBodiesWithPendingOperations = (
   if (latestBodies.size === 0) return comments;
   return comments.map((comment) => {
     const pendingBody = latestBodies.get(comment.commentId);
-    return pendingBody ? { ...comment, body: pendingBody.body } : comment;
+    if (!pendingBody) return comment;
+    const operationsForComment = operations
+      .filter(
+        (operation): operation is IssueCommentBodyUpdateOperation =>
+          operation.kind === 'IssueCommentBodyUpdate' &&
+          operation.projectItemId === projectItemId &&
+          activeOperation(operation) &&
+          (operation as IssueCommentBodyUpdateOperation).value.commentId ===
+            comment.commentId,
+      )
+      .sort(
+        (left, right) => left.createdAt.getTime() - right.createdAt.getTime(),
+      );
+    const body = operationsForComment.reduce(
+      (current, operation) =>
+        operation.value.previousBody === undefined
+          ? operation.value.body
+          : (mergeMarkdownCheckboxOperation(
+              current,
+              operation.value.previousBody,
+              operation.value.body,
+            ) ?? current),
+      comment.body,
+    );
+    return { ...comment, body };
   });
 };

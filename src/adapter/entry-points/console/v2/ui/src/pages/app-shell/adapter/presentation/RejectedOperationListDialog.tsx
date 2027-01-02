@@ -33,6 +33,11 @@ const relativeFailureTime = (failedAt: Date | null, now: Date) => {
   return `${Math.floor(elapsedHours / 24)} day ago`;
 };
 
+const reasonText = (reason: string | null): string =>
+  reason === 'serverValueChanged'
+    ? 'Server value changed on GitHub'
+    : (reason ?? 'No reason provided');
+
 export const RejectedOperationListDialog = ({
   open,
   entries,
@@ -66,7 +71,7 @@ export const RejectedOperationListDialog = ({
             <p className="text-sm font-bold">{entry.targetLabel}</p>
             <p className="mt-2 font-bold">{entry.kind}</p>
             <p className="mt-1 text-sm text-[#8b949e]">
-              {entry.reason ?? 'No reason provided'}
+              {reasonText(entry.reason)}
             </p>
             <div className="mt-4 flex items-end justify-between gap-3">
               <time

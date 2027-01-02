@@ -141,9 +141,14 @@ type CanonicalConsoleOperationValue =
     }
   | { kind: 'Comment'; commentBody: string }
   | { kind: 'DeleteAllComments' }
-  | { kind: 'IssueRename'; newTitle: string }
-  | { kind: 'IssueBodyUpdate'; body: string }
-  | { kind: 'IssueCommentBodyUpdate'; commentId: string; body: string }
+  | { kind: 'IssueRename'; newTitle: string; previousTitle: string }
+  | { kind: 'IssueBodyUpdate'; body: string; previousBody: string }
+  | {
+      kind: 'IssueCommentBodyUpdate';
+      commentId: string;
+      body: string;
+      previousBody: string;
+    }
   | {
       kind: 'ReviewComment';
       path: string;
@@ -249,9 +254,9 @@ export const consoleOperationValueFieldNames: Record<
   Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
   Comment: ['commentBody'],
   DeleteAllComments: [],
-  IssueRename: ['newTitle'],
-  IssueBodyUpdate: ['body'],
-  IssueCommentBodyUpdate: ['commentId', 'body'],
+  IssueRename: ['newTitle', 'previousTitle'],
+  IssueBodyUpdate: ['body', 'previousBody'],
+  IssueCommentBodyUpdate: ['commentId', 'body', 'previousBody'],
   ReviewComment: ['path', 'line', 'side', 'body'],
   AttachmentUpload: ['fileName', 'contentBase64'],
   StoryAdd: ['storyName', 'color'],
@@ -290,6 +295,7 @@ export const consoleOperationRejectionReasons: readonly [
   'projectFieldOptionNotFound',
   'pullRequestNotMergeable',
   'operationNotApplicable',
+  'serverValueChanged',
 ] = [
   'projectItemClosedElsewhere',
   'projectItemNotFound',
@@ -297,6 +303,7 @@ export const consoleOperationRejectionReasons: readonly [
   'projectFieldOptionNotFound',
   'pullRequestNotMergeable',
   'operationNotApplicable',
+  'serverValueChanged',
 ];
 
 export type ConsoleOperationRejectionReason =
@@ -553,24 +560,38 @@ export const consoleOperationValueParse = (
     case 'DeleteAllComments':
       return { kind: 'parsed', value: { kind: 'DeleteAllComments' } };
     case 'IssueRename':
-      return isString(raw.newTitle)
+      return isString(raw.newTitle) && isString(raw.previousTitle)
         ? {
             kind: 'parsed',
-            value: { kind: 'IssueRename', newTitle: raw.newTitle },
+            value: {
+              kind: 'IssueRename',
+              newTitle: raw.newTitle,
+              previousTitle: raw.previousTitle,
+            },
           }
         : { kind: 'invalid' };
     case 'IssueBodyUpdate':
-      return isString(raw.body)
-        ? { kind: 'parsed', value: { kind: 'IssueBodyUpdate', body: raw.body } }
+      return isString(raw.body) && isString(raw.previousBody)
+        ? {
+            kind: 'parsed',
+            value: {
+              kind: 'IssueBodyUpdate',
+              body: raw.body,
+              previousBody: raw.previousBody,
+            },
+          }
         : { kind: 'invalid' };
     case 'IssueCommentBodyUpdate':
-      return isString(raw.commentId) && isString(raw.body)
+      return isString(raw.commentId) &&
+        isString(raw.body) &&
+        isString(raw.previousBody)
         ? {
             kind: 'parsed',
             value: {
               kind: 'IssueCommentBodyUpdate',
               commentId: raw.commentId,
               body: raw.body,
+              previousBody: raw.previousBody,
             },
           }
         : { kind: 'invalid' };

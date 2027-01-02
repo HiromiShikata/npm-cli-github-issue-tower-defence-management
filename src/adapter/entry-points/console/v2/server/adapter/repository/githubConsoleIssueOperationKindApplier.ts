@@ -80,6 +80,103 @@ const positiveCommentId = (value: string): number | null => {
   return Number.isInteger(number) && number > 0 ? number : null;
 };
 
+type CheckboxLine = { lineIndex: number; text: string; checked: boolean };
+
+const checkboxLines = (source: string): CheckboxLine[] => {
+  const result: CheckboxLine[] = [];
+  let fence: string | null = null;
+  source
+    .replace(/\r\n/g, '\n')
+    .split('\n')
+    .forEach((line, lineIndex) => {
+      const trimmed = line.trim();
+      if (fence !== null) {
+        if (trimmed.startsWith(fence)) fence = null;
+        return;
+      }
+      const opening = /^(\`{3,}|~{3,})/.exec(trimmed);
+      if (opening !== null) {
+        fence = opening[1];
+        return;
+      }
+      const match = /^(\s*(?:[-*+]|\d+[.)])\s+)\[([ xX])\](.*)$/.exec(line);
+      if (match !== null)
+        result.push({
+          lineIndex,
+          text: match[3],
+          checked: match[2].toLowerCase() === 'x',
+        });
+    });
+  return result;
+};
+
+const mergeCheckboxChanges = (
+  serverBody: string,
+  previousBody: string,
+  requestedBody: string,
+): string | null => {
+  const server = serverBody.replace(/\r\n/g, '\n');
+  const previous = previousBody.replace(/\r\n/g, '\n');
+  const requested = requestedBody.replace(/\r\n/g, '\n');
+  if (server === requested) return serverBody;
+  if (server === previous) return requestedBody;
+  const previousLines = previous.split('\n');
+  const requestedLines = requested.split('\n');
+  if (previousLines.length !== requestedLines.length) return null;
+  const before = checkboxLines(previous);
+  const after = checkboxLines(requested);
+  if (before.length !== after.length) return null;
+  const ordinals = new Map<string, number>();
+  const changes: Array<{ text: string; ordinal: number; checked: boolean }> =
+    [];
+  for (let index = 0; index < before.length; index += 1) {
+    const left = before[index];
+    const right = after[index];
+    if (left === undefined || right === undefined || left.text !== right.text)
+      return null;
+    const ordinal = ordinals.get(left.text) ?? 0;
+    ordinals.set(left.text, ordinal + 1);
+    if (left.checked !== right.checked)
+      changes.push({ text: left.text, ordinal, checked: right.checked });
+  }
+  const withoutMarks = (lines: string[], records: CheckboxLine[]): string => {
+    const byLine = new Map(records.map((record) => [record.lineIndex, record]));
+    return lines
+      .map((line, lineIndex) =>
+        byLine.has(lineIndex) ? line.replace(/\[[ xX]\]/, '[ ]') : line,
+      )
+      .join('\n');
+  };
+  if (
+    withoutMarks(previousLines, before) !== withoutMarks(requestedLines, after)
+  )
+    return null;
+  const serverLines = server.split('\n');
+  const current = checkboxLines(server);
+  for (const change of changes) {
+    let ordinal = 0;
+    const target = current.find((record) => {
+      if (record.text !== change.text) return false;
+      const matches = ordinal === change.ordinal;
+      ordinal += 1;
+      return matches;
+    });
+    if (target === undefined) return null;
+    const line = serverLines[target.lineIndex] ?? '';
+    serverLines[target.lineIndex] = line.replace(
+      /\[([ xX])\]/,
+      `[${change.checked ? 'x' : ' '}]`,
+    );
+  }
+  const merged = serverLines.join('\n');
+  return merged === server ? serverBody : merged;
+};
+
+const serverValueChanged = (): ConsoleOperationOutcome => ({
+  kind: 'rejected',
+  reason: 'serverValueChanged',
+});
+
 const hasMarker = (body: string, operation: ConsoleOperation): boolean =>
   body.includes(markerOf(operation));
 
@@ -508,8 +605,10 @@ const applyOperation = async (
   }
   if (kind === 'IssueRename') {
     if (value?.kind !== 'IssueRename') throw new OperationNotApplicableError();
-    const issue = await repository.getIssueByUrlForWritePreRead(url);
+    const issue = await repository.getIssueByUrl(url, { bypassCache: true });
     if (issue === null) return rejected('projectItemNotFound');
+    if (issue.title === value.newTitle) return { kind: 'applied' };
+    if (issue.title !== value.previousTitle) return serverValueChanged();
     await repository.updateIssueTitle(issue, value.newTitle);
     return { kind: 'applied' };
   }
@@ -518,7 +617,14 @@ const applyOperation = async (
       throw new OperationNotApplicableError();
     const parsed = parseIssueUrl(url);
     if (parsed === null) throw new OperationNotApplicableError();
-    await repository.updateIssueBody(parsed, value.body);
+    const current = await repository.getIssueOrPullRequestBody(url);
+    const merged = mergeCheckboxChanges(
+      current,
+      value.previousBody,
+      value.body,
+    );
+    if (merged === null) return serverValueChanged();
+    if (merged !== current) await repository.updateIssueBody(parsed, merged);
     return { kind: 'applied' };
   }
   if (kind === 'IssueCommentBodyUpdate') {
@@ -528,10 +634,21 @@ const applyOperation = async (
     const parsed = parseIssueUrl(url);
     if (commentId === null || parsed === null)
       throw new OperationNotApplicableError();
-    await repository.updateIssueCommentBody(
-      { org: parsed.org, repo: parsed.repo, commentId },
+    const current = (await repository.getIssueOrPullRequestComments(url)).find(
+      (comment) => comment.id === commentId,
+    );
+    if (current === undefined) return rejected('projectItemNotFound');
+    const merged = mergeCheckboxChanges(
+      current.body,
+      value.previousBody,
       value.body,
     );
+    if (merged === null) return serverValueChanged();
+    if (merged !== current.body)
+      await repository.updateIssueCommentBody(
+        { org: parsed.org, repo: parsed.repo, commentId },
+        merged,
+      );
     return { kind: 'applied' };
   }
   if (kind === 'ReviewComment') {

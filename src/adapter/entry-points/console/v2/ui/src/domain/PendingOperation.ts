@@ -72,9 +72,9 @@ export const PENDING_OPERATION_VALUE_FIELD_NAMES = {
   Triage: ['triageAction', 'commentBody', 'issueCommentBody'],
   Comment: ['commentBody'],
   DeleteAllComments: [],
-  IssueRename: ['newTitle'],
-  IssueBodyUpdate: ['body'],
-  IssueCommentBodyUpdate: ['commentId', 'body'],
+  IssueRename: ['newTitle', 'previousTitle'],
+  IssueBodyUpdate: ['body', 'previousBody'],
+  IssueCommentBodyUpdate: ['commentId', 'body', 'previousBody'],
   ReviewComment: ['path', 'line', 'side', 'body'],
   AttachmentUpload: ['fileName', 'contentBase64'],
   StoryAdd: ['storyName', 'color'],
@@ -137,9 +137,13 @@ type PendingOperationValueShapeMap = {
   };
   Comment: { commentBody: string };
   DeleteAllComments: Record<never, never>;
-  IssueRename: { newTitle: string };
-  IssueBodyUpdate: { body: string };
-  IssueCommentBodyUpdate: { commentId: string; body: string };
+  IssueRename: { newTitle: string; previousTitle: string };
+  IssueBodyUpdate: { body: string; previousBody: string };
+  IssueCommentBodyUpdate: {
+    commentId: string;
+    body: string;
+    previousBody: string;
+  };
   ReviewComment: {
     path: string;
     line: number;

@@ -1,9 +1,14 @@
 import type { PendingOperationDraft } from '../../../usecase/pendingOperationCreate';
 
 export type ProjectItemDetailEditAction =
-  | { type: 'RenameIssue'; newTitle: string }
-  | { type: 'UpdateIssueBody'; body: string }
-  | { type: 'UpdateIssueCommentBody'; commentId: string; body: string };
+  | { type: 'RenameIssue'; newTitle: string; previousTitle: string }
+  | { type: 'UpdateIssueBody'; body: string; previousBody: string }
+  | {
+      type: 'UpdateIssueCommentBody';
+      commentId: string;
+      body: string;
+      previousBody: string;
+    };
 
 export const buildProjectItemDetailEditDraft = (
   action: ProjectItemDetailEditAction,
@@ -15,19 +20,23 @@ export const buildProjectItemDetailEditDraft = (
       operationId,
       projectItemId,
       kind: 'IssueRename',
-      value: { newTitle: action.newTitle },
+      value: { newTitle: action.newTitle, previousTitle: action.previousTitle },
     };
   if (action.type === 'UpdateIssueBody')
     return {
       operationId,
       projectItemId,
       kind: 'IssueBodyUpdate',
-      value: { body: action.body },
+      value: { body: action.body, previousBody: action.previousBody },
     };
   return {
     operationId,
     projectItemId,
     kind: 'IssueCommentBodyUpdate',
-    value: { commentId: action.commentId, body: action.body },
+    value: {
+      commentId: action.commentId,
+      body: action.body,
+      previousBody: action.previousBody,
+    },
   };
 };
