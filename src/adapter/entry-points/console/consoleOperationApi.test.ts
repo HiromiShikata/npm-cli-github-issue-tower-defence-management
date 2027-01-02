@@ -15585,7 +15585,9 @@ describe('consoleOperationApi', () => {
       const tokenOf = (): string => 'token';
       const writtenCounts = (): number[] =>
         updateProjectV2ReadmeSpy.mock.calls.map(([, readme]) =>
-          Number(/maximumPreparingIssuesCount:\s*(\d+)/.exec(String(readme))?.[1]),
+          Number(
+            /maximumPreparingIssuesCount:\s*(\d+)/.exec(String(readme))?.[1],
+          ),
         );
 
       it('returns success without writing when a lower sequence arrives after a higher one', async () => {
@@ -15605,9 +15607,11 @@ describe('consoleOperationApi', () => {
           tokenOf,
           saveBody(clientId, 2, 5),
         );
-        expect([first.statusCode, late.statusCode, repeated.statusCode]).toEqual(
-          [200, 200, 200],
-        );
+        expect([
+          first.statusCode,
+          late.statusCode,
+          repeated.statusCode,
+        ]).toEqual([200, 200, 200]);
         expect(writtenCounts()).toEqual([5]);
       });
 
@@ -15649,7 +15653,9 @@ describe('consoleOperationApi', () => {
 
       it('processes a re-sent sequence after the earlier attempt failed', async () => {
         const clientId = 'terminal-retry-after-failure';
-        updateProjectV2ReadmeSpy.mockRejectedValueOnce(new Error('update failed'));
+        updateProjectV2ReadmeSpy.mockRejectedValueOnce(
+          new Error('update failed'),
+        );
         const failed = await handleProjectMaxPreparingUpdate(
           context,
           tokenOf,
@@ -15702,9 +15708,10 @@ describe('consoleOperationApi', () => {
           tokenOf,
           saveBody('terminal-negative', -1, 2),
         );
-        expect([missingSequence.statusCode, negativeSequence.statusCode]).toEqual(
-          [400, 400],
-        );
+        expect([
+          missingSequence.statusCode,
+          negativeSequence.statusCode,
+        ]).toEqual([400, 400]);
         expect(updateProjectV2ReadmeSpy).not.toHaveBeenCalled();
       });
     });

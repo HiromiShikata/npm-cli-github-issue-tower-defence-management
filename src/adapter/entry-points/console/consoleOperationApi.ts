@@ -6368,8 +6368,9 @@ export const handleProjectMaxPreparingUpdate = async (
               sequence: order.sequence,
             };
       if (origin !== null) {
-        const latestSequence =
-          latestAppliedProjectSettingsSequenceByOrigin.get(origin.key);
+        const latestSequence = latestAppliedProjectSettingsSequenceByOrigin.get(
+          origin.key,
+        );
         if (latestSequence !== undefined && origin.sequence <= latestSequence) {
           return ok();
         }
