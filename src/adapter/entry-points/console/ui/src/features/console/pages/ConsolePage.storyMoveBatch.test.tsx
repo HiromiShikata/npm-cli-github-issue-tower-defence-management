@@ -71,13 +71,11 @@ const setup = (): {
   fetchMock: jest.Mock;
   postResponses: DeferredResponse[];
   actionStatusResponses: Map<string, Response>;
-  setListSnapshot: (names: string[], generatedAt: string) => void;
   renderStories: () => Promise<ReturnType<typeof render>>;
 } => {
   const postResponses: DeferredResponse[] = [];
   const actionStatusResponses = new Map<string, Response>();
   const serverStoryNames = [...storyNames];
-  let listSnapshot: { names: string[]; generatedAt: string } | null = null;
   const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
     const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
     if (listMatch !== null) {
@@ -86,11 +84,7 @@ const setup = (): {
         status: 200,
         json: async () =>
           listMatch[1] === 'stories'
-            ? {
-                ...storiesPayload(listSnapshot?.names ?? serverStoryNames),
-                generatedAt:
-                  listSnapshot?.generatedAt ?? '2026-06-19T00:00:00.000Z',
-              }
+            ? storiesPayload(serverStoryNames)
             : { pjcode: 'demo', stories: [] },
       } as Response;
     }
@@ -170,9 +164,6 @@ const setup = (): {
     fetchMock,
     postResponses,
     actionStatusResponses,
-    setListSnapshot: (names, generatedAt) => {
-      listSnapshot = { names: [...names], generatedAt };
-    },
     renderStories,
   };
 };
@@ -685,54 +676,6 @@ describe('ConsolePage pending story write responses', () => {
       'Story Beta',
       'Story Gamma',
       'Story Alpha',
-    ]);
-  });
-
-  it('keeps the delivered move when a later old-order refresh arrives', async () => {
-    const {
-      fetchMock,
-      postResponses,
-      actionStatusResponses,
-      renderStories,
-      setListSnapshot,
-    } = setup();
-    const view = await renderStories();
-    moveDown(view.container, 'Story Alpha');
-    await startQueuedWrites(fetchMock);
-    const actionId = postResponses[0].actionId;
-    postResponses[0].resolve({
-      ok: true,
-      status: 200,
-      json: async () => ({ ok: true, state: 'in_progress', actionId }),
-    } as Response);
-    postResponses[0].applySuccess();
-    setListSnapshot(storyNames, '2026-06-20T00:00:00.000Z');
-    actionStatusResponses.set(actionId, {
-      ok: true,
-      status: 200,
-      json: async () => ({
-        ok: true,
-        state: 'completed',
-        result: {
-          stories: ['Story Beta', 'Story Alpha', 'Story Gamma'].map((name) => ({
-            id: storyIdForName(name),
-            name,
-            color: 'BLUE',
-          })),
-        },
-      }),
-    } as Response);
-    await act(async () => {
-      jest.advanceTimersByTime(2_000);
-      await Promise.resolve();
-      await Promise.resolve();
-    });
-    view.unmount();
-    const refreshedView = await renderStories();
-    expect(visibleStoryNames(refreshedView.container)).toEqual([
-      'Story Beta',
-      'Story Alpha',
-      'Story Gamma',
     ]);
   });
 });

@@ -33,7 +33,6 @@ export type ConsoleListsWriterParams = {
   assigneeLogin: string | null | undefined;
   project: Project;
   issues: Issue[];
-  storyOptions?: FieldOption[];
   workflowBlockerStoryName?: string | null | undefined;
   consoleVisibleAssigneeLogins?: string[] | null;
   urlOfStoryView?: string | null;
@@ -273,12 +272,18 @@ const writeLists = (
   pjcode: string,
   lists: ConsoleLists,
 ): void => {
-  const listsWithPreservedUpdates = preserveNewerIssueUpdates(
+  writeTabLists(
     consoleDataOutputDir,
     pjcode,
-    lists,
+    preserveNewerIssueUpdates(consoleDataOutputDir, pjcode, lists),
   );
+};
 
+const writeTabLists = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  listsWithPreservedUpdates: Record<string, unknown>,
+): void => {
   const staged: Array<{
     filePath: string;
     temporaryPath: string;
@@ -342,6 +347,87 @@ const writeLists = (
         removeFileIfExists(filePath);
       }
     }
+  }
+};
+
+export const applyAcceptedStoryOptionsToStoredLists = (
+  consoleDataOutputDir: string,
+  pjcode: string,
+  storyOptions: FieldOption[],
+  nowMs: number,
+): boolean => {
+  const lockDir = path.join(consoleDataOutputDir, pjcode);
+  fs.mkdirSync(lockDir, { recursive: true });
+  const lockPath = path.join(lockDir, '.console-list-write.lock');
+  if (!acquireLock(lockPath)) return false;
+  try {
+    const storedLists = new Map<string, Record<string, unknown>>();
+    for (const tabName of CONSOLE_LIST_TAB_NAMES) {
+      const stored = readTabListJson(
+        path.join(consoleDataOutputDir, pjcode, tabName, 'list.json'),
+      );
+      if (stored === null) return false;
+      storedLists.set(tabName, stored);
+    }
+    const newestGeneratedAtMs = newestGeneratedAtMsOnDisk(
+      consoleDataOutputDir,
+      pjcode,
+    );
+    const generatedAt = formatConsoleGeneratedAt(
+      new Date(Math.max(nowMs, (newestGeneratedAtMs ?? 0) + 1)),
+    );
+    const existingStories = storedLists.get('stories')?.stories;
+    const storiesById = new Map<string, Record<string, unknown>>();
+    if (Array.isArray(existingStories)) {
+      for (const story of existingStories) {
+        if (isRecord(story) && typeof story.storyOptionId === 'string') {
+          storiesById.set(story.storyOptionId, story);
+        }
+      }
+    }
+    const updatedStories = storyOptions.map((option) => {
+      const existing = storiesById.get(option.id);
+      const existingItems = Array.isArray(existing?.items)
+        ? existing.items.filter(isRecord)
+        : [];
+      return {
+        openItemCount: 0,
+        storyViewUrl: null,
+        ...existing,
+        storyName: option.name,
+        storyOptionId: option.id,
+        color: option.color,
+        description: option.description,
+        items: existingItems.map((item) => ({
+          ...item,
+          story: option.name,
+          storyOptionId: option.id,
+        })),
+      };
+    });
+    const updatedTabs = Object.fromEntries(
+      [...storedLists.entries()].map(([tabName, list]) => [
+        tabName,
+        {
+          ...list,
+          generatedAt,
+          ...(tabName === 'stories'
+            ? {
+                storyOrder: storyOptions.map((option) => option.id),
+                storyOptions,
+                storyColors: Object.fromEntries(
+                  storyOptions.map((option) => [option.name, option.color]),
+                ),
+                stories: updatedStories,
+              }
+            : {}),
+        },
+      ]),
+    );
+    writeTabLists(consoleDataOutputDir, pjcode, updatedTabs);
+    return true;
+  } finally {
+    fs.unlinkSync(lockPath);
   }
 };
 
@@ -469,13 +555,7 @@ export const writeConsoleLists = (
         )
       : sourceReadAt;
     const lists: ConsoleLists = new GenerateConsoleListsUseCase().run({
-      project:
-        params.storyOptions === undefined || params.project.story === null
-          ? params.project
-          : {
-              ...params.project,
-              story: { ...params.project.story, stories: params.storyOptions },
-            },
+      project: params.project,
       issues: params.issues,
       pjcode,
       assigneeLogin,
