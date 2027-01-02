@@ -391,6 +391,12 @@ const expectRowsInOrder = async (page: Page, expectedPrefix: string) => {
   );
 };
 
+const expectFirstRowOfTabDrawn = async (page: Page, prefix: string) => {
+  await expect(
+    page.locator(`[data-item-id="item-${prefix}-00"]`),
+  ).toBeVisible();
+};
+
 const openTab = async (
   page: Page,
   name: string,
@@ -399,6 +405,9 @@ const openTab = async (
   expectedCount = 40,
 ) => {
   await page.getByRole('link', { name }).click();
+  if (expectedCount > 0) {
+    await expectFirstRowOfTabDrawn(page, prefix);
+  }
   await expect(page.getByTestId('item-row')).toHaveCount(expectedCount);
   if (expectedCount > 0) {
     await expectRowsInOrder(page, prefix);
@@ -440,10 +449,11 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   await expectNoOkAndAwaitingWorkspaceButton(page);
   await page.goto(`/v2/projects/${emptyProjectCode}`);
   await page.getByRole('link', { name: 'Workflow Blocker' }).click();
-  await expect(page.getByTestId('item-row')).toHaveCount(0);
   await expect(page.getByText('No items')).toBeVisible();
+  await expect(page.getByTestId('item-row')).toHaveCount(0);
   await page.goto(`/v2/projects/${projectCode}`);
   await page.getByRole('link', { name: 'Todo by human' }).click();
+  await expectFirstRowOfTabDrawn(page, 'todo');
   await expect(page.getByTestId('item-row')).toHaveCount(40);
   await page
     .locator('[data-item-id="item-todo-00"]')
@@ -479,6 +489,7 @@ test('lists all item tabs, pins the drawn screen, and redraws ok and undo within
   const cdp = await page.context().newCDPSession(page);
   await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
   await page.getByRole('link', { name: 'Awaiting Owner' }).click();
+  await expectFirstRowOfTabDrawn(page, 'awaiting');
   await expect(page.getByTestId('item-row')).toHaveCount(40);
   const okElapsed = await page.evaluate(() => {
     const clickElement = (selector: string) => {
