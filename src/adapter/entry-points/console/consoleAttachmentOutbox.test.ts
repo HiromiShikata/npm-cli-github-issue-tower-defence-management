@@ -453,6 +453,8 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     try {
       let now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
@@ -490,12 +492,29 @@ describe('console attachment outbox', () => {
         placeholder,
       );
 
+      await waitForAttachmentRecordRenames(2);
       now += 60_000;
       const write = executeWrite();
-      await outbox.processDue({
+      let resolveWrite: () => void = () => undefined;
+      const writeCalled = new Promise<void>((resolve) => {
+        resolveWrite = resolve;
+      });
+      write.mockImplementation(async () => {
+        resolveWrite();
+        return { statusCode: 200, body: { ok: true } };
+      });
+      const processDue = outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
       });
+      await waitForPersistedAttachmentRecord(
+        directory,
+        (record) =>
+          record.markdown ===
+          '![image.png](https://github.com/user-attachments/image)',
+      );
+      await writeCalled;
+      await processDue;
 
       expect(issueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
       expect(write).toHaveBeenCalledWith(
@@ -505,6 +524,7 @@ describe('console attachment outbox', () => {
         }),
       );
     } finally {
+      renameSpy.mockRestore();
       await rm(directory, { recursive: true, force: true });
     }
   });
@@ -1720,7 +1740,8 @@ describe('console attachment outbox', () => {
     const directory = await mkdtemp(
       join(tmpdir(), 'console-attachment-outbox-'),
     );
-    const { renameSpy } = observeAttachmentRecordRenames();
+    const { renameSpy, waitForAttachmentRecordRenames } =
+      observeAttachmentRecordRenames();
     try {
       let now = 1_700_000_000_000;
       const outbox = new ConsoleAttachmentOutbox({
@@ -1747,6 +1768,7 @@ describe('console attachment outbox', () => {
       });
       const placeholder = markdownFromUploadResponse(uploadResponse);
       const attachmentId = placeholderIdOf(placeholder);
+      await waitForAttachmentRecordRenames(2);
       await outbox.deferWrite(
         '/api/triage',
         {
@@ -1770,10 +1792,27 @@ describe('console attachment outbox', () => {
           body: { ok: true },
         });
       now += 60_000;
-      await outbox.processDue({
+      let resolveFirstWrite: () => void = () => undefined;
+      const firstWriteCalled = new Promise<void>((resolve) => {
+        resolveFirstWrite = resolve;
+      });
+      write.mockImplementation(async () => {
+        if (write.mock.calls.length === 1) resolveFirstWrite();
+        return write.mock.calls.length === 1
+          ? { statusCode: 502, body: { ok: false, commentPosted: true } }
+          : { statusCode: 200, body: { ok: true } };
+      });
+      const processDue = outbox.processDue({
         uploadAttachment: upload,
         executeWrite: write,
       });
+      await waitForPersistedAttachmentRecord(
+        directory,
+        (record) =>
+          record.markdown === '[a.txt](https://github.com/user-attachments/a)',
+      );
+      await firstWriteCalled;
+      await processDue;
       expect(write.mock.calls[0][0]).toBe('/api/triage');
       expect(write.mock.calls[0][1]).toEqual(
         expect.objectContaining({
