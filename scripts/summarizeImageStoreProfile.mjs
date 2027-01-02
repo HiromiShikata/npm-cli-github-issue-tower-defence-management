@@ -1,9 +1,9 @@
 // Measurement-only helper. Never merged.
-// Usage: node scripts/summarizeImageStoreProfile.mjs <report-dir>
+// Usage: node scripts/summarizeImageStoreProfile.mjs <report-dir> [<report-dir> ...]
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const reportDir = process.argv[2];
+const reportDirs = process.argv.slice(2);
 const topN = 30;
 
 const summarizeCpuProfile = (file) => {
@@ -25,6 +25,7 @@ const summarizeCpuProfile = (file) => {
   return { total, byFunction };
 };
 
+for (const reportDir of reportDirs) {
 const profileFiles = readdirSync(reportDir).filter((name) =>
   name.endsWith('.cpuprofile'),
 );
@@ -55,4 +56,5 @@ for (const name of cpuFiles) {
       `| ${window.pid} | ${window.type} | ${window.cpuSeconds.toFixed(2)} |`,
     );
   }
+}
 }

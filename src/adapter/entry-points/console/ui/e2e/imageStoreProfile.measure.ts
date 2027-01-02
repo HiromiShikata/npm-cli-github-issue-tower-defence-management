@@ -5,10 +5,9 @@ import type { Page } from '@playwright/test';
 // Measurement-only helper. Never merged.
 
 const CLOCK_TICKS_PER_SECOND = 100;
-const REPORT_DIR = join(
-  process.cwd(),
-  'src/adapter/entry-points/console/ui/e2e/report/image-store-profile',
-);
+// Resolved from this file, not from process.cwd(): the CI worker's cwd is not
+// the repository root in every run, which left the profile folder unwritten.
+const REPORT_DIR = join(__dirname, 'report', 'image-store-profile');
 
 type ProcessSample = {
   pid: number;

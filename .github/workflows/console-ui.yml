@@ -233,7 +233,7 @@ jobs:
       - name: Summarize profiles
         if: ${{ always() }}
         run: |
-          node scripts/summarizeImageStoreProfile.mjs src/adapter/entry-points/console/ui/e2e/report/image-store-profile | tee src/adapter/entry-points/console/ui/e2e/report/summary.md
+          node scripts/summarizeImageStoreProfile.mjs src/adapter/entry-points/console/ui/e2e/report/image-store-profile src/adapter/entry-points/console/ui/e2e/report/node-cpu | tee src/adapter/entry-points/console/ui/e2e/report/summary.md
           cat src/adapter/entry-points/console/ui/e2e/report/summary.md >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload image store profile
