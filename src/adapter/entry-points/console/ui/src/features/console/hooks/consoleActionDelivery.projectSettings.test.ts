@@ -12,6 +12,7 @@ import type { ConsoleOfflineQueuedAction } from './useConsoleActionQueue';
 const action = (
   id: string,
   maximumPreparingIssuesCount: number,
+  pjcode = 'acme',
 ): ConsoleOfflineQueuedAction => ({
   id,
   actionId: id,
@@ -19,14 +20,14 @@ const action = (
   color: 'blue',
   enqueuedAt: Date.now(),
   itemUrl: '',
-  projectItemId: 'project-settings:acme',
+  projectItemId: `project-settings:${pjcode}`,
   itemNumber: 0,
   itemTitle: null,
   repo: '',
   nameWithOwner: '',
   isPr: false,
   apiPath: '/api/projectsettings',
-  requestBody: { actionId: id, pjcode: 'acme', maximumPreparingIssuesCount },
+  requestBody: { actionId: id, pjcode, maximumPreparingIssuesCount },
 });
 
 beforeEach(async () => {
@@ -57,7 +58,7 @@ describe('project settings action delivery', () => {
     expect(requests).toEqual([second.requestBody]);
   });
 
-  test('sends the newer value after an older save already in flight completes', async () => {
+  test('does not send a newer save until the older in-flight request settles', async () => {
     const first = action('settings-in-flight-first', 4);
     const second = action('settings-in-flight-second', 5);
     let releaseFirst!: () => void;
@@ -79,35 +80,79 @@ describe('project settings action delivery', () => {
     const flushing = flushPersistedConsoleActions();
     await Promise.resolve();
     await persistConsoleActionAndWait(second);
+    expect(requests).toEqual([first.requestBody]);
     releaseFirst();
     await flushing;
     expect(requests).toEqual([first.requestBody, second.requestBody]);
   });
 
-  test('sends a newer save even when the older connection never answers', async () => {
-    jest.useFakeTimers();
-    const first = action('settings-hanging-first', 4);
-    const second = action('settings-hanging-second', 5);
+  test('does not send an older unsent save while a flush is running after a newer save replaces it', async () => {
+    const blocker = action('settings-flush-blocker', 9, 'beta');
+    const older = action('settings-flush-unsent-older', 4);
+    const newer = action('settings-flush-unsent-newer', 5);
     const requests: Record<string, unknown>[] = [];
+    let resolveBlockerStarted!: () => void;
+    const blockerStarted = new Promise<void>((resolve) => {
+      resolveBlockerStarted = resolve;
+    });
+    let releaseBlocker!: () => void;
+    const blockerResponse = new Promise<void>((resolve) => {
+      releaseBlocker = resolve;
+    });
     global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
       const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
       requests.push(body);
-      if (body.actionId === first.id) return new Promise<Response>(() => {});
+      if (body.actionId === blocker.id) {
+        resolveBlockerStarted();
+        await blockerResponse;
+      }
       return { ok: true, status: 200, json: async () => ({ ok: true }) };
     }) as unknown as typeof fetch;
     Object.defineProperty(navigator, 'onLine', {
       configurable: true,
       value: true,
     });
-    await persistConsoleActionAndWait(first);
-    void flushPersistedConsoleActions();
-    await Promise.resolve();
-    await persistConsoleActionAndWait(second);
-    jest.advanceTimersByTime(2000);
-    await Promise.resolve();
-    await Promise.resolve();
-    expect(requests).toContainEqual(second.requestBody);
-    jest.useRealTimers();
+    await persistConsoleActionAndWait(blocker);
+    const flushing = flushPersistedConsoleActions();
+    await blockerStarted;
+    await persistConsoleActionAndWait(older);
+    await persistConsoleActionAndWait(newer);
+    expect(requests).toEqual([blocker.requestBody]);
+    releaseBlocker();
+    await flushing;
+    expect(requests).toEqual([blocker.requestBody, newer.requestBody]);
+  });
+
+  test('sends only the newer save after the older connection times out', async () => {
+    jest.useFakeTimers();
+    try {
+      const first = action('settings-hanging-first', 4);
+      const second = action('settings-hanging-second', 5);
+      const requests: Record<string, unknown>[] = [];
+      global.fetch = jest.fn(async (_url: string, init?: RequestInit) => {
+        const body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+        requests.push(body);
+        if (body.actionId === first.id) return new Promise<Response>(() => {});
+        return { ok: true, status: 200, json: async () => ({ ok: true }) };
+      }) as unknown as typeof fetch;
+      Object.defineProperty(navigator, 'onLine', {
+        configurable: true,
+        value: true,
+      });
+      await persistConsoleActionAndWait(first);
+      void flushPersistedConsoleActions();
+      await Promise.resolve();
+      await persistConsoleActionAndWait(second);
+      jest.advanceTimersByTime(2000);
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(
+        requests.filter((body) => body.actionId === first.id),
+      ).toHaveLength(1);
+      expect(requests).toContainEqual(second.requestBody);
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   test('keeps the older save queued and delivers it when the newer durable write fails', async () => {
