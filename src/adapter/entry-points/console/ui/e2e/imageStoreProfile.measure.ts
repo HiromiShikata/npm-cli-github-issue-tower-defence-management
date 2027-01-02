@@ -24,7 +24,9 @@ const readProcessSample = (pid: number): ProcessSample | null => {
     const ppid = Number(after[1]);
     const ticks = Number(after[11]) + Number(after[12]);
     const cmdline = readFileSync(`/proc/${pid}/cmdline`, 'utf8');
-    const typeArg = cmdline.split('\0').find((arg) => arg.startsWith('--type='));
+    const typeArg = cmdline
+      .split('\0')
+      .find((arg) => arg.startsWith('--type='));
     return {
       pid,
       ppid,
@@ -95,7 +97,10 @@ export const stopPageProfile = async (
     profile: unknown;
   };
   mkdirSync(REPORT_DIR, { recursive: true });
-  writeFileSync(join(REPORT_DIR, `${name}.cpuprofile`), JSON.stringify(profile));
+  writeFileSync(
+    join(REPORT_DIR, `${name}.cpuprofile`),
+    JSON.stringify(profile),
+  );
 };
 
 export const writeCpuWindow = (name: string, windows: ProcessCpuWindow[]) => {
