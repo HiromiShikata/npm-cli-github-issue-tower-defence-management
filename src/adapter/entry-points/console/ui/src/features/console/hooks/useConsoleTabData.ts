@@ -94,6 +94,7 @@ export type ConsoleTabDataState = {
   isLoading: boolean;
   settledTabs: Record<ConsoleTabName, boolean>;
   isAllTabsSettled: boolean;
+  isServerAnswered: boolean;
   error: string | null;
   lastRefreshedAt: number | null;
   refreshSingleTab: (tabName: ConsoleTabName) => Promise<void>;
@@ -588,6 +589,9 @@ export const useConsoleTabData = (
   );
   const [trackedPjcode, setTrackedPjcode] = useState<string | null>(pjcode);
   const [streamPatchSeq, setStreamPatchSeq] = useState(0);
+  const [serverAnsweredPjcode, setServerAnsweredPjcode] = useState<
+    string | null
+  >(null);
 
   if (trackedPjcode !== pjcode) {
     setTrackedPjcode(pjcode);
@@ -598,6 +602,7 @@ export const useConsoleTabData = (
       pjcode !== null ? (snapshotRegistry.current.get(pjcode) ?? null) : null;
     setVisible({ pjcode, snapshots: registryEntry ?? emptySnapshots() });
     setSettledTabs(emptySettledTabs(pjcode === null));
+    setServerAnsweredPjcode(null);
     if (
       registryEntry !== null &&
       Object.values(registryEntry).every((snapshot) => snapshot !== null)
@@ -701,6 +706,7 @@ export const useConsoleTabData = (
         const { stored, changedTabs } = outcome.result;
         rememberStoredConsoleLists(stored);
         publish(snapshotsFromStored(stored, false), stored.revision);
+        setServerAnsweredPjcode(activeProjectCode);
         setStreamPatchSeq((seq) => seq + 1);
         if (changedTabs.length > 0) prefetchRevision(stored, changedTabs);
         void enqueueConsoleListsSave(stored).catch((cause: unknown) => {
@@ -799,6 +805,7 @@ export const useConsoleTabData = (
         if (outcome === 'published') {
           reportHydration('network_published', true);
         }
+        setServerAnsweredPjcode(activeProjectCode);
         setLastRefreshedAt(Date.now());
         writeConsoleLastRefreshAt(activeProjectCode, Date.now());
         setError(null);
@@ -929,6 +936,7 @@ export const useConsoleTabData = (
     isLoading,
     settledTabs,
     isAllTabsSettled,
+    isServerAnswered: pjcode !== null && serverAnsweredPjcode === pjcode,
     error,
     lastRefreshedAt,
     refreshSingleTab,
