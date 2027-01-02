@@ -100,7 +100,8 @@ test.describe('console timer-mode landing tab', () => {
     await page.route('**/projects/beta/lists?since=0', async (route) => {
       signalLateListRequestArrived();
       await holdLateListRequest;
-      await route.fallback();
+      const response = await route.fetch();
+      await route.fulfill({ response });
     });
     lateListPoll = page.evaluate(() =>
       fetch('/projects/beta/lists?since=0').then((response) => response.status),
