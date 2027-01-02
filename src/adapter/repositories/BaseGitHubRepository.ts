@@ -66,6 +66,9 @@ export const withGithubReadToken = async <T>(
   );
   const exhaustedResetAts: string[] = [];
   let exhaustedTokenCount = 0;
+  const anyTokenQuotaExhausted = quotas.some(
+    (quota) => quota !== null && quota[bucket] === 0,
+  );
   for (const index of orderIndicesByRemainingQuota(quotas, bucket)) {
     const token = readTokens[index];
     try {
@@ -88,6 +91,12 @@ export const withGithubReadToken = async <T>(
             `GitHub App read token #${index} refused the ${bucket} read after another token was rate-limited; not reading with the owner token`,
           );
           break;
+        }
+        if (anyTokenQuotaExhausted) {
+          console.error(
+            `GitHub App read token #${index} refused the ${bucket} read while another token has no ${bucket} quota left; trying the next token, not the owner token`,
+          );
+          continue;
         }
         console.error(
           `GitHub App read token #${index} refused the ${bucket} read; retrying with the owner token`,
