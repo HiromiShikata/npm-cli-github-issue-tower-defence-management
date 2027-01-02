@@ -22,6 +22,20 @@ const RATE_LIMIT_CANONICAL_TITLE = 'Console error: API rate limit exceeded';
 const RATE_LIMIT_SEARCH_PHRASE = 'rate limit';
 const RATE_LIMIT_MESSAGE_PATTERN = /rate limit/i;
 const CONSOLE_ERROR_TITLE_PREFIX = 'Console error';
+const MEDIA_FAILURE_CAUSES = new Set([
+  'not_found',
+  'unsupported_format',
+  'forbidden',
+  'authentication',
+]);
+const MEDIA_FAILURE_UNKNOWN_CAUSE = 'unknown';
+const MEDIA_FAILURE_PERSISTENT_CAUSES = new Set([
+  'upstream_error',
+  'timeout',
+  'client_error',
+  MEDIA_FAILURE_UNKNOWN_CAUSE,
+]);
+const MEDIA_FAILURE_PERSISTENCE_THRESHOLD_MILLISECONDS = 10 * 60 * 1000;
 
 type RememberedIssue = {
   issueUrl: string;
@@ -33,6 +47,7 @@ type IssueGroup = {
   createTitle: string;
   searchTitle: string;
   matchesSearchResultTitle: (resultTitle: string) => boolean;
+  suppressRecurrenceComment?: boolean;
 };
 
 export class ConsoleErrorReportUseCase {
@@ -63,24 +78,57 @@ export class ConsoleErrorReportUseCase {
     const stack = redactSecrets(
       error instanceof Error && error.stack ? error.stack : String(error),
     );
+    const hasMediaFailureCause =
+      errorName === 'MediaLoadFailure' &&
+      requestBody !== undefined &&
+      Object.hasOwn(requestBody, 'cause');
+    const mediaFailureCause = hasMediaFailureCause
+      ? typeof requestBody?.cause === 'string'
+        ? requestBody.cause
+        : MEDIA_FAILURE_UNKNOWN_CAUSE
+      : null;
+    if (mediaFailureCause === 'network_unreachable') return;
+    if (
+      mediaFailureCause !== null &&
+      !MEDIA_FAILURE_CAUSES.has(mediaFailureCause) &&
+      !(
+        MEDIA_FAILURE_PERSISTENT_CAUSES.has(mediaFailureCause) &&
+        requestBody?.online === true &&
+        typeof requestBody.failureDurationMs === 'number' &&
+        requestBody.failureDurationMs >=
+          MEDIA_FAILURE_PERSISTENCE_THRESHOLD_MILLISECONDS
+      )
+    )
+      return;
     const title = `${CONSOLE_ERROR_TITLE_PREFIX}: ${errorName}: ${message.slice(0, 80)}`;
     const occurredAt = new Date().toISOString();
-    const group: IssueGroup = RATE_LIMIT_MESSAGE_PATTERN.test(message)
-      ? {
-          groupKey: `${owner}/${repo}|${RATE_LIMIT_GROUP}`,
-          createTitle: RATE_LIMIT_CANONICAL_TITLE,
-          searchTitle: RATE_LIMIT_SEARCH_PHRASE,
-          matchesSearchResultTitle: (resultTitle) =>
-            resultTitle.includes(CONSOLE_ERROR_TITLE_PREFIX) &&
-            RATE_LIMIT_MESSAGE_PATTERN.test(resultTitle),
-        }
-      : {
-          groupKey: `${owner}/${repo}|${title}`,
-          createTitle: title,
-          searchTitle: title,
-          matchesSearchResultTitle: (resultTitle) =>
-            resultTitle.endsWith(title),
-        };
+    const group: IssueGroup =
+      mediaFailureCause !== null
+        ? {
+            groupKey: `${owner}/${repo}|media-load-failure|${mediaFailureCause}`,
+            createTitle: `${CONSOLE_ERROR_TITLE_PREFIX}: media load failure: ${mediaFailureCause}`,
+            searchTitle: `${CONSOLE_ERROR_TITLE_PREFIX}: media load failure: ${mediaFailureCause}`,
+            matchesSearchResultTitle: (resultTitle) =>
+              resultTitle ===
+              `${CONSOLE_ERROR_TITLE_PREFIX}: media load failure: ${mediaFailureCause}`,
+            suppressRecurrenceComment: true,
+          }
+        : RATE_LIMIT_MESSAGE_PATTERN.test(message)
+          ? {
+              groupKey: `${owner}/${repo}|${RATE_LIMIT_GROUP}`,
+              createTitle: RATE_LIMIT_CANONICAL_TITLE,
+              searchTitle: RATE_LIMIT_SEARCH_PHRASE,
+              matchesSearchResultTitle: (resultTitle) =>
+                resultTitle.includes(CONSOLE_ERROR_TITLE_PREFIX) &&
+                RATE_LIMIT_MESSAGE_PATTERN.test(resultTitle),
+            }
+          : {
+              groupKey: `${owner}/${repo}|${title}`,
+              createTitle: title,
+              searchTitle: title,
+              matchesSearchResultTitle: (resultTitle) =>
+                resultTitle.endsWith(title),
+            };
 
     const buildBody = (prefix: string): string =>
       [
@@ -134,6 +182,7 @@ export class ConsoleErrorReportUseCase {
         group.groupKey,
       );
       if (rememberedIssueUrl !== null) {
+        if (group.suppressRecurrenceComment === true) return;
         await this.createCommentByUrlWithDedup(
           rememberedIssueUrl,
           buildBody('Console error recurrence'),
@@ -153,6 +202,7 @@ export class ConsoleErrorReportUseCase {
       );
       if (existing) {
         this.rememberIssue(group.groupKey, existing.url);
+        if (group.suppressRecurrenceComment === true) return;
         await this.createCommentByUrlWithDedup(
           existing.url,
           buildBody('Console error recurrence'),

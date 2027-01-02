@@ -7,6 +7,7 @@ const RASTER_IMAGE_CONTENT_TYPES = new Set([
   'image/webp',
   'image/avif',
 ]);
+const UPSTREAM_REQUEST_TIMEOUT_MILLISECONDS = 10000;
 
 const isRasterImageContentType = (
   contentType: string | null,
@@ -144,13 +145,26 @@ const defaultImageFetcher: ImageFetcher = async (url, headers) => {
   if (resolved === null) {
     throw new Error('url not in allowed domain');
   }
-  const response = await fetch(resolved, { headers, redirect: 'follow' });
-  const arrayBuffer = await response.arrayBuffer();
-  return {
-    status: response.status,
-    contentType: response.headers.get('content-type'),
-    body: Buffer.from(arrayBuffer),
-  };
+  const abortController = new AbortController();
+  const timeoutHandle = setTimeout(
+    () => abortController.abort(),
+    UPSTREAM_REQUEST_TIMEOUT_MILLISECONDS,
+  );
+  try {
+    const response = await fetch(resolved, {
+      headers,
+      redirect: 'follow',
+      signal: abortController.signal,
+    });
+    const arrayBuffer = await response.arrayBuffer();
+    return {
+      status: response.status,
+      contentType: response.headers.get('content-type'),
+      body: Buffer.from(arrayBuffer),
+    };
+  } finally {
+    clearTimeout(timeoutHandle);
+  }
 };
 
 export const fetchProxiedImage = async (
@@ -173,15 +187,38 @@ export const fetchProxiedImage = async (
       body: Buffer;
     };
     try {
-      result = await fetcher(allowedUrl.toString(), {
-        Authorization: `token ${githubToken}`,
-      });
+      let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
+      try {
+        result = await Promise.race([
+          fetcher(allowedUrl.toString(), {
+            Authorization: `token ${githubToken}`,
+          }),
+          new Promise<never>((_, reject) => {
+            timeoutHandle = setTimeout(
+              () => reject(new Error('upstream request timed out')),
+              UPSTREAM_REQUEST_TIMEOUT_MILLISECONDS,
+            );
+          }),
+        ]);
+      } finally {
+        if (timeoutHandle !== undefined) clearTimeout(timeoutHandle);
+      }
     } catch (error) {
       const detail = error instanceof Error ? error.message : String(error);
+      console.error(`[console-image-proxy] ${detail}`);
       return { ok: false, statusCode: 502, error: `proxy error: ${detail}` };
     }
     if (result.status < 200 || result.status >= 300) {
-      return { ok: false, statusCode: 502, error: `upstream ${result.status}` };
+      const logUrl = new URL(allowedUrl.toString());
+      logUrl.search = '';
+      console.error(
+        `[console-image-proxy] upstream status ${result.status} url ${logUrl.toString()}`,
+      );
+      return {
+        ok: false,
+        statusCode: result.status,
+        error: `upstream ${result.status}`,
+      };
     }
     const contentType = result.contentType;
     if (!isRasterImageContentType(contentType)) {

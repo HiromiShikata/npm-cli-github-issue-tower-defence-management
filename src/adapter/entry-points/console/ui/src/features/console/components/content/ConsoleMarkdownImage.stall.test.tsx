@@ -8,7 +8,7 @@ describe('ConsoleMarkdownImage stall recovery', () => {
 
   afterEach(() => jest.useRealTimers());
 
-  it('shows a retry control when an image never settles', async () => {
+  it('keeps retrying when an image never settles', async () => {
     const { container } = render(
       <ConsoleMarkdownImage
         src={source}
@@ -18,19 +18,15 @@ describe('ConsoleMarkdownImage stall recovery', () => {
       />,
     );
     const image = container.querySelector('img') as HTMLImageElement;
+    const originalSrc = image.getAttribute('src');
 
     await jest.advanceTimersByTimeAsync(10 * 60 * 1000);
 
     expect(screen.getByTestId('console-markdown-image-frame')).toHaveAttribute(
       'data-status',
-      'failed',
-    );
-    const retryButton = screen.getByRole('button');
-    fireEvent.click(retryButton);
-    expect(screen.getByTestId('console-markdown-image-frame')).toHaveAttribute(
-      'data-status',
       'loading',
     );
+    expect(image.getAttribute('src')).not.toBe(originalSrc);
     fireEvent.load(image);
     expect(
       screen.queryByTestId('console-markdown-image-frame'),
@@ -96,7 +92,6 @@ describe('ConsoleMarkdownImage stall recovery', () => {
     const originalSrc = image.getAttribute('src');
 
     await jest.advanceTimersByTimeAsync(10 * 60 * 1000);
-    fireEvent.click(screen.getByRole('button'));
 
     const retriedSrc = image.getAttribute('src');
     expect(retriedSrc).not.toBe(originalSrc);

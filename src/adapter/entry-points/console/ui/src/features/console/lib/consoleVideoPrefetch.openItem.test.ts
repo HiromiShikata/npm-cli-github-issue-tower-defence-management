@@ -203,6 +203,10 @@ describe('prefetchAttachmentVideos and the open item image gate', () => {
       await flushMicrotasks();
       expect(fetchMock).toHaveBeenCalledTimes(2);
       expect(contract.mayStartVideoPrefetch(openItemUrl)).toBe(true);
+      await expect(
+        sharedConsoleImagePrefetcher.whenIdle(),
+      ).resolves.toBeUndefined();
+      expect(sharedConsoleImagePrefetcher.pendingCount()).toBe(0);
     } finally {
       global.fetch = originalFetch;
       jest.useRealTimers();

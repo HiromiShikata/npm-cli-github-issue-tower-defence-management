@@ -79,7 +79,7 @@ describe('createImagePrefetcher', () => {
     const fetchImage = jest
       .fn<Promise<void>, [string]>()
       .mockRejectedValueOnce(new Error('offline'))
-      .mockResolvedValueOnce(undefined);
+      .mockResolvedValue(undefined);
     const prefetcher = createImagePrefetcher({
       concurrency: 1,
       buildProxyUrl: (src: string) => src,

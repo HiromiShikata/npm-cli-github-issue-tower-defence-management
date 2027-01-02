@@ -61,6 +61,31 @@ type VideoDownload = {
 
 const CONTENT_RANGE_PATTERN = /^bytes (\d+)-(\d+)\/(\d+)$/;
 
+const VIDEO_RETRY_BASE_MS = 8000;
+const VIDEO_RETRY_MAX_MS = 10 * 60 * 1000;
+
+type VideoRetry = {
+  proxyUrl: string;
+  cacheKey: string | null;
+  fetchUrl: ConsoleMediaFetch;
+  gate: ConsoleRequestPriorityGate;
+  dependencies: VideoPrefetchDependencies;
+  retryCount: number;
+  timer: number;
+};
+
+const videoRetries = new Map<string, VideoRetry>();
+
+const videoRetryKeyOf = (proxyUrl: string, cacheKey: string | null): string =>
+  cacheKey ?? proxyUrl;
+
+const cancelVideoRetry = (retryKey: string): void => {
+  const retry = videoRetries.get(retryKey);
+  if (retry === undefined) return;
+  window.clearTimeout(retry.timer);
+  videoRetries.delete(retryKey);
+};
+
 const storeAssembledVideoCopy = async (
   cacheKey: string,
   chunks: Uint8Array[],
@@ -127,13 +152,15 @@ const readVideoBody = async (
 
 const MAX_ATTEMPTS_WITHOUT_PROGRESS = 3;
 
+class StructuralVideoResponseError extends Error {}
+
 const downloadVideo = async (
   proxyUrl: string,
   cacheKey: string | null,
   fetchUrl: ConsoleMediaFetch,
   gate: ConsoleRequestPriorityGate,
   dependencies: VideoPrefetchDependencies,
-): Promise<void> => {
+): Promise<boolean> => {
   const whenImagesIdle =
     dependencies.whenImagesIdle ?? (() => Promise.resolve());
   const isImagesIdle = dependencies.isImagesIdle ?? (() => true);
@@ -164,6 +191,7 @@ const downloadVideo = async (
     let completed = false;
     let sizeMismatch = false;
     let responseRejected = false;
+    let structuralFailure = false;
     const unsubscribeForeground = gate.onForegroundStart(() => {
       foregroundStarted = true;
       controller.abort();
@@ -180,6 +208,22 @@ const downloadVideo = async (
       } catch (cause: unknown) {
         responseRejected = true;
         throw cause;
+      }
+      const contentType = response.headers.get('content-type');
+      if (
+        contentType !== null &&
+        !contentType.toLowerCase().startsWith('video/')
+      ) {
+        structuralFailure = true;
+        throw new StructuralVideoResponseError(
+          `Video response has content type ${contentType}`,
+        );
+      }
+      if (contentType === null && download.responses === 1) {
+        structuralFailure = true;
+        throw new StructuralVideoResponseError(
+          'Video response has no content type',
+        );
       }
       await readVideoBody(response, download);
       const hasCompleteVideo =
@@ -223,11 +267,85 @@ const downloadVideo = async (
       !completed &&
       (foregroundStarted ||
         (!sizeMismatch &&
+          !structuralFailure &&
           !responseRejected &&
           download.receivedBytes > 0 &&
           attemptsWithoutProgress < MAX_ATTEMPTS_WITHOUT_PROGRESS));
   }
+  return (
+    download.responses > 0 &&
+    download.receivedBytes > 0 &&
+    (download.totalBytes === null ||
+      download.receivedBytes === download.totalBytes)
+  );
 };
+
+const runVideoRetry = async (retryKey: string): Promise<void> => {
+  const retry = videoRetries.get(retryKey);
+  if (retry === undefined) return;
+  videoRetries.delete(retryKey);
+  const stored = await downloadVideo(
+    retry.proxyUrl,
+    retry.cacheKey,
+    retry.fetchUrl,
+    retry.gate,
+    retry.dependencies,
+  );
+  if (!stored) {
+    scheduleVideoRetry(
+      retry.proxyUrl,
+      retry.cacheKey,
+      retry.fetchUrl,
+      retry.gate,
+      retry.dependencies,
+      retry.retryCount + 1,
+    );
+  }
+};
+
+const scheduleVideoRetry = (
+  proxyUrl: string,
+  cacheKey: string | null,
+  fetchUrl: ConsoleMediaFetch,
+  gate: ConsoleRequestPriorityGate,
+  dependencies: VideoPrefetchDependencies,
+  retryCount = 0,
+): void => {
+  const retryKey = videoRetryKeyOf(proxyUrl, cacheKey);
+  if (videoRetries.has(retryKey)) return;
+  const delay = Math.min(
+    VIDEO_RETRY_MAX_MS,
+    VIDEO_RETRY_BASE_MS * 2 ** retryCount * (0.8 + Math.random() * 0.4),
+  );
+  const retry: VideoRetry = {
+    proxyUrl,
+    cacheKey,
+    fetchUrl,
+    gate,
+    dependencies,
+    retryCount,
+    timer: 0,
+  };
+  retry.timer = window.setTimeout(() => {
+    void runVideoRetry(retryKey);
+  }, delay);
+  videoRetries.set(retryKey, retry);
+};
+
+const runVideoRetriesImmediately = (): void => {
+  for (const retryKey of [...videoRetries.keys()]) {
+    const retry = videoRetries.get(retryKey);
+    if (retry === undefined) continue;
+    window.clearTimeout(retry.timer);
+    void runVideoRetry(retryKey);
+  }
+};
+
+window.addEventListener('online', runVideoRetriesImmediately);
+window.addEventListener('pageshow', runVideoRetriesImmediately);
+window.addEventListener('visibilitychange', () => {
+  if (document.visibilityState === 'visible') runVideoRetriesImmediately();
+});
 
 export const prefetchAttachmentVideos = async (
   itemUrl: string,
@@ -243,11 +361,22 @@ export const prefetchAttachmentVideos = async (
       if (kind !== 'video') continue;
       const proxyUrl = buildAttachmentMediaUrl(src, itemUrl);
       const cacheKey = storedMediaCacheKeyOf(proxyUrl);
+      const retryKey = videoRetryKeyOf(proxyUrl, cacheKey);
+      cancelVideoRetry(retryKey);
       if (cacheKey !== null && typeof caches !== 'undefined') {
         const cache = await caches.open(CONSOLE_IMAGE_CACHE_NAME);
         if ((await cache.match(cacheKey)) !== undefined) continue;
       }
-      await downloadVideo(proxyUrl, cacheKey, fetchUrl, gate, dependencies);
+      const stored = await downloadVideo(
+        proxyUrl,
+        cacheKey,
+        fetchUrl,
+        gate,
+        dependencies,
+      );
+      if (!stored) {
+        scheduleVideoRetry(proxyUrl, cacheKey, fetchUrl, gate, dependencies);
+      }
     } catch (cause: unknown) {
       console.warn('Failed to prefetch an attachment video:', cause);
     }
