@@ -301,8 +301,6 @@ type FakeRoute = {
 const delay = (milliseconds: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, milliseconds));
 
-// The project server as the app sees it. Each applied operation is one GitHub
-// change; a repeated idempotency key is answered without a second change.
 const createFakeProjectServer = (answeredRoundTripMilliseconds: number) => {
   const appliedOperationKeys = new Set<string>();
   const appliedStatuses: string[] = [];
