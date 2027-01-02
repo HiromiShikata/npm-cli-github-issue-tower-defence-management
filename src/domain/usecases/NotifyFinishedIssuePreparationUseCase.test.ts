@@ -9974,6 +9974,64 @@ describe('NotifyFinishedIssuePreparationUseCase', () => {
   });
 
   describe('sessionEndedWithoutCompletingTurn (issue 3325)', () => {
+    describe('interrupted end comment is counted once per launch', () => {
+      const launchStartedAt = new Date(Date.now() - 10 * 60 * 1000);
+      const interruptedAt = (createdAt: Date): Comment =>
+        createMockComment({
+          author: 'test-user',
+          content: SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+          createdAt,
+        });
+      const runInterruptedLaunch = (comments: Comment[]): Promise<void> => {
+        mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
+        mockIssueRepository.get.mockResolvedValue(
+          createMockIssue({
+            url: 'https://github.com/user/repo/issues/1',
+            status: 'Preparation',
+            story: 'regular / some story',
+            agent: 'general',
+          }),
+        );
+        mockIssueCommentRepository.getCommentsFromIssue.mockResolvedValue(
+          comments,
+        );
+        mockIssueRepository.findRelatedOpenPRs.mockResolvedValue([]);
+        return useCase.run({
+          projectUrl: 'https://github.com/users/user/projects/1',
+          issueUrl: 'https://github.com/user/repo/issues/1',
+          thresholdForAutoReject: 3,
+          thresholdForDispatchLoop: 3,
+          workflowBlockerResolvedWebhookUrl: null,
+          allowedIssueAuthors: ['test-user'],
+          sessionEndedWithoutCompletingTurn: true,
+          sessionTerminatedBySignal: true,
+          dispatchStartedAt: launchStartedAt,
+        });
+      };
+
+      it('posts the interrupted end of a new launch even when an identical one from an earlier launch is within 2 hours', async () => {
+        await runInterruptedLaunch([
+          interruptedAt(new Date(launchStartedAt.getTime() - 30 * 60 * 1000)),
+        ]);
+
+        expect(mockIssueCommentRepository.createComment).toHaveBeenCalledWith(
+          expect.anything(),
+          SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        );
+      });
+
+      it('does not post a second interrupted end for the same launch', async () => {
+        await runInterruptedLaunch([
+          interruptedAt(new Date(launchStartedAt.getTime() + 60 * 1000)),
+        ]);
+
+        expect(mockIssueCommentRepository.createComment).not.toHaveBeenCalledWith(
+          expect.anything(),
+          SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE,
+        );
+      });
+    });
+
     it('posts the session-interrupted comment instead of escalating to Failed Preparation when the current dispatch was interrupted before completing its turn (criterion 6, 7)', async () => {
       const issue = createMockIssue({
         url: 'https://github.com/user/repo/issues/1',

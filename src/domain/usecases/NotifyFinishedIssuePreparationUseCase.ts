@@ -791,6 +791,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.createCommentWithDedup(
         issue,
         `${SESSION_INTERRUPTED_BEFORE_COMPLETION_MESSAGE}${apiErrorTokenLine}`,
+        params.dispatchStartedAt ?? null,
       );
       return;
     }
@@ -864,6 +865,7 @@ export class NotifyFinishedIssuePreparationUseCase {
       await this.createCommentWithDedup(
         issue,
         `${repetition.comment}${apiErrorTokenLine}`,
+        params.dispatchStartedAt ?? null,
       );
       return;
     }
