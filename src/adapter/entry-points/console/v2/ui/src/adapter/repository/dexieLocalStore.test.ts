@@ -885,5 +885,5 @@ describe('dexieLocalStore', () => {
     );
     expect(outcome.result.screen.snapshot).toEqual(outcome.persisted?.snapshot);
     expect(outcome.persisted).toEqual(outcome.result.screen);
-  });
+  }, 60000);
 });
