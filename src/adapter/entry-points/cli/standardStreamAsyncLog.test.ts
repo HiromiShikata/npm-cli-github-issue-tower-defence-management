@@ -17,6 +17,8 @@ import {
 
 const FLUSH_TIMEOUT_MS = 10_000;
 const LARGE_CHUNK_BYTES = 200_000;
+const SHORT_STALL_TIMEOUT_MS = 50;
+const HEALTHY_DISK_STALL_TIMEOUT_MS = 5_000;
 
 const runChild = (
   scriptPath: string,
@@ -110,6 +112,7 @@ describe('createStandardStreamAsyncLog', () => {
     const fd = openSync(logPath, 'a');
     const log = createStandardStreamAsyncLog({
       maxPendingBytes: 1024 * 1024,
+      stallTimeoutMs: SHORT_STALL_TIMEOUT_MS,
       flushTimeoutMs: FLUSH_TIMEOUT_MS,
     });
     log.write(fd, Buffer.from('out 1\n'));
@@ -126,6 +129,7 @@ describe('createStandardStreamAsyncLog', () => {
     const fifoFd = openSync(fifoPath, 'r+');
     const log = createStandardStreamAsyncLog({
       maxPendingBytes: 1024 * 1024,
+      stallTimeoutMs: SHORT_STALL_TIMEOUT_MS,
       flushTimeoutMs: FLUSH_TIMEOUT_MS,
     });
     const startedAt = Date.now();
@@ -136,6 +140,26 @@ describe('createStandardStreamAsyncLog', () => {
     log.flushSync();
   });
 
+  it('keeps every line of a synchronous burst that the file accepts', () => {
+    const logPath = join(workDir, 'burst.log');
+    const fd = openSync(logPath, 'a');
+    const log = createStandardStreamAsyncLog({
+      maxPendingBytes: 64 * 1024,
+      stallTimeoutMs: HEALTHY_DISK_STALL_TIMEOUT_MS,
+      flushTimeoutMs: FLUSH_TIMEOUT_MS,
+    });
+    const lines = Array.from(
+      { length: 20_000 },
+      (_, index) => `burst ${index}\n`,
+    );
+    lines.forEach((line) => {
+      log.write(fd, Buffer.from(line));
+    });
+    expect(log.flushSync()).toBe(0);
+    closeSync(fd);
+    expect(readFileSync(logPath, 'utf8')).toBe(lines.join(''));
+  });
+
   it('drops the oldest queued lines beyond the bound and records how many', () => {
     const fifoPath = join(workDir, 'bounded-pipe');
     const logPath = join(workDir, 'bounded.log');
@@ -143,6 +167,7 @@ describe('createStandardStreamAsyncLog', () => {
     const fifoFd = openSync(fifoPath, 'r+');
     const log = createStandardStreamAsyncLog({
       maxPendingBytes: 10,
+      stallTimeoutMs: SHORT_STALL_TIMEOUT_MS,
       flushTimeoutMs: FLUSH_TIMEOUT_MS,
     });
     const big = 'x'.repeat(LARGE_CHUNK_BYTES) + '\n';
@@ -169,23 +194,19 @@ describe('createStandardStreamAsyncLog', () => {
     });
   });
 
-  it.each([
-    {
-      name: 'a read-only descriptor fails every write',
-      mode: 'r' as const,
-    },
-  ])('keeps accepting writes when $name', ({ mode }) => {
+  it('counts lines the file rejected during the exit flush', () => {
     const readOnlyPath = join(workDir, 'read-only.log');
     writeFileSync(readOnlyPath, '');
-    const fd = openSync(readOnlyPath, mode);
+    const fd = openSync(readOnlyPath, 'r');
     const log = createStandardStreamAsyncLog({
       maxPendingBytes: 1024,
+      stallTimeoutMs: SHORT_STALL_TIMEOUT_MS,
       flushTimeoutMs: FLUSH_TIMEOUT_MS,
     });
+    log.write(fd, Buffer.from('lost line\n'));
+    log.write(fd, Buffer.from('another line\n'));
+    expect(log.flushSync()).toBe(2);
     expect(() => {
-      log.write(fd, Buffer.from('lost line\n'));
-      log.write(fd, Buffer.from('another line\n'));
-      log.flushSync();
       log.write(fd, Buffer.from('after flush\n'));
     }).not.toThrow();
     closeSync(fd);
@@ -196,6 +217,7 @@ describe('createStandardStreamAsyncLog', () => {
     const fd = openSync(logPath, 'a');
     const log = createStandardStreamAsyncLog({
       maxPendingBytes: 1024 * 1024,
+      stallTimeoutMs: SHORT_STALL_TIMEOUT_MS,
       flushTimeoutMs: FLUSH_TIMEOUT_MS,
     });
     const lines = Array.from(

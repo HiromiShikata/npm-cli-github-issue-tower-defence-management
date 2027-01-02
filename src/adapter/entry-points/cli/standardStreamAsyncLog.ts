@@ -2,54 +2,65 @@ import { fstatSync, writeSync } from 'node:fs';
 import { Worker } from 'node:worker_threads';
 
 export const STANDARD_STREAM_LOG_MAX_PENDING_BYTES = 4 * 1024 * 1024;
+export const STANDARD_STREAM_LOG_STALL_TIMEOUT_MS = 1_000;
 export const STANDARD_STREAM_LOG_FLUSH_TIMEOUT_MS = 60_000;
 
 const STDOUT_FD = 1;
 const STDERR_FD = 2;
 const NEWLINE_BYTE = 10;
+const COALESCE_MAX_BYTES = 256 * 1024;
 
-const FLUSHED_SEQ_INDEX = 0;
+const WRITTEN_SEQ_INDEX = 0;
 const FINAL_MODE_INDEX = 1;
 const RETRY_SLEEP_INDEX = 2;
-const SHARED_INT32_COUNT = 3;
+const LOST_LINES_INDEX = 3;
+const SHARED_INT32_COUNT = 4;
 
 const WRITER_WORKER_SOURCE = [
   "const { parentPort, workerData } = require('node:worker_threads');",
   "const fs = require('node:fs');",
   'const state = new Int32Array(workerData.state);',
   'let lastWrittenSeq = 0;',
+  'const countLines = (bytes) => {',
+  '  let lines = 0;',
+  '  for (const byte of bytes) {',
+  '    if (byte === 10) lines += 1;',
+  '  }',
+  '  return Math.max(lines, 1);',
+  '};',
   'const writeAll = (fd, bytes) => {',
   '  let offset = 0;',
   '  while (offset < bytes.length) {',
   '    try {',
   '      offset += fs.writeSync(fd, bytes, offset, bytes.length - offset);',
   '    } catch (error) {',
-  `      if (Atomics.load(state, ${FINAL_MODE_INDEX}) === 1) return;`,
+  `      if (Atomics.load(state, ${FINAL_MODE_INDEX}) === 1) {`,
+  `        Atomics.add(state, ${LOST_LINES_INDEX}, countLines(bytes.subarray(offset)));`,
+  '        return;',
+  '      }',
   `      Atomics.wait(state, ${RETRY_SLEEP_INDEX}, 0, 200);`,
   '    }',
   '  }',
   '};',
-  'parentPort.on("message", (message) => {',
-  "  if (message.type === 'flush') {",
-  `    Atomics.store(state, ${FLUSHED_SEQ_INDEX}, message.seq);`,
-  `    Atomics.notify(state, ${FLUSHED_SEQ_INDEX});`,
-  '    return;',
-  '  }',
+  "parentPort.on('message', (message) => {",
   '  if (message.seq <= lastWrittenSeq) return;',
   '  writeAll(message.fd, message.bytes);',
   '  lastWrittenSeq = message.seq;',
+  `  Atomics.store(state, ${WRITTEN_SEQ_INDEX}, message.seq);`,
+  `  Atomics.notify(state, ${WRITTEN_SEQ_INDEX});`,
   "  parentPort.postMessage({ type: 'ack', seq: message.seq });",
   '});',
 ].join('\n');
 
 export type StandardStreamAsyncLogOptions = {
   maxPendingBytes: number;
+  stallTimeoutMs: number;
   flushTimeoutMs: number;
 };
 
 export type StandardStreamAsyncLog = {
   write: (fd: number, bytes: Buffer) => void;
-  flushSync: () => void;
+  flushSync: () => number;
 };
 
 type PendingLogItem = { fd: number; bytes: Buffer };
@@ -66,6 +77,11 @@ const countLogLines = (bytes: Buffer): number => {
 const droppedLinesMessage = (droppedLines: number): Buffer =>
   Buffer.from(
     `github-issue-tower-defence-management: ${droppedLines} log lines were dropped while the log file was not writable\n`,
+  );
+
+const lostLinesMessage = (lostLines: number): Buffer =>
+  Buffer.from(
+    `github-issue-tower-defence-management: ${lostLines} log lines could not be written to the log file while the process was exiting\n`,
   );
 
 const writeAllSync = (fd: number, bytes: Buffer): void => {
@@ -100,8 +116,11 @@ export const createStandardStreamAsyncLog = (
   let queue: PendingLogItem[] = [];
   let queuedBytes = 0;
   let droppedLines = 0;
+  let stalledAtSeq: number | null = null;
   let failed = false;
   let closed = false;
+
+  const writtenSeq = (): number => Atomics.load(state, WRITTEN_SEQ_INDEX);
 
   const writeDirectly = (fd: number, bytes: Buffer): void => {
     try {
@@ -122,7 +141,36 @@ export const createStandardStreamAsyncLog = (
     worker.postMessage(posted);
   };
 
+  const releaseInFlight = (): void => {
+    if (inFlight !== null && writtenSeq() >= inFlight.seq) {
+      inFlight = null;
+    }
+  };
+
+  const takeNextBatch = (): PendingLogItem | null => {
+    const head = queue[0];
+    if (head === undefined) return null;
+    const parts: Buffer[] = [];
+    let batchBytes = 0;
+    let next = queue[0];
+    while (next !== undefined && next.fd === head.fd) {
+      if (
+        parts.length > 0 &&
+        batchBytes + next.bytes.length > COALESCE_MAX_BYTES
+      ) {
+        break;
+      }
+      queue.shift();
+      queuedBytes -= next.bytes.length;
+      parts.push(next.bytes);
+      batchBytes += next.bytes.length;
+      next = queue[0];
+    }
+    return { fd: head.fd, bytes: Buffer.concat(parts) };
+  };
+
   const pump = (): void => {
+    releaseInFlight();
     if (closed || failed || inFlight !== null) return;
     const head = queue[0];
     if (head === undefined) return;
@@ -131,9 +179,32 @@ export const createStandardStreamAsyncLog = (
       droppedLines = 0;
       return;
     }
-    queue.shift();
-    queuedBytes -= head.bytes.length;
-    postLogItem(head);
+    const batch = takeNextBatch();
+    if (batch !== null) postLogItem(batch);
+  };
+
+  const dropOldestPending = (): void => {
+    const oldest = queue.shift();
+    if (oldest === undefined) return;
+    queuedBytes -= oldest.bytes.length;
+    droppedLines += countLogLines(oldest.bytes);
+  };
+
+  const makeRoom = (): void => {
+    while (queuedBytes > options.maxPendingBytes && queue.length > 0) {
+      releaseInFlight();
+      if (inFlight === null) {
+        pump();
+        continue;
+      }
+      const observed = writtenSeq();
+      if (stalledAtSeq === observed) {
+        dropOldestPending();
+        continue;
+      }
+      Atomics.wait(state, WRITTEN_SEQ_INDEX, observed, options.stallTimeoutMs);
+      stalledAtSeq = writtenSeq() === observed ? observed : null;
+    }
   };
 
   const handleWorkerFailure = (): void => {
@@ -167,43 +238,33 @@ export const createStandardStreamAsyncLog = (
     queue.push({ fd, bytes });
     queuedBytes += bytes.length;
     pump();
-    while (queuedBytes > options.maxPendingBytes && queue.length > 0) {
-      const oldest = queue.shift();
-      if (oldest === undefined) break;
-      queuedBytes -= oldest.bytes.length;
-      droppedLines += countLogLines(oldest.bytes);
-    }
-    pump();
+    makeRoom();
   };
 
-  const flushSync = (): void => {
-    if (closed) return;
+  const flushSync = (): number => {
+    if (closed) return 0;
     closed = true;
-    if (failed) return;
+    if (failed) return 0;
     Atomics.store(state, FINAL_MODE_INDEX, 1);
-    if (inFlight !== null) {
-      worker.postMessage(inFlight);
-    }
     if (droppedLines > 0) {
       const markerFd = queue[0]?.fd ?? inFlight?.fd ?? STDERR_FD;
       postLogItem({ fd: markerFd, bytes: droppedLinesMessage(droppedLines) });
       droppedLines = 0;
     }
-    for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
-      queuedBytes -= item.bytes.length;
-      postLogItem(item);
+    for (let batch = takeNextBatch(); batch !== null; batch = takeNextBatch()) {
+      postLogItem(batch);
     }
     const lastSeq = postedCount;
-    worker.postMessage({ type: 'flush', seq: lastSeq });
     const deadline = Date.now() + options.flushTimeoutMs;
-    let flushed = Atomics.load(state, FLUSHED_SEQ_INDEX);
-    while (flushed < lastSeq) {
+    let written = writtenSeq();
+    while (written < lastSeq) {
       const remainingMs = deadline - Date.now();
       if (remainingMs <= 0) break;
-      Atomics.wait(state, FLUSHED_SEQ_INDEX, flushed, remainingMs);
-      flushed = Atomics.load(state, FLUSHED_SEQ_INDEX);
+      Atomics.wait(state, WRITTEN_SEQ_INDEX, written, remainingMs);
+      written = writtenSeq();
     }
     void worker.terminate();
+    return Atomics.load(state, LOST_LINES_INDEX);
   };
 
   return { write, flushSync };
@@ -244,6 +305,16 @@ const createAsyncLogWrite =
     return true;
   };
 
+const flushAndReportLostLines = (log: StandardStreamAsyncLog): void => {
+  const lostLines = log.flushSync();
+  if (lostLines === 0) return;
+  try {
+    writeAllSync(STDERR_FD, lostLinesMessage(lostLines));
+  } catch {
+    return;
+  }
+};
+
 export const installStandardStreamAsyncLog = (
   options: Partial<StandardStreamAsyncLogOptions> = {},
 ): (() => void) => {
@@ -257,6 +328,8 @@ export const installStandardStreamAsyncLog = (
   const log = createStandardStreamAsyncLog({
     maxPendingBytes:
       options.maxPendingBytes ?? STANDARD_STREAM_LOG_MAX_PENDING_BYTES,
+    stallTimeoutMs:
+      options.stallTimeoutMs ?? STANDARD_STREAM_LOG_STALL_TIMEOUT_MS,
     flushTimeoutMs:
       options.flushTimeoutMs ?? STANDARD_STREAM_LOG_FLUSH_TIMEOUT_MS,
   });
@@ -267,7 +340,7 @@ export const installStandardStreamAsyncLog = (
   targets.forEach(({ stream, fd }) => {
     stream.write = createAsyncLogWrite(fd, log);
   });
-  const flushOnExit = (): void => log.flushSync();
+  const flushOnExit = (): void => flushAndReportLostLines(log);
   process.on('beforeExit', flushOnExit);
   process.on('exit', flushOnExit);
   return (): void => {
@@ -276,6 +349,6 @@ export const installStandardStreamAsyncLog = (
     });
     process.off('beforeExit', flushOnExit);
     process.off('exit', flushOnExit);
-    log.flushSync();
+    flushAndReportLostLines(log);
   };
 };
