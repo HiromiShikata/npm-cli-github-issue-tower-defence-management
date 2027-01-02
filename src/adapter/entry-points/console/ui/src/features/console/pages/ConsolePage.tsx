@@ -75,9 +75,9 @@ import { useConsoleProjectSettings } from '../hooks/useConsoleProjectSettings';
 import { useConsoleProjectTimer } from '../hooks/useConsoleProjectTimer';
 import { useConsoleSwipeNavigation } from '../hooks/useConsoleSwipeNavigation';
 import {
+  type ConsoleTabSnapshot,
   fetchConsoleProjectCreateOptions,
   isConsoleActiveTabLoading,
-  type ConsoleTabSnapshot,
   useConsoleTabData,
 } from '../hooks/useConsoleTabData';
 import { useConsoleTabSelectHandler } from '../hooks/useConsoleTabSelectHandler';
