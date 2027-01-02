@@ -17,6 +17,7 @@ const itemRowByText = (page: Page, text: string) =>
 
 test.describe('console timer-mode landing tab', () => {
   let harness: ConsoleE2eHarness;
+  let releaseHeldListRequests: () => void = () => undefined;
 
   test.beforeEach(async () => {
     harness = await startConsoleE2eHarness({
@@ -24,7 +25,9 @@ test.describe('console timer-mode landing tab', () => {
     });
   });
 
-  test.afterEach(async () => {
+  test.afterEach(async ({ page }) => {
+    releaseHeldListRequests();
+    await page.unrouteAll({ behavior: 'wait' });
     await harness.stop();
   });
 
@@ -60,6 +63,13 @@ test.describe('console timer-mode landing tab', () => {
       };
       delete body.tabs?.['todo-by-human'];
       await route.fulfill({ response, json: body });
+    });
+    const heldListRequestsReleased = new Promise<void>((resolve) => {
+      releaseHeldListRequests = resolve;
+    });
+    await page.route(/\/projects\/beta\/lists\?since=/, async (route) => {
+      await heldListRequestsReleased;
+      await route.fallback();
     });
     await page.goto(harness.appRootUrl);
     await page.clock.install({ time: Date.now() });

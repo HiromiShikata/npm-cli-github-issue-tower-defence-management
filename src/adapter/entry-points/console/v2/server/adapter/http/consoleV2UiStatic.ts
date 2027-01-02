@@ -3,7 +3,7 @@ import * as http from 'node:http';
 import * as path from 'node:path';
 
 const consoleV2ContentSecurityPolicy =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+  "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data: blob:; connect-src 'self'; worker-src 'self'; manifest-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'";
 
 const consoleV2ContentTypeOf = (filePath: string): string => {
   const extension = path.extname(filePath).toLowerCase();
