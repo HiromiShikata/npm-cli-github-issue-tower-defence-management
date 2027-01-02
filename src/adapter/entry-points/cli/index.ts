@@ -254,6 +254,7 @@ import {
   installStandardStreamErrorGuards,
   writeStderrLineSynchronously,
 } from './standardStreamErrorGuard';
+import { readConsoleListsProjectSettings } from './consoleListsProjectSettings';
 
 type StartDaemonOptions = {
   projectUrl?: string;
@@ -1029,6 +1030,9 @@ program
         configFilePath: options.configFilePath,
         maximumPreparingIssuesCount,
         allowedIssueAuthors,
+        defaultTaskNameWithOwner: readConsoleListsProjectSettings(
+          options.configFilePath,
+        ).defaultTaskNameWithOwner,
         manager,
         codexHomeCandidates,
         labelsAsLlmAgentName: config.labelsAsLlmAgentName ?? null,
@@ -2003,6 +2007,8 @@ const runServeWeb = async (options: ServeWebOptions): Promise<void> => {
     uiDistDir,
     consoleDataOutputDir,
     ...(consoleWebPush === undefined ? {} : { consoleWebPush }),
+    consoleCachedFirstNavigationEnabled:
+      config.consoleCachedFirstNavigationEnabled === true,
     consoleTimeTrackingSelection: config.consoleTimeTrackingSelection,
     consoleActionStoreDir,
     inTmuxDataDir,

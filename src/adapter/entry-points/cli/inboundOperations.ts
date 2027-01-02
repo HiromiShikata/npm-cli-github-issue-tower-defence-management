@@ -16,7 +16,10 @@ import type { PersonToUsJudgement } from '../../../domain/services/inboundMessag
 import type { InboundSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundSlackSourceRepository';
 import type { InboundUserSlackSourceRepository } from '../../../domain/usecases/adapter-interfaces/InboundUserSlackSourceRepository';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
-import { parseInboundServeConfig } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
+import {
+  inboundOwnMailboxAddressesOfConfigDocument,
+  parseInboundServeConfig,
+} from '../../../domain/services/inboundMessage/inboundServeConfigParse';
 import { parseInboundOperationsConfig } from '../../../domain/services/inboundMessage/inboundOperationsConfigParse';
 import { parseInboundMessages } from '../../../domain/services/inboundMessage/inboundMessagesParse';
 import {
@@ -114,6 +117,7 @@ import { LocalStorageCacheRepository } from '../../repositories/LocalStorageCach
 import { LocalStorageRepository } from '../../repositories/LocalStorageRepository';
 import { projectCacheDirectory } from '../../repositories/localStorageCacheDirectory';
 import { SystemDateRepository } from '../../repositories/SystemDateRepository';
+import { NodeFileInboundCommentLock } from '../../repositories/NodeFileInboundCommentLock';
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 export const readInboundOperationsConfig = (configFilePath: string) => {
@@ -414,7 +418,7 @@ export const runWakeInboundRecordedIssues = async (
     dryRun: options.dryRun,
   });
 };
-const readInboundMailboxAddress = (
+export const readInboundMailboxAddress = (
   configFilePath: string,
 ): string | undefined => {
   const document: unknown = YAML.parse(fs.readFileSync(configFilePath, 'utf8'));
@@ -426,6 +430,13 @@ const readInboundMailboxAddress = (
     ? serve.gmail.mailboxAddress
     : undefined;
 };
+
+export const readInboundOwnMailboxAddresses = (
+  configFilePath: string,
+): string[] =>
+  inboundOwnMailboxAddressesOfConfigDocument(
+    YAML.parse(fs.readFileSync(configFilePath, 'utf8')),
+  );
 
 export const readInboundOwnMailboxDomains = (
   configFilePath: string,
@@ -899,6 +910,10 @@ export const runIngestSlackInboundMessages = async (
     }
   }
   const result = await new ProcessInboundMessagesUseCase({
+    commentLock: new NodeFileInboundCommentLock(
+      `${config.ingest.stateFilePath}.comment-locks`,
+    ),
+    ownMailboxAddresses: readInboundOwnMailboxAddresses(options.configFilePath),
     skippedMessageLog: options.dryRun
       ? new NoOpInboundWorkNeedGateSkippedMessageLog()
       : new NodeFileInboundWorkNeedGateSkippedMessageLog(

@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import { noStatusChangeNotifier } from '../HttpConsoleStatusChangeNotifier';
+import { isCacheChangedBeforeFullBoardWriteError } from '../projectIssuesCacheFoldWorker';
 import type { StatusChangeNotifier } from '../../../domain/usecases/adapter-interfaces/StatusChangeNotifier';
 import {
   IssueRepository,
@@ -92,6 +93,12 @@ import { secondaryRateLimitStateFilePath } from './githubSecondaryRateLimitBreak
 import { fetchConditionallyCachedIssueRead } from './conditionalIssueReadCache';
 
 export const FULL_ISSUE_FETCH_INTERVAL_MS = 60 * 60 * 1000;
+const MAX_FULL_FETCH_WRITE_ATTEMPTS = 3;
+type FullFetchMergeOutcome = {
+  mergedIssues: Issue[];
+  mergedProject: Project;
+  writeConflict: unknown;
+};
 export const INCREMENTAL_FETCH_SKEW_BUFFER_MS = 5 * 60 * 1000;
 export const ONE_DAY_MS = 24 * 60 * 60 * 1000;
 export const LIGHT_SYNC_LAST_FETCHED_AT_PERSIST_INTERVAL_MS = 10 * 60 * 1000;
@@ -108,6 +115,8 @@ type IssueFieldsPatch = Partial<
     | 'nextActionHour'
     | 'agent'
     | 'agentOptionId'
+    | 'story'
+    | 'storyOptionId'
   >
 >;
 
@@ -1592,6 +1601,7 @@ export class ApiV3CheerioRestIssueRepository
       createdAt: new Date(item.createdAt || '2000-01-01'),
       updatedAt: new Date(item.updatedAt),
       author: item.author,
+      authorIsBot: item.authorIsBot,
       closingIssueReferenceUrls: item.closingIssueReferenceUrls,
       plainCrossRepoIssueReferenceUrls: item.plainCrossRepoIssueReferenceUrls,
       agent,
@@ -1910,6 +1920,15 @@ export class ApiV3CheerioRestIssueRepository
       cacheHasIssuesMissingUpdatedAt;
 
     if (effectiveIsFullFetch) {
+      const fullFetchReason =
+        cache === null
+          ? 'no stored cache'
+          : isFullFetch
+            ? 'one hour elapsed'
+            : storyOptionsChanged
+              ? 'story options changed'
+              : 'item values missing';
+      console.log(`Full board read started: reason=${fullFetchReason}`);
       const projectMetadataFellBackToCache =
         cache !== null && project === cache.project;
       const {
@@ -1941,132 +1960,167 @@ export class ApiV3CheerioRestIssueRepository
         }
       }
       const nowIso = now.toISOString();
-      const { mergedIssues: issues, mergedProject } = await (
-        this.syncWritesOffloadedToFoldWorker
-          ? this.projectIssuesCacheRepository.withoutLock
-          : this.projectIssuesCacheRepository.withLock
-      )(projectId, async (session) => {
-        const { cache: freshCache, pendingFileNames: pendingFileNamesAtMerge } =
-          await this.readCachedProjectIssuesWithStoredItemIds(
-            projectId,
-            session,
-          );
-        if (
-          generation !== (this.refreshGenerationByProjectId.get(projectId) ?? 0)
-        ) {
-          return {
-            mergedIssues: freshCache?.issues ?? [],
-            mergedProject: freshCache?.project ?? project,
-          };
-        }
-        const mergedIssues =
-          this.mergeFetchedItemsSkippingOnesRemovedFromCacheWhileFetchWasInFlight(
-            freshCache?.issues ?? [],
-            itemIdsKnownBeforeFetch,
-            items,
-          );
-        const reconciledIssues = this.reconcileIssuesAbsentFromFullFetchResult(
-          mergedIssues,
-          liveProjectItemsByItemIdAbsentFromFetchResult,
-        );
-        const mergedProject =
-          this.mergeFetchedProjectPreservingCacheChangeWhileFetchWasInFlight(
-            freshCache?.project ?? null,
-            cache?.project ?? null,
-            project,
-          );
-        const issuesBeforeFetch = new Map(
-          cache?.issues.map((issue) => [issue.itemId, issue]),
-        );
-        const issuesAtMerge = new Map(
-          freshCache?.issues.map((issue) => [issue.itemId, issue]),
-        );
-        const issuesPreservingConcurrentWrites = this
-          .syncWritesOffloadedToFoldWorker
-          ? reconciledIssues.map((issue) => {
-              const before = issuesBeforeFetch.get(issue.itemId);
-              const current = issuesAtMerge.get(issue.itemId);
-              if (before === undefined || current === undefined) return issue;
-              if (isDeepStrictEqual(current, before)) return issue;
-              const fieldsBeforeFetch = new Map(Object.entries(before));
-              const changedFields = Object.fromEntries(
-                Object.entries(current).filter(
-                  ([name, value]) =>
-                    !isDeepStrictEqual(value, fieldsBeforeFetch.get(name)),
-                ),
-              );
-              return { ...issue, ...changedFields };
-            })
-          : reconciledIssues;
-        const written = session.reapplyChangesMadeSince(
-          {
-            lastFetchedAt: nowIso,
-            lastFullFetchAt:
-              fullFetchInconsistencyMessage === null
-                ? nowIso
-                : (cache?.lastFullFetchAt ?? '1970-01-01T00:00:00.000Z'),
-            project: mergedProject,
-            issues: issuesPreservingConcurrentWrites,
-            storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
-              reconciledIssues,
-              project.story?.stories ?? [],
-            ),
-            storyOptions: buildStoryOptions(project),
-            itemUpdatedAtByItemId: buildItemUpdatedAtByItemIdOfResultingIssues(
-              reconciledIssues,
-              [
-                ...items,
-                ...[
-                  ...liveProjectItemsByItemIdAbsentFromFetchResult.values(),
-                ].flatMap((liveProjectItem) => liveProjectItem ?? []),
-              ],
-            ),
-          },
-          pendingFileNamesBeforeFetch,
-        );
-        if (!this.syncWritesOffloadedToFoldWorker) {
-          await session.write(written);
-        } else {
-          const unchanged =
-            freshCache !== null &&
-            freshCache.issues.length === written.issues.length &&
-            freshCache.issues.every((issue, index) =>
-              isDeepStrictEqual(
-                Object.fromEntries(
-                  Object.entries(issue).filter(
-                    ([, value]) => value !== undefined,
-                  ),
-                ),
-                Object.fromEntries(
-                  Object.entries(written.issues[index]).filter(
-                    ([, value]) => value !== undefined,
-                  ),
-                ),
-              ),
-            ) &&
-            isDeepStrictEqual(freshCache.project, written.project) &&
-            isDeepStrictEqual(
-              freshCache.itemUpdatedAtByItemId,
-              written.itemUpdatedAtByItemId,
+      const lockForFullFetchMerge = this.syncWritesOffloadedToFoldWorker
+        ? this.projectIssuesCacheRepository.withoutLock
+        : this.projectIssuesCacheRepository.withLock;
+      let merged: FullFetchMergeOutcome;
+      for (let attempt = 1; ; attempt += 1) {
+        merged = await lockForFullFetchMerge(
+          projectId,
+          async (session): Promise<FullFetchMergeOutcome> => {
+            const {
+              cache: freshCache,
+              pendingFileNames: pendingFileNamesAtMerge,
+            } = await this.readCachedProjectIssuesWithStoredItemIds(
+              projectId,
+              session,
             );
-          if (!unchanged) {
-            try {
-              await this.projectIssuesCacheRepository.writeFullBoard(
-                projectId,
-                written,
-                pendingFileNamesBeforeFetch,
-                pendingFileNamesAtMerge,
-              );
-            } catch (error) {
-              console.error(
-                `Failed to write full-board cache for board ${written.project.name} (${projectId}); the next sync retries`,
-                error,
-              );
+            if (
+              generation !==
+              (this.refreshGenerationByProjectId.get(projectId) ?? 0)
+            ) {
+              return {
+                mergedIssues: freshCache?.issues ?? [],
+                mergedProject: freshCache?.project ?? project,
+                writeConflict: null,
+              };
             }
-          }
-        }
-        return { mergedIssues: written.issues, mergedProject };
-      });
+            const mergedIssues =
+              this.mergeFetchedItemsSkippingOnesRemovedFromCacheWhileFetchWasInFlight(
+                freshCache?.issues ?? [],
+                itemIdsKnownBeforeFetch,
+                items,
+              );
+            const reconciledIssues =
+              this.reconcileIssuesAbsentFromFullFetchResult(
+                mergedIssues,
+                liveProjectItemsByItemIdAbsentFromFetchResult,
+              );
+            const mergedProject =
+              this.mergeFetchedProjectPreservingCacheChangeWhileFetchWasInFlight(
+                freshCache?.project ?? null,
+                cache?.project ?? null,
+                project,
+              );
+            const issuesBeforeFetch = new Map(
+              cache?.issues.map((issue) => [issue.itemId, issue]),
+            );
+            const issuesAtMerge = new Map(
+              freshCache?.issues.map((issue) => [issue.itemId, issue]),
+            );
+            const issuesPreservingConcurrentWrites = this
+              .syncWritesOffloadedToFoldWorker
+              ? reconciledIssues.map((issue) => {
+                  const before = issuesBeforeFetch.get(issue.itemId);
+                  const current = issuesAtMerge.get(issue.itemId);
+                  if (before === undefined || current === undefined)
+                    return issue;
+                  if (isDeepStrictEqual(current, before)) return issue;
+                  const fieldsBeforeFetch = new Map(Object.entries(before));
+                  const changedFields = Object.fromEntries(
+                    Object.entries(current).filter(
+                      ([name, value]) =>
+                        !isDeepStrictEqual(value, fieldsBeforeFetch.get(name)),
+                    ),
+                  );
+                  return { ...issue, ...changedFields };
+                })
+              : reconciledIssues;
+            const written = session.reapplyChangesMadeSince(
+              {
+                lastFetchedAt: nowIso,
+                lastFullFetchAt:
+                  fullFetchInconsistencyMessage === null
+                    ? nowIso
+                    : (freshCache?.lastFullFetchAt ??
+                      '1970-01-01T00:00:00.000Z'),
+                project: mergedProject,
+                issues: issuesPreservingConcurrentWrites,
+                storyIssueUrlByOptionName: buildStoryIssueUrlByOptionName(
+                  reconciledIssues,
+                  project.story?.stories ?? [],
+                ),
+                storyOptions: buildStoryOptions(project),
+                itemUpdatedAtByItemId:
+                  buildItemUpdatedAtByItemIdOfResultingIssues(
+                    reconciledIssues,
+                    [
+                      ...items,
+                      ...[
+                        ...liveProjectItemsByItemIdAbsentFromFetchResult.values(),
+                      ].flatMap((liveProjectItem) => liveProjectItem ?? []),
+                    ],
+                  ),
+              },
+              pendingFileNamesBeforeFetch,
+            );
+            let writeConflict: unknown = null;
+            if (!this.syncWritesOffloadedToFoldWorker) {
+              await session.write(written);
+            } else {
+              const unchanged =
+                freshCache !== null &&
+                freshCache.lastFullFetchAt === written.lastFullFetchAt &&
+                freshCache.issues.length === written.issues.length &&
+                freshCache.issues.every((issue, index) =>
+                  isDeepStrictEqual(
+                    Object.fromEntries(
+                      Object.entries(issue).filter(
+                        ([, value]) => value !== undefined,
+                      ),
+                    ),
+                    Object.fromEntries(
+                      Object.entries(written.issues[index]).filter(
+                        ([, value]) => value !== undefined,
+                      ),
+                    ),
+                  ),
+                ) &&
+                isDeepStrictEqual(freshCache.project, written.project) &&
+                isDeepStrictEqual(
+                  freshCache.itemUpdatedAtByItemId,
+                  written.itemUpdatedAtByItemId,
+                );
+              if (!unchanged) {
+                try {
+                  await this.projectIssuesCacheRepository.writeFullBoard(
+                    projectId,
+                    written,
+                    pendingFileNamesBeforeFetch,
+                    pendingFileNamesAtMerge,
+                  );
+                } catch (error) {
+                  if (isCacheChangedBeforeFullBoardWriteError(error)) {
+                    writeConflict = error;
+                  } else {
+                    console.error(
+                      `Failed to write full-board cache for board ${written.project.name} (${projectId}); the next sync retries`,
+                      error,
+                    );
+                  }
+                }
+              }
+            }
+            return {
+              mergedIssues: written.issues,
+              mergedProject,
+              writeConflict,
+            };
+          },
+        );
+        if (
+          merged.writeConflict === null ||
+          attempt >= MAX_FULL_FETCH_WRITE_ATTEMPTS
+        )
+          break;
+      }
+      const { mergedIssues: issues, mergedProject, writeConflict } = merged;
+      if (writeConflict !== null) {
+        console.error(
+          `Failed to write full-board cache for board ${mergedProject.name} (${projectId}) after ${MAX_FULL_FETCH_WRITE_ATTEMPTS} attempts; the next sync retries`,
+          writeConflict,
+        );
+      }
       if (
         generation === (this.refreshGenerationByProjectId.get(projectId) ?? 0)
       ) {
@@ -2783,11 +2837,10 @@ export class ApiV3CheerioRestIssueRepository
     if (storyName === undefined) {
       return outcome === 'skipped' ? 'skipped' : undefined;
     }
-    await this.projectIssuesCacheRepository.patchIssueFields(
-      project.id,
-      issue.itemId,
-      { story: storyName },
-    );
+    await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
+      story: storyName,
+      storyOptionId,
+    });
     return outcome === 'skipped' ? 'skipped' : undefined;
   };
   updateStoryOptionColor = async (

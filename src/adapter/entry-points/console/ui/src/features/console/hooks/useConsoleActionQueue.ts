@@ -17,6 +17,7 @@ import {
   ConsoleOperationTimeoutError,
   isNetworkError,
   setConsoleActionPredecessor,
+  setConsoleActionPressedAt,
   setElapsedCommentFailureHandler,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
@@ -38,6 +39,7 @@ import {
   type FailedSubmitAutoRetryState,
   type FailedSubmitAutoRetryTrigger,
   failedSubmitAutoRetryDelayMs,
+  isAttachmentFilesMissingFailure,
   isDefinitiveRefusalStatus,
   nextAutoRetryAt,
   recordAutoRetryAttempt,
@@ -561,6 +563,7 @@ export const useConsoleActionQueue = (
         autoRetriedActionIdsRef.current.has(action.id) &&
         !(
           cause instanceof ConsoleAttachmentPermanentFailureError ||
+          isAttachmentFilesMissingFailure(cause) ||
           (cause instanceof ConsoleAttachmentTransientFailureError &&
             cause.hasPermanentFailure) ||
           (cause instanceof ConsoleOperationRejectedError &&
@@ -970,6 +973,12 @@ export const useConsoleActionQueue = (
           (typeof payload.requestBody.actionId === 'string'
             ? payload.requestBody.actionId
             : generateId());
+        const carriedPressedAt = payload.requestBody.pressedAt;
+        const pressedAt =
+          typeof carriedPressedAt === 'string'
+            ? carriedPressedAt
+            : new Date(createdAt).toISOString();
+        setConsoleActionPressedAt(persistedId, pressedAt);
         const descriptor: ConsoleOfflineQueuedAction = {
           message: action.message,
           color: action.color,
@@ -977,8 +986,8 @@ export const useConsoleActionQueue = (
           ...payload,
           id: persistedId,
           actionId: persistedId,
-          requestBody:
-            action.commitWithActionId !== undefined ||
+          requestBody: {
+            ...(action.commitWithActionId !== undefined ||
             typeof payload.requestBody.actionId === 'string'
               ? {
                   ...payload.requestBody,
@@ -989,7 +998,9 @@ export const useConsoleActionQueue = (
                     ? { acceptsInProgress: true }
                     : {}),
                 }
-              : payload.requestBody,
+              : payload.requestBody),
+            pressedAt,
+          },
         };
         return descriptor;
       });

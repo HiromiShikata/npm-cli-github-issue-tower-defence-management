@@ -45,9 +45,11 @@ import {
   createSubmitRemovalAuditRecord,
   flushSubmitRemovalAudits,
 } from '../lib/submitRemovalAudit';
+import { loadCommentDrafts } from '../logic/commentDraftStorage';
 import { publishConsoleCreatedTaskUrl } from '../logic/consoleCreatedTaskUrl';
 import {
   failedSubmitAutoRetryDelayMs,
+  isAttachmentFilesMissingFailure,
   isDefinitiveRefusalStatus,
 } from '../logic/failedSubmitAutoRetry';
 import { isBlockedByHeldUploadWait } from '../logic/heldUploadWait';
@@ -57,8 +59,12 @@ import {
   type PersistentSubmitFailureKind,
   type PersistentSubmitFlushOutcome,
 } from '../logic/persistentSubmitQueue';
+import { readUnsentCommentSendRecords } from '../logic/unsentCommentSendRecords';
 import {
-  discardHeldAttachments,
+  discardUnreferencedHeldAttachments,
+  type HeldAttachmentReferences,
+} from './heldAttachmentReferences';
+import {
   HeldUploadWaitingError,
   heldAttachmentIdsInRequestBody,
   requestBodyHasHeldAttachments,
@@ -299,6 +305,25 @@ export const loadUnsettledConsoleActions = (): ConsoleOfflineQueuedAction[] => [
   ),
 ];
 
+const loadHeldAttachmentReferences = (): HeldAttachmentReferences => ({
+  queuedRequestBodies: [...persistedActions, ...acceptedActions.values()].map(
+    (action) => action.requestBody,
+  ),
+  draftBodies: [
+    ...loadCommentDrafts().values(),
+    ...readUnsentCommentSendRecords().map((record) => record.body),
+  ],
+});
+
+export const discardHeldAttachmentsUnlessReferenced = (
+  heldIds: ReadonlyArray<string>,
+): Promise<void> =>
+  discardUnreferencedHeldAttachments({
+    heldIds,
+    store: attachmentBlobStore,
+    loadReferences: loadHeldAttachmentReferences,
+  });
+
 export const savePersistedConsoleActions = (
   actions: ConsoleOfflineQueuedAction[],
 ): void => {
@@ -450,6 +475,9 @@ export const hydrateConsoleActionQueue = (): Promise<void> => {
 
 export const whenConsoleActionQueueHydrated = (): Promise<void> =>
   hydration ?? Promise.resolve();
+
+export const pendingConsoleActionQueueHydration = (): Promise<void> | null =>
+  hydration;
 
 export const holdPersistedConsoleActions = (
   ids: ReadonlyArray<string>,
@@ -692,6 +720,7 @@ export const removePersistedConsoleAction = (
   }
   const existing = loadPersistedConsoleActions();
   const removed = existing.find((action) => action.id === id);
+  const removedOrAccepted = removed ?? accepted;
   const next = existing.filter((action) => action.id !== id);
   savePersistedConsoleActions(next);
   const previousWrite = committedWriteByActionId.get(id);
@@ -714,16 +743,17 @@ export const removePersistedConsoleAction = (
   attachmentBlobStore.deleteAttachments(id).catch((cause: unknown) => {
     console.warn('Failed to delete the stored attachments of a submit:', cause);
   });
-  if (removed !== undefined && reason === 'discarded') {
-    void discardHeldAttachments(
-      heldAttachmentIdsInRequestBody(removed.requestBody),
-      attachmentBlobStore,
+  if (
+    removedOrAccepted !== undefined &&
+    (reason === 'discarded' || reason === 'delivered')
+  ) {
+    void discardHeldAttachmentsUnlessReferenced(
+      heldAttachmentIdsInRequestBody(removedOrAccepted.requestBody),
     );
   }
   if (reason === 'delivered') {
-    const delivered = removed ?? accepted;
-    if (delivered !== undefined)
-      overlayActionDeliveredRecord(delivered.requestBody);
+    if (removedOrAccepted !== undefined)
+      overlayActionDeliveredRecord(removedOrAccepted.requestBody);
   }
 };
 
@@ -1213,8 +1243,8 @@ export const deliverConsoleAction = async (
       if (deliveryControllers.get(action.id) === controller)
         deliveryControllers.delete(action.id);
     }
-    if (held !== null) {
-      await discardHeldAttachments(held.heldIds, attachmentBlobStore);
+    if (held !== null && !isAcceptedActionResponse(payload)) {
+      await discardHeldAttachmentsUnlessReferenced(held.heldIds);
     }
     recordConsoleActionResult(action, payload);
     return payload;
@@ -1543,6 +1573,7 @@ const persistedSubmitQueue =
       cause instanceof TypeError || cause instanceof ConsoleNetworkError,
     isDefinitiveRefusal: (cause: unknown): boolean =>
       cause instanceof ConsoleAttachmentPermanentFailureError ||
+      isAttachmentFilesMissingFailure(cause) ||
       (cause instanceof ConsoleOperationRejectedError &&
         isDefinitiveRefusalStatus(cause.httpStatus)),
     describeFailure: (cause: unknown): string =>

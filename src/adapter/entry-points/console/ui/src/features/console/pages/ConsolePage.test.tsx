@@ -4116,6 +4116,7 @@ describe('ConsolePage', () => {
         direction: 'up',
         targetStoryOptionId: 'st-red',
         acceptsInProgress: true,
+        pressedAt: expect.any(String),
         actionId: expect.any(String),
       });
     });
@@ -4252,6 +4253,7 @@ describe('ConsolePage', () => {
     expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
       pjcode: 'acme',
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
       actionId: expect.any(String),
     });
   });
@@ -4403,6 +4405,7 @@ describe('ConsolePage', () => {
     expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
       pjcode: 'acme',
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
       actionId: expect.any(String),
     });
   });
@@ -4597,6 +4600,7 @@ describe('ConsolePage', () => {
     expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
       pjcode: 'acme',
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
       actionId: expect.any(String),
     });
   });
@@ -5511,12 +5515,12 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     installFetchForVisibilitySetting();
   });
 
-  it('shows the new switch as on by default when Max settings is opened for the first time', async () => {
+  it('shows the new switch as on by default when Settings is opened for the first time', async () => {
     const { getByText, getByRole } = render(<ConsolePage />);
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+    fireEvent.click(getByRole('button', { name: 'Open settings' }));
     await waitFor(() => {
       expect(
         getByRole('switch', {
@@ -5556,15 +5560,15 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
       ).toHaveLength(2);
     });
 
-    fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+    fireEvent.click(getByRole('button', { name: 'Open settings' }));
     const toggle = await waitFor(() =>
       getByRole('switch', { name: AWAITING_OWNER_LIST_VISIBILITY_SWITCH_NAME }),
     );
     fireEvent.click(toggle);
-    fireEvent.click(getByLabelText('Save max settings'));
+    fireEvent.click(getByLabelText('Save settings'));
 
     await waitFor(() => {
-      expect(queryByRole('dialog', { name: 'Max settings' })).toBeNull();
+      expect(queryByRole('dialog', { name: 'Settings' })).toBeNull();
     });
 
     const stored = localStorage.getItem(
@@ -5607,7 +5611,7 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     ).toHaveLength(0);
   });
 
-  it('shows the switch still off after reopening Max settings on a fresh render (simulated page reload) when the setting was saved off', async () => {
+  it('shows the switch still off after reopening Settings on a fresh render (simulated page reload) when the setting was saved off', async () => {
     localStorage.setItem(
       'tdpm-awaiting-owner-list-visibility-settings',
       JSON.stringify({ showExecutiveSummaryAndActionButton: false }),
@@ -5616,7 +5620,7 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+    fireEvent.click(getByRole('button', { name: 'Open settings' }));
     await waitFor(() => {
       expect(
         getByRole('switch', {
@@ -5626,20 +5630,20 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     });
   });
 
-  it('discards an unsaved toggle when Max settings is closed with the close button, reverting to on when reopened', async () => {
+  it('discards an unsaved toggle when Settings is closed with the close button, reverting to on when reopened', async () => {
     const { getByText, getByRole, getByLabelText } = render(<ConsolePage />);
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+    fireEvent.click(getByRole('button', { name: 'Open settings' }));
     const toggle = await waitFor(() =>
       getByRole('switch', { name: AWAITING_OWNER_LIST_VISIBILITY_SWITCH_NAME }),
     );
     fireEvent.click(toggle);
     expect(toggle).toHaveAttribute('aria-checked', 'false');
-    fireEvent.click(getByLabelText('Close max settings'));
+    fireEvent.click(getByLabelText('Close settings'));
 
-    fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+    fireEvent.click(getByRole('button', { name: 'Open settings' }));
     await waitFor(() => {
       expect(
         getByRole('switch', {
@@ -5649,7 +5653,7 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     });
   });
 
-  it('keeps the toggle off and Max settings open with an error when turning the switch off and the max settings save fails', async () => {
+  it('closes Settings once the changed value is queued, leaving a later server refusal to the existing failure display', async () => {
     const fetchMock = jest.fn(async (url: string) => {
       const listMatch = url.match(/\/projects\/[^/]+\/([^/]+)\/list\.json/);
       if (listMatch !== null) {
@@ -5702,30 +5706,27 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
     });
     global.fetch = fetchMock as unknown as typeof fetch;
 
-    const { getByText, getByRole, getByLabelText } = render(<ConsolePage />);
+    const { getByText, getByRole, getByLabelText, queryByRole } = render(
+      <ConsolePage />,
+    );
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
 
-    fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+    fireEvent.click(getByRole('button', { name: 'Open settings' }));
     const toggle = await waitFor(() =>
       getByRole('switch', { name: AWAITING_OWNER_LIST_VISIBILITY_SWITCH_NAME }),
     );
     fireEvent.click(toggle);
-    fireEvent.click(getByLabelText('Save max settings'));
+    fireEvent.click(getByLabelText('Save settings'));
 
     await waitFor(() => {
-      expect(getByRole('alert').textContent).toBe('Internal Server Error');
+      expect(queryByRole('dialog', { name: 'Settings' })).toBeNull();
     });
-
-    expect(getByRole('dialog', { name: 'Max settings' })).toBeInTheDocument();
-    expect(
-      getByRole('switch', { name: AWAITING_OWNER_LIST_VISIBILITY_SWITCH_NAME }),
-    ).toHaveAttribute('aria-checked', 'false');
   });
 
-  describe('comment fold settings in Max settings', () => {
-    it('shows the saved comment fold counts when Max settings opens', async () => {
+  describe('comment fold settings in Settings', () => {
+    it('shows the saved comment fold counts when Settings opens', async () => {
       localStorage.setItem(
         'tdpm-comment-fold-settings',
         JSON.stringify({ oldestCount: 3, latestCount: 4 }),
@@ -5734,26 +5735,26 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
       await waitFor(() => {
         expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
       });
-      fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+      fireEvent.click(getByRole('button', { name: 'Open settings' }));
       await waitFor(() => {
         expect(getByLabelText('Oldest')).toHaveValue(3);
       });
       expect(getByLabelText('Latest')).toHaveValue(4);
     });
 
-    it('saves the edited comment fold counts to localStorage when Save max settings is clicked', async () => {
+    it('saves the edited comment fold counts to localStorage when Save settings is clicked', async () => {
       const { getByText, getByRole, getByLabelText, queryByRole } = render(
         <ConsolePage />,
       );
       await waitFor(() => {
         expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
       });
-      fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+      fireEvent.click(getByRole('button', { name: 'Open settings' }));
       const oldest = await waitFor(() => getByLabelText('Oldest'));
       fireEvent.change(oldest, { target: { value: '5' } });
-      fireEvent.click(getByLabelText('Save max settings'));
+      fireEvent.click(getByLabelText('Save settings'));
       await waitFor(() => {
-        expect(queryByRole('dialog', { name: 'Max settings' })).toBeNull();
+        expect(queryByRole('dialog', { name: 'Settings' })).toBeNull();
       });
       const stored = localStorage.getItem('tdpm-comment-fold-settings');
       expect(JSON.parse(stored as string)).toEqual({
@@ -5762,21 +5763,21 @@ describe('ConsolePage awaiting owner list visibility setting', () => {
       });
     });
 
-    it('discards unsaved comment fold edits when Max settings is closed and reopened', async () => {
+    it('discards unsaved comment fold edits when Settings is closed and reopened', async () => {
       const { getByText, getByRole, getByLabelText, queryByRole } = render(
         <ConsolePage />,
       );
       await waitFor(() => {
         expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
       });
-      fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+      fireEvent.click(getByRole('button', { name: 'Open settings' }));
       const oldest = await waitFor(() => getByLabelText('Oldest'));
       fireEvent.change(oldest, { target: { value: '9' } });
-      fireEvent.click(getByLabelText('Close max settings'));
+      fireEvent.click(getByLabelText('Close settings'));
       await waitFor(() => {
-        expect(queryByRole('dialog', { name: 'Max settings' })).toBeNull();
+        expect(queryByRole('dialog', { name: 'Settings' })).toBeNull();
       });
-      fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+      fireEvent.click(getByRole('button', { name: 'Open settings' }));
       await waitFor(() => {
         expect(getByLabelText('Oldest')).toHaveValue(2);
       });
@@ -6974,44 +6975,44 @@ describe('ConsolePage auto-advance tab', () => {
     expect(within(dialog).queryByRole('alert')).toBeNull();
   });
 
-  it('renders the max settings button in the tab bar', async () => {
+  it('renders the settings button in the tab bar', async () => {
     const { getByText, getByRole } = render(<ConsolePage />);
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    const maxBtn = getByRole('button', { name: 'Open max settings' });
+    const maxBtn = getByRole('button', { name: 'Open settings' });
     expect(maxBtn).toBeInTheDocument();
     expect(maxBtn.closest('nav.console-tabbar')).not.toBeNull();
   });
 
-  it('renders the max settings button with the gear icon', async () => {
+  it('renders the settings button with the gear icon', async () => {
     const { getByText, getByRole } = render(<ConsolePage />);
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    const maxBtn = getByRole('button', { name: 'Open max settings' });
+    const maxBtn = getByRole('button', { name: 'Open settings' });
     expect(maxBtn.textContent?.trim()).toBe('⚙');
   });
 
-  it('shows the max settings button even when no project is selected', async () => {
+  it('shows the settings button even when no project is selected', async () => {
     window.history.replaceState({}, '', '/');
     const { getByRole } = render(<ConsolePage />);
     await waitFor(() => {
       expect(
-        getByRole('button', { name: 'Open max settings' }),
+        getByRole('button', { name: 'Open settings' }),
       ).toBeInTheDocument();
     });
   });
 
-  it('opens the max settings dialog when the max settings button is clicked', async () => {
+  it('opens the settings dialog when the settings button is clicked', async () => {
     const { getByText, getByRole, queryByRole } = render(<ConsolePage />);
     await waitFor(() => {
       expect(getByText('Add serveConsole subcommand')).toBeInTheDocument();
     });
-    expect(queryByRole('dialog', { name: 'Max settings' })).toBeNull();
-    fireEvent.click(getByRole('button', { name: 'Open max settings' }));
+    expect(queryByRole('dialog', { name: 'Settings' })).toBeNull();
+    fireEvent.click(getByRole('button', { name: 'Open settings' }));
     await waitFor(() => {
-      expect(getByRole('dialog', { name: 'Max settings' })).toBeInTheDocument();
+      expect(getByRole('dialog', { name: 'Settings' })).toBeInTheDocument();
     });
   });
 
@@ -9917,6 +9918,7 @@ describe('ConsolePage story-labeled item Delete Story button', () => {
       pjcode: 'acme',
       storyOptionId: expect.any(String),
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
       actionId: expect.any(String),
     });
   });
@@ -13932,6 +13934,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'comment',
+        pressedAt: expect.any(String),
       },
     ]);
     expect(await readStoredOfflineQueue()).toEqual([]);
@@ -14030,6 +14033,7 @@ describe('ConsolePage offline action queue', () => {
       expect.objectContaining({
         openedToActionMs: 2501,
         elapsedAction: 'comment',
+        pressedAt: expect.any(String),
       }),
     );
   });
@@ -14058,6 +14062,7 @@ describe('ConsolePage offline action queue', () => {
           acceptsInProgress: true,
           openedToActionMs: 2501,
           elapsedAction: 'confirmed_and_close',
+          pressedAt: expect.any(String),
         },
       }),
       expect.objectContaining({
@@ -14071,6 +14076,7 @@ describe('ConsolePage offline action queue', () => {
           expectedStatusName: 'Awaiting Owner',
           actionId: expect.any(String),
           acceptsInProgress: true,
+          pressedAt: expect.any(String),
         },
       }),
     ]);
@@ -14109,6 +14115,7 @@ describe('ConsolePage offline action queue', () => {
     projectItemId: 'PVTI_1',
     actionId: expect.any(String),
     acceptsInProgress: true,
+    pressedAt: expect.any(String),
   };
 
   const closeRequestBodyForPullRequest = {
@@ -14148,6 +14155,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
+        pressedAt: expect.any(String),
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -14189,6 +14197,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
+        pressedAt: expect.any(String),
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -14223,12 +14232,16 @@ describe('ConsolePage offline action queue', () => {
           acceptsInProgress: true,
           openedToActionMs: 2501,
           elapsedAction: 'comment_and_close',
+          pressedAt: '1970-01-01T00:00:03.501Z',
         },
       }),
       expect.objectContaining({
         itemUrl: pullRequestUrl,
         apiPath: '/api/triage',
-        requestBody: closeOfflineRequestBodyForPullRequest,
+        requestBody: {
+          ...closeOfflineRequestBodyForPullRequest,
+          pressedAt: expect.any(String),
+        },
       }),
     ]);
     expect(view.container.querySelector('.console-error-toast')).toBeNull();
@@ -14320,6 +14333,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'ok_and_awaiting_workspace',
+        pressedAt: expect.any(String),
         elapsedValue: 'Awaiting Workspace',
       },
       expectedSecondRequestOfflinePayload: {
@@ -14327,6 +14341,7 @@ describe('ConsolePage offline action queue', () => {
         commentBody: 'ok',
         openedToActionMs: 2501,
         elapsedAction: 'ok_and_awaiting_workspace',
+        pressedAt: expect.any(String),
         elapsedValue: 'Awaiting Workspace',
       },
     },
@@ -14347,6 +14362,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'comment_and_awaiting_workspace',
+        pressedAt: expect.any(String),
         elapsedValue: 'Awaiting Workspace',
       },
       expectedSecondRequestOfflinePayload: {
@@ -14354,6 +14370,7 @@ describe('ConsolePage offline action queue', () => {
         commentBody: 'Moving after the outage.',
         openedToActionMs: 2501,
         elapsedAction: 'comment_and_awaiting_workspace',
+        pressedAt: expect.any(String),
         elapsedValue: 'Awaiting Workspace',
       },
     },
@@ -14373,10 +14390,12 @@ describe('ConsolePage offline action queue', () => {
         setStatusWhenCommentFails: true,
         actionId: expect.any(String),
         acceptsInProgress: true,
+        pressedAt: expect.any(String),
       },
       expectedSecondRequestOfflinePayload: {
         ...awaitingWorkspaceRequestBodyForPullRequest,
         commentBody: 'ok',
+        pressedAt: expect.any(String),
       },
     },
   ];
@@ -14415,6 +14434,7 @@ describe('ConsolePage offline action queue', () => {
                 body: expectedCommentBody,
                 actionId: expect.any(String),
                 acceptsInProgress: true,
+                pressedAt: expect.any(String),
                 openedToActionMs: 2501,
                 elapsedAction:
                   expectedCommentBody === 'confirmed'
@@ -14439,6 +14459,7 @@ describe('ConsolePage offline action queue', () => {
                 body: expectedCommentBody,
                 actionId: expect.any(String),
                 acceptsInProgress: true,
+                pressedAt: expect.any(String),
                 openedToActionMs: 2501,
                 elapsedAction:
                   expectedCommentBody === 'confirmed'
@@ -14512,6 +14533,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
+        pressedAt: expect.any(String),
       },
       {
         pjcode: 'acme',
@@ -14521,6 +14543,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
+        pressedAt: expect.any(String),
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -15444,6 +15467,7 @@ describe('ConsolePage operation bar status buttons', () => {
       replaceExisting: true,
       actionId: expect.any(String),
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
     });
   });
 

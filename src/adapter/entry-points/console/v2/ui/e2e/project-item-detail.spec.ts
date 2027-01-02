@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { expect, type Page, test } from '@playwright/test';
 
 test.use({ serviceWorkers: 'block' });
@@ -26,7 +27,10 @@ const waitForLocalDatabase = async (page: Page) => {
   });
 };
 
-const seedLocalDatabase = async (page: Page) => {
+const seedLocalDatabase = async (
+  page: Page,
+  seededBody = '**Stored body text**',
+) => {
   await page.goto('/v2/icon.svg');
   await page.evaluate(() => {
     localStorage.setItem('tdpm-console-version', 'v2');
@@ -39,7 +43,7 @@ const seedLocalDatabase = async (page: Page) => {
   await page.goto('./');
   await waitForLocalDatabase(page);
   await page.evaluate(
-    async ({ seededProjectCode, seededProjectItemId }) => {
+    async ({ seededProjectCode, seededProjectItemId, seededBody }) => {
       await new Promise<void>((resolve, reject) => {
         const request = indexedDB.open('tdpm-console-v2');
         request.onerror = () => reject(request.error);
@@ -124,7 +128,7 @@ const seedLocalDatabase = async (page: Page) => {
           transaction.objectStore('projectItemDetails').put({
             projectItemId: seededProjectItemId,
             title: 'Fictional pull request',
-            body: '**Stored body text**',
+            body: seededBody,
             updatedAt: '2026-12-25T00:00:00.000Z',
             url: 'https://github.com/example/fictitious/pull/42',
             labels: ['fictional-label'],
@@ -200,7 +204,11 @@ const seedLocalDatabase = async (page: Page) => {
         };
       });
     },
-    { seededProjectCode: projectCode, seededProjectItemId: projectItemId },
+    {
+      seededProjectCode: projectCode,
+      seededProjectItemId: projectItemId,
+      seededBody,
+    },
   );
 };
 
@@ -1031,6 +1039,107 @@ test('shows a line review comment as rejected when the server does not apply it 
   await expect(page.getByText('fictional review', { exact: true })).toHaveCount(
     0,
   );
+});
+
+test('renders a Mermaid diagram with visible labels and no script', async ({
+  page,
+}) => {
+  const mermaidBody = [
+    '```mermaid',
+    'flowchart LR',
+    '  A["Start label"] --> B["Finish label"]',
+    '  click B href "https://example.invalid/x"',
+    '```',
+    '',
+    '<img src="https://example.com/fictional.png" onerror="window.projectItemPayloadRan = true">',
+    '<script>window.projectItemPayloadRan = true</script>',
+  ].join('\n');
+  await page.route('**/mermaid-frame.html', async (route) => {
+    await route.fulfill({
+      contentType: 'text/html',
+      body: readFileSync('../../ui-dist/mermaid-frame.html'),
+    });
+  });
+  await page.route('**/assets/mermaid-frame.js*', async (route) => {
+    await route.fulfill({
+      contentType: 'application/javascript',
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      body: readFileSync('../../ui-dist/assets/mermaid-frame.js'),
+    });
+  });
+  await seedLocalDatabase(page, mermaidBody);
+  await page.goto(detailUrl);
+  await page
+    .getByRole('button', { name: '▸ Description', exact: true })
+    .click();
+  const mermaidFrame = page.frameLocator('iframe.console-mermaid-frame');
+  await expect(
+    mermaidFrame.getByText('Start label', { exact: true }),
+  ).toBeVisible();
+  await expect(
+    mermaidFrame.getByText('Finish label', { exact: true }),
+  ).toBeVisible();
+  await expect(page.locator('iframe.console-mermaid-frame')).toHaveAttribute(
+    'sandbox',
+    'allow-scripts',
+  );
+  await expect(page.locator('.console-mermaid-diagram svg')).toHaveCount(0);
+  const inlineSvgWidth = await mermaidFrame
+    .locator('svg')
+    .evaluate((svg) => svg.getBoundingClientRect().width);
+  const finishLabel = mermaidFrame.getByText('Finish label', { exact: true });
+  await page.locator('.console-mermaid-diagram').evaluate((diagram) => {
+    diagram.scrollIntoView({ block: 'center' });
+  });
+  const finishLabelBox = await finishLabel.boundingBox();
+  expect(finishLabelBox).not.toBeNull();
+  if (finishLabelBox === null) throw new Error('Mermaid label has no bounds');
+  const hitElement = await page.evaluate(
+    ({ x, y }) => {
+      const element = document.elementFromPoint(x, y);
+      return element
+        ? {
+            tagName: element.tagName,
+            className: element.getAttribute('class'),
+            insideDiagram: element.closest('.console-mermaid-diagram') !== null,
+          }
+        : null;
+    },
+    {
+      x: finishLabelBox.x + finishLabelBox.width / 2,
+      y: finishLabelBox.y + finishLabelBox.height / 2,
+    },
+  );
+  expect(hitElement).not.toBeNull();
+  expect(hitElement).toMatchObject({ insideDiagram: true });
+  expect(hitElement?.tagName).not.toBe('IFRAME');
+  await page.getByRole('button', { name: 'Enlarge diagram' }).click();
+  const enlargedFrame = page.frameLocator('iframe.console-mermaid-frame');
+  await expect
+    .poll(() =>
+      enlargedFrame
+        .locator('svg')
+        .evaluate((svg) => svg.getBoundingClientRect().width),
+    )
+    .toBeGreaterThan(inlineSvgWidth);
+  const enlargedSvgWidthAt100 = await enlargedFrame
+    .locator('svg')
+    .evaluate((svg) => svg.getBoundingClientRect().width);
+  await page.getByRole('button', { name: 'Zoom in' }).click();
+  await expect
+    .poll(() =>
+      enlargedFrame
+        .locator('svg')
+        .evaluate((svg) => svg.getBoundingClientRect().width),
+    )
+    .toBeGreaterThan(enlargedSvgWidthAt100);
+  expect(
+    await page.evaluate(
+      () =>
+        (window as unknown as { projectItemPayloadRan?: boolean })
+          .projectItemPayloadRan,
+    ),
+  ).toBeUndefined();
 });
 
 const diffCommentBody = [

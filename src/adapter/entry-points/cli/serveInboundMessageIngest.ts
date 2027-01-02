@@ -22,6 +22,7 @@ import type { InboundLogWriter } from '../../../domain/usecases/adapter-interfac
 import type { Clock } from '../../../domain/usecases/adapter-interfaces/Clock';
 import { parseInboundIngestConfig } from '../../../domain/services/inboundMessage/inboundIngestConfigParse';
 import {
+  inboundOwnMailboxAddressesOf,
   parseInboundServeConfig,
   type InboundServeConfig,
 } from '../../../domain/services/inboundMessage/inboundServeConfigParse';
@@ -84,6 +85,7 @@ import type { InboundNextActionRepository } from '../../../domain/usecases/adapt
 import type { InboundThreadAnswerRepository } from '../../../domain/usecases/adapter-interfaces/InboundThreadAnswerRepository';
 import type { InboundChatSpaceRepository } from '../../../domain/usecases/adapter-interfaces/InboundChatSpaceRepository';
 import type { InboundPendingIngestRecordRepository } from '../../../domain/usecases/adapter-interfaces/InboundPendingIngestRecordRepository';
+import { NodeFileInboundCommentLock } from '../../repositories/NodeFileInboundCommentLock';
 
 export type ServeInboundMessageIngestOptions = {
   configFilePath: string;
@@ -401,6 +403,10 @@ export const serveInboundMessageIngest = async (
     ? dryServeStateRepository(adapters.clock)
     : adapters.stateRepository;
   const processUseCase = new ProcessInboundMessagesUseCase({
+    commentLock: new NodeFileInboundCommentLock(
+      `${ingest.stateFilePath}.comment-locks`,
+    ),
+    ownMailboxAddresses: inboundOwnMailboxAddressesOf(config.gmail),
     inboundStatusWake: options.dryRun ? undefined : adapters.inboundStatusWake,
     skippedMessageLog: options.dryRun
       ? new NoOpInboundWorkNeedGateSkippedMessageLog()

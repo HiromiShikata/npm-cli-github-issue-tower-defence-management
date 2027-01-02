@@ -38,9 +38,9 @@ import type {
   ConsoleFieldOption,
   ConsoleListItem,
 } from '../logic/types';
+import { discardHeldAttachmentsUnlessReferenced } from './consoleActionDelivery';
 import {
   assertHeldUploadsDue,
-  discardHeldAttachments,
   uploadConsoleAttachmentFile,
   uploadHeldAttachmentsInText,
 } from './heldAttachments';
@@ -723,7 +723,7 @@ export const useConsoleOperations = (
             : '';
         throw new Error(`${result.error}.${resetInfo}`);
       }
-      await discardHeldAttachments(attached.heldIds, attachmentBlobStore);
+      await discardHeldAttachmentsUnlessReferenced(attached.heldIds);
       invalidateItemContent(item);
       return result.comment;
     },
@@ -852,7 +852,7 @@ export const useConsoleOperations = (
         openedToActionMs,
         actionRecord,
       );
-      await discardHeldAttachments(attached.heldIds, attachmentBlobStore);
+      await discardHeldAttachmentsUnlessReferenced(attached.heldIds);
       return comment;
     },
     [pjcode, addCommentAndMoveToAwaitingWorkspaceWithText],

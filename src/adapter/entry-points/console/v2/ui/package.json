@@ -18,6 +18,8 @@
   "dependencies": {
     "@tanstack/react-router": "1.172.1",
     "dexie": "4.4.7",
+    "dompurify": "3.5.1",
+    "gemoji": "8.1.0",
     "radix-ui": "1.10.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

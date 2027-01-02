@@ -597,6 +597,10 @@ describe('useConsoleActionQueue', () => {
       expect(await readStoredOfflineQueue()).toEqual([
         expect.objectContaining({
           ...payload,
+          requestBody: {
+            ...payload.requestBody,
+            pressedAt: expect.any(String),
+          },
           id: expect.any(String),
           enqueuedAt: expect.any(Number),
         }),
