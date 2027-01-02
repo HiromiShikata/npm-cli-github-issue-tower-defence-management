@@ -182,9 +182,14 @@ const fetchCrossReferencesAfterImages = (
   client: ConsoleApiClient,
   target: ItemDetailPrefetchTarget,
   signal?: AbortSignal,
-): Promise<void> => {
+  onNetworkFailure?: () => void,
+  attempt = 0,
+): void => {
   const fetchCrossReferences = async (): Promise<void> => {
-    await sharedConsoleImagePrefetcher.whenIdle();
+    await Promise.race([
+      sharedConsoleImagePrefetcher.whenIdle(),
+      new Promise<void>((resolve) => setTimeout(resolve, 1000)),
+    ]);
     if (signal === undefined) {
       await client.fetchCrossReferences(target.url);
     } else {
@@ -199,7 +204,33 @@ const fetchCrossReferencesAfterImages = (
     () => undefined,
     () => undefined,
   );
-  return queuedFetch;
+  void queuedFetch.catch((cause: unknown) => {
+    if (
+      signal?.aborted &&
+      cause instanceof Error &&
+      cause.name === 'AbortError'
+    ) {
+      return;
+    }
+    if (isUnreachable(cause)) onNetworkFailure?.();
+    console.warn(
+      `Failed to prefetch cross-references for ${target.url}; the previous copy is kept:`,
+      cause,
+    );
+    if (attempt + 1 < MAX_PREFETCH_ATTEMPTS) {
+      setTimeout(
+        () =>
+          fetchCrossReferencesAfterImages(
+            client,
+            target,
+            signal,
+            onNetworkFailure,
+            attempt + 1,
+          ),
+        DETAIL_NETWORK_RETRY_BASE_MS,
+      );
+    }
+  });
 };
 
 const ESSENTIALS_REQUEST_COUNT = 2;
@@ -253,6 +284,7 @@ const fetchItemRemainder = async (
   target: ItemDetailPrefetchTarget,
   onMarkdownFetched?: (itemUrl: string, markdownSources: string[]) => void,
   signal?: AbortSignal,
+  onNetworkFailure?: () => void,
 ): Promise<void> => {
   if (signal === undefined) {
     await client.fetchIssueState(target.url);
@@ -271,7 +303,7 @@ const fetchItemRemainder = async (
     }
   }
   if (!target.loadsRelatedPullRequests) {
-    await fetchCrossReferencesAfterImages(client, target, signal);
+    fetchCrossReferencesAfterImages(client, target, signal, onNetworkFailure);
     return;
   }
   const relatedPullRequests =
@@ -302,7 +334,7 @@ const fetchItemRemainder = async (
       await client.fetchPrCommits(relatedPullRequest.url, signal);
     }
   }
-  await fetchCrossReferencesAfterImages(client, target, signal);
+  fetchCrossReferencesAfterImages(client, target, signal, onNetworkFailure);
 };
 
 export const createItemDetailPrefetcher = (options: {
@@ -601,7 +633,13 @@ export const createItemDetailPrefetcher = (options: {
         await yieldToMainThread();
         return;
       }
-      await fetchItemRemainder(client, target, deliverMarkdown(target), signal);
+      await fetchItemRemainder(
+        client,
+        target,
+        deliverMarkdown(target),
+        signal,
+        onNetworkFailure,
+      );
       networkRetryFailures = 0;
       networkFailureCounts.delete(target.url);
       reconnectRetryCounts.delete(target.url);
