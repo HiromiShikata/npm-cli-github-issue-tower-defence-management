@@ -8284,9 +8284,9 @@ describe('StartPreparationUseCase', () => {
       expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
         1,
       );
-      expect(
-        mockIssueRepository.removeIssueFromProject.mock.calls[0][1],
-      ).toBe(sourceIssueUrl);
+      expect(mockIssueRepository.removeIssueFromProject.mock.calls[0][1]).toBe(
+        sourceIssueUrl,
+      );
 
       const createOrder =
         mockIssueRepository.createNewIssue.mock.invocationCallOrder[0];
@@ -8401,9 +8401,9 @@ describe('StartPreparationUseCase', () => {
         await runCycle();
 
         expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
-        expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
-          1,
-        );
+        expect(
+          mockIssueRepository.removeIssueFromProject,
+        ).toHaveBeenCalledTimes(1);
       },
     );
 
@@ -8440,8 +8440,14 @@ describe('StartPreparationUseCase', () => {
     it.each([
       { name: 'null', defaultTaskNameWithOwner: null },
       { name: 'empty', defaultTaskNameWithOwner: '' },
-      { name: 'without an owner part', defaultTaskNameWithOwner: '/example-tasks' },
-      { name: 'without a repository part', defaultTaskNameWithOwner: 'example-org/' },
+      {
+        name: 'without an owner part',
+        defaultTaskNameWithOwner: '/example-tasks',
+      },
+      {
+        name: 'without a repository part',
+        defaultTaskNameWithOwner: 'example-org/',
+      },
       { name: 'with three parts', defaultTaskNameWithOwner: 'a/b/c' },
     ])(
       'neither creates nor removes, and logs a warning, when defaultTaskNameWithOwner is $name',
@@ -8455,7 +8461,9 @@ describe('StartPreparationUseCase', () => {
 
         expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
         expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
-        expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
+        expect(
+          mockIssueRepository.removeIssueFromProject,
+        ).not.toHaveBeenCalled();
         expect(warnSpy).toHaveBeenCalledWith(
           expect.stringContaining('defaultTaskNameWithOwner'),
         );
@@ -8474,7 +8482,9 @@ describe('StartPreparationUseCase', () => {
         await runCycle({ allowedIssueAuthors });
 
         expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
-        expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
+        expect(
+          mockIssueRepository.removeIssueFromProject,
+        ).not.toHaveBeenCalled();
         expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
         expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       },
@@ -8493,7 +8503,9 @@ describe('StartPreparationUseCase', () => {
       expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
       expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
       expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
-      expect(mockLocalCommandRunner.runCommand.mock.calls.length).toBeGreaterThan(0);
+      expect(
+        mockLocalCommandRunner.runCommand.mock.calls.length,
+      ).toBeGreaterThan(0);
     });
   });
 
