@@ -368,6 +368,7 @@ describe('chunk upload web routes', () => {
           totalBytes: 1000,
         }),
       ).resolves.toMatchObject({ status: 413 });
+      serverOptions.requestBodyMaxBytes = 1024 * 1024;
       await expect(
         request(server, chunkPath, {
           ...chunkBody('safe-key', 0, Buffer.alloc(262145).toString('base64')),

@@ -11,7 +11,7 @@ import {
   announceServerReachable,
   CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
-  ConsoleAttachmentUploadFailureError,
+  attachmentUploadDiagnosticsOf,
   ConsoleNetworkError,
   ConsoleOperationRejectedError,
   CREATE_ISSUE_OPERATION_PATH,
@@ -1147,6 +1147,10 @@ export const deliverConsoleAction = async (
     if (requestBodyHasHeldAttachments(action.requestBody)) {
       const attachmentIds = heldAttachmentIdsInRequestBody(action.requestBody);
       let attachmentsSentCount = 0;
+      let failedAttachment = {
+        attachmentByteSize: 0,
+        attachmentReceivedBytes: 0,
+      };
       const uploadFile = uploadConsoleAttachmentFile(
         String(action.requestBody.pjcode),
         action.itemUrl,
@@ -1161,47 +1165,18 @@ export const deliverConsoleAction = async (
               attachmentsSentCount += 1;
               return result;
             } catch (cause: unknown) {
-              if (cause instanceof Error) {
-                attachmentFailureDiagnostics.set(cause, {
-                  attachmentByteSize:
-                    cause instanceof ConsoleAttachmentUploadFailureError
-                      ? cause.attachmentByteSize
-                      : file.size,
-                  attachmentReceivedBytes:
-                    cause instanceof ConsoleAttachmentUploadFailureError
-                      ? cause.attachmentReceivedBytes
-                      : 0,
-                  attachmentsSentCount,
-                  attachmentsTotalCount: attachmentIds.length,
-                });
-              }
+              failedAttachment = attachmentUploadDiagnosticsOf(cause) ?? {
+                attachmentByteSize: file.size,
+                attachmentReceivedBytes: 0,
+              };
               throw cause;
             }
           },
         });
       } catch (cause: unknown) {
         if (cause instanceof Error) {
-          let attachmentByteSize = 0;
-          if (!(cause instanceof ConsoleAttachmentUploadFailureError)) {
-            try {
-              const [file] = await attachmentBlobStore.loadAttachments(
-                attachmentIds[attachmentsSentCount] ?? '',
-                1,
-              );
-              attachmentByteSize = file?.size ?? 0;
-            } catch {
-              attachmentByteSize = 0;
-            }
-          }
           const diagnostics = {
-            attachmentByteSize:
-              cause instanceof ConsoleAttachmentUploadFailureError
-                ? cause.attachmentByteSize
-                : attachmentByteSize,
-            attachmentReceivedBytes:
-              cause instanceof ConsoleAttachmentUploadFailureError
-                ? cause.attachmentReceivedBytes
-                : 0,
+            ...failedAttachment,
             attachmentsSentCount,
             attachmentsTotalCount: attachmentIds.length,
           };

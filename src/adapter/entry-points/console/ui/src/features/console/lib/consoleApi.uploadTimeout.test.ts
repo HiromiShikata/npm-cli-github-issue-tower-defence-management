@@ -32,7 +32,7 @@ describe('postConsoleAttachment timeout', () => {
       });
       const assertion =
         expect(upload).rejects.toBeInstanceOf(ConsoleNetworkError);
-      jest.advanceTimersByTime(ATTACHMENT_UPLOAD_BROWSER_ABORT_MS);
+      await jest.advanceTimersByTimeAsync(ATTACHMENT_UPLOAD_BROWSER_ABORT_MS);
       await assertion;
     } finally {
       global.fetch = originalFetch;

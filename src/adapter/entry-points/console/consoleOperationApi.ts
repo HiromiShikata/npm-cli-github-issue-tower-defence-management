@@ -3153,6 +3153,8 @@ export const handleAttachmentUpload = async (
   };
 };
 
+const ATTACHMENT_UPLOAD_KEY_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
+
 const attachmentChunkBodyOf = (
   receivedBytes: number,
   result: unknown,
@@ -3199,6 +3201,8 @@ const attachmentChunkValidation = (
   if (!isPositiveInteger(totalBytes))
     return badRequest('totalBytes must be a positive integer');
   if (!isNonEmptyString(uploadKey)) return badRequest('uploadKey is required');
+  if (!ATTACHMENT_UPLOAD_KEY_PATTERN.test(uploadKey))
+    return badRequest('uploadKey is invalid');
   if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0)
     return badRequest('offset must be a non-negative integer');
   if (typeof contentBase64 !== 'string')
