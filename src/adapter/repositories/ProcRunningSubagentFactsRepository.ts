@@ -106,16 +106,33 @@ const readBytes = (fd: number, start: number, end: number): Buffer => {
   return buffer.subarray(0, filled);
 };
 
-const lastOffsetOf = (fd: number, size: number, needle: Buffer): number => {
+// The earliest byte offset, over `ids`, of the last occurrence of each id in
+// the file, searched from the end backwards. An id that is not in the file is
+// ignored: its launch is absent, so no result for it can be in the file either.
+// Returns `size` when no id is found.
+const earliestLaunchOffset = (
+  fd: number,
+  size: number,
+  ids: readonly string[],
+): number => {
+  const pending = new Map(
+    ids.map((id) => [id, Buffer.from(JSON.stringify(id), 'utf8')] as const),
+  );
+  let earliest = size;
   let end = size;
-  while (end > 0) {
+  while (end > 0 && pending.size > 0) {
     const begin = Math.max(0, end - BACKWARD_CHUNK_BYTES);
-    const chunk = readBytes(fd, begin, Math.min(size, end + needle.length - 1));
-    const at = chunk.lastIndexOf(needle, end - begin - 1);
-    if (at !== -1) return begin + at;
+    const longest = Math.max(...[...pending.values()].map((n) => n.length));
+    const chunk = readBytes(fd, begin, Math.min(size, end + longest - 1));
+    for (const [id, needle] of [...pending]) {
+      const at = chunk.lastIndexOf(needle, end - begin - 1);
+      if (at === -1) continue;
+      earliest = Math.min(earliest, begin + at);
+      pending.delete(id);
+    }
     end = begin;
   }
-  return -1;
+  return earliest;
 };
 
 const firstLineOf = (fd: number, size: number): string => {
@@ -156,19 +173,8 @@ const collectTranscriptEvidence = (
 ): boolean => {
   if (ids.length === 0) return true;
   const tail = withOpenFile(filePath, (fd, size) => {
-    let from = size;
-    for (const id of ids) {
-      const at = lastOffsetOf(
-        fd,
-        size,
-        Buffer.from(`"id":${JSON.stringify(id)}`, 'utf8'),
-      );
-      if (at === -1) {
-        from = 0;
-        break;
-      }
-      from = Math.min(from, at);
-    }
+    const from = earliestLaunchOffset(fd, size, ids);
+    if (from >= size) return '';
     return readBytes(fd, Math.max(0, from - TAIL_CONTEXT_BYTES), size).toString(
       'utf8',
     );

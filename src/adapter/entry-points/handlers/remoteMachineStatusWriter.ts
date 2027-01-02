@@ -204,26 +204,32 @@ sub session_lines {
     }
     my (%tool_ids, %note_ids);
     if (%wanted) {
-      my $text = slurp("$project/$session.jsonl");
-      for my $line (defined $text ? split /\n/, $text : ()) {
-        my $may_tool = index($line, q{"tool_use_id"}) >= 0;
-        my $may_note = index($line, q{<task-notification>}) >= 0;
-        next unless $may_tool || $may_note;
-        my $entry = decode_text($line);
-        next unless ref($entry) eq q{HASH};
-        if ($may_tool && ref($entry->{message}) eq q{HASH} && ref($entry->{message}{content}) eq q{ARRAY}) {
-          for my $block (@{$entry->{message}{content}}) {
-            next unless ref($block) eq q{HASH} && defined $block->{type} && $block->{type} eq q{tool_result};
-            my $id = $block->{tool_use_id};
-            next unless defined $id && ref($id) eq q{} && $wanted{$id};
-            $tool_ids{$id} = 1;
+      my @files = ("$project/$session.jsonl");
+      for my $record (@records) {
+        push @files, "$subagents_dir/agent-$record->{id}.jsonl" unless $record->{finished};
+      }
+      for my $file (@files) {
+        my $text = slurp($file);
+        for my $line (defined $text ? split /\n/, $text : ()) {
+          my $may_tool = index($line, q{"tool_use_id"}) >= 0;
+          my $may_note = index($line, q{<task-notification>}) >= 0;
+          next unless $may_tool || $may_note;
+          my $entry = decode_text($line);
+          next unless ref($entry) eq q{HASH};
+          if ($may_tool && ref($entry->{message}) eq q{HASH} && ref($entry->{message}{content}) eq q{ARRAY}) {
+            for my $block (@{$entry->{message}{content}}) {
+              next unless ref($block) eq q{HASH} && defined $block->{type} && $block->{type} eq q{tool_result};
+              my $id = $block->{tool_use_id};
+              next unless defined $id && ref($id) eq q{} && $wanted{$id};
+              $tool_ids{$id} = 1;
+            }
           }
-        }
-        if ($may_note) {
-          for my $leaf (notification_texts($entry)) {
-            while ($leaf =~ m{<tool-use-id>([^<]+)</tool-use-id>}g) {
-              my $id = $1;
-              $note_ids{$id} = 1 if $wanted{$id};
+          if ($may_note) {
+            for my $leaf (notification_texts($entry)) {
+              while ($leaf =~ m{<tool-use-id>([^<]+)</tool-use-id>}g) {
+                my $id = $1;
+                $note_ids{$id} = 1 if $wanted{$id};
+              }
             }
           }
         }

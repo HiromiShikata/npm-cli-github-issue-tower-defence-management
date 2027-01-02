@@ -336,6 +336,48 @@ describe('REMOTE_SUBAGENT_FACTS_COMMAND over fixture process trees', () => {
     expect(claudeOf(parsed, ISSUE_A)).toBe(1);
   });
 
+  it('ends a nested subagent whose tool result is in its running parent transcript', () => {
+    const parentTranscript = [
+      JSON.stringify({ timestamp: isoOf(1001) }),
+      JSON.stringify({
+        message: {
+          content: [{ type: 'tool_result', tool_use_id: 'tool-child' }],
+        },
+      }),
+    ].join('\n');
+    const { parsed } = runFixture({
+      processes: [workerOf(10, 1, ISSUE_A, 1000)],
+      sessions: [
+        {
+          id: SESSION,
+          subagents: [
+            {
+              id: 'parent',
+              startedAtSeconds: 1001,
+              meta: {
+                finished: false,
+                requestShape: 'foreground',
+                toolUseId: 'tool-parent',
+              },
+              transcript: `${parentTranscript}\n`,
+            },
+            {
+              id: 'child',
+              startedAtSeconds: 1002,
+              meta: {
+                finished: false,
+                requestShape: 'foreground',
+                toolUseId: 'tool-child',
+                parentAgentId: 'parent',
+              },
+            },
+          ],
+        },
+      ],
+    });
+    expect(claudeOf(parsed, ISSUE_A)).toBe(1);
+  });
+
   it('counts a session shared by two workers once, for the worker started most recently before the subagent', () => {
     const { parsed } = runFixture({
       processes: [
