@@ -23,10 +23,6 @@
 html {
   font-size: clamp(15px, 2.1vw, 26px);
 }
-html:has([data-slot="dialog-overlay"]) {
-  overflow: hidden;
-  scrollbar-gutter: stable;
-}
 :root {
   --font-stack:
     ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI",
