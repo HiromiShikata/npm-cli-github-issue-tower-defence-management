@@ -1,5 +1,27 @@
 import 'fake-indexeddb/auto';
 
+if (typeof globalThis.structuredClone === 'undefined') {
+  Object.defineProperty(globalThis, 'structuredClone', {
+    value: <T>(value: T): T => value,
+    configurable: true,
+  });
+}
+
+if (typeof File.prototype.arrayBuffer !== 'function') {
+  Object.defineProperty(File.prototype, 'arrayBuffer', {
+    value(this: Blob): Promise<ArrayBuffer> {
+      return new Promise((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(reader.result as ArrayBuffer);
+        reader.onerror = () => reject(reader.error);
+        reader.readAsArrayBuffer(this);
+      });
+    },
+    configurable: true,
+  });
+}
+
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
 import { CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX } from '../logic/clientDiagnosticsRecorder';
 import { overlayStorageKey } from '../logic/overlay';
@@ -425,5 +447,136 @@ describe('submit diagnostics replay content', () => {
 
     await expect(flushPersistedConsoleActions()).resolves.toBe('drained');
     expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('records attachment resend diagnostics without a file name or operation text', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
+    await attachmentBlobStore.putAttachments('diag-held', [
+      new File(['png'], 'private-name.png'),
+    ]);
+    const queued = action('diag-attachment', '/api/comment', {
+      body: '![held upload](held-attachment:diag-held)',
+    });
+    persistConsoleAction(queued, 'queued_action');
+    await awaitPersistedConsoleAction(queued.id);
+    global.fetch = jest.fn(async () => ({
+      ok: false,
+      status: 500,
+      json: async () => ({ error: 'upload failed' }),
+    })) as unknown as typeof fetch;
+
+    await flushPersistedConsoleActions();
+
+    const failed = events().find(
+      (event) =>
+        event.type === 'submit_resend_failed' && event.actionId === queued.id,
+    );
+    expect(failed).toMatchObject({
+      failedStage: 'attachment_upload',
+      attachmentByteSize: 3,
+      attachmentReceivedBytes: 0,
+      attachmentsSentCount: 0,
+      attachmentsTotalCount: 1,
+    });
+    expect(failed).not.toHaveProperty('fileName');
+    expect(failed).not.toHaveProperty('text');
+    await attachmentBlobStore.deleteAttachments('diag-held');
+  });
+
+  test('records operation-send diagnostics separately from attachment diagnostics', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
+    const queued = action('diag-operation', '/api/comment', {
+      body: 'plain operation',
+    });
+    persistConsoleAction(queued, 'queued_action');
+    await awaitPersistedConsoleAction(queued.id);
+    global.fetch = jest.fn(async () => {
+      throw new TypeError('operation connection lost');
+    }) as unknown as typeof fetch;
+
+    await flushPersistedConsoleActions();
+
+    const failed = events().find(
+      (event) =>
+        event.type === 'submit_resend_failed' && event.actionId === queued.id,
+    );
+    expect(failed).toMatchObject({
+      failedStage: 'operation_send',
+      attachmentByteSize: 0,
+      attachmentReceivedBytes: 0,
+      attachmentsSentCount: 0,
+      attachmentsTotalCount: 0,
+    });
+    expect(failed).not.toHaveProperty('fileName');
+    expect(failed).not.toHaveProperty('text');
+  });
+
+  test('resets attachment diagnostics before a later operation-send failure', async () => {
+    const {
+      awaitPersistedConsoleAction,
+      flushPersistedConsoleActions,
+      persistConsoleAction,
+    } = await loadDelivery();
+    await attachmentBlobStore.putAttachments('diag-retry', [
+      new File(['png'], 'retry.png'),
+    ]);
+    const queued = action('diag-retry', '/api/comment', {
+      body: '![held upload](held-attachment:diag-retry)',
+    });
+    persistConsoleAction(queued, 'queued_action');
+    await awaitPersistedConsoleAction(queued.id);
+    let fetchCount = 0;
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+      fetchCount += 1;
+      if (fetchCount === 1) throw new TypeError('attachment connection lost');
+      if (fetchCount === 2) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({ receivedBytes: 0, result: null }),
+        };
+      }
+      if (fetchCount === 3) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            receivedBytes: 3,
+            result: {
+              fileName: 'retry.png',
+              status: 'uploaded',
+              markdown: '![retry](https://example.com/retry.png)',
+            },
+          }),
+        };
+      }
+      expect(url).toBe(queued.apiPath);
+      throw new TypeError('operation connection lost');
+    }) as unknown as typeof fetch;
+
+    await flushPersistedConsoleActions();
+    await flushPersistedConsoleActions();
+
+    const failed = events().filter(
+      (event) =>
+        event.type === 'submit_resend_failed' && event.actionId === queued.id,
+    );
+    expect(failed).toHaveLength(2);
+    expect(failed[1]).toMatchObject({
+      failedStage: 'operation_send',
+      attachmentByteSize: 0,
+      attachmentReceivedBytes: 0,
+      attachmentsSentCount: 0,
+      attachmentsTotalCount: 0,
+    });
+    await attachmentBlobStore.deleteAttachments('diag-retry');
   });
 });

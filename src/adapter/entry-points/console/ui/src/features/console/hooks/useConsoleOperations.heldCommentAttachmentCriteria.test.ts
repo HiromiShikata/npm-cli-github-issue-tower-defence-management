@@ -64,7 +64,7 @@ describe('an image attached offline is posted when the connection returns (crite
   it('posts the uploaded image markdown, never the held placeholder, from the online submit path', async () => {
     const heldMarkdown = await holdOfflineShot('hook-held-online-1');
     const requests: { url: string; body: Record<string, unknown> }[] = [];
-    global.fetch = jest.fn(
+    const uploadFetch = jest.fn(
       async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = String(input);
         requests.push({
@@ -96,7 +96,14 @@ describe('an image attached offline is posted when the connection returns (crite
           },
         });
       },
-    ) as unknown as typeof fetch;
+    );
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : uploadFetch(input, init)) as typeof fetch;
     const { result } = renderHook(() => useConsoleOperations('acme'));
     const [item] = consoleListItemsFixture;
 
@@ -117,10 +124,19 @@ describe('an image attached offline is posted when the connection returns (crite
   it('posts nothing and keeps the held file when the upload cannot reach the server', async () => {
     const heldMarkdown = await holdOfflineShot('hook-held-online-2');
     const requests: string[] = [];
-    global.fetch = jest.fn(async (input: RequestInfo | URL) => {
-      requests.push(String(input));
-      throw new TypeError('Failed to fetch');
-    }) as unknown as typeof fetch;
+    const uploadFetch = jest.fn(
+      async (input: RequestInfo | URL, _init?: RequestInit) => {
+        requests.push(String(input));
+        throw new TypeError('Failed to fetch');
+      },
+    );
+    global.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : uploadFetch(input, init)) as typeof fetch;
     const { result } = renderHook(() => useConsoleOperations('acme'));
     const [item] = consoleListItemsFixture;
 

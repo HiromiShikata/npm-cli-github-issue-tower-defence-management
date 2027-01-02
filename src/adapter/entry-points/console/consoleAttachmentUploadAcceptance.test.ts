@@ -219,12 +219,19 @@ describe('single-file client upload reaches the server as a per-file result', ()
   it('reports a policy 422 of a single-file client request as a permanent per-file failure the client raises as permanent', async () => {
     const originalFetch = globalThis.fetch;
     const sentBodies: string[] = [];
-    globalThis.fetch = jest.fn(
+    const uploadFetch = jest.fn(
       async (_input: RequestInfo | URL, init?: RequestInit) => {
         if (typeof init?.body === 'string') sentBodies.push(init.body);
         return new Response(JSON.stringify({ ok: true, results: [] }));
       },
     );
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) =>
+      input === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : uploadFetch(input, init);
     try {
       await postConsoleAttachment({
         pjcode: 'acme',

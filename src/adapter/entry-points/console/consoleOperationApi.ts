@@ -74,6 +74,11 @@ import {
   deferConsoleWriteUntilLockIsFree,
   hasPendingDeferredConsoleWritesFor,
 } from '../handlers/consoleDeferredWriteQueue';
+import { resolveAttachmentExtension } from '../../repositories/LocalCommandIssueAttachmentRepository';
+import {
+  CONSOLE_ATTACHMENT_CHUNK_SIZE_BYTES,
+  ConsoleAttachmentChunkStore,
+} from './consoleAttachmentChunkStore';
 
 const isConsoleListTabName = (tab: string): tab is ConsoleListTabName =>
   CONSOLE_LIST_TAB_NAMES.some((knownTab) => knownTab === tab) ||
@@ -157,6 +162,7 @@ export type ConsoleOperationContext = {
   operationQueueNamespace?: string;
   consoleActionStoreDir?: string | null;
   attachmentOutbox?: ConsoleAttachmentOutbox;
+  attachmentChunkStore?: ConsoleAttachmentChunkStore;
   // Rebuilds the console lists after a story write; null when the console
   // serves no lists. See createConsoleListsRebuilder.
   rebuildConsoleLists?: ConsoleListsRebuilder | null;
@@ -3145,6 +3151,186 @@ export const handleAttachmentUpload = async (
     statusCode: 200,
     body: { ok: true, results },
   };
+};
+
+const ATTACHMENT_UPLOAD_KEY_PATTERN = /^[A-Za-z0-9._-]{1,200}$/;
+
+const attachmentChunkBodyOf = (
+  receivedBytes: number,
+  result: unknown,
+): ConsoleOperationResponse => ({
+  statusCode: 200,
+  body: { ok: true, receivedBytes, result },
+});
+
+const attachmentChunkValidation = (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+):
+  | {
+      pjcode: string;
+      url: string;
+      fileName: string;
+      totalBytes: number;
+      uploadKey: string;
+      offset: number;
+      contentBase64: string;
+    }
+  | ConsoleOperationResponse => {
+  const url = body.url;
+  const fileName = body.fileName;
+  const totalBytes = body.totalBytes;
+  const uploadKey = body.uploadKey;
+  const offset = body.offset;
+  const contentBase64 = body.contentBase64;
+  if (!isNonEmptyString(url)) return badRequest('url is required');
+  if (!isValidIssueOrPullRequestUrl(url))
+    return badRequest('url must be a github issue or pull request url');
+  const repositoryReference = extractRepositoryReference(url);
+  if (repositoryReference === null)
+    return badRequest('url must be a github issue or pull request url');
+  const repositoryFailure = rejectWhenRepositoryIsNotConfigured(
+    context,
+    repositoryReference.owner,
+    repositoryReference.repo,
+  );
+  if (repositoryFailure !== null) return repositoryFailure;
+  const pjcodeResult = resolveConfiguredPjcode(context, body);
+  if (typeof pjcodeResult !== 'string') return pjcodeResult;
+  if (!isNonEmptyString(fileName)) return badRequest('fileName is required');
+  if (!isPositiveInteger(totalBytes))
+    return badRequest('totalBytes must be a positive integer');
+  if (!isNonEmptyString(uploadKey)) return badRequest('uploadKey is required');
+  if (!ATTACHMENT_UPLOAD_KEY_PATTERN.test(uploadKey))
+    return badRequest('uploadKey is invalid');
+  if (typeof offset !== 'number' || !Number.isInteger(offset) || offset < 0)
+    return badRequest('offset must be a non-negative integer');
+  if (typeof contentBase64 !== 'string')
+    return badRequest('contentBase64 is required');
+  if (
+    contentBase64.length % 4 !== 0 ||
+    !/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(
+      contentBase64,
+    )
+  )
+    return badRequest('contentBase64 is invalid');
+  if (resolveAttachmentExtension(fileName) === '')
+    return badRequest('fileName has an unsupported extension');
+  let content: Buffer;
+  try {
+    content = Buffer.from(contentBase64, 'base64');
+  } catch {
+    return badRequest('contentBase64 is invalid');
+  }
+  if (content.length > CONSOLE_ATTACHMENT_CHUNK_SIZE_BYTES)
+    return badRequest('contentBase64 exceeds the chunk size');
+  if (offset + content.length > totalBytes)
+    return badRequest('content exceeds totalBytes');
+  return {
+    pjcode: pjcodeResult,
+    url,
+    fileName,
+    totalBytes,
+    uploadKey,
+    offset,
+    contentBase64,
+  };
+};
+
+const attachmentChunkResultIsSuccessful = (result: unknown): boolean =>
+  isRecord(result) &&
+  result.ok === true &&
+  (!Array.isArray(result.results) ||
+    result.results.every(
+      (entry) => isRecord(entry) && entry.status !== 'failed',
+    ));
+
+const uploadCompletedAttachmentChunk = async (
+  context: ConsoleOperationContext,
+  input: {
+    pjcode: string;
+    url: string;
+    fileName: string;
+    uploadKey: string;
+    receivedBytes: number;
+  },
+): Promise<ConsoleOperationResponse> => {
+  const finished = await context.attachmentChunkStore?.finish(
+    input.uploadKey,
+    async (content) => {
+      const result = await handleAttachmentUpload(context, {
+        pjcode: input.pjcode,
+        url: input.url,
+        files: [
+          {
+            fileName: input.fileName,
+            contentBase64: content.toString('base64'),
+          },
+        ],
+      });
+      return {
+        result: result.body,
+        completed:
+          result.statusCode >= 200 &&
+          result.statusCode < 300 &&
+          attachmentChunkResultIsSuccessful(result.body),
+      };
+    },
+  );
+  if (finished === undefined)
+    return badGateway('attachment chunk is unavailable');
+  return attachmentChunkBodyOf(finished.receivedBytes, finished.result);
+};
+
+export const handleAttachmentChunkStatus = async (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> => {
+  if (context.attachmentChunkStore === undefined)
+    return { statusCode: 404, body: { error: 'unknown operation' } };
+  const validated = attachmentChunkValidation(context, {
+    ...body,
+    offset: 0,
+    contentBase64: '',
+  });
+  if (!('url' in validated)) return validated;
+  const status = await context.attachmentChunkStore.status(validated.uploadKey);
+  return attachmentChunkBodyOf(
+    status?.receivedBytes ?? 0,
+    status?.result ?? null,
+  );
+};
+
+export const handleAttachmentChunkUpload = async (
+  context: ConsoleOperationContext,
+  body: Record<string, unknown>,
+): Promise<ConsoleOperationResponse> => {
+  if (context.attachmentChunkStore === undefined)
+    return { statusCode: 404, body: { error: 'unknown operation' } };
+  const validated = attachmentChunkValidation(context, body);
+  if (!('url' in validated)) return validated;
+  const content = Buffer.from(validated.contentBase64, 'base64');
+  const appended = await context.attachmentChunkStore.append(
+    validated.uploadKey,
+    {
+      totalBytes: validated.totalBytes,
+      fileName: validated.fileName,
+      issueOrPullRequestUrl: validated.url,
+    },
+    validated.offset,
+    content,
+  );
+  if (appended.mismatch)
+    return badRequest('uploadKey does not match the attachment');
+  if (appended.receivedBytes < validated.totalBytes)
+    return attachmentChunkBodyOf(appended.receivedBytes, null);
+  return uploadCompletedAttachmentChunk(context, {
+    pjcode: validated.pjcode,
+    url: validated.url,
+    fileName: validated.fileName,
+    uploadKey: validated.uploadKey,
+    receivedBytes: validated.totalBytes,
+  });
 };
 
 const CREATED_ISSUE_LISTING_DELAYS_MS: readonly number[] = [

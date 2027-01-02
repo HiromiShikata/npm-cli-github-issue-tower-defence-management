@@ -58,7 +58,7 @@ describe('useConsoleOperations addComment with held attachments', () => {
 
   it('uploads the held file before posting, then posts the real URL', async () => {
     const calls: { url: string; body: unknown }[] = [];
-    global.fetch = jest.fn(
+    const uploadFetch = jest.fn(
       async (url: RequestInfo | URL, init?: RequestInit) => {
         calls.push({
           url: String(url),
@@ -77,7 +77,14 @@ describe('useConsoleOperations addComment with held attachments', () => {
             })
           : jsonResponse(postedComment);
       },
-    ) as unknown as typeof fetch;
+    );
+    global.fetch = (async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : uploadFetch(url, init)) as typeof fetch;
     const { result } = renderHook(() => useConsoleOperations('acme'));
     const [item] = consoleListItemsFixture;
 
@@ -97,10 +104,19 @@ describe('useConsoleOperations addComment with held attachments', () => {
 
   it('posts nothing and keeps the held file when the upload cannot reach the server', async () => {
     const calls: string[] = [];
-    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
-      calls.push(String(url));
-      throw new TypeError('Failed to fetch');
-    }) as unknown as typeof fetch;
+    const uploadFetch = jest.fn(
+      async (url: RequestInfo | URL, _init?: RequestInit) => {
+        calls.push(String(url));
+        throw new TypeError('Failed to fetch');
+      },
+    );
+    global.fetch = (async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : uploadFetch(url, init)) as typeof fetch;
     const { result } = renderHook(() => useConsoleOperations('acme'));
     const [item] = consoleListItemsFixture;
 

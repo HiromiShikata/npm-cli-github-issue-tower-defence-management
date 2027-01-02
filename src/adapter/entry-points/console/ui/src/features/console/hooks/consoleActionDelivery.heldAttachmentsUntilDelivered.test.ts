@@ -40,6 +40,22 @@ const response = (body: unknown, ok = true): Response =>
     json: async () => body,
   }) as Response;
 
+const legacyFetch = (
+  implementation: (
+    url: RequestInfo | URL,
+    init?: RequestInit,
+  ) => Promise<Response>,
+): typeof fetch => {
+  const recordedFetch = jest.fn(implementation);
+  return (async (url: RequestInfo | URL, init?: RequestInit) =>
+    String(url) === '/api/upload-chunk-status'
+      ? new Response('{}', {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        })
+      : recordedFetch(url, init)) as typeof fetch;
+};
+
 const commentAction = (
   id: string,
   body = HELD_BODY,
@@ -81,7 +97,7 @@ describe('held attachments remain until console action delivery', () => {
   });
 
   it('A1 keeps held image files after the accepted in-progress POST resolves', async () => {
-    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+    global.fetch = legacyFetch(async (url: RequestInfo | URL) => {
       if (String(url) === '/api/upload')
         return response({
           ok: true,
@@ -108,7 +124,7 @@ describe('held attachments remain until console action delivery', () => {
 
   it('A2 resends an accepted-then-failed comment with its image and status change once', async () => {
     const commentBodies: string[] = [];
-    global.fetch = jest.fn(
+    global.fetch = legacyFetch(
       async (url: RequestInfo | URL, init?: RequestInit) => {
         const requestUrl = String(url);
         if (requestUrl === '/api/upload')
@@ -158,7 +174,7 @@ describe('held attachments remain until console action delivery', () => {
   });
 
   it('A3 removes held files only after the accepted action reports completed', async () => {
-    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+    global.fetch = legacyFetch(async (url: RequestInfo | URL) => {
       if (String(url) === '/api/upload')
         return response({
           ok: true,
@@ -187,7 +203,7 @@ describe('held attachments remain until console action delivery', () => {
 
   it('A4 keeps files when the accepted action result is lost and later resend succeeds once', async () => {
     const calls: string[] = [];
-    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+    global.fetch = legacyFetch(async (url: RequestInfo | URL) => {
       calls.push(String(url));
       if (String(url) === '/api/upload')
         return response({
@@ -232,7 +248,7 @@ describe('held attachments remain until console action delivery', () => {
 
   it('A6 retains comment text and does not show the create-task recovery wording when files are absent', async () => {
     await attachmentBlobStore.deleteAttachments('held-1');
-    global.fetch = jest.fn(async () =>
+    global.fetch = legacyFetch(async () =>
       response({ ok: true, posted: true }),
     ) as unknown as typeof fetch;
     const queued = commentAction('a6');
@@ -252,7 +268,7 @@ describe('held attachments remain until console action delivery', () => {
   it('A7 does not post a comment twice when the first failure reports commentPosted true', async () => {
     const action = commentAction('a7', 'already posted text');
     let triageCount = 0;
-    global.fetch = jest.fn(async () => {
+    global.fetch = legacyFetch(async () => {
       triageCount += 1;
       return triageCount === 1
         ? response(

@@ -9,6 +9,7 @@ import {
 } from '../lib/clientDiagnostics';
 import {
   announceServerReachable,
+  attachmentUploadDiagnosticsOf,
   CONSOLE_ACTION_ACCEPTS_IN_PROGRESS_PATHS,
   ConsoleAttachmentPermanentFailureError,
   ConsoleNetworkError,
@@ -89,7 +90,15 @@ export {
 
 const inFlightActionIds = new Set<string>();
 const inFlightDeliveries = new Map<string, Promise<unknown>>();
-
+const attachmentFailureDiagnostics = new WeakMap<
+  Error,
+  {
+    attachmentByteSize: number;
+    attachmentReceivedBytes: number;
+    attachmentsSentCount: number;
+    attachmentsTotalCount: number;
+  }
+>();
 export const isConsoleActionInFlight = (id: string): boolean =>
   inFlightDeliveries.has(id);
 const deliveryControllers = new Map<string, AbortController>();
@@ -1122,16 +1131,50 @@ export const deliverConsoleAction = async (
       await deliverAttachmentTask(action);
       return undefined;
     }
-    const held = requestBodyHasHeldAttachments(action.requestBody)
-      ? await uploadHeldAttachmentsInRequestBody({
+    let held: Awaited<
+      ReturnType<typeof uploadHeldAttachmentsInRequestBody>
+    > | null = null;
+    if (requestBodyHasHeldAttachments(action.requestBody)) {
+      const attachmentIds = heldAttachmentIdsInRequestBody(action.requestBody);
+      let attachmentsSentCount = 0;
+      let failedAttachment = {
+        attachmentByteSize: 0,
+        attachmentReceivedBytes: 0,
+      };
+      const uploadFile = uploadConsoleAttachmentFile(
+        String(action.requestBody.pjcode),
+        action.itemUrl,
+      );
+      try {
+        held = await uploadHeldAttachmentsInRequestBody({
           requestBody: action.requestBody,
           store: attachmentBlobStore,
-          uploadFile: uploadConsoleAttachmentFile(
-            String(action.requestBody.pjcode),
-            action.itemUrl,
-          ),
-        })
-      : null;
+          uploadFile: async (file, uploadKey) => {
+            try {
+              const result = await uploadFile(file, uploadKey);
+              attachmentsSentCount += 1;
+              return result;
+            } catch (cause: unknown) {
+              failedAttachment = attachmentUploadDiagnosticsOf(cause) ?? {
+                attachmentByteSize: file.size,
+                attachmentReceivedBytes: 0,
+              };
+              throw cause;
+            }
+          },
+        });
+      } catch (cause: unknown) {
+        if (cause instanceof Error) {
+          const diagnostics = {
+            ...failedAttachment,
+            attachmentsSentCount,
+            attachmentsTotalCount: attachmentIds.length,
+          };
+          attachmentFailureDiagnostics.set(cause, diagnostics);
+        }
+        throw cause;
+      }
+    }
     const deliveredAction =
       held === null ? action : { ...action, requestBody: held.requestBody };
     const controller = new AbortController();
@@ -1616,11 +1659,22 @@ export const flushPersistedConsoleActions = async (
     onDeferred: (action) => scheduleHeldUploadRetry(action),
     onFailed: (action, cause, kind) => {
       try {
+        const attachmentDiagnostics =
+          cause instanceof Error
+            ? attachmentFailureDiagnostics.get(cause)
+            : undefined;
+        const diagnostics = attachmentDiagnostics;
         recordClientDiagnostic({
           type: 'submit_resend_failed',
           actionId: action.id,
           apiPath: action.apiPath,
           reason: kind,
+          failedStage:
+            diagnostics === undefined ? 'operation_send' : 'attachment_upload',
+          attachmentByteSize: diagnostics?.attachmentByteSize ?? 0,
+          attachmentReceivedBytes: diagnostics?.attachmentReceivedBytes ?? 0,
+          attachmentsSentCount: diagnostics?.attachmentsSentCount ?? 0,
+          attachmentsTotalCount: diagnostics?.attachmentsTotalCount ?? 0,
           ...(cause instanceof Error ? errorFieldsOf(cause) : {}),
         });
       } catch (diagnosticCause: unknown) {

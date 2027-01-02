@@ -148,6 +148,7 @@ import {
   ConsoleAttachmentOutbox,
   startConsoleAttachmentOutboxRetries,
 } from './consoleAttachmentOutbox';
+import { ConsoleAttachmentChunkStore } from './consoleAttachmentChunkStore';
 import {
   type ConsoleIssueRepositoryResolver,
   type ConsoleOperationContext,
@@ -159,6 +160,8 @@ import {
   type ConsoleProjectResolver,
   createConsoleListsRebuilder,
   handleAttachmentUpload,
+  handleAttachmentChunkUpload,
+  handleAttachmentChunkStatus,
   handleComment,
   handleCreateIssue,
   handleActionStatus,
@@ -728,6 +731,8 @@ export type WebServerOptions = {
   consoleActionStoreDir?: string | null;
   pressedOperationResendIntervalMs?: number;
   attachmentOutbox?: ConsoleAttachmentOutbox;
+  attachmentChunkDirectory?: string;
+  attachmentChunkNow?: () => number;
   createdIssueListingDelaysMs?: readonly number[];
   inTmuxDataDir: string | null;
   dashboardDir: string | null;
@@ -1988,6 +1993,10 @@ const dispatchOperation = (
       return handleReviewComment(context, body);
     case '/api/upload':
       return handleAttachmentUpload(context, body);
+    case '/api/upload-chunk':
+      return handleAttachmentChunkUpload(context, body);
+    case '/api/upload-chunk-status':
+      return handleAttachmentChunkStatus(context, body);
     case '/api/createissue':
       return queueConsoleItemOperation(context, requestPath, body, () =>
         handleCreateIssue(context, body),
@@ -2036,6 +2045,24 @@ const dispatchOperation = (
 };
 
 const duplicateSweepersByStoreDir = new Map<string, DuplicateSweeper>();
+const attachmentChunkStoresByOptions = new WeakMap<
+  WebServerOptions,
+  ConsoleAttachmentChunkStore
+>();
+
+const attachmentChunkStoreOf = (
+  options: WebServerOptions,
+): ConsoleAttachmentChunkStore | undefined => {
+  if (options.attachmentChunkDirectory === undefined) return undefined;
+  const existing = attachmentChunkStoresByOptions.get(options);
+  if (existing !== undefined) return existing;
+  const store = new ConsoleAttachmentChunkStore({
+    directory: options.attachmentChunkDirectory,
+    now: options.attachmentChunkNow,
+  });
+  attachmentChunkStoresByOptions.set(options, store);
+  return store;
+};
 
 export const resolveDuplicateSweeper = (
   options: WebServerOptions,
@@ -2131,6 +2158,7 @@ const operationContextOf = (
     operationQueueNamespace: operationQueueNamespaceOf(options),
     consoleActionStoreDir: options.consoleActionStoreDir ?? null,
     attachmentOutbox: options.attachmentOutbox,
+    attachmentChunkStore: attachmentChunkStoreOf(options),
     createdIssueListingDelaysMs: options.createdIssueListingDelaysMs,
     duplicateSweeper: resolveDuplicateSweeper(options),
     issueAttachmentRepository: options.issueAttachmentRepository ?? null,
@@ -4393,6 +4421,15 @@ export const startWebServer = async (
     options.attachmentOutbox = new ConsoleAttachmentOutbox({
       directory: path.join(outboxDirectoryParent, 'attachment-outbox'),
     });
+  }
+  if (
+    options.attachmentChunkDirectory === undefined &&
+    outboxDirectoryParent !== null
+  ) {
+    options.attachmentChunkDirectory = path.join(
+      outboxDirectoryParent,
+      'attachment-chunks',
+    );
   }
   const server = createWebServer(options);
   const retryContext = operationContextOf(options);

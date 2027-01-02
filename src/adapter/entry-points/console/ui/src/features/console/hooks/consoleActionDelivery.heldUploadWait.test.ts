@@ -48,7 +48,7 @@ describe('persisted submit queue with a held upload wait', () => {
   beforeEach(() => {
     originalFetch = global.fetch;
     postedActionIds = [];
-    global.fetch = jest.fn(
+    const uploadFetch = jest.fn(
       async (_url: RequestInfo | URL, init?: RequestInit) => {
         const body = JSON.parse(String(init?.body)) as { actionId: string };
         postedActionIds.push(body.actionId);
@@ -59,7 +59,14 @@ describe('persisted submit queue with a held upload wait', () => {
           json: async () => ({ ok: true }),
         } as Response;
       },
-    ) as unknown as typeof fetch;
+    );
+    global.fetch = (async (url: RequestInfo | URL, init?: RequestInit) =>
+      String(url) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : uploadFetch(url, init)) as typeof fetch;
     saveHeldAttachmentRetryTime('held-wait-1', Date.now() + 4 * 60 * 1000);
   });
 
