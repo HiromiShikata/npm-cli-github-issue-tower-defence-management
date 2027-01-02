@@ -617,9 +617,9 @@ describe('ProjectItemDetailView', () => {
       hasImage: false,
     },
     {
-      name: 'data image source',
+      name: 'data image source (cached base64 image)',
       source: 'data:image/png;base64,evil',
-      hasImage: false,
+      hasImage: true,
     },
     {
       name: 'http image source',

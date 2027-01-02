@@ -47,6 +47,12 @@ export const imageSourceOf = (
   target: string,
   itemUrl: string | null,
 ): string | null => {
+  if (
+    /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/]+=*$/i.test(
+      target.trim(),
+    )
+  )
+    return target.trim();
   const local = localAttachmentUrlOf(target);
   if (local !== null) return local;
   const trimmed = target.trim();

@@ -18,6 +18,29 @@ export { ServerGatewayContractError };
 
 type HttpServerGatewayDependencies = { baseUrl: string; fetch: typeof fetch };
 
+export const READ_REQUEST_TIMEOUT_MILLISECONDS = 30000;
+export const OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS = 5000;
+export const OPERATION_ATTEMPT_COUNT = 3;
+export const OPERATION_RETRY_BACKOFF_MILLISECONDS = 100;
+
+const fetchWithTimeout = async (
+  fetchRequest: typeof fetch,
+  url: string,
+  init: RequestInit,
+  timeoutMilliseconds: number,
+): Promise<Response> => {
+  const abortController = new AbortController();
+  const timeout = setTimeout(
+    () => abortController.abort(),
+    timeoutMilliseconds,
+  );
+  try {
+    return await fetchRequest(url, { ...init, signal: abortController.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
+};
+
 const contractError = (
   message: string,
   cause?: unknown,
@@ -65,9 +88,11 @@ export const createHttpServerGateway = ({
   readChangesAfter: async (pjcode, cursorRevision) => {
     let response: Response;
     try {
-      response = await fetchRequest(
+      response = await fetchWithTimeout(
+        fetchRequest,
         `${urlFor(baseUrl, pjcode, 'changes')}?cursor=${cursorRevision}`,
         { credentials: 'same-origin' },
+        READ_REQUEST_TIMEOUT_MILLISECONDS,
       );
     } catch (error) {
       throw contractError('Server request failed', error);
@@ -154,9 +179,12 @@ export const createHttpServerGateway = ({
   readFullSnapshot: async (pjcode) => {
     let response: Response;
     try {
-      response = await fetchRequest(urlFor(baseUrl, pjcode, 'snapshot'), {
-        credentials: 'same-origin',
-      });
+      response = await fetchWithTimeout(
+        fetchRequest,
+        urlFor(baseUrl, pjcode, 'snapshot'),
+        { credentials: 'same-origin' },
+        READ_REQUEST_TIMEOUT_MILLISECONDS,
+      );
     } catch (error) {
       throw contractError('Server request failed', error);
     }
@@ -185,24 +213,47 @@ export const createHttpServerGateway = ({
     };
   },
   submitOperation: async (pjcode, operation: ServerOperationSubmitInput) => {
-    let response: Response;
-    try {
-      response = await fetchRequest(urlFor(baseUrl, pjcode, 'operations'), {
-        method: 'POST',
-        headers: {
-          'content-type': 'application/json',
-          'idempotency-key': operation.operationId,
-        },
-        credentials: 'same-origin',
-        body: JSON.stringify({
-          ...operation,
-          kind: operation.value.kind,
-        }),
-      });
-    } catch {
-      return { kind: 'notReached' };
+    let response: Response | undefined;
+    for (
+      let attempt = 1;
+      attempt <= OPERATION_ATTEMPT_COUNT && response === undefined;
+      attempt++
+    ) {
+      if (attempt > 1)
+        await new Promise((resolve) =>
+          setTimeout(resolve, OPERATION_RETRY_BACKOFF_MILLISECONDS),
+        );
+      const abortController = new AbortController();
+      const timeout = setTimeout(
+        () => abortController.abort(),
+        OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS,
+      );
+      try {
+        const attemptResponse = await fetchRequest(
+          urlFor(baseUrl, pjcode, 'operations'),
+          {
+            method: 'POST',
+            headers: {
+              'content-type': 'application/json',
+              'idempotency-key': operation.operationId,
+            },
+            credentials: 'same-origin',
+            body: JSON.stringify({
+              ...operation,
+              kind: operation.value.kind,
+            }),
+            signal: abortController.signal,
+          },
+        );
+        if (attemptResponse.status !== 503) response = attemptResponse;
+        else console.error('Operation request returned not reached', 503);
+      } catch (error) {
+        console.error('Operation request failed', error);
+      } finally {
+        clearTimeout(timeout);
+      }
     }
-    if (response.status === 503) return { kind: 'notReached' };
+    if (response === undefined) return { kind: 'notReached' };
     if ([400, 404, 409].includes(response.status)) {
       const body = await readJsonContract(response);
       if (isRecord(body)) {

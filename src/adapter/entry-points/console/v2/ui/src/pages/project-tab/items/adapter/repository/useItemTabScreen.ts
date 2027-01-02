@@ -43,14 +43,21 @@ export const useItemTabScreen = ({
 
   useEffect(() => {
     let active = true;
+    let screenDrawnFromStoredSnapshot = false;
     setScreen(undefined);
     setError(undefined);
     setHiddenProjectItemIds(new Set());
     setSaveError(undefined);
     void dexieOpenLocalStore()
-      .then((opened) => {
+      .then(async (opened) => {
         if (!active) return;
         setStore(opened);
+        const storedScreen =
+          await opened.repositories.screenSnapshotRepository.load(screenUrl);
+        if (active && storedScreen) {
+          screenDrawnFromStoredSnapshot = true;
+          setScreen(storedScreen);
+        }
         return itemTabScreenLoad({
           localStore: opened.repositories,
           clock,
@@ -61,7 +68,7 @@ export const useItemTabScreen = ({
         })({ pjcode, screenUrl, tabName, agentFilter: null }).then((result) => {
           if (!active) return;
           if (result.kind === 'read') {
-            setScreen(result.screen);
+            if (!screenDrawnFromStoredSnapshot) setScreen(result.screen);
           } else {
             setError(`Project ${result.pjcode} is not cached`);
           }

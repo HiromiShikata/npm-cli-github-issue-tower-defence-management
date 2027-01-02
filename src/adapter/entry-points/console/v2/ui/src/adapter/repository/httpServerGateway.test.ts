@@ -1,10 +1,16 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { consoleV2SnapshotBodyOf } from '../../../../server/adapter/http/consoleV2HttpDto';
 import { ServerOperationUnsupportedKindError } from '../../usecase/adapter-interface/serverGateway';
 import {
   createHttpServerGateway,
+  OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS,
+  READ_REQUEST_TIMEOUT_MILLISECONDS,
   ServerGatewayContractError,
 } from './httpServerGateway';
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 const response = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), {
@@ -415,6 +421,170 @@ describe('createHttpServerGateway submitOperation', () => {
         value: { kind: 'Close', isClosed: true },
       }),
     ).resolves.toEqual({ kind: 'notReached' });
+  });
+
+  it('aborts an unanswered operation request at the attempt timeout', async () => {
+    vi.useFakeTimers();
+    let request: Request | undefined;
+    let resolveFetch: ((value: Response) => void) | undefined;
+    const fetch = async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      request = new Request(input, init);
+      return new Promise((resolve) => {
+        resolveFetch = resolve;
+      });
+    };
+    const gateway = createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch,
+    });
+    const submission = gateway.submitOperation('P', {
+      operationId: 'op-1',
+      projectItemId: 'item-1',
+      value: { kind: 'Close', isClosed: true },
+    });
+    await vi.advanceTimersByTimeAsync(OPERATION_ATTEMPT_TIMEOUT_MILLISECONDS);
+    expect(request?.signal.aborted).toBe(true);
+    resolveFetch?.(response(200, { kind: 'applied' }));
+    await expect(submission).resolves.toEqual({ kind: 'applied' });
+  });
+
+  it('keeps an operation answer that arrives after a 2 second round trip and sends it once', async () => {
+    vi.useFakeTimers();
+    const requests: Request[] = [];
+    const fetch = async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      requests.push(new Request(input, init));
+      return new Promise<Response>((resolve, reject) => {
+        const answer = setTimeout(
+          () => resolve(response(200, { kind: 'applied' })),
+          2000,
+        );
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(answer);
+          reject(new Error('aborted'));
+        });
+      });
+    };
+    const gateway = createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch,
+    });
+    const submission = gateway.submitOperation('P', {
+      operationId: 'op-1',
+      projectItemId: 'item-1',
+      value: { kind: 'Close', isClosed: true },
+    });
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(requests).toHaveLength(1);
+    await expect(submission).resolves.toEqual({ kind: 'applied' });
+  });
+
+  it('sends an aborted operation again with the same idempotency key', async () => {
+    vi.useFakeTimers();
+    const requests: Request[] = [];
+    const fetch = async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      requests.push(new Request(input, init));
+      return requests.length === 1
+        ? new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () =>
+              reject(new Error('aborted')),
+            );
+          })
+        : response(200, { kind: 'applied' });
+    };
+    const gateway = createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch,
+    });
+    const submission = gateway.submitOperation('P', {
+      operationId: 'op-1',
+      projectItemId: 'item-1',
+      value: { kind: 'Close', isClosed: true },
+    });
+    await vi.runAllTimersAsync();
+    expect(requests).toHaveLength(2);
+    expect(
+      requests.map((request) => request.headers.get('idempotency-key')),
+    ).toEqual(['op-1', 'op-1']);
+    await expect(submission).resolves.toEqual({ kind: 'applied' });
+  });
+
+  it('aborts an unanswered read request so a sync pass can end', async () => {
+    vi.useFakeTimers();
+    let request: Request | undefined;
+    const fetch = async (
+      input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> => {
+      request = new Request(input, init);
+      return new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(new Error('aborted')),
+        );
+      });
+    };
+    const gateway = createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch,
+    });
+    const read = gateway.readChangesAfter('P', 0).catch((error) => error);
+    await vi.advanceTimersByTimeAsync(READ_REQUEST_TIMEOUT_MILLISECONDS - 1);
+    expect(request?.signal.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(READ_REQUEST_TIMEOUT_MILLISECONDS);
+    expect(request?.signal.aborted).toBe(true);
+    await expect(read).resolves.toBeInstanceOf(Error);
+    vi.useRealTimers();
+  });
+
+  it('keeps a full snapshot answer that arrives after 5 seconds', async () => {
+    vi.useFakeTimers();
+    const fetch = async (
+      _input: RequestInfo | URL,
+      init?: RequestInit,
+    ): Promise<Response> =>
+      new Promise((resolve, reject) => {
+        const timeout = setTimeout(
+          () =>
+            resolve(
+              response(200, {
+                latestRevision: 1,
+                project: {
+                  pjcode: 'P',
+                  name: 'Project',
+                  githubProjectUrl: 'https://github.com/example/project',
+                  assigneeLogin: 'assignee-1',
+                  statusOptions: [],
+                  agentOptions: [],
+                },
+                stories: [],
+                projectItems: [],
+              }),
+            ),
+          6000,
+        );
+        init?.signal?.addEventListener('abort', () => {
+          clearTimeout(timeout);
+          reject(new Error('aborted'));
+        });
+      });
+    const gateway = createHttpServerGateway({
+      baseUrl: 'https://console.test',
+      fetch,
+    });
+    const read = gateway.readFullSnapshot('P');
+    await vi.advanceTimersByTimeAsync(6000);
+    await expect(read).resolves.toMatchObject({
+      kind: 'snapshot',
+      latestRevision: 1,
+    });
   });
 
   it('returns notReached for a temporarily unavailable operation endpoint', async () => {
