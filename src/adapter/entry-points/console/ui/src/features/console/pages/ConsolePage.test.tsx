@@ -4116,6 +4116,7 @@ describe('ConsolePage', () => {
         direction: 'up',
         targetStoryOptionId: 'st-red',
         acceptsInProgress: true,
+        pressedAt: expect.any(String),
         actionId: expect.any(String),
       });
     });
@@ -4252,6 +4253,7 @@ describe('ConsolePage', () => {
     expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
       pjcode: 'acme',
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
       actionId: expect.any(String),
     });
   });
@@ -4403,6 +4405,7 @@ describe('ConsolePage', () => {
     expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
       pjcode: 'acme',
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
       actionId: expect.any(String),
     });
   });
@@ -4597,6 +4600,7 @@ describe('ConsolePage', () => {
     expect(JSON.parse(String(sortCalls[0][1]?.body))).toEqual({
       pjcode: 'acme',
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
       actionId: expect.any(String),
     });
   });
@@ -9914,6 +9918,7 @@ describe('ConsolePage story-labeled item Delete Story button', () => {
       pjcode: 'acme',
       storyOptionId: expect.any(String),
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
       actionId: expect.any(String),
     });
   });
@@ -13929,6 +13934,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'comment',
+        pressedAt: expect.any(String),
       },
     ]);
     expect(await readStoredOfflineQueue()).toEqual([]);
@@ -14027,6 +14033,7 @@ describe('ConsolePage offline action queue', () => {
       expect.objectContaining({
         openedToActionMs: 2501,
         elapsedAction: 'comment',
+        pressedAt: expect.any(String),
       }),
     );
   });
@@ -14055,6 +14062,7 @@ describe('ConsolePage offline action queue', () => {
           acceptsInProgress: true,
           openedToActionMs: 2501,
           elapsedAction: 'confirmed_and_close',
+          pressedAt: expect.any(String),
         },
       }),
       expect.objectContaining({
@@ -14068,6 +14076,7 @@ describe('ConsolePage offline action queue', () => {
           expectedStatusName: 'Awaiting Owner',
           actionId: expect.any(String),
           acceptsInProgress: true,
+          pressedAt: expect.any(String),
         },
       }),
     ]);
@@ -14106,6 +14115,7 @@ describe('ConsolePage offline action queue', () => {
     projectItemId: 'PVTI_1',
     actionId: expect.any(String),
     acceptsInProgress: true,
+    pressedAt: expect.any(String),
   };
 
   const closeRequestBodyForPullRequest = {
@@ -14145,6 +14155,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
+        pressedAt: expect.any(String),
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -14186,6 +14197,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
+        pressedAt: expect.any(String),
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -14220,12 +14232,16 @@ describe('ConsolePage offline action queue', () => {
           acceptsInProgress: true,
           openedToActionMs: 2501,
           elapsedAction: 'comment_and_close',
+          pressedAt: '1970-01-01T00:00:03.501Z',
         },
       }),
       expect.objectContaining({
         itemUrl: pullRequestUrl,
         apiPath: '/api/triage',
-        requestBody: closeOfflineRequestBodyForPullRequest,
+        requestBody: {
+          ...closeOfflineRequestBodyForPullRequest,
+          pressedAt: expect.any(String),
+        },
       }),
     ]);
     expect(view.container.querySelector('.console-error-toast')).toBeNull();
@@ -14317,6 +14333,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'ok_and_awaiting_workspace',
+        pressedAt: expect.any(String),
         elapsedValue: 'Awaiting Workspace',
       },
       expectedSecondRequestOfflinePayload: {
@@ -14324,6 +14341,7 @@ describe('ConsolePage offline action queue', () => {
         commentBody: 'ok',
         openedToActionMs: 2501,
         elapsedAction: 'ok_and_awaiting_workspace',
+        pressedAt: expect.any(String),
         elapsedValue: 'Awaiting Workspace',
       },
     },
@@ -14344,6 +14362,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'comment_and_awaiting_workspace',
+        pressedAt: expect.any(String),
         elapsedValue: 'Awaiting Workspace',
       },
       expectedSecondRequestOfflinePayload: {
@@ -14351,6 +14370,7 @@ describe('ConsolePage offline action queue', () => {
         commentBody: 'Moving after the outage.',
         openedToActionMs: 2501,
         elapsedAction: 'comment_and_awaiting_workspace',
+        pressedAt: expect.any(String),
         elapsedValue: 'Awaiting Workspace',
       },
     },
@@ -14370,10 +14390,12 @@ describe('ConsolePage offline action queue', () => {
         setStatusWhenCommentFails: true,
         actionId: expect.any(String),
         acceptsInProgress: true,
+        pressedAt: expect.any(String),
       },
       expectedSecondRequestOfflinePayload: {
         ...awaitingWorkspaceRequestBodyForPullRequest,
         commentBody: 'ok',
+        pressedAt: expect.any(String),
       },
     },
   ];
@@ -14412,6 +14434,7 @@ describe('ConsolePage offline action queue', () => {
                 body: expectedCommentBody,
                 actionId: expect.any(String),
                 acceptsInProgress: true,
+                pressedAt: expect.any(String),
                 openedToActionMs: 2501,
                 elapsedAction:
                   expectedCommentBody === 'confirmed'
@@ -14436,6 +14459,7 @@ describe('ConsolePage offline action queue', () => {
                 body: expectedCommentBody,
                 actionId: expect.any(String),
                 acceptsInProgress: true,
+                pressedAt: expect.any(String),
                 openedToActionMs: 2501,
                 elapsedAction:
                   expectedCommentBody === 'confirmed'
@@ -14509,6 +14533,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
+        pressedAt: expect.any(String),
       },
       {
         pjcode: 'acme',
@@ -14518,6 +14543,7 @@ describe('ConsolePage offline action queue', () => {
         acceptsInProgress: true,
         openedToActionMs: expect.any(Number),
         elapsedAction: 'confirmed_and_close',
+        pressedAt: expect.any(String),
       },
     ]);
     expect(postedRequestBodies(fetchMock, '/api/triage')).toEqual([
@@ -15441,6 +15467,7 @@ describe('ConsolePage operation bar status buttons', () => {
       replaceExisting: true,
       actionId: expect.any(String),
       acceptsInProgress: true,
+      pressedAt: expect.any(String),
     });
   });
 

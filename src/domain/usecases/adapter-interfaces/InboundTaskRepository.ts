@@ -26,7 +26,10 @@ export type InboundTaskSearchOptions = {
 };
 
 export interface InboundTaskRepository {
-  findTaskTextByIssueUrl?(issueUrl: string): Promise<InboundTaskText | null>;
+  findTaskTextByIssueUrl?(
+    issueUrl: string,
+    options?: { rethrowOnError?: boolean },
+  ): Promise<InboundTaskText | null>;
   beginSearchCycle?(): void;
   endSearchCycle?(): void;
   searchOpenTasksMentioning(

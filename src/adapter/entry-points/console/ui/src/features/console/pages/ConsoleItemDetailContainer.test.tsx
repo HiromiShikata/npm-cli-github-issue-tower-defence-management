@@ -4396,6 +4396,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       openedToActionMs: number;
       elapsedAction: string;
       elapsedValue?: string;
+      pressedAt?: string;
     },
   ): ConsoleOfflinePayload => ({
     ...offlinePayloadBaseFor(item),
@@ -4471,6 +4472,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
               openedToActionMs: 2500,
               elapsedAction: 'comment_and_awaiting_workspace',
               elapsedValue: 'Awaiting Workspace',
+              pressedAt: '1970-01-01T00:00:03.500Z',
             },
           ),
           composerDraftBody: draftWrittenBeforeClosing,
@@ -4483,6 +4485,7 @@ describe('ConsoleItemDetailContainer composer comment delivery', () => {
       const now = jest
         .spyOn(Date, 'now')
         .mockReturnValueOnce(1000)
+        .mockReturnValueOnce(3500)
         .mockReturnValueOnce(3500);
       const onQueueAction = jest.fn();
       const { getByPlaceholderText, getByText } =

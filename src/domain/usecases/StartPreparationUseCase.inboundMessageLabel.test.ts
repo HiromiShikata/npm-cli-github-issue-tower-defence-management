@@ -34,6 +34,12 @@ describe('StartPreparationUseCase inbound-message label exception', () => {
       | 'get'
       | 'removeIssueFromProjectCache'
       | 'appendIssueToProjectCache'
+      | 'createNewIssue'
+      | 'addIssueToProject'
+      | 'removeIssueFromProject'
+      | 'searchIssues'
+      | 'getAuthenticatedUserLogin'
+      | 'closeIssueByUrl'
     > = {
       getStoryObjectMap: jest.fn(),
       getAllOpened: jest.fn(),
@@ -49,6 +55,12 @@ describe('StartPreparationUseCase inbound-message label exception', () => {
       get: jest.fn(),
       removeIssueFromProjectCache: jest.fn(),
       appendIssueToProjectCache: jest.fn(),
+      createNewIssue: jest.fn(),
+      addIssueToProject: jest.fn(),
+      removeIssueFromProject: jest.fn(),
+      searchIssues: jest.fn(),
+      getAuthenticatedUserLogin: jest.fn(),
+      closeIssueByUrl: jest.fn(),
     };
     const localCommandRunner: LocalCommandRunner = {
       runCommand: jest.fn(),

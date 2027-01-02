@@ -10,6 +10,20 @@ const consoleUiRoot = path.join(
 );
 const consolePackageVersion = require('./package.json').version;
 
+const ffmpegIntegrationTestFile =
+  'src/adapter/repositories/videoAttachmentSplitter.integration.test.ts';
+
+const backendProjectSettings = {
+  preset: 'ts-jest',
+  testEnvironment: 'node',
+  setupFiles: ['<rootDir>/jest.setup.js'],
+  transform: {
+    '^.+\\.ts?$': 'ts-jest',
+    '^.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true } }],
+  },
+  transformIgnorePatterns: ['<rootDir>/node_modules/(?!(ky|commander)/)'],
+};
+
 module.exports = {
   maxWorkers: 2,
   forceExit: true,
@@ -26,15 +40,8 @@ module.exports = {
   ],
   projects: [
     {
+      ...backendProjectSettings,
       displayName: 'backend',
-      preset: 'ts-jest',
-      testEnvironment: 'node',
-      setupFiles: ['<rootDir>/jest.setup.js'],
-      transform: {
-        '^.+\\.ts?$': 'ts-jest',
-        '^.+\\.js$': ['ts-jest', { tsconfig: { allowJs: true } }],
-      },
-      transformIgnorePatterns: ['<rootDir>/node_modules/(?!(ky|commander)/)'],
       testPathIgnorePatterns: [
         '/node_modules/',
         '/bin/',
@@ -43,7 +50,13 @@ module.exports = {
         '/src/adapter/entry-points/console/v2/ui/',
         '/scripts/typescript/',
         '/src/adapter/repositories/issue/GraphqlProjectItemRepository.integration.test.ts',
+        `/${ffmpegIntegrationTestFile}`,
       ],
+    },
+    {
+      ...backendProjectSettings,
+      displayName: 'backend-ffmpeg-integration',
+      testMatch: [`<rootDir>/${ffmpegIntegrationTestFile}`],
     },
     {
       displayName: 'backend-live-integration',

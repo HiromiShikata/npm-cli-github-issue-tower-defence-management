@@ -10,6 +10,10 @@ import {
   AGENT_COMMENT_WAKE_INTERVAL_MILLISECONDS,
   startAgentCommentWakeLoop,
 } from './agentCommentWakeLoop';
+import {
+  githubRateLimitResetAt,
+  isGitHubRateLimitError,
+} from '../../repositories/issue/githubRateLimitRetry';
 
 export type ConsoleAgentCommentWakeProject = {
   projectName: string;
@@ -37,14 +41,23 @@ export const startConsoleAgentCommentWake = (params: {
   nowMs?: () => number;
   intervalMilliseconds?: number;
 }): (() => Promise<void>) => {
+  const nowMs = params.nowMs ?? Date.now;
   const stops = params.projects.map(({ projectName, ...project }) => {
     const logError = (message: string): void =>
       params.logError(`[${projectName}] ${message}`);
     const useCase = new RecentlyUpdatedAgentCommentWakeUseCase({
       ...project,
       logError,
-      nowMs: params.nowMs ?? Date.now,
+      nowMs,
       wakeLog: params.wakeLog,
+      classifyReadFailure: (error: unknown) => {
+        if (!isGitHubRateLimitError(error)) return { kind: 'other' };
+        const resetAt = githubRateLimitResetAt(error, nowMs());
+        return {
+          kind: 'rateLimited',
+          resetAtMs: resetAt === null ? null : Date.parse(resetAt),
+        };
+      },
     });
     return startAgentCommentWakeLoop({
       run: useCase.run,

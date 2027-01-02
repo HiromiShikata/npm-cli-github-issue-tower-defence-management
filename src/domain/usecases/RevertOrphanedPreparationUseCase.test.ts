@@ -5380,4 +5380,127 @@ describe('RevertOrphanedPreparationUseCase', () => {
       );
     });
   });
+
+  describe('Failed Preparation recovery wiring', () => {
+    const transitionComment =
+      'Auto Status Check: REJECTED\n- ORPHANED_PREPARATION\n\nFailed to pass the check automatically for 3 times';
+    const runRecoveryCycle = async (issues: Issue[]) => {
+      mockIssueRepository.getAllIssues.mockResolvedValue({
+        project: mockProject,
+        issues,
+        cacheUsed: false,
+      });
+      mockLocalCommandRunner.runCommand.mockImplementation(
+        async (program: string) =>
+          program === 'ps'
+            ? {
+                stdout: `claude-agent ${issues.find((issue) => issue.status === 'Preparation')?.url ?? ''}`,
+                stderr: '',
+                exitCode: 0,
+              }
+            : {
+                stdout: '',
+                stderr: '',
+                exitCode: 1,
+              },
+      );
+      mockIssueCommentRepository.getCommentsFromIssue.mockImplementation(
+        async (issue) =>
+          issue.status === 'Failed Preparation'
+            ? [
+                {
+                  author: 'bot',
+                  content: transitionComment,
+                  createdAt: new Date('2027-01-01T00:00:00Z'),
+                  updatedAt: new Date('2027-01-01T00:00:00Z'),
+                },
+              ]
+            : [],
+      );
+      return useCase.run({
+        projectUrl: 'https://github.com/user/repo',
+        preparationProcessCheckCommand: 'pgrep -fa "[c]laude-agent.*{URL}"',
+        thresholdForAutoReject: 3,
+        allowedIssueAuthors: ['bot'],
+      });
+    };
+
+    it('returns a Failed Preparation issue to Awaiting Workspace during the orphaned revert run', async () => {
+      const failedIssue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/20',
+        number: 20,
+        itemId: 'item-20',
+        status: 'Failed Preparation',
+        statusEnteredAt: new Date('2027-01-01T00:00:00Z'),
+      });
+      const workerIssue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/21',
+        number: 21,
+        itemId: 'item-21',
+        status: 'Preparation',
+        statusEnteredAt: new Date('2027-01-01T01:00:00Z'),
+      });
+      mockIssueRepository.get.mockResolvedValue({
+        ...failedIssue,
+        status: 'Failed Preparation',
+      });
+
+      await runRecoveryCycle([failedIssue, workerIssue]);
+
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        failedIssue,
+        '1',
+      );
+    });
+
+    it('continues the recovery pass and aggregates a failed recovery update', async () => {
+      const failedIssue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/20',
+        number: 20,
+        itemId: 'item-20',
+        status: 'Failed Preparation',
+        statusEnteredAt: new Date('2027-01-01T00:00:00Z'),
+      });
+      const recoveredIssue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/22',
+        number: 22,
+        itemId: 'item-22',
+        status: 'Failed Preparation',
+        statusEnteredAt: new Date('2027-01-01T00:00:00Z'),
+      });
+      const workerIssue = createMockIssue({
+        url: 'https://github.com/user/repo/issues/21',
+        number: 21,
+        itemId: 'item-21',
+        status: 'Preparation',
+        statusEnteredAt: new Date('2027-01-01T01:00:00Z'),
+      });
+      const recoveryError = new Error('recovery update failed');
+      mockIssueRepository.get.mockImplementation(async (issueUrl: string) =>
+        createMockIssue({
+          url: issueUrl,
+          status: 'Failed Preparation',
+        }),
+      );
+      mockIssueRepository.updateStatus.mockImplementation(
+        async (_project, issue) => {
+          if (issue.url === failedIssue.url) {
+            throw recoveryError;
+          }
+        },
+      );
+
+      await expect(
+        runRecoveryCycle([failedIssue, recoveredIssue, workerIssue]),
+      ).rejects.toMatchObject({
+        errors: [recoveryError],
+      });
+      expect(mockIssueRepository.updateStatus).toHaveBeenCalledWith(
+        mockProject,
+        recoveredIssue,
+        '1',
+      );
+    });
+  });
 });

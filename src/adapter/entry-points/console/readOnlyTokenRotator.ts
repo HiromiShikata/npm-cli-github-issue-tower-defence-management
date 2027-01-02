@@ -273,10 +273,17 @@ const withReprovisionableReadOnlyTokenRotationFallingBackToWriteRepository =
       : fn(writeRepository);
   };
 
+type ReadOnlyIssueByUrlOptions = {
+  bypassCache?: boolean;
+  projectId?: Project['id'];
+  onRequest?: () => void;
+};
+
 const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
   readRepositories: IssueRepository[] | ReprovisionableReadRepositories,
   writeRepository: IssueRepository,
   readRemainingQuotaForToken?: (token: string) => Promise<ReadRemainingQuota>,
+  boardsUnreadableByAppToken = false,
 ): IssueRepository => {
   const rotate = <T>(
     target: string,
@@ -318,8 +325,9 @@ const createReadOnlyTokenRotatingIssueRepositoryWithQuota = (
       writeRepository.appendIssueToProjectCache(projectId, issue),
     removeIssueFromProjectCache: (projectId: Project['id'], issue: Issue) =>
       writeRepository.removeIssueFromProjectCache(projectId, issue),
-    getIssueByUrl: (url: string, options?: { bypassCache?: boolean }) =>
-      readRemainingQuotaForToken === undefined
+    getIssueByUrl: (url: string, options?: ReadOnlyIssueByUrlOptions) =>
+      readRemainingQuotaForToken === undefined ||
+      (boardsUnreadableByAppToken && options?.projectId !== undefined)
         ? writeRepository.getIssueByUrl(url, options)
         : rotate(url, 'getIssueByUrl', (r) =>
             options === undefined
@@ -682,6 +690,7 @@ export const buildReadIssueRepositoryResolver = async (
   ) => string | null,
   resolveGithubTokenByRepository?: ConsoleGithubTokenByRepositoryResolver,
   readRemainingQuotaForToken?: (token: string) => Promise<ReadRemainingQuota>,
+  userOwnedBoardProjectNames: ReadonlySet<string> = new Set<string>(),
 ): Promise<(url: string) => IssueRepository> => {
   const ownTokenIssueRepositoryResolver =
     createConsoleIssueRepositoryResolver<IssueRepository>(
@@ -744,6 +753,7 @@ export const buildReadIssueRepositoryResolver = async (
       appTokenReadRepositories,
       ownTokenIssueRepository,
       readRemainingQuotaForToken,
+      projectName !== null && userOwnedBoardProjectNames.has(projectName),
     );
   };
 };

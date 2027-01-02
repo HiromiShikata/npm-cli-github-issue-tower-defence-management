@@ -11,9 +11,27 @@ test('opens and saves console settings offline, then delivers the value after re
     await page.context().setOffline(true);
     harness.cutNetwork();
 
-    const openedAt = Date.now();
+    await page.evaluate(() => {
+      document.addEventListener(
+        'click',
+        (event) => {
+          const target = event.target;
+          if (!(target instanceof Element)) return;
+          if (!target.closest('[aria-label="Open settings"]')) return;
+          (
+            window as unknown as { settingsPressedAt?: number }
+          ).settingsPressedAt = Date.now();
+        },
+        { capture: true },
+      );
+    });
     await page.getByRole('button', { name: 'Open settings' }).click();
     await expect(page.getByRole('dialog')).toBeVisible();
+    const openedAt = await page.evaluate<number>(
+      () =>
+        (window as unknown as { settingsPressedAt?: number })
+          .settingsPressedAt ?? Number.NaN,
+    );
     expect(Date.now() - openedAt).toBeLessThan(200);
 
     const projectInput = page.getByLabel(
