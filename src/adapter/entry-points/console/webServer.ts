@@ -498,9 +498,6 @@ export const authorizeConsoleRequest = (input: {
   onPreviousAccepted?: (tokenSha256: string) => void;
 }): ConsoleRequestAuthorization => {
   const revoked = new Set(input.revokedConsoleAccessTokenSha256 ?? []);
-  if (revoked.has(sha256Hex(input.accessToken))) {
-    return { outcome: 'rejected' };
-  }
   const presentedTokens = getPresentedConsoleTokens(input).filter(
     ({ token }) => !revoked.has(sha256Hex(token)),
   );
@@ -527,16 +524,17 @@ export const authorizeConsoleRequest = (input: {
     ...(input.previousAccessTokens ?? []),
   ].filter((token): token is PreviousConsoleAccessToken => token !== null);
   if (input.secure) {
+    const previousPresentedToken = presentedTokens.find(({ token }) =>
+      previousAccessTokens.some(
+        (previousAccessToken) =>
+          input.now.getTime() < previousAccessToken.expiresAt.getTime() &&
+          isTokenValid(previousAccessToken.token, token),
+      ),
+    );
+    if (previousPresentedToken !== undefined) {
+      return acceptPrevious(previousPresentedToken, true);
+    }
     for (const presentedToken of presentedTokens) {
-      if (
-        previousAccessTokens.some(
-          (previousAccessToken) =>
-            input.now.getTime() < previousAccessToken.expiresAt.getTime() &&
-            isTokenValid(previousAccessToken.token, presentedToken.token),
-        )
-      ) {
-        return acceptPrevious(presentedToken, true);
-      }
       if (
         isConsoleAccessTokenInReplacementGrace({
           record: input.consoleAccessTokenReplacementRecord ?? {
