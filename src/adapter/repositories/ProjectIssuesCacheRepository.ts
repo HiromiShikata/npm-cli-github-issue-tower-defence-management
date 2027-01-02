@@ -271,7 +271,6 @@ const isSyncFetchedPayload = (
 const foldPendingPatches = (
   raw: unknown,
   pending: readonly PendingPatchEntry[],
-  isolatePendingChanges = false,
 ): object | null => {
   if (typeof raw !== 'object' || raw === null) return null;
   const rawIssues: unknown = 'issues' in raw ? raw.issues : null;
@@ -279,9 +278,9 @@ const foldPendingPatches = (
     Object.entries(raw).filter(([key]) => key !== 'takenInPendingFileNames'),
   );
   if (!isUnknownArray(rawIssues)) return rawWithoutTakenInPendingFileNames;
-  const issues: unknown[] = isolatePendingChanges
-    ? structuredClone(rawIssues)
-    : [...rawIssues];
+  // Shallow copy: only the array is new. Issue objects are shared with the
+  // input and are replaced, never mutated, when a change touches them.
+  const issues: unknown[] = [...rawIssues];
   let storyFieldPatched = false;
   const syncedFields: SyncedFields = {};
   for (const { payload } of pending) {
@@ -357,15 +356,16 @@ const foldPendingPatches = (
       typeof payload.patch === 'object' &&
       payload.patch !== null
     ) {
-      const issue = issues.find(
+      const issueIndex = issues.findIndex(
         (candidate) =>
           typeof candidate === 'object' &&
           candidate !== null &&
           'itemId' in candidate &&
           candidate.itemId === payload.itemId,
       );
-      if (issue && typeof issue === 'object')
-        Object.assign(issue, payload.patch);
+      const issue = issues[issueIndex];
+      if (issueIndex >= 0 && typeof issue === 'object' && issue !== null)
+        issues[issueIndex] = { ...issue, ...payload.patch };
       if ('story' in payload.patch) storyFieldPatched = true;
     }
   }
@@ -944,11 +944,7 @@ export class ProjectIssuesCacheRepository {
         base.raw === settled.body &&
         base.loaded?.pendingKey === pendingKey
           ? base.loaded.raw
-          : foldPendingPatches(
-              settled.body,
-              pendingChangesToFold,
-              !holdsLock && pendingChangesToFold.length > 0,
-            );
+          : foldPendingPatches(settled.body, pendingChangesToFold);
       const loaded =
         base !== undefined &&
         base.raw === settled.body &&
@@ -1021,7 +1017,12 @@ export class ProjectIssuesCacheRepository {
               takenInPendingFileNames: [...pendingFileNames],
             };
       await this.localStorageCacheRepository.setSingle(key, body);
-      this.bases.delete(projectId);
+      // Callers hold the cache lock, so the file is still the one just written.
+      // Recording its fingerprint keeps the next read from parsing it again.
+      const fingerprint =
+        await this.localStorageCacheRepository.getSingleFingerprint(key);
+      if (fingerprint === null) this.bases.delete(projectId);
+      else this.bases.set(projectId, { fingerprint, raw: body });
       await this.localStorageCacheRepository.removePendingPatches(key, [
         ...pendingFileNames,
       ]);
@@ -1461,5 +1462,5 @@ export const readProjectCacheWithPendingPatches = (
   );
   if (!isObjectWithIssues(settled.body) && settled.patchesToFold.length === 0)
     return settled.body;
-  return foldPendingPatches(settled.body, settled.patchesToFold, true);
+  return foldPendingPatches(settled.body, settled.patchesToFold);
 };
