@@ -24,7 +24,7 @@ const machineStatus = (
     },
     ioPressureSome60: 1,
     ...overrides,
-  }) as ComposeDashboardMachineStatus;
+  });
 
 const rowLine = (status: ComposeDashboardMachineStatus): string =>
   formatMachineStatusLines(status, null, capturedAtMs)[1];
