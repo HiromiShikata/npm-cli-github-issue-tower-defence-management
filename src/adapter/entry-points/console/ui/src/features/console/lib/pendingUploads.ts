@@ -34,9 +34,6 @@ type PendingUpload = { readonly markdown: Promise<string> };
 
 const pendingUploads = new Map<string, PendingUpload[]>();
 
-// Uploads that finished successfully. A request releases its pending entry as
-// soon as its upload settles, so a placeholder still in the body afterwards is
-// claimed from here instead of being refused.
 const receivedUploads = new Map<string, PendingUpload[]>();
 
 const pendingUploadKey = (scope: string, fileName: string): string =>
