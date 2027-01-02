@@ -28,6 +28,7 @@ import {
   isHeldOfflineCommitFailure,
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
+import { showConsoleDisplayTimingAfterPaint } from '../hooks/useConsoleDisplayTiming';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
 import { useConsoleOpenedItemMediaRecord } from '../hooks/useConsoleOpenedItemMediaRecord';
 import {
@@ -466,6 +467,15 @@ export const ConsoleItemDetailContainer = ({
       removeConsoleOpenedItemMediaPreview();
     }
   }, [detail.bodyIsLoading, detail.commentsAreLoading]);
+  useEffect(() => {
+    if (!detail.bodyIsLoading && detail.bodyError === null)
+      showConsoleDisplayTimingAfterPaint('detail_body');
+  }, [detail.bodyError, detail.bodyIsLoading]);
+  useEffect(() => {
+    if (!detail.commentsAreLoading && detail.commentsError === null) {
+      showConsoleDisplayTimingAfterPaint('detail_comments');
+    }
+  }, [detail.commentsAreLoading, detail.commentsError]);
   const resolveImageProxyUrl = useCallback(
     (src: string): string => buildImageProxyUrl(src, item.url),
     [item.url],

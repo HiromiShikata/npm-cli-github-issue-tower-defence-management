@@ -134,6 +134,7 @@ describe('ingestInboundMessages', () => {
   const addServeSection = (
     configFilePath: string,
     stateFilePath: string,
+    forwardingAddresses: string[] = [],
   ): void => {
     fs.appendFileSync(
       configFilePath,
@@ -145,7 +146,10 @@ describe('ingestInboundMessages', () => {
         '    stallThresholdMinutes: 15',
         '    renewalMarginMinutes: 60',
         '    gmail:',
-        '      mailboxAddress: user@example.com',
+        '      mailboxAddress: mailbox-placeholder@example.com',
+        ...(forwardingAddresses.length === 0
+          ? []
+          : [`      forwardingAddresses: [${forwardingAddresses.join(', ')}]`]),
         '      topicName: projects/example/topics/gmail',
         '      subscriptionName: projects/example/subscriptions/gmail',
         '      serviceAccountKeyFilePath: /tmp/key',
@@ -166,6 +170,53 @@ describe('ingestInboundMessages', () => {
       ].join('\n') + '\n',
     );
   };
+
+  test.each([
+    {
+      name: 'includes the configured forwarding address',
+      forwardingAddresses: ['forwarding-placeholder@gmail.com'],
+      expected: [
+        'mailbox-placeholder@example.com',
+        'forwarding-placeholder@gmail.com',
+      ],
+    },
+    {
+      name: 'uses only the mailbox address when forwarding is unset',
+      forwardingAddresses: [],
+      expected: ['mailbox-placeholder@example.com'],
+    },
+  ])(
+    'passes the trusted sender list to the use case: $name',
+    async ({ forwardingAddresses, expected }) => {
+      let ownMailboxAddresses: readonly string[] | undefined;
+      const processSpy = jest
+        .spyOn(processInboundModule, 'ProcessInboundMessagesUseCase')
+        .mockImplementation((dependencies) => {
+          ownMailboxAddresses = dependencies.ownMailboxAddresses;
+          throw new Error('captured use case dependencies');
+        });
+      const fixtures = writeFixtures([]);
+      addServeSection(
+        fixtures.configFilePath,
+        path.join(directory, 'serve-state.json'),
+        forwardingAddresses,
+      );
+
+      await expect(
+        ingestInboundMessages(
+          {
+            configFilePath: fixtures.configFilePath,
+            projectCode: 'example',
+            messagesFilePath: fixtures.messagesFilePath,
+          },
+          { runCommand: jest.fn(), spawnInteractive: () => undefined },
+        ),
+      ).rejects.toThrow('captured use case dependencies');
+
+      expect(ownMailboxAddresses).toEqual(expected);
+      processSpy.mockRestore();
+    },
+  );
 
   it('rejects a configuration without a manager login', async () => {
     const configFilePath = path.join(directory, 'config.yaml');
