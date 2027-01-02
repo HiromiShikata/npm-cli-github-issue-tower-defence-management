@@ -74,6 +74,46 @@ describe('overlay helpers', () => {
 });
 
 describe('unsettled action overlays', () => {
+  it('does not list a pressed task when reopening during a pending send', () => {
+    const pressed = item(1);
+    const remaining = item(2);
+    const overlay = writeOverlayEntry(
+      {},
+      overlayKeyForItem(pressed),
+      { done: true },
+      'todo-by-human',
+      1000,
+    );
+    const snapshot = {
+      generatedAt: '1970-01-01T00:00:02.000Z',
+      items: [pressed, remaining],
+    };
+    const snapshots = {
+      prs: null,
+      stories: null,
+      'todo-by-human': snapshot,
+      'workflow-blocker': null,
+      'failed-preparation': null,
+      queued: null,
+    } satisfies Record<
+      ConsoleTabName,
+      { items: ConsoleListItem[]; generatedAt: string } | null
+    >;
+    const restoredOverlay = JSON.parse(
+      JSON.stringify(overlay),
+    ) as ConsoleOverlay;
+    const pendingItemKeys = new Set([overlayKeyForItem(pressed)]);
+    const effective = computeEffectiveOverlay(
+      restoredOverlay,
+      snapshots,
+      pendingItemKeys,
+    );
+
+    expect(
+      filterPendingItems(snapshot.items, effective, 'todo-by-human'),
+    ).toEqual([remaining]);
+  });
+
   it('keeps an unsettled pressed item hidden from a snapshot generated after the press', () => {
     const overlay: ConsoleOverlay = {
       PVTI_1: { ts: 1000, mode: 'todo-by-human', done: true },
