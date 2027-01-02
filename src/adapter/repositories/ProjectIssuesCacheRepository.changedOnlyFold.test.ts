@@ -75,9 +75,7 @@ const entry = (fileName: string, payload: unknown): PendingPatchEntry => ({
   payload,
 });
 
-const isCachedProjectIssues = (
-  value: unknown,
-): value is CachedProjectIssues =>
+const isCachedProjectIssues = (value: unknown): value is CachedProjectIssues =>
   typeof value === 'object' &&
   value !== null &&
   'issues' in value &&
@@ -369,9 +367,7 @@ describe('folding pending changes into the cached issue list', () => {
     });
 
     it('stores the change and keeps the other issues when a write is followed by a read', async () => {
-      const { storage, repository } = await setupRepository(
-        cacheFixture(3),
-      );
+      const { storage, repository } = await setupRepository(cacheFixture(3));
       await repository.patchIssueFields(projectId, 'item-0', {
         status: 'Done',
       });
@@ -389,15 +385,13 @@ describe('folding pending changes into the cached issue list', () => {
         ['item-2', 'In progress'],
       ]);
       const read = await repository.read(projectId);
-      expect(read?.issues.map(({ itemId, status }) => [itemId, status])).toEqual(
-        stored.issues.map(({ itemId, status }) => [itemId, status]),
-      );
+      expect(
+        read?.issues.map(({ itemId, status }) => [itemId, status]),
+      ).toEqual(stored.issues.map(({ itemId, status }) => [itemId, status]));
     });
 
     it('reads the same issues from the remembered write as a fresh read of the file', async () => {
-      const { storage, repository } = await setupRepository(
-        cacheFixture(3),
-      );
+      const { storage, repository } = await setupRepository(cacheFixture(3));
       await repository.patchIssueFields(projectId, 'item-1', {
         status: 'Done',
       });
