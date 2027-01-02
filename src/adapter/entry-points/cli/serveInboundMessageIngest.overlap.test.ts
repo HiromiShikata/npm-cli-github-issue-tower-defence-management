@@ -350,7 +350,7 @@ describe('serveInboundMessageIngest overlap', () => {
     expect(f.acknowledgements).toEqual([]);
   });
 
-  it('does not pull another burst while the new-task cap wait is active', async () => {
+  it('pulls another burst while the new-task cap wait is active', async () => {
     let releaseCapWait!: () => void;
     let capWaitStarted!: () => void;
     let capWaitReleased = false;
@@ -401,12 +401,13 @@ describe('serveInboundMessageIngest overlap', () => {
       await new Promise<void>((resolve) => setImmediate(resolve));
     }
     const pullCountAfterPendingPullsSettle = f.pullCount();
-    for (let turn = 0; turn < 20; turn += 1) {
+    try {
       await new Promise<void>((resolve) => setImmediate(resolve));
-      expect(f.pullCount()).toBe(pullCountAfterPendingPullsSettle);
+      expect(f.pullCount()).toBeGreaterThan(pullCountAfterPendingPullsSettle);
+    } finally {
+      capWaitReleased = true;
+      releaseCapWait();
     }
-    capWaitReleased = true;
-    releaseCapWait();
     const stoppedResult = await stopped;
     expect(stoppedResult).toBeInstanceOf(Error);
     expect(f.pullCount()).toBeGreaterThanOrEqual(

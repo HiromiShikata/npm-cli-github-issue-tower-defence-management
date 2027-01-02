@@ -1289,7 +1289,7 @@ describe('serveInboundMessageIngest', () => {
     expect(fs.existsSync(skippedLogPath)).toBe(false);
   });
 
-  it('retries a cap-full pull after one minute instead of waiting for the reservation to expire', async () => {
+  it('keeps pulling without waiting while the new-task cap is full', async () => {
     let gmailPulls = 0;
     const f = fakes(
       async (name) => {
@@ -1317,7 +1317,7 @@ describe('serveInboundMessageIngest', () => {
     ).rejects.toThrow(/consecutive authentication failures/);
     expect(f.triageRun).toHaveBeenCalled();
     expect(f.acked).toEqual([expect.objectContaining({ ids: ['ack-h1'] })]);
-    expect(f.sleepCalls).toContain(61000);
+    expect(f.sleepCalls).not.toContain(61000);
     expect(f.sleepCalls).not.toContain(541000);
   });
 
