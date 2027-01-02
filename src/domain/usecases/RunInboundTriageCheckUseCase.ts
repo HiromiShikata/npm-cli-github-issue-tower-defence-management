@@ -669,20 +669,34 @@ export class RunInboundTriageCheckUseCase {
       }
     }
     const leftoverRecordCount = window.length - sentRecords.length;
-    const next = opusCheckStateAfter({
-      state,
-      checkedAtIso: input.nowIso,
-      outcome:
-        effectfulErrors.length === 0
-          ? { kind: 'zeroErrors' }
-          : { kind: 'errors', errorCount: effectfulErrors.length },
-      usage: { inputTokens, outputTokens },
-      sentRecordCount: rawRecordCountForNonDeclineCount(
-        selectedWindow,
-        consumedRecordCount,
-      ),
-      hasLeftover: leftoverRecordCount > 0 || batchFailureReason !== null,
-    });
+    const declineOnlyWindow =
+      selectedWindow.length > 0 &&
+      selectedWindow.every(isCalendarDeclineRecord);
+    const next = declineOnlyWindow
+      ? {
+          ...state,
+          consumedRecordCount:
+            state.consumedRecordCount + selectedWindow.length,
+          lastCheckedAtIso: input.nowIso,
+          nextDueAtIso: new Date(
+            Date.parse(input.nowIso) + 3600000,
+          ).toISOString(),
+          consecutiveFailedChecks: 0,
+        }
+      : opusCheckStateAfter({
+          state,
+          checkedAtIso: input.nowIso,
+          outcome:
+            effectfulErrors.length === 0
+              ? { kind: 'zeroErrors' }
+              : { kind: 'errors', errorCount: effectfulErrors.length },
+          usage: { inputTokens, outputTokens },
+          sentRecordCount: rawRecordCountForNonDeclineCount(
+            selectedWindow,
+            consumedRecordCount,
+          ),
+          hasLeftover: leftoverRecordCount > 0 || batchFailureReason !== null,
+        });
     stateWithPendingFollowUps(next, pendingFollowUps);
     next.pendingRuleFixTask = pendingRuleFixTask;
     if (next.stable)
