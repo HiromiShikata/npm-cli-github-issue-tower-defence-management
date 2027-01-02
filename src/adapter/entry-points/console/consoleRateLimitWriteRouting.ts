@@ -227,7 +227,7 @@ export const createLiveIssueReplayGuard =
         : JSON.stringify(item.args);
     await createCommentByUrl(
       item.tokenKey,
-      `The ${item.method} write queued because of the GitHub rate limit was not sent because the item had already changed. Before (value the owner saw): ${describeValue(effectiveSeenValue)}; intended: ${intended}; live value now: ${describeValue(liveValue)}; owner's action time: ${item.enqueuedAt}.`,
+      `The ${item.method} write queued because of the GitHub rate limit was not sent because the item had already changed. Before (value the owner saw): ${describeValue(effectiveSeenValue)}; intended: ${intended}; live value now: ${describeValue(liveValue)}; owner's action time: ${item.pressedAt ?? item.acceptedAt ?? item.enqueuedAt}.`,
     );
     return false;
   };

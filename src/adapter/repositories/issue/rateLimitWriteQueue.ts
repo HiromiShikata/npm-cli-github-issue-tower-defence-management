@@ -17,6 +17,7 @@ import {
 import {
   type ConsoleAttemptedWrite,
   consoleWriteAcceptedAt,
+  consoleWritePressedAt,
   hasConsoleWriteJournal,
   recordConsoleWrite,
 } from './consoleOperationWriteJournal';
@@ -54,6 +55,7 @@ export type RateLimitQueuedWrite = {
   args: unknown[];
   enqueuedAt: string;
   acceptedAt?: string;
+  pressedAt?: string;
   rateLimitResetAt: string | null;
   resendAttempts: number;
   attemptedAt?: string;
@@ -293,6 +295,7 @@ const isRateLimitQueuedWrite = (
   'resendAttempts' in value &&
   typeof value.resendAttempts === 'number' &&
   (!('acceptedAt' in value) || typeof value.acceptedAt === 'string') &&
+  (!('pressedAt' in value) || typeof value.pressedAt === 'string') &&
   (!('attemptedAt' in value) || typeof value.attemptedAt === 'string') &&
   (!('expectedStatusName' in value) ||
     value.expectedStatusName === null ||
@@ -488,6 +491,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             }
           }
           const acceptedAt = consoleWriteAcceptedAt();
+          const pressedAt = consoleWritePressedAt();
           const item: RateLimitQueuedWrite = {
             id: randomUUID(),
             tokenKey: params.tokenKey,
@@ -495,6 +499,7 @@ export const wrapWithRateLimitWriteQueue = <T extends object>(params: {
             args: argsWithOwnerSeenReplayData(property, args, contextOwnerSeen),
             enqueuedAt: params.now().toISOString(),
             ...(acceptedAt === undefined ? {} : { acceptedAt }),
+            ...(pressedAt === undefined ? {} : { pressedAt }),
             rateLimitResetAt:
               rateLimitResetAtOf(error, params.now().getTime()) ??
               new Date(

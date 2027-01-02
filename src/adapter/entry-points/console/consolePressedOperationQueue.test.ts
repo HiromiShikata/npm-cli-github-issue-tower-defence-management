@@ -1193,4 +1193,133 @@ describe('consolePressedOperationQueue', () => {
     );
     expect(reopened.list()).toEqual([]);
   });
+
+  describe('owner press time on the stored write', () => {
+    const issueUrl = 'https://github.com/example/repository/issues/1';
+
+    const storeRateLimitedComment = async (
+      body: Record<string, unknown>,
+    ): Promise<void> => {
+      const target = {
+        createComment: async (_issueUrl: string, _body: string) => {
+          throw new GitHubRateLimitError('exhausted', resetAt);
+        },
+        getIssueOrPullRequestComments: async () => [],
+      };
+      const wrapped = wrapWithRateLimitWriteQueue({
+        target,
+        methodNames: ['createComment'],
+        tokenKey: issueUrl,
+        queue: writeQueue,
+        now: () => now,
+        log: () => undefined,
+      });
+      const queue = createConsolePressedOperationQueue({
+        queue: createFileRateLimitWriteQueue(join(directory, 'pressed.json')),
+        now: () => now,
+        log: () => undefined,
+        dispatch: async (_requestPath, requestBody) => ({
+          statusCode: 200,
+          body: await wrapped.createComment(
+            String(requestBody.issueUrl),
+            String(requestBody.text),
+          ),
+        }),
+      });
+      await queue.run('/api/comment', {
+        actionId: 'press-time-operation',
+        acceptsInProgress: true,
+        issueUrl,
+        text: 'press time comment',
+        ...body,
+      });
+    };
+
+    it('keeps the valid press time from the request on the stored write item', async () => {
+      const pressedAt = '2026-12-28T23:59:30.250Z';
+
+      await storeRateLimitedComment({ pressedAt });
+
+      expect(writeQueue.list()).toHaveLength(1);
+      expect(writeQueue.list()[0]).toMatchObject({
+        pressedAt,
+        enqueuedAt: now.toISOString(),
+      });
+    });
+
+    it('stores the server receipt time when the press time is later than the server clock', async () => {
+      await storeRateLimitedComment({ pressedAt: '2026-12-29T00:05:00.000Z' });
+
+      expect(writeQueue.list()).toHaveLength(1);
+      expect(writeQueue.list()[0]?.pressedAt).toBe(now.toISOString());
+    });
+  });
+
+  it('reads and sends a stored operation without a press time in its original order and expiry', async () => {
+    const issueUrl = 'https://github.com/example/repository/issues/1';
+    const pressedQueue = createFileRateLimitWriteQueue(
+      join(directory, 'legacy-pressed.json'),
+    );
+    const legacyItem = (actionId: string, acceptedAt: string) => ({
+      id: `legacy-${actionId}`,
+      tokenKey: '/api/comment',
+      method: 'dispatch',
+      args: [
+        {
+          requestPath: '/api/comment',
+          body: { actionId, acceptsInProgress: true, issueUrl, text: actionId },
+          acceptedAt,
+          completedWrites: [],
+          attemptedWrites: [],
+        },
+      ],
+      enqueuedAt: acceptedAt,
+      rateLimitResetAt: null,
+      resendAttempts: 0,
+    });
+    pressedQueue.append(legacyItem('legacy-first', '2026-12-28T23:58:30.000Z'));
+    pressedQueue.append(
+      legacyItem('legacy-second', '2026-12-28T23:58:40.000Z'),
+    );
+
+    const unwritten = listConsoleUnwrittenOperations({
+      pressed: pressedQueue,
+      writes: writeQueue,
+      running: [],
+      nowMs: now.getTime(),
+    });
+    expect(
+      unwritten.map((operation) => ({
+        id: operation.id,
+        acceptedAt: operation.acceptedAt,
+        failed: operation.failed,
+      })),
+    ).toEqual([
+      {
+        id: 'legacy-legacy-first',
+        acceptedAt: '2026-12-28T23:58:30.000Z',
+        failed: false,
+      },
+      {
+        id: 'legacy-legacy-second',
+        acceptedAt: '2026-12-28T23:58:40.000Z',
+        failed: false,
+      },
+    ]);
+
+    const sent: string[] = [];
+    const queue = createConsolePressedOperationQueue({
+      queue: pressedQueue,
+      now: () => now,
+      log: () => undefined,
+      dispatch: async (_requestPath, requestBody) => {
+        sent.push(String(requestBody.actionId));
+        return { statusCode: 200, body: { ok: true } };
+      },
+    });
+    await queue.resend();
+
+    expect(sent).toEqual(['legacy-first', 'legacy-second']);
+    expect(pressedQueue.list()).toEqual([]);
+  });
 });

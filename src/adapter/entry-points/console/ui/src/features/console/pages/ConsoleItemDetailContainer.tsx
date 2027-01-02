@@ -28,6 +28,7 @@ import {
   isHeldOfflineCommitFailure,
 } from '../hooks/useConsoleActionQueue';
 import type { ConsoleCaches } from '../hooks/useConsoleCaches';
+import { showConsoleDisplayTimingAfterPaint } from '../hooks/useConsoleDisplayTiming';
 import { useConsoleItemDetailData } from '../hooks/useConsoleItemDetailData';
 import { useConsoleOpenedItemMediaRecord } from '../hooks/useConsoleOpenedItemMediaRecord';
 import {
@@ -52,6 +53,7 @@ import {
   ISSUE_RENAME_OPERATION_PATH,
   isNetworkError,
   SET_DEPENDED_ISSUE_URL_OPERATION_PATH,
+  setConsoleActionPressedAt,
   subscribeConsoleActionAccepted,
 } from '../lib/consoleApi';
 import { warmStoredConsoleItemVideos } from '../lib/consoleItemDetailPrefetch';
@@ -68,6 +70,7 @@ import {
   claimPendingUploads,
   registerPendingUploadBatch,
 } from '../lib/pendingUploads';
+import { withActionPressedAt } from '../logic/actionPressedAt';
 import { type ConsoleActionKind, itemToastLabel } from '../logic/actionToast';
 import {
   loadCommentDrafts,
@@ -235,6 +238,14 @@ export const buildIntmuxOfflinePayload = (
   ...itemOfflineBase(item),
   apiPath: INTMUX_OPERATION_PATH,
   requestBody: buildIntmuxRequest(pjcode, item, actionId),
+});
+
+const withOfflinePayloadPressedAt = (
+  payload: ConsoleOfflinePayload,
+  pressedAtMs: number,
+): ConsoleOfflinePayload => ({
+  ...payload,
+  requestBody: withActionPressedAt(payload.requestBody, pressedAtMs),
 });
 
 const commentOfflinePayloadBuild = (
@@ -456,6 +467,15 @@ export const ConsoleItemDetailContainer = ({
       removeConsoleOpenedItemMediaPreview();
     }
   }, [detail.bodyIsLoading, detail.commentsAreLoading]);
+  useEffect(() => {
+    if (!detail.bodyIsLoading && detail.bodyError === null)
+      showConsoleDisplayTimingAfterPaint('detail_body');
+  }, [detail.bodyError, detail.bodyIsLoading]);
+  useEffect(() => {
+    if (!detail.commentsAreLoading && detail.commentsError === null) {
+      showConsoleDisplayTimingAfterPaint('detail_comments');
+    }
+  }, [detail.commentsAreLoading, detail.commentsError]);
   const resolveImageProxyUrl = useCallback(
     (src: string): string => buildImageProxyUrl(src, item.url),
     [item.url],
@@ -521,6 +541,7 @@ export const ConsoleItemDetailContainer = ({
         actionRecord: ConsoleActionRecord;
       },
     ): Promise<ConsoleCommentSubmitResult> => {
+      const pressedAtMs = Date.now();
       const unsentSendId = recordPendingUploadComment(rawBody);
       const restoreUnsentComment = (cause: unknown): void => {
         if (unsentSendId === null) {
@@ -555,6 +576,7 @@ export const ConsoleItemDetailContainer = ({
         updateUnsentCommentSendBody(unsentSendId, body);
       }
       const actionId = generateCommentActionId();
+      setConsoleActionPressedAt(actionId, new Date(pressedAtMs).toISOString());
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });
       const commentHoldOffline = (
@@ -572,7 +594,10 @@ export const ConsoleItemDetailContainer = ({
         color: COMMENT_HELD_OFFLINE_TOAST_COLOR,
         enqueuedAt: Date.now(),
         ...withConsoleActionTiming(
-          commentOfflinePayloadBuild(pjcode, item, body, actionId),
+          withOfflinePayloadPressedAt(
+            commentOfflinePayloadBuild(pjcode, item, body, actionId),
+            pressedAtMs,
+          ),
           timing,
         ),
         composerDraftBody: body,
@@ -1008,6 +1033,7 @@ export const ConsoleItemDetailContainer = ({
   const addCommentAndMoveToAwaitingWorkspace =
     awaitingWorkspaceOption !== null
       ? async (body: string): Promise<ConsoleCommentSubmitResult> => {
+          const pressedAtMs = Date.now();
           const unsentSendId = recordPendingUploadComment(body);
           let claimedUploads: ClaimedPendingUploads;
           try {
@@ -1186,20 +1212,23 @@ export const ConsoleItemDetailContainer = ({
                         statusName: awaitingWorkspaceOption.name,
                         commentBody: resolvedBody,
                       }),
-                      requestBody: {
-                        ...buildTriageOfflinePayload(
-                          pjcode,
-                          item,
-                          'set_status',
-                          {
-                            statusName: awaitingWorkspaceOption.name,
-                            commentBody: resolvedBody,
-                          },
-                        ).requestBody,
-                        ...(unsentSendId === null
-                          ? {}
-                          : { body: resolvedBody }),
-                      },
+                      requestBody: withActionPressedAt(
+                        {
+                          ...buildTriageOfflinePayload(
+                            pjcode,
+                            item,
+                            'set_status',
+                            {
+                              statusName: awaitingWorkspaceOption.name,
+                              commentBody: resolvedBody,
+                            },
+                          ).requestBody,
+                          ...(unsentSendId === null
+                            ? {}
+                            : { body: resolvedBody }),
+                        },
+                        pressedAtMs,
+                      ),
                       composerDraftBody: resolvedBody,
                     },
                     timing,
@@ -1311,6 +1340,7 @@ export const ConsoleItemDetailContainer = ({
     const timing = consoleItemActionTiming(item, {
       action: 'comment_and_close',
     });
+    const commentPressedAtMs = Date.now();
     const unsentSendId = recordPendingUploadComment(body);
     let claimedUploads: ClaimedPendingUploads;
     try {
@@ -1349,6 +1379,10 @@ export const ConsoleItemDetailContainer = ({
     onCommentDraftChange?.('');
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
+    setConsoleActionPressedAt(
+      commentActionId,
+      new Date(commentPressedAtMs).toISOString(),
+    );
     onQueueAction({
       kind: { type: 'close', action: 'close' },
       item,
@@ -1420,11 +1454,14 @@ export const ConsoleItemDetailContainer = ({
       offline: [
         withConsoleActionTiming(
           {
-            ...commentOfflinePayloadBuild(
-              pjcode,
-              item,
-              resolvedBody,
-              commentActionId,
+            ...withOfflinePayloadPressedAt(
+              commentOfflinePayloadBuild(
+                pjcode,
+                item,
+                resolvedBody,
+                commentActionId,
+              ),
+              commentPressedAtMs,
             ),
             composerDraftBody: resolvedBody,
           },
@@ -1451,6 +1488,11 @@ export const ConsoleItemDetailContainer = ({
     });
     const commentActionId = generateCommentActionId();
     const closeActionId = generateCommentActionId();
+    const pressedAtMs = Date.now();
+    setConsoleActionPressedAt(
+      commentActionId,
+      new Date(pressedAtMs).toISOString(),
+    );
     onQueueAction({
       kind: { type: 'confirmed_and_close' },
       item,
@@ -1480,11 +1522,14 @@ export const ConsoleItemDetailContainer = ({
         ),
       offline: [
         withConsoleActionTiming(
-          commentOfflinePayloadBuild(
-            pjcode,
-            item,
-            CONFIRMED_AND_CLOSE_COMMENT_BODY,
-            commentActionId,
+          withOfflinePayloadPressedAt(
+            commentOfflinePayloadBuild(
+              pjcode,
+              item,
+              CONFIRMED_AND_CLOSE_COMMENT_BODY,
+              commentActionId,
+            ),
+            pressedAtMs,
           ),
           timing,
         ),

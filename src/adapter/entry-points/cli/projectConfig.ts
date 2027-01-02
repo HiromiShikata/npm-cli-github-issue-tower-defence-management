@@ -37,6 +37,7 @@ export type ConfigFile = {
   inTmuxConsoleBaseUrl?: string;
   inTmuxConsoleToken?: string;
   consoleWebPushEnabled?: boolean;
+  consoleCachedFirstNavigationEnabled?: boolean;
   consoleWebPushVapidPublicKey?: string;
   consoleWebPushVapidPrivateKey?: string;
   consoleWebPushVapidSubject?: string;
@@ -79,6 +80,7 @@ export type LocalOnlyConfigKey =
   | 'consoleDataOutputDir'
   | 'consoleTimeTrackingSelection'
   | 'consoleWebPushEnabled'
+  | 'consoleCachedFirstNavigationEnabled'
   | 'consoleWebPushVapidPublicKey'
   | 'consoleWebPushVapidPrivateKey'
   | 'consoleWebPushVapidSubject'
@@ -366,6 +368,10 @@ export const loadConfigFile = (configFilePath: string): ConfigFile => {
       inTmuxConsoleBaseUrl: getStringValue(parsed, 'inTmuxConsoleBaseUrl'),
       inTmuxConsoleToken: getStringValue(parsed, 'inTmuxConsoleToken'),
       consoleWebPushEnabled: getBooleanValue(parsed, 'consoleWebPushEnabled'),
+      consoleCachedFirstNavigationEnabled: getBooleanValue(
+        parsed,
+        'consoleCachedFirstNavigationEnabled',
+      ),
       consoleWebPushVapidPublicKey: getStringValue(
         parsed,
         'consoleWebPushVapidPublicKey',
@@ -589,6 +595,9 @@ export const mergeConfigs = (
     cliOverrides.inTmuxConsoleToken ?? configFile.inTmuxConsoleToken,
   consoleWebPushEnabled:
     cliOverrides.consoleWebPushEnabled ?? configFile.consoleWebPushEnabled,
+  consoleCachedFirstNavigationEnabled:
+    cliOverrides.consoleCachedFirstNavigationEnabled ??
+    configFile.consoleCachedFirstNavigationEnabled,
   consoleWebPushVapidPublicKey:
     cliOverrides.consoleWebPushVapidPublicKey ??
     configFile.consoleWebPushVapidPublicKey,

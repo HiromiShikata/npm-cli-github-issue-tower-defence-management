@@ -1,6 +1,7 @@
 import { mock, MockProxy } from 'jest-mock-extended';
 import type { ClaudeTokenUsage } from '../entities/ClaudeTokenUsage';
 import type { Issue } from '../entities/Issue';
+import type { SearchedIssue } from '../entities/SearchedIssue';
 import type { FieldOption, Project } from '../entities/Project';
 import { NO_STORY_STORY_NAME } from '../entities/RequiredProjectField';
 import type { StoryObjectMap } from '../entities/StoryObjectMap';
@@ -13,11 +14,7 @@ import type { RelatedPullRequest } from './adapter-interfaces/IssueRepository';
 import type { LocalCommandRunner } from './adapter-interfaces/LocalCommandRunner';
 import type { ProjectRepository } from './adapter-interfaces/ProjectRepository';
 import type { TakeOwnershipSpawnRepository } from './adapter-interfaces/TakeOwnershipSpawnRepository';
-import type { Comment } from '../entities/Comment';
-import type { IssueCommentRepository } from './adapter-interfaces/IssueCommentRepository';
 import { StaleProjectItemError } from './SetupTowerDefenceProjectUseCase';
-import { IssueAgentCommentWakeUseCase } from './IssueAgentCommentWakeUseCase';
-import { OwnerRepliedIssueRevertUseCase } from './OwnerRepliedIssueRevertUseCase';
 import {
   DEFAULT_MINIMUM_ISSUE_AGE_MS,
   SPAWN_CANDIDATE_BRANCH_SOURCE_CONCURRENCY,
@@ -8191,45 +8188,53 @@ describe('StartPreparationUseCase', () => {
     consoleLogSpy.mockRestore();
   });
 
-  describe('author-not-allowed issues in Awaiting Owner', () => {
-    const notAllowedIssueUrl = 'https://github.com/user/repo/issues/100';
-    const otherNotAllowedIssueUrl = 'https://github.com/user/repo/issues/101';
-    const awaitingOwnerOptionId = 'awaiting-owner-id';
-    const awaitingWorkspaceOptionId = '1';
-    const notAllowedNotice =
-      "This issue's author (not-allowed-user) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.";
+  describe('author-not-allowed issues are handed off to a task', () => {
+    const sourceIssueUrl = 'https://github.com/user/repo/issues/100';
+    const taskRepositoryNameWithOwner = 'example-org/example-tasks';
+    const createdTaskNumber = 7;
+    const createdTaskUrl = `https://github.com/example-org/example-tasks/issues/${createdTaskNumber}`;
+    const notAllowedAuthor = 'not-allowed-user';
+    const allowedAuthor = 'testuser';
+    const writerLogin = 'example-writer';
 
-    const projectWithAwaitingOwner = (): Project => ({
-      ...createMockProject(),
-      status: {
-        ...createMockProject().status,
-        statuses: [
-          ...createMockProject().status.statuses,
-          {
-            id: awaitingOwnerOptionId,
-            name: 'Awaiting Owner',
-            color: 'GREEN',
-            description: '',
-          },
-        ],
-      },
-    });
-
-    const notAllowedIssue = (url: string, number: number): Issue =>
+    const notAllowedIssue = (overrides: Partial<Issue> = {}): Issue =>
       buildMockIssue({
-        url,
-        number,
+        url: sourceIssueUrl,
+        number: 100,
         title: 'Disallowed Author Issue',
         status: 'Awaiting Workspace',
-        author: 'not-allowed-user',
+        author: notAllowedAuthor,
         dependedIssueUrls: [],
+        ...overrides,
       });
 
-    const runPreparation = (
-      project: Project,
-      allowedIssueAuthors: string[] | null,
+    const taskSearchResult = (
+      overrides: Partial<SearchedIssue> = {},
+    ): SearchedIssue => ({
+      url: createdTaskUrl,
+      org: 'example-org',
+      repo: 'example-tasks',
+      number: createdTaskNumber,
+      state: 'OPEN',
+      author: allowedAuthor,
+      assignees: [],
+      isPr: false,
+      ...overrides,
+    });
+
+    const useIssues = (issues: Issue[]): void => {
+      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
+        createMockStoryObjectMap(issues),
+      );
+    };
+
+    const runCycle = (
+      overrides: {
+        allowedIssueAuthors?: string[] | null;
+        defaultTaskNameWithOwner?: string | null;
+      } = {},
     ): Promise<unknown> => {
-      mockProjectRepository.getByUrl.mockResolvedValue(project);
+      mockProjectRepository.getByUrl.mockResolvedValue(createMockProject());
       return useCase.run({
         projectUrl: 'https://github.com/user/repo',
         defaultAgentName: 'agent1',
@@ -8237,702 +8242,393 @@ describe('StartPreparationUseCase', () => {
         defaultLlmAgentName: null,
         configFilePath: '/path/to/config.yml',
         maximumPreparingIssuesCount: null,
-        allowedIssueAuthors,
+        allowedIssueAuthors:
+          overrides.allowedIssueAuthors === undefined
+            ? [allowedAuthor]
+            : overrides.allowedIssueAuthors,
         manager: 'manager-user',
         codexHomeCandidates: null,
         labelsAsLlmAgentName: null,
         normalConcurrentLimit: 6,
+        defaultTaskNameWithOwner:
+          overrides.defaultTaskNameWithOwner === undefined
+            ? taskRepositoryNameWithOwner
+            : overrides.defaultTaskNameWithOwner,
       });
     };
+
+    beforeEach(() => {
+      mockIssueRepository.createNewIssue.mockResolvedValue(createdTaskNumber);
+      mockIssueRepository.addIssueToProject.mockResolvedValue(createdTaskUrl);
+      mockIssueRepository.removeIssueFromProject.mockResolvedValue(undefined);
+      mockIssueRepository.searchIssues.mockResolvedValue([]);
+      mockIssueRepository.getAuthenticatedUserLogin.mockResolvedValue(
+        writerLogin,
+      );
+      mockIssueRepository.closeIssueByUrl.mockResolvedValue(undefined);
+    });
+
+    it('counts an open task created by the writer account as already handed off, even when that account is not in the allowed list', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.searchIssues.mockResolvedValue([
+        taskSearchResult({ author: writerLogin }),
+      ]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledWith(
+        expect.anything(),
+        sourceIssueUrl,
+      );
+    });
+
+    it('closes the created task and keeps the source issue on the board when adding the task to the board fails', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.addIssueToProject.mockRejectedValueOnce(
+        new Error('add failed'),
+      );
+
+      await expect(runCycle()).rejects.toThrow('add failed');
+
+      expect(mockIssueRepository.closeIssueByUrl).toHaveBeenCalledWith(
+        createdTaskUrl,
+        'not_planned',
+      );
+      expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
+    });
+
+    it('creates one task, adds it to the board, then removes the source issue, and writes nothing to the source issue', async () => {
+      useIssues([notAllowedIssue()]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      const [owner, repo, title, body, assignees, labels] =
+        mockIssueRepository.createNewIssue.mock.calls[0];
+      expect([owner, repo]).toEqual(['example-org', 'example-tasks']);
+      expect(title).toBe('Decide whether to handle: Disallowed Author Issue');
+      expect(body).toContain(`Source issue: ${sourceIssueUrl}`);
+      expect(body).toContain(`Author: ${notAllowedAuthor}`);
+      expect(assignees).toEqual(['manager-user']);
+      expect(labels).toEqual([]);
+      expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.addIssueToProject.mock.calls[0][1]).toBe(
+        createdTaskUrl,
+      );
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(mockIssueRepository.removeIssueFromProject.mock.calls[0][1]).toBe(
+        sourceIssueUrl,
+      );
+
+      const createOrder =
+        mockIssueRepository.createNewIssue.mock.invocationCallOrder[0];
+      const addOrder =
+        mockIssueRepository.addIssueToProject.mock.invocationCallOrder[0];
+      const removeOrder =
+        mockIssueRepository.removeIssueFromProject.mock.invocationCallOrder[0];
+      expect(createOrder).toBeLessThan(addOrder);
+      expect(addOrder).toBeLessThan(removeOrder);
+    });
+
+    it('writes no comment and makes no status change on the source issue', async () => {
+      useIssues([notAllowedIssue()]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('does not start an agent for the author-not-allowed issue', async () => {
+      useIssues([notAllowedIssue()]);
+
+      await runCycle();
+
+      expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(0);
+    });
+
+    it('searches for an existing task with the source URL in the task repository', async () => {
+      useIssues([notAllowedIssue()]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.searchIssues).toHaveBeenCalledWith(
+        `repo:example-org/example-tasks is:issue is:open in:body "${sourceIssueUrl}"`,
+      );
+    });
+
+    it('does not create a task or remove the source issue when task creation fails, and retries on the next cycle', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.createNewIssue.mockRejectedValueOnce(
+        new Error('create failed'),
+      );
+
+      await expect(runCycle()).rejects.toThrow('create failed');
+
+      expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
+
+      await runCycle();
+
+      expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(2);
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
+        1,
+      );
+    });
+
+    it('removes only, and creates no duplicate task, on the next cycle when the removal failed', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.removeIssueFromProject.mockRejectedValueOnce(
+        new Error('remove failed'),
+      );
+
+      await expect(runCycle()).rejects.toThrow('remove failed');
+
+      expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+
+      mockIssueRepository.searchIssues.mockResolvedValue([taskSearchResult()]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
+        2,
+      );
+    });
+
+    it('creates exactly one task across two consecutive cycles that both read a stale cache', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.searchIssues
+        .mockResolvedValueOnce([])
+        .mockResolvedValue([taskSearchResult()]);
+
+      await runCycle();
+      mockIssueRepository.get.mockImplementation(async (url: string) =>
+        url === sourceIssueUrl
+          ? null
+          : buildMockIssue({
+              url,
+              status: 'Awaiting Workspace',
+              dependedIssueUrls: [],
+            }),
+      );
+      await runCycle();
+
+      expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.searchIssues).toHaveBeenCalledTimes(1);
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('does nothing when the source is already off the board in a cycle that reads a stale cache', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.get.mockResolvedValue(null);
+
+      await runCycle();
+
+      expect(mockIssueRepository.searchIssues).not.toHaveBeenCalled();
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
+    });
+
+    it('keeps the source on the board and rethrows the add error when closing the created task also fails', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.addIssueToProject.mockRejectedValueOnce(
+        new Error('add failed'),
+      );
+      mockIssueRepository.closeIssueByUrl.mockRejectedValueOnce(
+        new Error('close failed'),
+      );
+      const consoleErrorSpy = jest
+        .spyOn(console, 'error')
+        .mockImplementation(() => undefined);
+
+      await expect(runCycle()).rejects.toThrow('add failed');
+
+      expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
+      expect(consoleErrorSpy).toHaveBeenCalledWith(
+        expect.stringContaining(createdTaskUrl),
+        expect.any(Error),
+      );
+      consoleErrorSpy.mockRestore();
+    });
+
+    it('adds an orphaned writer-account task to the board before removing the source', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.searchIssues.mockResolvedValue([
+        taskSearchResult({ author: writerLogin }),
+      ]);
+      mockIssueRepository.get.mockImplementation(async (url: string) =>
+        url === createdTaskUrl
+          ? null
+          : buildMockIssue({
+              url,
+              status: 'Awaiting Workspace',
+              dependedIssueUrls: [],
+            }),
+      );
+
+      await runCycle();
+
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.addIssueToProject).toHaveBeenCalledWith(
+        expect.anything(),
+        createdTaskUrl,
+      );
+      const addOrder =
+        mockIssueRepository.addIssueToProject.mock.invocationCallOrder[0];
+      const removeOrder =
+        mockIssueRepository.removeIssueFromProject.mock.invocationCallOrder[0];
+      expect(addOrder).toBeLessThan(removeOrder);
+    });
+
+    it('does not add a writer-account task that is already on the board', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.searchIssues.mockResolvedValue([
+        taskSearchResult({ author: writerLogin }),
+      ]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledWith(
+        expect.anything(),
+        sourceIssueUrl,
+      );
+    });
+
+    it.each([
+      {
+        name: 'author is not on the allowed list',
+        taskOverrides: { author: notAllowedAuthor },
+      },
+      { name: 'task is a pull request', taskOverrides: { isPr: true } },
+      { name: 'task is closed', taskOverrides: { state: 'CLOSED' as const } },
+    ])(
+      'does not count an existing task when its $name, and creates a task',
+      async ({ taskOverrides }) => {
+        useIssues([notAllowedIssue()]);
+        mockIssueRepository.searchIssues.mockResolvedValue([
+          taskSearchResult(taskOverrides),
+        ]);
+
+        await runCycle();
+
+        expect(mockIssueRepository.createNewIssue).toHaveBeenCalledTimes(1);
+        expect(
+          mockIssueRepository.removeIssueFromProject,
+        ).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it('removes only, and creates no task, when an open task by an allowed author already exists', async () => {
+      useIssues([notAllowedIssue()]);
+      mockIssueRepository.searchIssues.mockResolvedValue([taskSearchResult()]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it('removes only, and creates no task, for a GitHub Bot author', async () => {
+      useIssues([notAllowedIssue({ authorIsBot: true })]);
+
+      await runCycle();
+
+      expect(mockIssueRepository.searchIssues).not.toHaveBeenCalled();
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).toHaveBeenCalledTimes(
+        1,
+      );
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
+      expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      { name: 'null', defaultTaskNameWithOwner: null },
+      { name: 'empty', defaultTaskNameWithOwner: '' },
+      {
+        name: 'without an owner part',
+        defaultTaskNameWithOwner: '/example-tasks',
+      },
+      {
+        name: 'without a repository part',
+        defaultTaskNameWithOwner: 'example-org/',
+      },
+      { name: 'with three parts', defaultTaskNameWithOwner: 'a/b/c' },
+    ])(
+      'neither creates nor removes, and logs a warning, when defaultTaskNameWithOwner is $name',
+      async ({ defaultTaskNameWithOwner }) => {
+        useIssues([notAllowedIssue()]);
+        const warnSpy = jest
+          .spyOn(console, 'warn')
+          .mockImplementation(() => undefined);
+
+        await runCycle({ defaultTaskNameWithOwner });
+
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+        expect(mockIssueRepository.addIssueToProject).not.toHaveBeenCalled();
+        expect(
+          mockIssueRepository.removeIssueFromProject,
+        ).not.toHaveBeenCalled();
+        expect(warnSpy).toHaveBeenCalledWith(
+          expect.stringContaining('defaultTaskNameWithOwner'),
+        );
+        warnSpy.mockRestore();
+      },
+    );
 
     it.each([
       { name: 'null', allowedIssueAuthors: null },
       { name: 'empty', allowedIssueAuthors: [] },
     ])(
-      'posts no notice and moves nothing when the allowed author list is $name',
+      'keeps the current behaviour and touches nothing when the allowed author list is $name',
       async ({ allowedIssueAuthors }) => {
-        const issue = notAllowedIssue(notAllowedIssueUrl, 100);
-        mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-          createMockStoryObjectMap([issue]),
-        );
+        useIssues([notAllowedIssue()]);
 
-        await runPreparation(projectWithAwaitingOwner(), allowedIssueAuthors);
+        await runCycle({ allowedIssueAuthors });
 
+        expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+        expect(
+          mockIssueRepository.removeIssueFromProject,
+        ).not.toHaveBeenCalled();
         expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
         expect(mockIssueRepository.updateStatus).not.toHaveBeenCalled();
       },
     );
 
-    it('still moves an author-not-allowed issue to Awaiting Owner when no preparing capacity is left', async () => {
-      const issue = notAllowedIssue(notAllowedIssueUrl, 100);
-      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-        createMockStoryObjectMap([issue]),
-      );
-      mockProjectRepository.getByUrl.mockResolvedValue(
-        projectWithAwaitingOwner(),
-      );
-
-      await useCase.run({
-        projectUrl: 'https://github.com/user/repo',
-        defaultAgentName: 'agent1',
-        defaultLlmModelName: 'claude-opus',
-        defaultLlmAgentName: null,
-        configFilePath: '/path/to/config.yml',
-        maximumPreparingIssuesCount: 0,
-        allowedIssueAuthors: ['testuser'],
-        manager: 'manager-user',
-        codexHomeCandidates: null,
-        labelsAsLlmAgentName: null,
-        normalConcurrentLimit: 6,
-      });
-
-      expect(mockIssueRepository.createCommentByUrl.mock.calls).toEqual([
-        [notAllowedIssueUrl, notAllowedNotice],
-      ]);
-      expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-      expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe(
-        awaitingOwnerOptionId,
-      );
-    });
-
-    it('leaves an allowed-author Awaiting Workspace issue without the notice or a move to Awaiting Owner', async () => {
-      const issue = buildMockIssue({
-        url: notAllowedIssueUrl,
-        number: 100,
-        title: 'Allowed Author Issue',
-        status: 'Awaiting Workspace',
-        author: 'testuser',
-        dependedIssueUrls: [],
-      });
-      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-        createMockStoryObjectMap([issue]),
-      );
-
+    it('keeps the current behaviour and touches nothing for an allowed-author issue', async () => {
+      useIssues([notAllowedIssue({ author: allowedAuthor })]);
       mockLocalCommandRunner.runCommand.mockResolvedValue({
         stdout: '',
         stderr: '',
         exitCode: 0,
       });
 
-      await runPreparation(projectWithAwaitingOwner(), ['testuser']);
+      await runCycle();
 
-      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalledWith(
-        notAllowedIssueUrl,
-        notAllowedNotice,
-      );
+      expect(mockIssueRepository.createNewIssue).not.toHaveBeenCalled();
+      expect(mockIssueRepository.removeIssueFromProject).not.toHaveBeenCalled();
+      expect(mockIssueRepository.createCommentByUrl).not.toHaveBeenCalled();
       expect(
-        mockIssueRepository.updateStatus.mock.calls.some(
-          (call) => call[2] === awaitingOwnerOptionId,
-        ),
-      ).toBe(false);
+        mockLocalCommandRunner.runCommand.mock.calls.length,
+      ).toBeGreaterThan(0);
     });
-
-    it('posts the notice and then moves the issue to Awaiting Owner, never to Todo by human', async () => {
-      const issue = notAllowedIssue(notAllowedIssueUrl, 100);
-      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-        createMockStoryObjectMap([issue]),
-      );
-
-      await runPreparation(projectWithAwaitingOwner(), ['testuser']);
-
-      expect(mockIssueRepository.createCommentByUrl.mock.calls).toEqual([
-        [notAllowedIssueUrl, notAllowedNotice],
-      ]);
-      expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-      const [, movedIssue, movedOptionId] =
-        mockIssueRepository.updateStatus.mock.calls[0];
-      expect(movedIssue.url).toBe(notAllowedIssueUrl);
-      expect(movedOptionId).toBe(awaitingOwnerOptionId);
-    });
-
-    it('moves the issue even when the notice already exists, without posting it again', async () => {
-      const issue = notAllowedIssue(notAllowedIssueUrl, 100);
-      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-        createMockStoryObjectMap([issue]),
-      );
-      mockIssueRepository.getIssueOrPullRequestComments.mockResolvedValue([
-        {
-          id: 4,
-          author: 'bot',
-          body: notAllowedNotice,
-          createdAt: new Date('2015-01-01T00:00:00Z'),
-        },
-      ]);
-
-      await runPreparation(projectWithAwaitingOwner(), ['testuser']);
-
-      expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(0);
-      expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(1);
-      expect(mockIssueRepository.updateStatus.mock.calls[0][2]).toBe(
-        awaitingOwnerOptionId,
-      );
-    });
-
-    it('does not move the issue when its Status changed after the snapshot was read', async () => {
-      const issue = notAllowedIssue(notAllowedIssueUrl, 100);
-      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-        createMockStoryObjectMap([issue]),
-      );
-      mockIssueRepository.get.mockResolvedValue(
-        buildMockIssue({ ...issue, status: 'Preparation' }),
-      );
-
-      await runPreparation(projectWithAwaitingOwner(), ['testuser']);
-
-      expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
-    });
-
-    it.each([
-      { name: 'null', allowedIssueAuthors: null },
-      { name: 'empty', allowedIssueAuthors: [] },
-    ])(
-      'posts nothing and moves nothing when the allowed author list is $name',
-      async ({ allowedIssueAuthors }) => {
-        const issue = notAllowedIssue(notAllowedIssueUrl, 100);
-        mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-          createMockStoryObjectMap([issue]),
-        );
-
-        await runPreparation(projectWithAwaitingOwner(), allowedIssueAuthors);
-
-        expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(
-          0,
-        );
-        expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
-      },
-    );
-
-    it('posts the notice but moves nothing when the project has no Awaiting Owner option', async () => {
-      const issue = notAllowedIssue(notAllowedIssueUrl, 100);
-      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-        createMockStoryObjectMap([issue]),
-      );
-
-      await runPreparation(createMockProject(), ['testuser']);
-
-      expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(1);
-      expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
-    });
-
-    it('keeps moving the other issues when one Status write fails, then reports the failure', async () => {
-      const failingIssue = notAllowedIssue(notAllowedIssueUrl, 100);
-      const otherIssue = notAllowedIssue(otherNotAllowedIssueUrl, 101);
-      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-        createMockStoryObjectMap([failingIssue, otherIssue]),
-      );
-      mockIssueRepository.updateStatus.mockImplementation(
-        async (_project, issue) => {
-          if (issue.url === notAllowedIssueUrl) {
-            throw new Error('status write failed');
-          }
-        },
-      );
-
-      await expect(
-        runPreparation(projectWithAwaitingOwner(), ['testuser']),
-      ).rejects.toThrow(/Failed 1 operation\(s\) while dispatching/);
-
-      expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(2);
-      expect(mockIssueRepository.updateStatus.mock.calls[1][1].url).toBe(
-        otherNotAllowedIssueUrl,
-      );
-    });
-
-    it('does not move an issue whose notice could not be written', async () => {
-      const issue = notAllowedIssue(notAllowedIssueUrl, 100);
-      mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-        createMockStoryObjectMap([issue]),
-      );
-      mockIssueRepository.createCommentByUrl.mockRejectedValue(
-        new Error('comment write failed'),
-      );
-
-      await expect(
-        runPreparation(projectWithAwaitingOwner(), ['testuser']),
-      ).rejects.toThrow(/Failed 1 operation\(s\) while dispatching/);
-
-      expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
-    });
-
-    it('keeps the issue in Awaiting Owner across two scheduled cycles when the owner replied and an agent commented', async () => {
-      let storedStatus = 'Awaiting Workspace';
-      const issueComments: Comment[] = [];
-      mockIssueRepository.getStoryObjectMap.mockImplementation(async () =>
-        createMockStoryObjectMap([
-          buildMockIssue({
-            ...notAllowedIssue(notAllowedIssueUrl, 100),
-            status: storedStatus,
-          }),
-        ]),
-      );
-      mockIssueRepository.get.mockImplementation(async () =>
-        buildMockIssue({
-          ...notAllowedIssue(notAllowedIssueUrl, 100),
-          status: storedStatus,
-        }),
-      );
-      mockIssueRepository.getIssueOrPullRequestComments.mockImplementation(
-        async () =>
-          mockIssueRepository.createCommentByUrl.mock.calls.map(
-            ([, body], index) => ({
-              id: index + 1,
-              author: 'bot',
-              body,
-              createdAt: new Date(),
-            }),
-          ),
-      );
-      mockIssueRepository.updateStatus.mockImplementation(
-        async (_project, _issue, optionId) => {
-          storedStatus =
-            optionId === awaitingOwnerOptionId
-              ? 'Awaiting Owner'
-              : 'Awaiting Workspace';
-        },
-      );
-      const commentRepository = mock<IssueCommentRepository>();
-      commentRepository.getCommentsFromIssue.mockImplementation(
-        async () => issueComments,
-      );
-      const project = projectWithAwaitingOwner();
-      mockProjectRepository.getByUrl.mockResolvedValue(project);
-      const ownerRevert = new OwnerRepliedIssueRevertUseCase(
-        mockIssueRepository,
-        commentRepository,
-      );
-      const agentCommentWake = new IssueAgentCommentWakeUseCase({
-        issueRepository: mockIssueRepository,
-        issueCommentRepository: commentRepository,
-      });
-      const currentIssues = (): Issue[] => [
-        buildMockIssue({
-          ...notAllowedIssue(notAllowedIssueUrl, 100),
-          status: storedStatus,
-        }),
-      ];
-
-      for (let cycle = 0; cycle < 2; cycle++) {
-        if (cycle === 1) {
-          issueComments.push(
-            {
-              id: 'agent-1',
-              author: 'testuser',
-              content: 'From: :robot: developer (claude-opus)\n\nagent note',
-              createdAt: new Date(Date.now() + 1000),
-              updatedAt: new Date(Date.now() + 1000),
-            },
-            {
-              id: 'owner-1',
-              author: 'testuser',
-              content: 'owner reply',
-              createdAt: new Date(Date.now() + 2000),
-              updatedAt: new Date(Date.now() + 2000),
-            },
-          );
-        }
-        await runPreparation(project, ['testuser']);
-        await ownerRevert.run({
-          project,
-          issues: currentIssues(),
-          allowedIssueAuthors: ['testuser'],
-        });
-        await agentCommentWake.run({
-          project,
-          issues: currentIssues(),
-          allowedIssueAuthors: ['testuser'],
-        });
-      }
-
-      expect(storedStatus).toBe('Awaiting Owner');
-      expect(
-        mockIssueRepository.updateStatus.mock.calls.filter(
-          ([, , optionId]) => optionId === awaitingWorkspaceOptionId,
-        ),
-      ).toHaveLength(0);
-      expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(1);
-      expect(commentRepository.createComment.mock.calls).toHaveLength(0);
-    });
-  });
-
-  it('should post an English authorNotAllowed comment and never update status', async () => {
-    const projectWithTodoByHuman: Project = {
-      ...createMockProject(),
-      status: {
-        ...createMockProject().status,
-        statuses: [
-          ...createMockProject().status.statuses,
-          {
-            id: 'todo-by-human-id',
-            name: 'Todo by human',
-            color: 'PINK',
-            description: '',
-          },
-        ],
-      },
-    };
-    const authorNotAllowedIssue = createMockIssue({
-      url: 'https://github.com/user/repo/issues/100',
-      title: 'Disallowed Author Issue',
-      status: 'Awaiting Workspace',
-      number: 100,
-      author: 'not-allowed-user',
-    });
-    mockProjectRepository.getByUrl.mockResolvedValue(projectWithTodoByHuman);
-    mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-      createMockStoryObjectMap([authorNotAllowedIssue]),
-    );
-    mockIssueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
-
-    await useCase.run({
-      projectUrl: 'https://github.com/user/repo',
-      defaultAgentName: 'agent1',
-      defaultLlmModelName: 'claude-opus',
-      defaultLlmAgentName: null,
-      configFilePath: '/path/to/config.yml',
-      maximumPreparingIssuesCount: null,
-      allowedIssueAuthors: ['testuser'],
-      manager: 'manager-user',
-      codexHomeCandidates: null,
-      labelsAsLlmAgentName: null,
-      normalConcurrentLimit: 6,
-    });
-
-    expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(1);
-    const [postedUrl, postedBody] =
-      mockIssueRepository.createCommentByUrl.mock.calls[0];
-    expect(postedUrl).toBe('https://github.com/user/repo/issues/100');
-    expect(postedBody).toBe(
-      "This issue's author (not-allowed-user) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.",
-    );
-    expect(postedBody).not.toContain('allowedIssueAuthors');
-    expect(postedBody).not.toMatch(/[぀-ヿ一-鿿]/);
-    expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(0);
-  });
-
-  it('should not post a duplicate authorNotAllowed comment even when the existing comment is many years old', async () => {
-    const projectWithTodoByHuman: Project = {
-      ...createMockProject(),
-      status: {
-        ...createMockProject().status,
-        statuses: [
-          ...createMockProject().status.statuses,
-          {
-            id: 'todo-by-human-id',
-            name: 'Todo by human',
-            color: 'PINK',
-            description: '',
-          },
-        ],
-      },
-    };
-    const authorNotAllowedIssue = createMockIssue({
-      url: 'https://github.com/user/repo/issues/100',
-      title: 'Disallowed Author Issue',
-      status: 'Awaiting Workspace',
-      number: 100,
-      author: 'not-allowed-user',
-    });
-    mockProjectRepository.getByUrl.mockResolvedValue(projectWithTodoByHuman);
-    mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-      createMockStoryObjectMap([authorNotAllowedIssue]),
-    );
-    mockIssueRepository.getIssueOrPullRequestComments.mockResolvedValue([
-      {
-        id: 4,
-        author: 'bot',
-        body: "This issue's author (not-allowed-user) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.",
-        createdAt: new Date('2015-01-01T00:00:00Z'),
-      },
-    ]);
-
-    await useCase.run({
-      projectUrl: 'https://github.com/user/repo',
-      defaultAgentName: 'agent1',
-      defaultLlmModelName: 'claude-opus',
-      defaultLlmAgentName: null,
-      configFilePath: '/path/to/config.yml',
-      maximumPreparingIssuesCount: null,
-      allowedIssueAuthors: ['testuser'],
-      manager: 'manager-user',
-      codexHomeCandidates: null,
-      labelsAsLlmAgentName: null,
-      normalConcurrentLimit: 6,
-    });
-
-    expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(0);
-    expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(0);
-  });
-
-  it('should still post the authorNotAllowed comment when no Todo by human status option exists on the project', async () => {
-    const authorNotAllowedIssue = createMockIssue({
-      url: 'https://github.com/user/repo/issues/100',
-      title: 'Disallowed Author Issue',
-      status: 'Awaiting Workspace',
-      number: 100,
-      author: 'not-allowed-user',
-    });
-    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
-    mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-      createMockStoryObjectMap([authorNotAllowedIssue]),
-    );
-
-    await useCase.run({
-      projectUrl: 'https://github.com/user/repo',
-      defaultAgentName: 'agent1',
-      defaultLlmModelName: 'claude-opus',
-      defaultLlmAgentName: null,
-      configFilePath: '/path/to/config.yml',
-      maximumPreparingIssuesCount: null,
-      allowedIssueAuthors: ['testuser'],
-      manager: 'manager-user',
-      codexHomeCandidates: null,
-      labelsAsLlmAgentName: null,
-      normalConcurrentLimit: 6,
-    });
-
-    expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(1);
-    const [postedUrl, postedBody] =
-      mockIssueRepository.createCommentByUrl.mock.calls[0];
-    expect(postedUrl).toBe('https://github.com/user/repo/issues/100');
-    expect(postedBody).toBe(
-      "This issue's author (not-allowed-user) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.",
-    );
-    expect(postedBody).not.toContain('allowedIssueAuthors');
-    expect(postedBody).not.toMatch(/[぀-ヿ一-鿿]/);
-    expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(0);
-  });
-
-  it('should skip authorNotAllowed pre-loop when allowedIssueAuthors is null even if Todo by human status exists', async () => {
-    const projectWithTodoByHuman: Project = {
-      ...createMockProject(),
-      status: {
-        ...createMockProject().status,
-        statuses: [
-          ...createMockProject().status.statuses,
-          {
-            id: 'todo-by-human-id',
-            name: 'Todo by human',
-            color: 'PINK',
-            description: '',
-          },
-        ],
-      },
-    };
-    const awaitingIssue = createMockIssue({
-      url: 'https://github.com/user/repo/issues/100',
-      status: 'Awaiting Workspace',
-      number: 100,
-      author: 'some-user',
-    });
-    mockProjectRepository.getByUrl.mockResolvedValue(projectWithTodoByHuman);
-    mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-      createMockStoryObjectMap([awaitingIssue]),
-    );
-
-    await useCase.run({
-      projectUrl: 'https://github.com/user/repo',
-      defaultAgentName: 'agent1',
-      defaultLlmModelName: 'claude-opus',
-      defaultLlmAgentName: null,
-      configFilePath: '/path/to/config.yml',
-      maximumPreparingIssuesCount: null,
-      allowedIssueAuthors: null,
-      manager: 'manager-user',
-      codexHomeCandidates: null,
-      labelsAsLlmAgentName: null,
-      normalConcurrentLimit: 6,
-    });
-
-    expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(0);
-    expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(0);
-  });
-
-  it('should post an English authorNotAllowed comment and never update status when the preparation queue is at capacity', async () => {
-    const projectWithTodoByHuman: Project = {
-      ...createMockProject(),
-      status: {
-        ...createMockProject().status,
-        statuses: [
-          ...createMockProject().status.statuses,
-          {
-            id: 'todo-by-human-id',
-            name: 'Todo by human',
-            color: 'PINK',
-            description: '',
-          },
-        ],
-      },
-    };
-    const preparationIssues = Array.from({ length: 6 }, (_, idx) =>
-      createMockIssue({
-        url: `https://github.com/user/repo/issues/${200 + idx}`,
-        number: 200 + idx,
-        status: 'Preparation',
-        author: 'testuser',
-      }),
-    );
-    const authorNotAllowedIssue = createMockIssue({
-      url: 'https://github.com/user/repo/issues/100',
-      title: 'Disallowed Author Issue',
-      status: 'Awaiting Workspace',
-      number: 100,
-      author: 'not-allowed-user',
-    });
-    mockProjectRepository.getByUrl.mockResolvedValue(projectWithTodoByHuman);
-    mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-      createMockStoryObjectMap([...preparationIssues, authorNotAllowedIssue]),
-    );
-    mockIssueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
-
-    await useCase.run({
-      projectUrl: 'https://github.com/user/repo',
-      defaultAgentName: 'agent1',
-      defaultLlmModelName: 'claude-opus',
-      defaultLlmAgentName: null,
-      configFilePath: '/path/to/config.yml',
-      maximumPreparingIssuesCount: null,
-      allowedIssueAuthors: ['testuser'],
-      manager: 'manager-user',
-      codexHomeCandidates: null,
-      labelsAsLlmAgentName: null,
-      normalConcurrentLimit: 6,
-    });
-
-    expect(mockIssueRepository.createCommentByUrl.mock.calls).toHaveLength(1);
-    const [postedUrl, postedBody] =
-      mockIssueRepository.createCommentByUrl.mock.calls[0];
-    expect(postedUrl).toBe('https://github.com/user/repo/issues/100');
-    expect(postedBody).toBe(
-      "This issue's author (not-allowed-user) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.",
-    );
-    expect(postedBody).not.toContain('allowedIssueAuthors');
-    expect(postedBody).not.toMatch(/[぀-ヿ一-鿿]/);
-    expect(mockIssueRepository.updateStatus.mock.calls).toHaveLength(0);
-    expect(mockLocalCommandRunner.runCommand.mock.calls).toHaveLength(0);
-  });
-
-  it('should retry once and succeed when createCommentByUrl first fails with a transient 502 error, backing off via the injected sleep before retrying, when posting the authorNotAllowed comment', async () => {
-    const authorNotAllowedIssue = createMockIssue({
-      url: 'https://github.com/user/repo/issues/100',
-      title: 'Disallowed Author Issue',
-      status: 'Awaiting Workspace',
-      number: 100,
-      author: 'not-allowed-user',
-    });
-    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
-    mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-      createMockStoryObjectMap([authorNotAllowedIssue]),
-    );
-    mockIssueRepository.getIssueOrPullRequestComments.mockResolvedValue([]);
-    const transientError = Object.assign(
-      new Error(
-        'Failed to create comment via GitHub REST API: 502 Bad Gateway',
-      ),
-      { name: 'GitHubCommentCreateHttpError', statusCode: 502 },
-    );
-    mockIssueRepository.createCommentByUrl
-      .mockRejectedValueOnce(transientError)
-      .mockResolvedValueOnce({
-        id: 5,
-        author: '',
-        body: 'author not allowed',
-        createdAt: new Date(0),
-      });
-    const mockSleep = jest
-      .fn<Promise<void>, [number]>()
-      .mockResolvedValue(undefined);
-    const retryingUseCase = new StartPreparationUseCase(
-      mockProjectRepository,
-      mockIssueRepository,
-      mockLocalCommandRunner,
-      mockClaudeTokenUsageRepository,
-      mockTakeOwnershipSpawnRepository,
-      mockGitHubGraphqlRateLimitRepository,
-      new InMemoryIssueLatestSessionBranchRepository(new Map()),
-      mockSleep,
-    );
-
-    await retryingUseCase.run({
-      projectUrl: 'https://github.com/user/repo',
-      defaultAgentName: 'agent1',
-      defaultLlmModelName: 'claude-opus',
-      defaultLlmAgentName: null,
-      configFilePath: '/path/to/config.yml',
-      maximumPreparingIssuesCount: null,
-      allowedIssueAuthors: ['testuser'],
-      manager: 'manager-user',
-      codexHomeCandidates: null,
-      labelsAsLlmAgentName: null,
-    });
-
-    expect(mockIssueRepository.createCommentByUrl).toHaveBeenCalledTimes(2);
-    expect(mockSleep).toHaveBeenCalledTimes(1);
-  });
-
-  it('should not re-post when createCommentByUrl first fails with a transient 502 error and a duplicate comment is found on re-check, when posting the authorNotAllowed comment', async () => {
-    const authorNotAllowedIssue = createMockIssue({
-      url: 'https://github.com/user/repo/issues/100',
-      title: 'Disallowed Author Issue',
-      status: 'Awaiting Workspace',
-      number: 100,
-      author: 'not-allowed-user',
-    });
-    mockProjectRepository.getByUrl.mockResolvedValue(mockProject);
-    mockIssueRepository.getStoryObjectMap.mockResolvedValue(
-      createMockStoryObjectMap([authorNotAllowedIssue]),
-    );
-    const transientError = Object.assign(
-      new Error(
-        'Failed to create comment via GitHub REST API: 502 Bad Gateway',
-      ),
-      { name: 'GitHubCommentCreateHttpError', statusCode: 502 },
-    );
-    mockIssueRepository.createCommentByUrl.mockRejectedValueOnce(
-      transientError,
-    );
-    mockIssueRepository.getIssueOrPullRequestComments
-      .mockResolvedValueOnce([])
-      .mockResolvedValueOnce([
-        {
-          id: 6,
-          author: 'bot',
-          body: "This issue's author (not-allowed-user) is not on the approved author list for automatic processing. Owner review is required before this issue can proceed.",
-          createdAt: new Date(),
-        },
-      ]);
-    const mockSleep = jest
-      .fn<Promise<void>, [number]>()
-      .mockResolvedValue(undefined);
-    const retryingUseCase = new StartPreparationUseCase(
-      mockProjectRepository,
-      mockIssueRepository,
-      mockLocalCommandRunner,
-      mockClaudeTokenUsageRepository,
-      mockTakeOwnershipSpawnRepository,
-      mockGitHubGraphqlRateLimitRepository,
-      new InMemoryIssueLatestSessionBranchRepository(new Map()),
-      mockSleep,
-    );
-
-    await retryingUseCase.run({
-      projectUrl: 'https://github.com/user/repo',
-      defaultAgentName: 'agent1',
-      defaultLlmModelName: 'claude-opus',
-      defaultLlmAgentName: null,
-      configFilePath: '/path/to/config.yml',
-      maximumPreparingIssuesCount: null,
-      allowedIssueAuthors: ['testuser'],
-      manager: 'manager-user',
-      codexHomeCandidates: null,
-      labelsAsLlmAgentName: null,
-    });
-
-    expect(mockIssueRepository.createCommentByUrl).toHaveBeenCalledTimes(1);
-    expect(mockSleep).toHaveBeenCalledTimes(1);
   });
 
   it('selects an issue whose body starts with the agent report prefix as a spawn candidate', () => {
@@ -11747,6 +11443,12 @@ describe('StartPreparationUseCase.getTokenConcurrentLimit', () => {
         get: jest.fn().mockResolvedValue(null),
         removeIssueFromProjectCache: jest.fn(),
         appendIssueToProjectCache: jest.fn(),
+        createNewIssue: jest.fn(),
+        addIssueToProject: jest.fn(),
+        removeIssueFromProject: jest.fn(),
+        searchIssues: jest.fn(),
+        getAuthenticatedUserLogin: jest.fn(),
+        closeIssueByUrl: jest.fn(),
       },
       { runCommand: jest.fn(), spawnInteractive: jest.fn() },
       mockClaudeTokenUsageRepository,
@@ -11876,6 +11578,12 @@ describe('StartPreparationUseCase.run normalConcurrentLimit', () => {
       ),
       removeIssueFromProjectCache: jest.fn(),
       appendIssueToProjectCache: jest.fn(),
+      createNewIssue: jest.fn(),
+      addIssueToProject: jest.fn(),
+      removeIssueFromProject: jest.fn(),
+      searchIssues: jest.fn(),
+      getAuthenticatedUserLogin: jest.fn(),
+      closeIssueByUrl: jest.fn(),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -11976,6 +11684,12 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       ),
       removeIssueFromProjectCache: jest.fn(),
       appendIssueToProjectCache: jest.fn(),
+      createNewIssue: jest.fn(),
+      addIssueToProject: jest.fn(),
+      removeIssueFromProject: jest.fn(),
+      searchIssues: jest.fn(),
+      getAuthenticatedUserLogin: jest.fn(),
+      closeIssueByUrl: jest.fn(),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -12064,6 +11778,12 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       ),
       removeIssueFromProjectCache: jest.fn(),
       appendIssueToProjectCache: jest.fn(),
+      createNewIssue: jest.fn(),
+      addIssueToProject: jest.fn(),
+      removeIssueFromProject: jest.fn(),
+      searchIssues: jest.fn(),
+      getAuthenticatedUserLogin: jest.fn(),
+      closeIssueByUrl: jest.fn(),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -12155,6 +11875,12 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
       ),
       removeIssueFromProjectCache: jest.fn(),
       appendIssueToProjectCache: jest.fn(),
+      createNewIssue: jest.fn(),
+      addIssueToProject: jest.fn(),
+      removeIssueFromProject: jest.fn(),
+      searchIssues: jest.fn(),
+      getAuthenticatedUserLogin: jest.fn(),
+      closeIssueByUrl: jest.fn(),
     };
     const mockLocalCommandRunner = {
       runCommand: jest
@@ -12277,6 +12003,12 @@ describe('StartPreparationUseCase.run board-cache PR guard', () => {
         ),
         removeIssueFromProjectCache: jest.fn(),
         appendIssueToProjectCache: jest.fn(),
+        createNewIssue: jest.fn(),
+        addIssueToProject: jest.fn(),
+        removeIssueFromProject: jest.fn(),
+        searchIssues: jest.fn(),
+        getAuthenticatedUserLogin: jest.fn(),
+        closeIssueByUrl: jest.fn(),
       };
       const mockLocalCommandRunner = {
         runCommand: jest
@@ -12374,6 +12106,12 @@ describe('StartPreparationUseCase.fetchSpawnCandidateBranchSources', () => {
         get: jest.fn().mockResolvedValue(null),
         removeIssueFromProjectCache: jest.fn(),
         appendIssueToProjectCache: jest.fn(),
+        createNewIssue: jest.fn(),
+        addIssueToProject: jest.fn(),
+        removeIssueFromProject: jest.fn(),
+        searchIssues: jest.fn(),
+        getAuthenticatedUserLogin: jest.fn(),
+        closeIssueByUrl: jest.fn(),
         ...issueRepositoryOverrides,
       },
       { runCommand: jest.fn(), spawnInteractive: jest.fn() },

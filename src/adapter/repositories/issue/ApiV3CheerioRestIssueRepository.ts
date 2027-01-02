@@ -115,6 +115,8 @@ type IssueFieldsPatch = Partial<
     | 'nextActionHour'
     | 'agent'
     | 'agentOptionId'
+    | 'story'
+    | 'storyOptionId'
   >
 >;
 
@@ -1599,6 +1601,7 @@ export class ApiV3CheerioRestIssueRepository
       createdAt: new Date(item.createdAt || '2000-01-01'),
       updatedAt: new Date(item.updatedAt),
       author: item.author,
+      authorIsBot: item.authorIsBot,
       closingIssueReferenceUrls: item.closingIssueReferenceUrls,
       plainCrossRepoIssueReferenceUrls: item.plainCrossRepoIssueReferenceUrls,
       agent,
@@ -2834,11 +2837,10 @@ export class ApiV3CheerioRestIssueRepository
     if (storyName === undefined) {
       return outcome === 'skipped' ? 'skipped' : undefined;
     }
-    await this.projectIssuesCacheRepository.patchIssueFields(
-      project.id,
-      issue.itemId,
-      { story: storyName, storyOptionId },
-    );
+    await this.applyIssueFieldsToLaterReads(project.id, issue.itemId, {
+      story: storyName,
+      storyOptionId,
+    });
     return outcome === 'skipped' ? 'skipped' : undefined;
   };
   updateStoryOptionColor = async (

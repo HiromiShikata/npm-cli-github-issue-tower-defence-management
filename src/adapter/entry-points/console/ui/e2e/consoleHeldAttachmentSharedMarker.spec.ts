@@ -31,6 +31,9 @@ const offlineBarSummary = (page: Page) =>
 const expandOfflineBar = async (page: Page): Promise<void> => {
   const summary = offlineBarSummary(page);
   await expect(summary).toBeVisible({ timeout: TRANSITION_TIMEOUT_MS });
+  await expect(summary).toHaveAttribute('aria-expanded', /^(true|false)$/, {
+    timeout: TRANSITION_TIMEOUT_MS,
+  });
   if ((await summary.getAttribute('aria-expanded')) !== 'true') {
     await summary.click({ timeout: TRANSITION_TIMEOUT_MS });
   }

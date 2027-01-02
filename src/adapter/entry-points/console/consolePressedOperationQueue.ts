@@ -23,6 +23,7 @@ import {
   type ConsoleCompletedWrite,
 } from '../../repositories/issue/consoleOperationWriteJournal';
 import { isPendingIntent } from './consoleActionResultStore';
+import { pressedAtOf } from './consolePressedAt';
 import {
   createFilePressedOperationOutcomeStore,
   PRESSED_OPERATION_OUTCOME_RETENTION_MS,
@@ -44,6 +45,7 @@ type ConsolePressedOperation = {
   requestPath: string;
   body: Record<string, unknown>;
   acceptedAt: string;
+  pressedAt: string;
   completedWrites: ConsoleCompletedWrite[];
   attemptedWrites: ConsoleAttemptedWrite[];
   failed?: boolean;
@@ -109,6 +111,7 @@ const dispatchWithJournal = (
     runWithWriteJournal(
       {
         acceptedAt: operation.acceptedAt,
+        pressedAt: operation.pressedAt,
         completed: operation.completedWrites,
         attempted: operation.attemptedWrites,
         now,
@@ -159,6 +162,10 @@ const operationOf = (item: RateLimitQueuedWrite): ConsolePressedOperation => {
     requestPath: operation.requestPath,
     body: operation.body,
     acceptedAt: operation.acceptedAt,
+    pressedAt:
+      typeof operation.pressedAt === 'string'
+        ? operation.pressedAt
+        : operation.acceptedAt,
     completedWrites: operation.completedWrites,
     attemptedWrites: operation.attemptedWrites ?? [],
     failed: operation.failed === true,
@@ -287,10 +294,12 @@ export const createConsolePressedOperationQueue = (params: {
     body: Record<string, unknown>,
   ): RateLimitQueuedWrite => {
     evictExpired();
+    const acceptedAt = params.now().toISOString();
     const operation: ConsolePressedOperation = {
       requestPath,
       body,
-      acceptedAt: params.now().toISOString(),
+      acceptedAt,
+      pressedAt: pressedAtOf(body, acceptedAt, params.now().getTime()),
       completedWrites: [],
       attemptedWrites: [],
     };
@@ -524,7 +533,12 @@ export const createConsolePressedOperationQueue = (params: {
           return response;
         }
         if (response.replayBody !== undefined) {
-          operation.body = { ...operation.body, ...response.replayBody };
+          operation.body = {
+            ...operation.body,
+            ...response.replayBody,
+            acceptedAt: operation.acceptedAt,
+            pressedAt: operation.pressedAt,
+          };
           entry.args[0] = operation;
           params.queue.update(entry);
         }

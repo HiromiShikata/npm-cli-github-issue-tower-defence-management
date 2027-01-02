@@ -1,4 +1,5 @@
 import {
+  closeConsoleSyncNotifications,
   handleConsoleNotificationClick,
   handleConsolePush,
 } from './features/console/lib/consolePushSync';
@@ -35,7 +36,7 @@ self.addEventListener('push', (event) => {
       showNotification: self.registration.showNotification.bind(
         self.registration,
       ),
-    }),
+    }).finally(() => closeConsoleSyncNotifications(self.registration)),
   );
 });
 self.addEventListener('notificationclick', (event) => {

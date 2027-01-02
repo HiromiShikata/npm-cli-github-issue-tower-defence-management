@@ -42,6 +42,7 @@ export type ProjectItem = {
   createdAt: string;
   updatedAt: string;
   author: string;
+  authorIsBot?: boolean;
   closingIssueReferenceUrls: string[];
   plainCrossRepoIssueReferenceUrls: string[];
   isRepoArchived: boolean;
@@ -99,7 +100,7 @@ type ProjectV2ItemContentNode = {
     pageInfo?: CommentPageInfo;
     nodes: { databaseId: number; updatedAt: string; body: string }[];
   };
-  author: { login: string } | null;
+  author: { __typename?: string; login: string } | null;
   labels: { nodes: { name: string }[] };
   assignees: { nodes: { login: string }[] };
   closingIssuesReferences?: { nodes: ({ url: string } | null)[] };
@@ -245,6 +246,7 @@ ${PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT}
                 }
               }
               author {
+                __typename
                 login
               }
               labels(first: ${PROJECT_ITEM_LABELS_FIRST}) {
@@ -270,6 +272,7 @@ ${PROJECT_V2_ITEM_FIELD_VALUE_NODE_FRAGMENT}
               createdAt
               updatedAt
               author {
+                __typename
                 login
               }
               labels(first: ${PROJECT_ITEM_LABELS_FIRST}) {
@@ -788,7 +791,7 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
                   body: string;
                 }[];
               };
-              author: { login: string } | null;
+              author: { __typename?: string; login: string } | null;
               labels: { nodes: { name: string }[] };
               assignees: { nodes: { login: string }[] };
               closingIssuesReferences?: { nodes: ({ url: string } | null)[] };
@@ -848,7 +851,7 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
                         body: string;
                       }[];
                     };
-                    author: { login: string } | null;
+                    author: { __typename?: string; login: string } | null;
                     labels: { nodes: { name: string }[] };
                     assignees: { nodes: { login: string }[] };
                     closingIssuesReferences?: {
@@ -933,7 +936,7 @@ query GetProjectItems($projectId: ID!, $after: String, $first: Int!, $query: Str
                   body: string;
                 }[];
               };
-              author: { login: string } | null;
+              author: { __typename?: string; login: string } | null;
               labels: { nodes: { name: string }[] };
               assignees: { nodes: { login: string }[] };
               closingIssuesReferences?: { nodes: ({ url: string } | null)[] };
@@ -1252,6 +1255,7 @@ query GetOlderIssueComments($owner: String!, $name: String!, $number: Int!, $bef
         item.content.createdAt ||
         new Date().toISOString(),
       author: item.content.author?.login || '',
+      authorIsBot: item.content.author?.__typename === 'Bot',
       closingIssueReferenceUrls:
         item.content.closingIssuesReferences?.nodes
           ?.filter((node): node is { url: string } => {
@@ -1723,6 +1727,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       createdAt
       updatedAt
       author {
+        __typename
         login
       }
       labels(first: ${PROJECT_ITEM_LABELS_FIRST}) {
@@ -1805,6 +1810,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       createdAt
       updatedAt
       author {
+        __typename
         login
       }
       labels(first: ${PROJECT_ITEM_LABELS_FIRST}) {
@@ -1902,7 +1908,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       body: string;
       createdAt: string;
       updatedAt: string;
-      author: { login: string } | null;
+      author: { __typename?: string; login: string } | null;
       labels: { nodes: { name: string }[] };
       assignees: { nodes: { login: string }[] };
       repository: { nameWithOwner: string; isArchived: boolean };
@@ -2000,6 +2006,7 @@ query GetProjectFields($owner: String!, $repository: String!, $issueNumber: Int!
       updatedAt:
         content.updatedAt || content.createdAt || new Date().toISOString(),
       author: content.author?.login || '',
+      authorIsBot: content.author?.__typename === 'Bot',
       closingIssueReferenceUrls:
         content.closingIssuesReferences?.nodes
           ?.filter((node): node is { url: string } => {
