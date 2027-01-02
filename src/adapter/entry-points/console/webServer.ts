@@ -3874,10 +3874,6 @@ const createOperationUpgradeHandler = (
     operationSockets.handleUpgrade(request, socket, head, (ws) => {
       ws.on('error', () => undefined);
       ws.on('message', function (data: Buffer, ...messageArguments: unknown[]) {
-        if (authorize().outcome === 'rejected') {
-          ws.close();
-          return;
-        }
         const isBinary = messageArguments[0] === true;
         const envelope = isBinary ? null : parseRequestBody(data.toString());
         const requestId =
@@ -3894,6 +3890,10 @@ const createOperationUpgradeHandler = (
               }),
             );
         };
+        if (authorize().outcome === 'rejected') {
+          reply(401, 'Unauthorized');
+          return;
+        }
         void (async () => {
           const apiPath = envelope?.apiPath;
           const body = envelope?.body;

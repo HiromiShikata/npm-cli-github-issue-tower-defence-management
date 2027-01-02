@@ -172,6 +172,16 @@ const sendPendingOnSharedChannel = (): void => {
     sendSharedRequest(request, sharedSendChannel);
 };
 
+const refuseSharedRequestOnSocket = (
+  state: SharedSocketState,
+  request: SharedSocketRequest,
+): void => {
+  request.sentOn.delete(state.socket);
+  if (sharedSendChannel === state) sharedSendChannel = undefined;
+  closeSharedSocketIfUnused(state);
+  scheduleSharedConnection();
+};
+
 const handleSharedSocketClose = (state: SharedSocketState): void => {
   if (state.closed) return;
   closeSharedSocket(state);
@@ -237,9 +247,12 @@ const startSharedConnection = (): void => {
           ? String((value as { requestId?: unknown }).requestId)
           : undefined;
       const request = sharedRequestForReply(state, requestId);
-      if (request !== undefined)
+      const statusCode = Number((value as Record<string, unknown>).statusCode);
+      if (request !== undefined && statusCode === 401)
+        refuseSharedRequestOnSocket(state, request);
+      else if (request !== undefined)
         finishSharedRequest(request, {
-          statusCode: Number((value as Record<string, unknown>).statusCode),
+          statusCode,
           payload: (value as Record<string, unknown>).payload,
         });
     } catch {
