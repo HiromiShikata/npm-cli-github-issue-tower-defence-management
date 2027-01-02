@@ -625,13 +625,33 @@ const enqueuePinsWrite = (write) => {
   return written;
 };
 
+// Insertion-ordered set of the image cache URLs, oldest first.
 let imageCacheUrlSnapshot = null;
+// Count of the snapshot URLs that no protected key covers, valid while
+// `version` matches protectedKeysVersion. Kept up to date on each added URL
+// so that a trim does not rescan every entry.
+let unprotectedImageCount = null;
 let putsSinceImageCacheUrlSnapshot = 0;
 let imageTrimRunning = null;
 let imageTrimDirty = false;
 let imageTrimCache = null;
 let imageTrimAddedUrl = null;
 let imageTrimPendingUrls = [];
+
+const addImageCacheUrlToSnapshot = (url) => {
+  if (imageCacheUrlSnapshot.has(url)) {
+    return;
+  }
+  imageCacheUrlSnapshot.add(url);
+  if (unprotectedImageCount === null) {
+    return;
+  }
+  if (unprotectedImageCount.version !== protectedKeysVersion) {
+    unprotectedImageCount = null;
+  } else if (!isImageKeyProtected(url)) {
+    unprotectedImageCount.count += 1;
+  }
+};
 
 const readImageCacheUrls = async (cache, addedUrl) => {
   putsSinceImageCacheUrlSnapshot += 1;
@@ -640,23 +660,24 @@ const readImageCacheUrls = async (cache, addedUrl) => {
     putsSinceImageCacheUrlSnapshot >= IMAGE_CACHE_SNAPSHOT_REFRESH_PUTS
   ) {
     putsSinceImageCacheUrlSnapshot = 0;
-    imageCacheUrlSnapshot = (await cache.keys())
-      .map((request) => request.url)
-      .filter(
-        (url) =>
-          new URL(url, self.location.origin).pathname !==
-          VIDEO_RANGE_CHUNK_PATH,
-      );
-  } else if (!imageCacheUrlSnapshot.includes(addedUrl)) {
-    imageCacheUrlSnapshot.push(addedUrl);
+    imageCacheUrlSnapshot = new Set(
+      (await cache.keys())
+        .map((request) => request.url)
+        .filter(
+          (url) =>
+            new URL(url, self.location.origin).pathname !==
+            VIDEO_RANGE_CHUNK_PATH,
+        ),
+    );
+    unprotectedImageCount = null;
+  } else {
+    addImageCacheUrlToSnapshot(addedUrl);
   }
   for (const pendingUrl of imageTrimPendingUrls) {
-    if (!imageCacheUrlSnapshot.includes(pendingUrl)) {
-      imageCacheUrlSnapshot.push(pendingUrl);
-    }
+    addImageCacheUrlToSnapshot(pendingUrl);
   }
   imageTrimPendingUrls = [];
-  return imageCacheUrlSnapshot.slice();
+  return Array.from(imageCacheUrlSnapshot);
 };
 
 const runImageCacheTrim = async (cache, addedUrl) => {
@@ -669,12 +690,19 @@ const runImageCacheTrim = async (cache, addedUrl) => {
   await forgetDepartedClients();
   const evictedUrls = new Set();
   const countUnprotectedRemaining = () => {
+    if (
+      unprotectedImageCount !== null &&
+      unprotectedImageCount.version === protectedKeysVersion
+    ) {
+      return unprotectedImageCount.count;
+    }
     let count = 0;
     for (const url of urls) {
       if (!evictedUrls.has(url) && !isImageKeyProtected(url)) {
         count += 1;
       }
     }
+    unprotectedImageCount = { version: protectedKeysVersion, count };
     return count;
   };
   let countedVersion = protectedKeysVersion;
@@ -703,9 +731,18 @@ const runImageCacheTrim = async (cache, addedUrl) => {
     }
   }
   if (imageCacheUrlSnapshot !== null) {
-    imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
-      (url) => !evictedUrls.has(url),
-    );
+    for (const url of evictedUrls) {
+      imageCacheUrlSnapshot.delete(url);
+    }
+  }
+  if (
+    unprotectedImageCount !== null &&
+    unprotectedImageCount.version === countedVersion &&
+    countedVersion === protectedKeysVersion
+  ) {
+    unprotectedImageCount.count = unprotectedRemaining;
+  } else {
+    unprotectedImageCount = null;
   }
 };
 
@@ -1201,9 +1238,8 @@ self.addEventListener('fetch', (event) => {
               if (cached !== undefined) {
                 await cache.delete(cacheKey);
                 if (imageCacheUrlSnapshot !== null) {
-                  imageCacheUrlSnapshot = imageCacheUrlSnapshot.filter(
-                    (snapshotUrl) => snapshotUrl !== cacheKey,
-                  );
+                  imageCacheUrlSnapshot.delete(cacheKey);
+                  unprotectedImageCount = null;
                 }
               }
               let response;
