@@ -19,7 +19,10 @@ const RULES_TEXT = 'fictional automation rules';
 const CRITERIA_TEXT = 'fictional judgment criteria';
 const NOW_ISO = '2026-12-13T01:00:00.000Z';
 
-const state = (consumedRecordCount = 0): OpusCheckState => ({
+const state = (
+  consumedRecordCount = 0,
+  consecutiveFailedChecks?: number,
+): OpusCheckState => ({
   startedAtIso: '2026-12-13T00:00:00.000Z',
   checksCompleted: 0,
   lastCheckedAtIso: null,
@@ -30,6 +33,7 @@ const state = (consumedRecordCount = 0): OpusCheckState => ({
   totalOutputTokens: 0,
   consumedRecordCount,
   checkFingerprint: 'fictional-fingerprint',
+  ...(consecutiveFailedChecks === undefined ? {} : { consecutiveFailedChecks }),
 });
 
 const record = (
@@ -54,22 +58,40 @@ const record = (
   },
 });
 
+type RunTriageReply = Awaited<
+  ReturnType<InboundTriageRepository['runTriage']>
+>;
+
 const run = async (
   records: InboundTriageRecord[],
-  options: { consumedRecordCount?: number; opusResult?: string } = {},
+  options: {
+    consumedRecordCount?: number;
+    consecutiveFailedChecks?: number;
+    opusResult?: string;
+    runTriageReply?: (callIndex: number) => Promise<RunTriageReply>;
+  } = {},
 ) => {
   const writes: OpusCheckState[] = [];
+  let callIndex = 0;
   const runTriage = jest.fn<
     ReturnType<InboundTriageRepository['runTriage']>,
     Parameters<InboundTriageRepository['runTriage']>
-  >(async () => ({
-    rawText: options.opusResult ?? '[]',
-    inputTokens: 1,
-    outputTokens: 1,
-  }));
+  >(async () => {
+    const index = callIndex;
+    callIndex += 1;
+    if (options.runTriageReply !== undefined)
+      return options.runTriageReply(index);
+    return {
+      rawText: options.opusResult ?? '[]',
+      inputTokens: 1,
+      outputTokens: 1,
+    };
+  });
   const useCase = new RunInboundTriageCheckUseCase({
     opusCheckStateRepository: {
-      read: jest.fn(async () => state(options.consumedRecordCount ?? 0)),
+      read: jest.fn(async () =>
+        state(options.consumedRecordCount ?? 0, options.consecutiveFailedChecks),
+      ),
       write: jest.fn(async (next: OpusCheckState) => {
         writes.push(next);
       }),
@@ -267,6 +289,85 @@ describe('RunInboundTriageCheckUseCase calendar-decline filtering', () => {
           lastFailureAtIso: null,
         }),
       );
+    });
+  });
+
+  describe('criterion 2 on failed and cut-short checks: the position stays on the unread records', () => {
+    it('keeps consumedRecordCount when the first batch Opus call fails', async () => {
+      const { result, writes } = await run(
+        [
+          record('fictional-decline-1', 'calendarDecline'),
+          record('fictional-ordinary-1'),
+        ],
+        {
+          runTriageReply: async () => {
+            throw new Error('fictional Opus outage');
+          },
+        },
+      );
+
+      expect({ kind: result.kind }).toEqual({ kind: 'failed' });
+      expect(writes.at(-1)?.consumedRecordCount).toEqual(0);
+    });
+
+    it('advances past the trailing decline records when the batch is skipped after three unparseable checks', async () => {
+      const { result, runTriage, writes } = await run(
+        [
+          record('fictional-decline-1', 'calendarDecline'),
+          record('fictional-ordinary-1'),
+          record('fictional-decline-2', 'calendarDecline'),
+        ],
+        {
+          consecutiveFailedChecks: 2,
+          runTriageReply: async () => ({
+            rawText: 'fictional unparseable text',
+            inputTokens: 1,
+            outputTokens: 1,
+          }),
+        },
+      );
+
+      expect({ kind: result.kind, calls: runTriage.mock.calls.length }).toEqual({
+        kind: 'failed',
+        calls: 1,
+      });
+      expect(writes.at(-1)?.consumedRecordCount).toEqual(3);
+    });
+
+    it('resumes at the first unsent record after a batch cut short by a later failure', async () => {
+      const longBody = 'fictional body '.repeat(3000);
+      const largeRecord = (
+        messageId: string,
+        origin?: 'calendarDecline',
+      ): InboundTriageRecord => {
+        const base = record(messageId, origin);
+        return { ...base, message: { ...base.message, body: longBody } };
+      };
+      const records = [
+        largeRecord('fictional-ordinary-1'),
+        record('fictional-decline-1', 'calendarDecline'),
+        largeRecord('fictional-ordinary-2'),
+        largeRecord('fictional-ordinary-3'),
+      ];
+
+      const first = await run(records, {
+        runTriageReply: async (callIndex) => {
+          if (callIndex === 0)
+            return { rawText: '[]', inputTokens: 1, outputTokens: 1 };
+          throw new Error('fictional Opus outage on the second batch');
+        },
+      });
+
+      expect(first.writes.at(-1)?.consumedRecordCount).toEqual(3);
+
+      const second = await run(records, { consumedRecordCount: 3 });
+      const secondPrompt = promptOf(second.runTriage);
+
+      expect(second.runTriage).toHaveBeenCalledTimes(1);
+      expect(secondPrompt.includes('fictional-ordinary-3')).toBe(true);
+      expect(secondPrompt.includes('fictional-ordinary-1')).toBe(false);
+      expect(secondPrompt.includes('fictional-ordinary-2')).toBe(false);
+      expect(secondPrompt.includes('fictional-decline-1')).toBe(false);
     });
   });
 });
