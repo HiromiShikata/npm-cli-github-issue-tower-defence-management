@@ -17,6 +17,7 @@ export type ConsoleAttemptedWrite = {
 
 type ConsoleWriteJournal = {
   acceptedAt?: string;
+  pressedAt?: string;
   completed: ConsoleCompletedWrite[];
   attempted: ConsoleAttemptedWrite[];
   now: () => Date;
@@ -28,6 +29,9 @@ const currentWriteJournal = new AsyncLocalStorage<ConsoleWriteJournal>();
 
 export const consoleWriteAcceptedAt = (): string | undefined =>
   currentWriteJournal.getStore()?.acceptedAt;
+
+export const consoleWritePressedAt = (): string | undefined =>
+  currentWriteJournal.getStore()?.pressedAt;
 
 export const hasConsoleWriteJournal = (): boolean =>
   currentWriteJournal.getStore() !== undefined;

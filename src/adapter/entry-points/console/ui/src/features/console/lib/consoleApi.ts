@@ -37,12 +37,33 @@ type ConsoleActionAcceptedListener = (actionId: string) => void;
 const consoleActionAcceptedListeners = new Set<ConsoleActionAcceptedListener>();
 const acceptedConsoleActionIds = new Set<string>();
 const consoleActionPredecessors = new Map<string, string>();
+const consoleActionPressedAts = new Map<string, string>();
 
 export const setConsoleActionPredecessor = (
   actionId: string,
   predecessorActionId: string,
 ): void => {
   consoleActionPredecessors.set(actionId, predecessorActionId);
+};
+
+export const setConsoleActionPressedAt = (
+  actionId: string,
+  pressedAt: string,
+): void => {
+  consoleActionPressedAts.set(actionId, pressedAt);
+};
+
+const withRegisteredPressedAt = (
+  requestBody: Record<string, unknown>,
+): Record<string, unknown> => {
+  if (
+    typeof requestBody.actionId !== 'string' ||
+    requestBody.pressedAt !== undefined
+  ) {
+    return requestBody;
+  }
+  const pressedAt = consoleActionPressedAts.get(requestBody.actionId);
+  return pressedAt === undefined ? requestBody : { ...requestBody, pressedAt };
 };
 
 export const clearConsoleActionAcceptance = (actionId: string): void => {
@@ -1156,9 +1177,10 @@ const waitForConsoleActionStatus = async (
 
 const postConsoleOperationPayload = async (
   apiPath: string,
-  requestBody: Record<string, unknown>,
+  requestBodyWithoutPressedAt: Record<string, unknown>,
   predecessorActionId?: string,
 ): Promise<unknown> => {
+  const requestBody = withRegisteredPressedAt(requestBodyWithoutPressedAt);
   if (
     typeof requestBody.actionId === 'string' &&
     acceptedConsoleActionIds.has(requestBody.actionId)
