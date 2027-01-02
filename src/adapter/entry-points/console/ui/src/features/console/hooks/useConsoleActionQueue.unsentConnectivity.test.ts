@@ -285,6 +285,43 @@ describe('useConsoleActionQueue unsent-operation connectivity', () => {
     mount.unmount();
   });
 
+  it('keeps the press time a payload already carries when the clock has moved on by the time it is enqueued', async () => {
+    let reachable = false;
+    const { submits } = installFetch(() => reachable);
+    const carriedPressedAt = '2026-12-29T11:59:30.000Z';
+    const payload = makePayload(
+      'pressed-before-enqueue',
+      'Pressed before enqueue',
+    );
+    const pressedPayload: ConsoleOfflineQueuedAction = {
+      ...payload,
+      requestBody: { ...payload.requestBody, pressedAt: carriedPressedAt },
+    };
+    const mount = renderHook(() => useConsoleActionQueue());
+
+    act(() => {
+      mount.result.current.reportNetworkUnavailable();
+    });
+    await settle();
+    const commit = async (): Promise<void> => {
+      const responseValue = await fetch(OPERATION_PATH, {
+        body: JSON.stringify(pressedPayload.requestBody),
+      });
+      if (!responseValue.ok) throw new Error('submit failed');
+    };
+    enqueue(mount.result.current, pressedPayload, commit);
+    await passUndoWindow();
+    expect(await durableSubmitQueueStore.listActions()).toHaveLength(1);
+
+    reachable = true;
+    await advanceInSteps(MAX_UNSENT_RECHECK_MS);
+
+    expect(submits.map(({ body }) => body)).toEqual([
+      { ...pressedPayload.requestBody, pressedAt: carriedPressedAt },
+    ]);
+    mount.unmount();
+  });
+
   it('replays persisted operations after a reload while offline and later reconnecting', async () => {
     let reachable = false;
     const { submits } = installFetch(() => reachable);

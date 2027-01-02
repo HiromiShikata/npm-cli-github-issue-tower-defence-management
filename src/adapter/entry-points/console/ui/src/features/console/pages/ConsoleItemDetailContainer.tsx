@@ -531,6 +531,7 @@ export const ConsoleItemDetailContainer = ({
         actionRecord: ConsoleActionRecord;
       },
     ): Promise<ConsoleCommentSubmitResult> => {
+      const pressedAtMs = Date.now();
       const unsentSendId = recordPendingUploadComment(rawBody);
       const restoreUnsentComment = (cause: unknown): void => {
         if (unsentSendId === null) {
@@ -565,7 +566,6 @@ export const ConsoleItemDetailContainer = ({
         updateUnsentCommentSendBody(unsentSendId, body);
       }
       const actionId = generateCommentActionId();
-      const pressedAtMs = Date.now();
       setConsoleActionPressedAt(actionId, new Date(pressedAtMs).toISOString());
       const timing =
         timingOverride ?? consoleItemActionTiming(item, { action: 'comment' });

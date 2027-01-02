@@ -28,7 +28,6 @@ import {
 } from '../lib/consoleItemDetailPrefetch';
 import { subscribeConsoleActionRetryResponse } from '../lib/consoleOperationSocket';
 import { consoleReloadGate } from '../lib/consoleReloadGate';
-import { withActionPressedAt } from '../logic/actionPressedAt';
 import {
   ACTION_TOAST_DELAY_MS,
   type ConsoleToastColor,
@@ -974,10 +973,12 @@ export const useConsoleActionQueue = (
           (typeof payload.requestBody.actionId === 'string'
             ? payload.requestBody.actionId
             : generateId());
-        setConsoleActionPressedAt(
-          persistedId,
-          new Date(createdAt).toISOString(),
-        );
+        const carriedPressedAt = payload.requestBody.pressedAt;
+        const pressedAt =
+          typeof carriedPressedAt === 'string'
+            ? carriedPressedAt
+            : new Date(createdAt).toISOString();
+        setConsoleActionPressedAt(persistedId, pressedAt);
         const descriptor: ConsoleOfflineQueuedAction = {
           message: action.message,
           color: action.color,
@@ -985,9 +986,9 @@ export const useConsoleActionQueue = (
           ...payload,
           id: persistedId,
           actionId: persistedId,
-          requestBody: withActionPressedAt(
-            action.commitWithActionId !== undefined ||
-              typeof payload.requestBody.actionId === 'string'
+          requestBody: {
+            ...(action.commitWithActionId !== undefined ||
+            typeof payload.requestBody.actionId === 'string'
               ? {
                   ...payload.requestBody,
                   actionId: persistedId,
@@ -997,9 +998,9 @@ export const useConsoleActionQueue = (
                     ? { acceptsInProgress: true }
                     : {}),
                 }
-              : payload.requestBody,
-            createdAt,
-          ),
+              : payload.requestBody),
+            pressedAt,
+          },
         };
         return descriptor;
       });
