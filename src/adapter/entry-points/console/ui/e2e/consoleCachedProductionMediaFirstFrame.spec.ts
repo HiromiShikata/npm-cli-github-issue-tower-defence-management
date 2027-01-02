@@ -329,6 +329,7 @@ test('shows a cached production-size detail video within 200 ms on direct naviga
     console.log(`production-opened-item-url: ${storedOpenedItemUrl}`);
 
     harness.setOpenedItemBodyDelayMs(3_000);
+    console.log(`PROBE-PHASE1\n${await dumpTimingProbe(page)}`);
     harness.setMediaResponseDelayMs(2_000);
     const directDetailUrl = page.url();
     expect(new URL(directDetailUrl).hash).toMatch(/^#item\/.+/);
@@ -695,14 +696,10 @@ const installTimingProbe = async (
   page: import('@playwright/test').Page,
 ): Promise<void> => {
   await page.evaluate(() => {
-    const probeState = window as unknown as {
-      __probe?: { events: string[] };
-    };
+    const probeState = window as unknown as { __probe?: { events: string[] } };
     probeState.__probe = { events: [] };
     const push = (message: string): void => {
-      probeState.__probe?.events.push(
-        `${Math.round(performance.now())} ${message}`,
-      );
+      probeState.__probe?.events.push(`${Date.now()} ${message}`);
     };
     document.addEventListener(
       'click',
@@ -725,7 +722,7 @@ const installTimingProbe = async (
           const index = Array.from(document.querySelectorAll('video')).indexOf(
             media,
           );
-          push(`loadeddata video=${index} readyState=${media.readyState}`);
+          push(`loadeddata video=${index}`);
         }
       },
       true,
@@ -735,23 +732,13 @@ const installTimingProbe = async (
       (event) => {
         const media = event.target;
         if (media instanceof HTMLVideoElement) {
-          push(`error video=${media.readyState}`);
+          push(
+            `error video=${Array.from(document.querySelectorAll('video')).indexOf(media)}`,
+          );
         }
       },
       true,
     );
-    const sourceOf = (name: string): string =>
-      new URL(name).searchParams.get('url')?.slice(-28) ?? 'none';
-    new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        const url = new URL(entry.name);
-        if (url.pathname === '/api/media' || url.pathname === '/api/img') {
-          push(
-            `request ${sourceOf(entry.name)} responseEnd=${Math.round((entry as PerformanceResourceTiming).responseEnd)}`,
-          );
-        }
-      }
-    }).observe({ type: 'resource', buffered: false });
   });
 };
 
@@ -759,11 +746,16 @@ const dumpTimingProbe = async (
   page: import('@playwright/test').Page,
 ): Promise<string> =>
   page.evaluate(() => {
-    const probeState = window as unknown as {
-      __probe?: { events: string[] };
-    };
-    const cached = [] as string[];
-    return [...(probeState.__probe?.events ?? []), ...cached].join('\n');
+    const probeState = window as unknown as { __probe?: { events: string[] } };
+    const requests = performance
+      .getEntriesByType('resource')
+      .map((entry) => entry as PerformanceResourceTiming)
+      .filter((entry) => new URL(entry.name).pathname === '/api/media')
+      .map((entry) => {
+        const source = new URL(entry.name).searchParams.get('url') ?? '';
+        return `${Math.round(performance.timeOrigin + entry.startTime)} media-end ${Math.round(performance.timeOrigin + entry.responseEnd)} ${source.slice(-20)}`;
+      });
+    return [...(probeState.__probe?.events ?? []), ...requests].join('\n');
   });
 
 test.afterEach(async ({ page }, testInfo) => {
