@@ -169,15 +169,14 @@ describe('deferConsoleWriteUntilLockIsFree', () => {
   ])(
     '%s lock is handled according to the 30 second expiry',
     (name, ageMs, removed) => {
-      jest
-        .spyOn(Date, 'now')
-        .mockReturnValue(Date.parse('2026-06-01T00:00:00.000Z'));
       const lockPath = createLock(name);
-      fs.utimesSync(
-        lockPath,
-        new Date(Date.now() - ageMs),
-        new Date(Date.now() - ageMs),
-      );
+      const lockTime = new Date('2026-06-01T00:00:00.000Z');
+      fs.utimesSync(lockPath, lockTime, lockTime);
+      // The clock is set from the mtime the filesystem stored, not from the
+      // requested one, so the lock's age is exactly ageMs whatever precision
+      // the filesystem keeps.
+      const storedMtimeMs = fs.statSync(lockPath).mtimeMs;
+      jest.spyOn(Date, 'now').mockReturnValue(storedMtimeMs + ageMs);
       const result = deferConsoleWriteUntilLockIsFree({
         queueKey: name,
         lockPath,
