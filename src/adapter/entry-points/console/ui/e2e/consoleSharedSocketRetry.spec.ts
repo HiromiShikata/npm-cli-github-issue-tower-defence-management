@@ -96,7 +96,6 @@ for (const scenario of ['B1', 'B2'] as const) {
           (_, index) => `Extra workflow blocker ${index + 1}`,
         ),
       ];
-      // Populate the detail cache while the network is healthy.
       for (const title of titles) {
         await page.locator('.console-item-row', { hasText: title }).click();
         await expect(page.getByTitle('Change agent or story')).toBeVisible();
@@ -118,7 +117,6 @@ for (const scenario of ['B1', 'B2'] as const) {
             .locator('.console-tab', { hasText: 'Workflow Blocker' })
             .click();
         await row.click();
-        // Keep pending undo timers intact while allowing access to the toolbar.
         await page.locator('.console-undo-toast').evaluateAll((toasts) => {
           for (const toast of toasts)
             (toast as HTMLElement).style.pointerEvents = 'none';
