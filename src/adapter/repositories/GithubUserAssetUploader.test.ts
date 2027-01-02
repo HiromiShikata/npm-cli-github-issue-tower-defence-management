@@ -10,7 +10,6 @@ import {
 
 const token = 'ghs_testtoken_value_0123456789';
 const issueUrl = 'https://github.com/owner/repo/issues/7';
-// Asymmetric matchers are typed any; holding them as unknown keeps that any out of typed assignments.
 const anyString: unknown = expect.any(String);
 const redactedString: unknown = expect.stringContaining('[redacted]');
 const bytes = new Uint8Array([1, 2, 3]);
