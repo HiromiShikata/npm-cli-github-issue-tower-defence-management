@@ -82,10 +82,16 @@ export const withGithubReadToken = async <T>(
         continue;
       }
       if (isGitHubAppReadRefusedError(error)) {
+        if (exhaustedTokenCount > 0) {
+          console.error(
+            `GitHub App read token #${index} refused the ${bucket} read; trying the next token`,
+          );
+          continue;
+        }
         console.error(
-          `GitHub App read token #${index} refused the ${bucket} read; trying the next token`,
+          `GitHub App read token #${index} refused the ${bucket} read; retrying with the owner token`,
         );
-        continue;
+        return call(ownerToken);
       }
       throw error;
     }
