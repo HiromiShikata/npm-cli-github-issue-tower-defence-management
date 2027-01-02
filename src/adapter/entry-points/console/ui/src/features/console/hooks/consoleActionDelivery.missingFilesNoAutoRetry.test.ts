@@ -121,22 +121,24 @@ describe('a comment whose held image files are missing from this browser', () =>
     (recordClientDiagnostic as jest.Mock).mockClear();
     originalFetch = global.fetch;
     commentPosts = 0;
-    const uploadFetch = jest.fn(async (url: RequestInfo | URL) => {
-      const requestUrl = String(url);
-      if (requestUrl === '/api/upload')
-        return response({
-          ok: true,
-          results: [
-            {
-              fileName: 'shot.png',
-              status: 'uploaded',
-              markdown: UPLOADED_MARKDOWN,
-            },
-          ],
-        });
-      if (requestUrl === COMMENT_OPERATION_PATH) commentPosts += 1;
-      return response({ ok: true, commentPosted: true, statusSet: true });
-    });
+    const uploadFetch = jest.fn(
+      async (url: RequestInfo | URL, _init?: RequestInit) => {
+        const requestUrl = String(url);
+        if (requestUrl === '/api/upload')
+          return response({
+            ok: true,
+            results: [
+              {
+                fileName: 'shot.png',
+                status: 'uploaded',
+                markdown: UPLOADED_MARKDOWN,
+              },
+            ],
+          });
+        if (requestUrl === COMMENT_OPERATION_PATH) commentPosts += 1;
+        return response({ ok: true, commentPosted: true, statusSet: true });
+      },
+    );
     global.fetch = (async (url: RequestInfo | URL, init?: RequestInit) =>
       String(url) === '/api/upload-chunk-status'
         ? new Response('{}', {

@@ -42,7 +42,7 @@ describe('attachmentMarkdownFromResult', () => {
   it('uses the real single-file upload request end to end', async () => {
     const originalFetch = globalThis.fetch;
     globalThis.fetch = jest.fn(
-      async () =>
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
         ({
           ok: true,
           json: async () => ({
@@ -89,7 +89,13 @@ describe('postConsoleAttachment', () => {
         }),
     );
     const originalFetch = globalThis.fetch;
-    globalThis.fetch = fetchMock;
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
+      String(input) === '/api/upload-chunk-status'
+        ? new Response('{}', {
+            status: 404,
+            headers: { 'Content-Type': 'application/json' },
+          })
+        : fetchMock(input, init)) as typeof fetch;
     try {
       const uploadPromise = postConsoleAttachment({
         pjcode: 'acme',
@@ -221,7 +227,7 @@ describe('attachmentMarkdownFromResult failure classes', () => {
 describe('postConsoleAttachment failure responses', () => {
   const respondWith = (status: number, payload: unknown): void => {
     const uploadFetch = jest.fn(
-      async () =>
+      async (_input: RequestInfo | URL, _init?: RequestInit) =>
         ({
           ok: status >= 200 && status < 300,
           status,

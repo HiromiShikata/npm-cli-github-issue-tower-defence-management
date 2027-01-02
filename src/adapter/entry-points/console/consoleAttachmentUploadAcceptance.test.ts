@@ -225,13 +225,13 @@ describe('single-file client upload reaches the server as a per-file result', ()
         return new Response(JSON.stringify({ ok: true, results: [] }));
       },
     );
-    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) =>
-      String(input) === '/api/upload-chunk-status'
+    globalThis.fetch = async (input: RequestInfo | URL, init?: RequestInit) =>
+      input === '/api/upload-chunk-status'
         ? new Response('{}', {
             status: 404,
             headers: { 'Content-Type': 'application/json' },
           })
-        : uploadFetch(input, init)) as typeof fetch;
+        : uploadFetch(input, init);
     try {
       await postConsoleAttachment({
         pjcode: 'acme',
