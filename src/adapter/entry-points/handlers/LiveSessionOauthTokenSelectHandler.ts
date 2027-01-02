@@ -98,6 +98,7 @@ export class LiveSessionOauthTokenSelectHandler {
     const diagnostics: string[] = [];
     let preferredToken: string | null = null;
     let preferredFingerprint: string | null = null;
+    let apiErrorWaitStartedAtEpochSeconds: number | null = null;
     let previousRecordDiagnostic: string | null = null;
     let runCandidates = candidates;
     if (sessionName !== null) {
@@ -107,6 +108,9 @@ export class LiveSessionOauthTokenSelectHandler {
       if (record.diagnostic !== null) diagnostics.push(record.diagnostic);
       const apiErrorTokenFingerprint = record.apiErrorTokenFingerprint ?? null;
       if (apiErrorTokenFingerprint !== null) {
+        apiErrorWaitStartedAtEpochSeconds =
+          record.apiErrorEndedAtEpochSeconds ??
+          record.lastDispatchEndedAtEpochSeconds;
         runCandidates = candidates.filter(
           (candidate) =>
             tokenFingerprintOf(candidate.token) !== apiErrorTokenFingerprint,
@@ -137,13 +141,28 @@ export class LiveSessionOauthTokenSelectHandler {
       }
     }
 
-    const result = this.runWithSevenDayFallback(
+    let result = this.runWithSevenDayFallback(
       runCandidates,
       liveSessions,
       input.nowEpochSeconds,
       input.selectionSettings,
       preferredToken,
     );
+
+    if (
+      result.selected === null &&
+      apiErrorWaitStartedAtEpochSeconds !== null &&
+      input.nowEpochSeconds - apiErrorWaitStartedAtEpochSeconds >=
+        PREVIOUS_DISPATCH_TOKEN_MAX_IDLE_SECONDS
+    ) {
+      result = this.runWithSevenDayFallback(
+        candidates,
+        liveSessions,
+        input.nowEpochSeconds,
+        input.selectionSettings,
+        preferredToken,
+      );
+    }
 
     if (sessionName !== null && result.selected !== null) {
       const recordPath = previousDispatchRecordPathOf(cacheDirectory);

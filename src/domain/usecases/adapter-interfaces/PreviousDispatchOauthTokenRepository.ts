@@ -1,6 +1,7 @@
 export type PreviousDispatchTokenRecord = {
   tokenFingerprint: string | null;
   lastDispatchEndedAtEpochSeconds: number | null;
+  apiErrorEndedAtEpochSeconds?: number | null;
   diagnostic: string | null;
 };
 
@@ -16,5 +17,6 @@ export interface PreviousDispatchOauthTokenRepository {
     sessionName: string,
     apiErrorTokenFingerprint: string | null,
     nowEpochSeconds: number,
+    apiErrorEndedAtEpochSeconds: number | null,
   ): string | null;
 }

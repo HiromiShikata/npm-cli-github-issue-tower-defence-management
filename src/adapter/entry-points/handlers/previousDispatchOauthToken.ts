@@ -15,6 +15,7 @@ type PreviousDispatchRecord = {
   selectedAtEpochSeconds: number;
   lastDispatchEndedAtEpochSeconds?: number | null;
   apiErrorTokenFingerprint?: string | null;
+  apiErrorEndedAtEpochSeconds?: number | null;
 };
 
 const isRecord = (value: unknown): value is Record<string, unknown> =>
@@ -35,7 +36,11 @@ const isPreviousDispatchRecord = (
   (value.apiErrorTokenFingerprint === undefined ||
     value.apiErrorTokenFingerprint === null ||
     (typeof value.apiErrorTokenFingerprint === 'string' &&
-      FINGERPRINT_PATTERN.test(value.apiErrorTokenFingerprint)));
+      FINGERPRINT_PATTERN.test(value.apiErrorTokenFingerprint))) &&
+  (value.apiErrorEndedAtEpochSeconds === undefined ||
+    value.apiErrorEndedAtEpochSeconds === null ||
+    (typeof value.apiErrorEndedAtEpochSeconds === 'number' &&
+      Number.isFinite(value.apiErrorEndedAtEpochSeconds)));
 
 const errorCodeOf = (error: unknown): string | null =>
   isRecord(error) && typeof error.code === 'string' ? error.code : null;
@@ -112,6 +117,9 @@ const readAllRecords = (
       ...(value.apiErrorTokenFingerprint === undefined
         ? {}
         : { apiErrorTokenFingerprint: value.apiErrorTokenFingerprint }),
+      ...(value.apiErrorEndedAtEpochSeconds === undefined
+        ? {}
+        : { apiErrorEndedAtEpochSeconds: value.apiErrorEndedAtEpochSeconds }),
     };
   }
   return { records, diagnostic: null };
@@ -161,6 +169,7 @@ export const readPreviousDispatchRecord = (
   tokenFingerprint: string | null;
   lastDispatchEndedAtEpochSeconds: number | null;
   apiErrorTokenFingerprint?: string | null;
+  apiErrorEndedAtEpochSeconds?: number | null;
   diagnostic: string | null;
 } => {
   const result = readAllRecords(recordPath);
@@ -180,6 +189,13 @@ export const readPreviousDispatchRecord = (
     record.apiErrorTokenFingerprint === null
       ? {}
       : { apiErrorTokenFingerprint: record.apiErrorTokenFingerprint }),
+    ...(record?.apiErrorTokenFingerprint === undefined ||
+    record.apiErrorTokenFingerprint === null
+      ? {}
+      : {
+          apiErrorEndedAtEpochSeconds:
+            record.apiErrorEndedAtEpochSeconds ?? null,
+        }),
     diagnostic: null,
   };
 };
@@ -210,6 +226,7 @@ export const writeApiErrorTokenFingerprint = (
   sessionName: string,
   apiErrorTokenFingerprint: string | null,
   nowEpochSeconds: number,
+  apiErrorEndedAtEpochSeconds: number | null,
 ): string | null => {
   return withRecordFileLock(recordPath, () => {
     const result = readAllRecords(recordPath);
@@ -223,13 +240,22 @@ export const writeApiErrorTokenFingerprint = (
         selectedAtEpochSeconds: nowEpochSeconds,
         lastDispatchEndedAtEpochSeconds: null,
         apiErrorTokenFingerprint,
+        apiErrorEndedAtEpochSeconds,
       };
       return writeRecordsAtomically(recordPath, records);
     }
-    records[sessionName] = {
-      ...record,
-      apiErrorTokenFingerprint,
-    };
+    if (apiErrorTokenFingerprint === null) {
+      const recordWithoutApiError = { ...record };
+      delete recordWithoutApiError.apiErrorTokenFingerprint;
+      delete recordWithoutApiError.apiErrorEndedAtEpochSeconds;
+      records[sessionName] = recordWithoutApiError;
+    } else {
+      records[sessionName] = {
+        ...record,
+        apiErrorTokenFingerprint,
+        apiErrorEndedAtEpochSeconds,
+      };
+    }
     return writeRecordsAtomically(recordPath, records);
   });
 };

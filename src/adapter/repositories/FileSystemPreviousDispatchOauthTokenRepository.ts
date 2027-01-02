@@ -30,11 +30,13 @@ export class FileSystemPreviousDispatchOauthTokenRepository implements PreviousD
     sessionName: string,
     apiErrorTokenFingerprint: string | null,
     nowEpochSeconds: number,
+    apiErrorEndedAtEpochSeconds: number | null,
   ): string | null =>
     writeApiErrorTokenFingerprint(
       this.recordPath,
       sessionName,
       apiErrorTokenFingerprint,
       nowEpochSeconds,
+      apiErrorEndedAtEpochSeconds,
     );
 }

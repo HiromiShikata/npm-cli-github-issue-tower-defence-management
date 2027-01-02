@@ -275,9 +275,9 @@ const isDispatchEndComment = (content: string): boolean => {
   );
 };
 
-export const lastDispatchEndTokenFingerprintOf = (
+export const lastDispatchEndApiErrorOf = (
   comments: FailureCommentLike[],
-): string | null => {
+): { fingerprint: string; endedAtEpochSeconds: number } | null => {
   const lastDispatchEnd = [...comments]
     .reverse()
     .find(
@@ -285,8 +285,18 @@ export const lastDispatchEndTokenFingerprintOf = (
         isDispatchEndComment(comment.content) ||
         apiErrorTokenFingerprintOf(comment.content) !== null,
     );
-  if (lastDispatchEnd === undefined) {
-    return null;
-  }
-  return apiErrorTokenFingerprintOf(lastDispatchEnd.content);
+  if (lastDispatchEnd === undefined) return null;
+  const fingerprint = apiErrorTokenFingerprintOf(lastDispatchEnd.content);
+  return fingerprint === null
+    ? null
+    : {
+        fingerprint,
+        endedAtEpochSeconds: Math.floor(
+          lastDispatchEnd.createdAt.getTime() / 1000,
+        ),
+      };
 };
+
+export const lastDispatchEndTokenFingerprintOf = (
+  comments: FailureCommentLike[],
+): string | null => lastDispatchEndApiErrorOf(comments)?.fingerprint ?? null;
