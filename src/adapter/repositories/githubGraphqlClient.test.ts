@@ -388,12 +388,14 @@ describe('githubGraphqlClient', () => {
   describe('postGithubGraphqlJson', () => {
     it('passes the connection-loss fetch wrapper to every GraphQL attempt', async () => {
       const attemptFetch = jest.fn().mockResolvedValue(new Response(null));
-      mockPost.mockImplementation((_url: string, options: { fetch?: typeof fetch }) => {
-        expect(options.fetch).toEqual(expect.any(Function));
-        return {
-          json: jest.fn().mockResolvedValue({ data: { node: { id: 'x' } } }),
-        };
-      });
+      mockPost.mockImplementation(
+        (_url: string, options: { fetch?: typeof fetch }) => {
+          expect(options.fetch).toEqual(expect.any(Function));
+          return {
+            json: jest.fn().mockResolvedValue({ data: { node: { id: 'x' } } }),
+          };
+        },
+      );
       const originalFetch = global.fetch;
       global.fetch = attemptFetch;
       try {

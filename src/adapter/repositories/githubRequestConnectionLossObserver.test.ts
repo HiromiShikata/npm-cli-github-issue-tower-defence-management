@@ -24,9 +24,9 @@ describe('githubRequestConnectionLossObserver', () => {
         onConnectionLost,
         async () => {
           const options = githubRequestConnectionLossKyOptions();
-          await expect(options.fetch?.('https://example.test', {})).rejects.toBe(
-            error,
-          );
+          await expect(
+            options.fetch?.('https://example.test', {}),
+          ).rejects.toBe(error);
         },
       );
       await result;
