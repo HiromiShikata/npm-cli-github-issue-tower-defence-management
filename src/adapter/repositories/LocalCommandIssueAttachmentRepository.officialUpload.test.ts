@@ -298,7 +298,7 @@ describe('LocalCommandIssueAttachmentRepository official upload', () => {
       {
         fileName: 'photo.png',
         status: 'uploaded',
-        markdown: '![photo](https://assets/official)',
+        markdown: '![photo.png](https://assets/official)',
       },
       {
         fileName: 'note.pdf',

@@ -406,10 +406,11 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
     fileNames: string[],
     run: () => ReturnType<LocalCommandRunner['runCommand']>,
   ): ReturnType<LocalCommandRunner['runCommand']> {
+    let errorText: string;
     try {
       return await run();
     } catch (error) {
-      const errorText = redactToken(
+      errorText = redactToken(
         error instanceof Error ? error.message : String(error),
         () => this.resolveGithubToken(issueOrPullRequestUrl),
       );
@@ -421,8 +422,8 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
           errorText,
         );
       }
-      throw new Error(errorText, { cause: new Error(errorText) });
     }
+    throw new Error(errorText);
   }
 
   async uploadAttachment(
@@ -469,10 +470,7 @@ export class LocalCommandIssueAttachmentRepository implements IssueAttachmentRep
           markdown:
             resolved.kind === 'video'
               ? `[${sanitizedName}](${outcome.assetUrl})`
-              : relabelAttachmentMarkdown(
-                  `![${sanitizedName}](${outcome.assetUrl})`,
-                  sanitizedName.replace(/\.[^.]*$/, ''),
-                ),
+              : `![${sanitizedName}](${outcome.assetUrl})`,
         });
       } else {
         this.writeLogLine(
