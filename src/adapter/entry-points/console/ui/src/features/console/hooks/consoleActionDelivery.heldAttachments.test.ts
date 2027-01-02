@@ -25,6 +25,7 @@ import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import { COMMENT_OPERATION_PATH } from '../lib/consoleApi';
 import {
   deliverConsoleAction,
+  flushPersistedConsoleActions,
   persistConsoleActionAndWait,
   removePersistedConsoleAction,
 } from './consoleActionDelivery';
@@ -146,6 +147,23 @@ describe('deliverConsoleAction with held attachments', () => {
     await expect(
       attachmentBlobStore.loadAttachments('held-1', 1),
     ).resolves.toHaveLength(1);
+  });
+
+  it('flushes a pending operation stored by the previous client version without user interaction', async () => {
+    const action = makeCommentAction('a7', HELD_BODY);
+    const calls: string[] = [];
+    global.fetch = jest.fn(async (url: RequestInfo | URL) => {
+      calls.push(String(url));
+      if (String(url) === '/api/upload') {
+        return jsonResponse(200, { ok: true, results: [{ fileName: 'shot.png', status: 'uploaded', markdown: UPLOADED_MARKDOWN }] });
+      }
+      return jsonResponse(200, { ok: true, posted: true });
+    }) as unknown as typeof fetch;
+
+    await persistConsoleActionAndWait(action, 'queued_action');
+    await expect(flushPersistedConsoleActions()).resolves.toBe('drained');
+
+    expect(calls).toEqual(['/api/upload', COMMENT_OPERATION_PATH]);
   });
 
   it('does not contact the upload API for a comment without held placeholders', async () => {

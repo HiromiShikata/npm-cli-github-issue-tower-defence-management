@@ -1,6 +1,7 @@
 import 'fake-indexeddb/auto';
 
 import { ConsoleOperationRejectedError } from '../lib/consoleApi';
+import { attachmentBlobStore } from '../lib/attachmentBlobStore';
 import { CLIENT_DIAGNOSTICS_STORAGE_KEY_PREFIX } from '../logic/clientDiagnosticsRecorder';
 import { overlayStorageKey } from '../logic/overlay';
 import type {
@@ -425,5 +426,37 @@ describe('submit diagnostics replay content', () => {
 
     await expect(flushPersistedConsoleActions()).resolves.toBe('drained');
     expect(global.fetch).toHaveBeenCalledTimes(1);
+  });
+
+  test('records attachment resend diagnostics without a file name or operation text', async () => {
+    const { awaitPersistedConsoleAction, flushPersistedConsoleActions, persistConsoleAction } = await loadDelivery();
+    await attachmentBlobStore.putAttachments('diag-held', [new File(['png'], 'private-name.png')]);
+    const queued = action('diag-attachment', '/api/comment', { body: '![held upload](held-attachment:diag-held)' });
+    persistConsoleAction(queued, 'queued_action');
+    await awaitPersistedConsoleAction(queued.id);
+    global.fetch = jest.fn(async () => ({ ok: false, status: 500, json: async () => ({ error: 'upload failed' }) })) as unknown as typeof fetch;
+
+    await flushPersistedConsoleActions();
+
+    const failed = events().find((event) => event.type === 'submit_resend_failed' && event.actionId === queued.id);
+    expect(failed).toMatchObject({ failedStage: 'attachment_upload', attachmentByteSize: 3, attachmentReceivedBytes: 0, attachmentsSentCount: 0, attachmentsTotalCount: 1 });
+    expect(failed).not.toHaveProperty('fileName');
+    expect(failed).not.toHaveProperty('text');
+    await attachmentBlobStore.deleteAttachments('diag-held');
+  });
+
+  test('records operation-send diagnostics separately from attachment diagnostics', async () => {
+    const { awaitPersistedConsoleAction, flushPersistedConsoleActions, persistConsoleAction } = await loadDelivery();
+    const queued = action('diag-operation', '/api/comment', { body: 'plain operation' });
+    persistConsoleAction(queued, 'queued_action');
+    await awaitPersistedConsoleAction(queued.id);
+    global.fetch = jest.fn(async () => { throw new TypeError('operation connection lost'); }) as unknown as typeof fetch;
+
+    await flushPersistedConsoleActions();
+
+    const failed = events().find((event) => event.type === 'submit_resend_failed' && event.actionId === queued.id);
+    expect(failed).toMatchObject({ failedStage: 'operation_send', attachmentByteSize: 0, attachmentReceivedBytes: 0, attachmentsSentCount: 0, attachmentsTotalCount: 0 });
+    expect(failed).not.toHaveProperty('fileName');
+    expect(failed).not.toHaveProperty('text');
   });
 });

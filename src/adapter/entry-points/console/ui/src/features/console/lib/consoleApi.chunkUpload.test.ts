@@ -2,6 +2,10 @@ import {
   uploadConsoleAttachmentFile,
   uploadHeldAttachmentsInText,
 } from '../hooks/heldAttachments';
+import {
+  ATTACHMENT_UPLOAD_BROWSER_ABORT_MS,
+  postConsoleAttachment,
+} from './consoleApi';
 
 const chunkBytes = 262144;
 const itemUrl = 'https://github.com/example/repository/issues/1';
@@ -132,6 +136,81 @@ describe('held attachment chunk resend', () => {
       } else {
         Object.defineProperty(globalThis, 'fetch', originalFetchDescriptor);
       }
+    }
+  });
+
+  it('falls back to the current upload endpoint when the status route is missing', async () => {
+    const paths: string[] = [];
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+    const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
+      paths.push(String(input));
+      if (String(input) === '/api/upload-chunk-status') return response(404, {});
+      return response(200, { ok: true, markdown: '![screen.png](https://example/screen.png)' });
+    };
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: fakeFetch });
+    try {
+      await expect(postConsoleAttachment({ pjcode: 'project', url: itemUrl, fileName: 'screen.png', contentBase64: 'AQI=' })).resolves.toContain('screen.png');
+      expect(paths).toEqual(['/api/upload-chunk-status', '/api/upload']);
+    } finally {
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'fetch');
+      else Object.defineProperty(globalThis, 'fetch', descriptor);
+    }
+  });
+
+  it('applies the abort limit independently to each chunk', async () => {
+    jest.useFakeTimers();
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+    const fakeFetch = async (input: RequestInfo | URL): Promise<Response> => {
+      if (String(input) === '/api/upload-chunk-status') return response(200, { ok: true, receivedBytes: 0, result: null });
+      return new Promise((resolve) => {
+        setTimeout(() => resolve(response(200, { ok: true, receivedBytes: chunkBytes, result: { markdown: 'done' } })), ATTACHMENT_UPLOAD_BROWSER_ABORT_MS - 1);
+      });
+    };
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: fakeFetch });
+    try {
+      const upload = postConsoleAttachment({ pjcode: 'project', url: itemUrl, fileName: 'slow.png', contentBase64: Buffer.alloc(chunkBytes).toString('base64') });
+      await jest.runAllTimersAsync();
+      await expect(upload).resolves.toBe('done');
+    } finally {
+      jest.useRealTimers();
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'fetch');
+      else Object.defineProperty(globalThis, 'fetch', descriptor);
+    }
+  });
+
+  it('continues a held upload after reopening with the same held id', async () => {
+    const file = makeFile('reopened.png');
+    const store = {
+      putAttachments: jest.fn(),
+      loadAttachments: jest.fn(async () => [file]),
+      deleteAttachments: jest.fn(),
+    };
+    let receivedBytes = 0;
+    const offsets: number[] = [];
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, 'fetch');
+    const fakeFetch = async (input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
+      const path = String(input);
+      const body: unknown = JSON.parse(String(init?.body));
+      if (!isRecord(body)) throw new Error('invalid request');
+      if (path === '/api/upload-chunk-status') return response(200, { ok: true, receivedBytes, result: receivedBytes === chunkBytes + 1 ? { markdown: '![reopened.png](https://example/reopened.png)' } : null });
+      if (path !== '/api/upload-chunk') return response(404, {});
+      const offset = body.offset;
+      const encoded = body.contentBase64;
+      if (typeof offset !== 'number' || typeof encoded !== 'string') throw new Error('invalid chunk');
+      offsets.push(offset);
+      receivedBytes += Buffer.from(encoded, 'base64').length;
+      return response(200, { ok: true, receivedBytes, result: receivedBytes === chunkBytes + 1 ? { markdown: '![reopened.png](https://example/reopened.png)' } : null });
+    };
+    Object.defineProperty(globalThis, 'fetch', { configurable: true, writable: true, value: fakeFetch });
+    const text = attachmentText('reopened.png', 'reopened-id');
+    try {
+      await uploadHeldAttachmentsInText({ text, store, uploadFile: uploadConsoleAttachmentFile('project', itemUrl) });
+      offsets.length = 0;
+      await uploadHeldAttachmentsInText({ text, store, uploadFile: uploadConsoleAttachmentFile('project', itemUrl) });
+      expect(offsets).toEqual([]);
+    } finally {
+      if (descriptor === undefined) Reflect.deleteProperty(globalThis, 'fetch');
+      else Object.defineProperty(globalThis, 'fetch', descriptor);
     }
   });
 });
