@@ -31,7 +31,6 @@ type Props = {
 
 const PJCODES = ['project-a', 'project-b'];
 
-// The suite runs on a heavily loaded host, so each wait gets a longer bound than the 1 s default.
 const waitFor = (assertion: () => void): Promise<void> =>
   waitForRendered(assertion, { timeout: 10000 });
 
