@@ -15,6 +15,33 @@ type LayoutMeasurement = {
   bottom: { x: number; y: number; width: number; height: number };
   title: { x: number; y: number; width: number; height: number };
   topScrollWidth: number;
+  tabRowSelectorWidth: number;
+};
+
+// While the version selector sits in the tab row, the tab row keeps main's
+// left, top and height and is narrower than main by the selector's width.
+const tabRowFrameIsAsMain = (
+  measured: LayoutMeasurement,
+  main: LayoutMeasurement,
+): boolean =>
+  measured.bottom.x === main.bottom.x &&
+  measured.bottom.y === main.bottom.y &&
+  measured.bottom.height === main.bottom.height &&
+  Math.abs(
+    measured.bottom.width - (main.bottom.width - measured.tabRowSelectorWidth),
+  ) < 0.05;
+
+const expectTabRowFrameAsMain = (
+  measured: LayoutMeasurement,
+  main: LayoutMeasurement,
+) => {
+  expect(measured.bottom.x).toBe(main.bottom.x);
+  expect(measured.bottom.y).toBe(main.bottom.y);
+  expect(measured.bottom.height).toBe(main.bottom.height);
+  expect(measured.bottom.width).toBeCloseTo(
+    main.bottom.width - measured.tabRowSelectorWidth,
+    1,
+  );
 };
 
 type ElementBox = {
@@ -60,6 +87,12 @@ const measureLayout = async (page: Page): Promise<LayoutMeasurement> =>
         height: titleBox.height,
       },
       topScrollWidth: top.scrollWidth,
+      tabRowSelectorWidth:
+        document
+          .querySelector<HTMLElement>(
+            '.console-tabbar-tabrow .console-tab-version-selector',
+          )
+          ?.getBoundingClientRect().width ?? 0,
     };
   });
 
@@ -76,7 +109,7 @@ const assertHeaderPlacement = async (
   heldQueued: LayoutMeasurement,
 ) => {
   expect(heldQueued.topHeight).toBe(zeroQueued.topHeight);
-  expect(heldQueued.bottom).toEqual(zeroQueued.bottom);
+  expectTabRowFrameAsMain(heldQueued, zeroQueued);
   expect(heldQueued.title).toEqual(zeroQueued.title);
   expect(heldQueued.topScrollWidth).toBe(zeroQueued.topScrollWidth);
 
@@ -243,7 +276,11 @@ const runHeaderPlacementScenario = async (
   await page.getByRole('button', { name: 'Comment', exact: true }).click();
   const heldSummary = page.locator('.console-offline-bar-summary');
   await expect(heldSummary).toContainText('1 queued');
-  await expect.poll(() => measureLayout(page)).toEqual(zeroQueued);
+  await expect
+    .poll(async () =>
+      tabRowFrameIsAsMain(await measureLayout(page), zeroQueued),
+    )
+    .toBe(true);
 
   const heldQueued = await measureLayout(page);
   await assertHeaderPlacement(page, zeroQueued, heldQueued);

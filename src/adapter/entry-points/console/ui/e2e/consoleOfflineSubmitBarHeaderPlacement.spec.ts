@@ -21,6 +21,22 @@ type LayoutMeasurement = {
   bottom: ElementBox;
   title: ElementBox;
   topScrollWidth: number;
+  tabRowSelectorWidth: number;
+};
+
+// While the version selector sits in the tab row, the tab row keeps main's
+// left, top and height and is narrower than main by the selector's width.
+const expectTabRowFrameAsMain = (
+  measured: LayoutMeasurement,
+  main: LayoutMeasurement,
+) => {
+  expect(measured.bottom.x).toBe(main.bottom.x);
+  expect(measured.bottom.y).toBe(main.bottom.y);
+  expect(measured.bottom.height).toBe(main.bottom.height);
+  expect(measured.bottom.width).toBeCloseTo(
+    main.bottom.width - measured.tabRowSelectorWidth,
+    1,
+  );
 };
 
 const requireBox = async (
@@ -51,6 +67,12 @@ const measureLayout = async (page: Page): Promise<LayoutMeasurement> =>
       bottom: toBox(bottom),
       title: toBox(title),
       topScrollWidth: top.scrollWidth,
+      tabRowSelectorWidth:
+        document
+          .querySelector<HTMLElement>(
+            '.console-tabbar-tabrow .console-tab-version-selector',
+          )
+          ?.getBoundingClientRect().width ?? 0,
     };
   });
 
@@ -195,7 +217,7 @@ const assertIndicatorLayout = async (
 ) => {
   const measured = await measureLayout(page);
   expect(measured.topHeight).toBe(baseline.topHeight);
-  expect(measured.bottom).toEqual(baseline.bottom);
+  expectTabRowFrameAsMain(measured, baseline);
   expect(measured.title).toEqual(baseline.title);
   expect(measured.topScrollWidth).toBe(baseline.topScrollWidth);
   const top = await requireBox(page.locator('.console-tabbar-top'));

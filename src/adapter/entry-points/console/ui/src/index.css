@@ -198,26 +198,17 @@ body {
 }
 
 .console-tabbar-tabrow {
-  position: relative;
   display: flex;
   min-width: 0;
 }
 
 .console-tab-version-slot {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 2px;
-  z-index: 1;
+  flex: none;
   box-sizing: border-box;
-  background: #161b22;
   display: flex;
+  align-items: center;
   justify-content: flex-end;
   width: 56px;
-}
-
-.console-tabbar-tabrow[data-version-selector='present'] .console-tabbar-bottom {
-  padding-right: 64px;
 }
 
 .console-tab {

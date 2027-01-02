@@ -333,12 +333,7 @@ export const ConsoleTabList = ({
           </div>
         )}
       </div>
-      <div
-        className="console-tabbar-tabrow"
-        data-version-selector={
-          isVersionSelectorInBottomRow ? 'present' : undefined
-        }
-      >
+      <div className="console-tabbar-tabrow">
         <div className="console-tabbar-bottom">
           {CONSOLE_TABS.filter((tab) => {
             const count = counts[tab.name] ?? 0;
