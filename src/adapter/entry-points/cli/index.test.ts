@@ -141,6 +141,7 @@ jest.mock('../../repositories/issue/ApiV3CheerioRestIssueRepository', () => ({
     getLatestReopenedEventAt: mockGetLatestReopenedEventAt,
   })),
 }));
+const mockGetCommentsFromIssue = jest.fn().mockResolvedValue([]);
 const mockRunCommand = jest.fn<
   Promise<{ stdout: string; stderr: string; exitCode: number }>,
   [string, string[]]
@@ -160,7 +161,7 @@ jest.mock('../../repositories/OauthAPIClaudeRepository', () => ({
 }));
 jest.mock('../../repositories/GitHubIssueCommentRepository', () => ({
   GitHubIssueCommentRepository: jest.fn().mockImplementation(() => ({
-    getCommentsFromIssue: jest.fn().mockResolvedValue([]),
+    getCommentsFromIssue: mockGetCommentsFromIssue,
   })),
 }));
 jest.mock('../../repositories/FetchWebhookRepository', () => ({
@@ -310,6 +311,7 @@ describe('CLI', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGetCommentsFromIssue.mockReset().mockResolvedValue([]);
     mockFetchReturningReadme(null);
     mockRunCommand.mockResolvedValue({ stdout: '', stderr: '', exitCode: 0 });
     process.env = {
@@ -4098,6 +4100,15 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         const failedPreparationCommentAt = new Date(
           '2026-12-30T00:00:00.000Z',
         );
+        const issue = { url: workerSessionIssueUrl };
+        mockGetCommentsFromIssue.mockResolvedValue([
+          {
+            author: 'owner',
+            content:
+              'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.',
+            createdAt: failedPreparationCommentAt,
+          },
+        ]);
         writeConfig({ ...defaultConfig, allowedIssueAuthors: 'owner' });
         writeStoredWorkerSessionFailureStreak(
           'api_error',
@@ -4106,32 +4117,8 @@ ${removedSettingName}: 'claude-sonnet-4-6'
         );
         const mockRun = jest.fn().mockResolvedValue(undefined);
         useNotifyRun(mockRun);
-        (global.fetch as jest.Mock).mockImplementation(
-          async (input: RequestInfo | URL) => {
-            if (String(input).includes('/comments?')) {
-              return new Response(
-                JSON.stringify([
-                  {
-                    id: 1,
-                    user: { login: 'owner' },
-                    body: 'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.',
-                    created_at: failedPreparationCommentAt.toISOString(),
-                    updated_at: failedPreparationCommentAt.toISOString(),
-                  },
-                ]),
-                { status: 200, headers: { 'Content-Type': 'application/json' } },
-              );
-            }
-            return new Response(
-              JSON.stringify({
-                data: { organization: { projectV2: { readme: null } } },
-              }),
-              { status: 200, headers: { 'Content-Type': 'application/json' } },
-            );
-          },
-        );
         mockGetLatestReopenedEventAt.mockResolvedValue(null);
-        mockGetIssueByUrl.mockResolvedValue(null);
+        mockGetIssueByUrl.mockResolvedValue(issue);
 
         try {
           await program.parseAsync(
@@ -4149,6 +4136,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           );
         } finally {
           mockRun.mockReset();
+          mockGetCommentsFromIssue.mockReset().mockResolvedValue([]);
         }
       });
 
@@ -4157,39 +4145,22 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           '2026-12-30T00:00:00.000Z',
         );
         const reopenedAt = new Date('2026-12-31T00:00:00.000Z');
+        const reopenedIssue = { url: workerSessionIssueUrl };
+        mockGetCommentsFromIssue.mockResolvedValue([
+          {
+            author: 'owner',
+            content: 'note',
+            createdAt: failedPreparationCommentAt,
+          },
+        ]);
         writeConfig({ ...defaultConfig, allowedIssueAuthors: 'owner' });
         writeStoredWorkerSessionFailureStreak(
           'api_error',
           2,
-          reopenedAt.getTime() - 1,
+          failedPreparationCommentAt.getTime() - 1,
         );
         const mockRun = jest.fn().mockResolvedValue(undefined);
         useNotifyRun(mockRun);
-        (global.fetch as jest.Mock).mockImplementation(
-          async (input: RequestInfo | URL) => {
-            if (String(input).includes('/comments?')) {
-              return new Response(
-                JSON.stringify([
-                  {
-                    id: 1,
-                    user: { login: 'owner' },
-                    body: 'Preparation moved to Failed Preparation after reaching the consecutive failure threshold.',
-                    created_at: failedPreparationCommentAt.toISOString(),
-                    updated_at: failedPreparationCommentAt.toISOString(),
-                  },
-                ]),
-                { status: 200, headers: { 'Content-Type': 'application/json' } },
-              );
-            }
-            return new Response(
-              JSON.stringify({
-                data: { organization: { projectV2: { readme: null } } },
-              }),
-              { status: 200, headers: { 'Content-Type': 'application/json' } },
-            );
-          },
-        );
-        const reopenedIssue = { url: workerSessionIssueUrl };
         mockGetIssueByUrl.mockResolvedValue(reopenedIssue);
         mockGetLatestReopenedEventAt.mockResolvedValue(reopenedAt);
 
@@ -4213,6 +4184,7 @@ ${removedSettingName}: 'claude-sonnet-4-6'
           );
         } finally {
           mockRun.mockReset();
+          mockGetCommentsFromIssue.mockReset().mockResolvedValue([]);
         }
       });
 
