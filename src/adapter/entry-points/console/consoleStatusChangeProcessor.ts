@@ -144,7 +144,19 @@ export const createConsoleStatusChangeProcessor = (
       );
       return false;
     }
-    const pjcode = await resolvePjcodeOfProjectId(request.projectId);
+    const pjcode = await resolvePjcodeOfProjectId(request.projectId).catch(
+      (error: unknown) => {
+        const message =
+          error instanceof Error
+            ? error.message.replace(/token\s*[=:]\s*\S+/gi, 'token=[redacted]')
+            : 'unknown error';
+        deps.log(
+          `status change dropped: project lookup failed projectId=${request.projectId} trigger=${trigger} ${message}`,
+        );
+        return undefined;
+      },
+    );
+    if (pjcode === undefined) return false;
     if (pjcode === null) {
       deps.log(
         `status change dropped: unconfigured projectId ${request.projectId}`,

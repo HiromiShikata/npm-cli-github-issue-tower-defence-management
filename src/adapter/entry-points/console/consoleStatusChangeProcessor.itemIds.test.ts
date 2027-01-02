@@ -222,6 +222,30 @@ describe('createConsoleStatusChangeProcessor submitItems failure branches', () =
     );
   });
 
+  it('logs the lookup failure without throwing, does not read or rewrite the lists, and resolves false', async () => {
+    const deps = createDeps({
+      resolvePjcodeOfProjectId: jest.fn(async () => {
+        throw new Error('token=secret lookup failed');
+      }),
+    });
+    await expect(
+      createConsoleStatusChangeProcessor(deps).submitItems(
+        { projectId: 'PVT_1', itemIds: ['PVTI_1'] },
+        'api',
+      ),
+    ).resolves.toBe(false);
+    expect(deps.readProjectItems).not.toHaveBeenCalled();
+    expect(deps.rewriteLists).not.toHaveBeenCalled();
+    expect(deps.log).toHaveBeenCalledWith(
+      expect.stringContaining(
+        'status change dropped: project lookup failed projectId=PVT_1 trigger=api token=[redacted] lookup failed',
+      ),
+    );
+    expect(deps.log).not.toHaveBeenCalledWith(
+      expect.stringContaining('secret'),
+    );
+  });
+
   it('redacts the token from a failed item write, still rewrites the lists once, and resolves false', async () => {
     const deps = createDeps({
       readProjectItems: jest.fn(async (): Promise<ItemReadOutcome[]> => [
