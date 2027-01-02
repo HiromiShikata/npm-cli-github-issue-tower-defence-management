@@ -18,7 +18,7 @@ describe('LocalStorageCacheRepository', () => {
     jest.useFakeTimers();
     jest.setSystemTime(now);
 
-    localStorageRepository = {
+    localStorageRepository = ({
       statFingerprint: jest.fn((_path: string) => null),
       listFiles: jest.fn(),
       read: jest.fn(),
@@ -29,9 +29,38 @@ describe('LocalStorageCacheRepository', () => {
       tryCreateExclusive: jest.fn(),
       statMtimeMs: jest.fn(),
       readOrNull: jest.fn(),
+      readAsync: jest.fn(async (path: string) => localStorageRepository.read(path)),
+      readOrNullAsync: jest.fn(async (path: string) =>
+        localStorageRepository.readOrNull(path),
+      ),
+      writeAsync: jest.fn(async (path: string, value: string) => {
+        localStorageRepository.write(path, value);
+      }),
+      renameAsync: jest.fn(async (oldPath: string, newPath: string) => {
+        localStorageRepository.rename(oldPath, newPath);
+      }),
+      listFilesAsync: jest.fn(async (path: string) =>
+        localStorageRepository.listFiles(path),
+      ),
+      mkdirAsync: jest.fn(async (path: string) => {
+        localStorageRepository.mkdir(path);
+      }),
+      removeAsync: jest.fn(async (path: string) => {
+        localStorageRepository.remove(path);
+      }),
+      tryCreateExclusiveAsync: jest.fn(
+        async (path: string, content?: string) =>
+          localStorageRepository.tryCreateExclusive(path, content),
+      ),
+      statMtimeMsAsync: jest.fn(async (path: string) =>
+        localStorageRepository.statMtimeMs(path),
+      ),
+      statFingerprintAsync: jest.fn(async (path: string) =>
+        localStorageRepository.statFingerprint(path),
+      ),
       isProcessAlive: jest.fn((_pid: number) => true),
       readProcessStartTime: jest.fn((_pid: number): string | null => null),
-    };
+    } as any);
     repository = new LocalStorageCacheRepository(
       localStorageRepository,
       './tmp/cache',
@@ -284,7 +313,7 @@ describe('LocalStorageCacheRepository', () => {
   describe('pending patches', () => {
     const buildPendingRepository = () => {
       const files = new Map<string, string>();
-      const localStorageRepository: jest.Mocked<LocalStorageRepository> = {
+      const localStorageRepository: jest.Mocked<LocalStorageRepository> = ({
         statFingerprint: jest.fn((_path: string) => null),
         listFiles: jest.fn((path: string) =>
           [...files.keys()]
@@ -317,7 +346,38 @@ describe('LocalStorageCacheRepository', () => {
           (_pid: number): string | null => 'start-time',
         ),
         statMtimeMs: jest.fn((_path: string): number | null => null),
-      };
+        readAsync: jest.fn(async (path: string) =>
+          localStorageRepository.read(path),
+        ),
+        readOrNullAsync: jest.fn(async (path: string) =>
+          localStorageRepository.readOrNull(path),
+        ),
+        writeAsync: jest.fn(async (path: string, value: string) => {
+          localStorageRepository.write(path, value);
+        }),
+        renameAsync: jest.fn(async (oldPath: string, newPath: string) => {
+          localStorageRepository.rename(oldPath, newPath);
+        }),
+        listFilesAsync: jest.fn(async (path: string) =>
+          localStorageRepository.listFiles(path),
+        ),
+        mkdirAsync: jest.fn(async (path: string) => {
+          localStorageRepository.mkdir(path);
+        }),
+        removeAsync: jest.fn(async (path: string) => {
+          localStorageRepository.remove(path);
+        }),
+        tryCreateExclusiveAsync: jest.fn(
+          async (path: string, content?: string) =>
+            localStorageRepository.tryCreateExclusive(path, content),
+        ),
+        statMtimeMsAsync: jest.fn(async (path: string) =>
+          localStorageRepository.statMtimeMs(path),
+        ),
+        statFingerprintAsync: jest.fn(async (path: string) =>
+          localStorageRepository.statFingerprint(path),
+        ),
+      } as any);
       const pendingRepository = new LocalStorageCacheRepository(
         localStorageRepository,
         './tmp/cache',

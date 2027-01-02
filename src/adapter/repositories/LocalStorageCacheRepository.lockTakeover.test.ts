@@ -8,7 +8,7 @@ import {
 const buildRepository = () => {
   const files = new Map<string, string>();
   const mtimes = new Map<string, number>();
-  const localStorageRepository = {
+  const localStorageRepository: any = {
     listFiles: jest.fn((path: string) =>
       [...files.keys()]
         .filter((filePath) => filePath.startsWith(`${path}/`))
@@ -29,6 +29,35 @@ const buildRepository = () => {
     ),
     statMtimeMs: jest.fn((path: string) => mtimes.get(path) ?? null),
     statFingerprint: jest.fn(() => null),
+    readAsync: jest.fn(async (path: string) => localStorageRepository.read(path)),
+    readOrNullAsync: jest.fn(async (path: string) =>
+      localStorageRepository.readOrNull(path),
+    ),
+    writeAsync: jest.fn(async (path: string, value: string) => {
+      localStorageRepository.write(path, value);
+    }),
+    renameAsync: jest.fn(async (oldPath: string, newPath: string) => {
+      localStorageRepository.rename(oldPath, newPath);
+    }),
+    listFilesAsync: jest.fn(async (path: string) =>
+      localStorageRepository.listFiles(path),
+    ),
+    mkdirAsync: jest.fn(async (path: string) => {
+      localStorageRepository.mkdir(path);
+    }),
+    removeAsync: jest.fn(async (path: string) => {
+      localStorageRepository.remove(path);
+    }),
+    tryCreateExclusiveAsync: jest.fn(
+      async (path: string, content?: string) =>
+        localStorageRepository.tryCreateExclusive(path, content),
+    ),
+    statMtimeMsAsync: jest.fn(async (path: string) =>
+      localStorageRepository.statMtimeMs(path),
+    ),
+    statFingerprintAsync: jest.fn(async (path: string) =>
+      localStorageRepository.statFingerprint(path),
+    ),
     isProcessAlive: jest.fn((pid: number) => pid === process.pid),
     readProcessStartTime: jest.fn(() => 'start-time'),
   };
