@@ -2579,6 +2579,7 @@ export const startConsoleE2eHarness = async (options?: {
     releaseImageReads = resolve;
   });
   let networkCut = false;
+  const openUpgradeSockets = new Set<Duplex>();
   const droppedRequests: { method: string; url: string }[] = [];
   let certificatePem: string | null = null;
   let httpsPort: number | undefined;
@@ -2892,6 +2893,19 @@ export const startConsoleE2eHarness = async (options?: {
       listener(request, response);
     }
   });
+  const upgradeListeners = server.listeners('upgrade');
+  server.removeAllListeners('upgrade');
+  server.on('upgrade', (request, socket, head) => {
+    if (networkCut) {
+      socket.destroy();
+      return;
+    }
+    openUpgradeSockets.add(socket);
+    socket.once('close', () => openUpgradeSockets.delete(socket));
+    for (const listener of upgradeListeners) {
+      listener(request, socket, head);
+    }
+  });
 
   await Promise.all(
     ['/mermaid-frame.html', '/assets/mermaid-frame.js'].map(
@@ -3010,6 +3024,10 @@ export const startConsoleE2eHarness = async (options?: {
       forwardProxyRequest(request, response);
     });
     proxyServer.on('upgrade', (request, client, head) => {
+      if (networkCut) {
+        client.destroy();
+        return;
+      }
       const upstream = connect(address.port, '127.0.0.1');
       proxySockets.add(client);
       proxySockets.add(upstream);
@@ -3196,6 +3214,9 @@ export const startConsoleE2eHarness = async (options?: {
     droppedRequests,
     cutNetwork: (): void => {
       networkCut = true;
+      for (const socket of openUpgradeSockets) socket.destroy();
+      openUpgradeSockets.clear();
+      for (const socket of proxySockets) socket.destroy();
     },
     restoreNetwork: (): void => {
       networkCut = false;
