@@ -169,8 +169,6 @@ describe('deferConsoleWriteUntilLockIsFree', () => {
     '%s lock is handled according to the 30 second expiry',
     (name, ageMs, removed) => {
       const lockPath = createLock(name);
-      // Pin the clock so the lock is aged and checked at the same instant,
-      // whatever the real time between the two calls on a slow runner.
       const nowMs = Date.now();
       const clockSpy = jest.spyOn(Date, 'now').mockReturnValue(nowMs);
       let result: 'written' | 'deferred';
