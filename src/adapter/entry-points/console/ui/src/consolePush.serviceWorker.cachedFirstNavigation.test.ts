@@ -70,7 +70,7 @@ const runPushEvent = async (
   return { waitedPromise };
 };
 
-it('closes the leftover console sync notifications before showing, then closes them 10 seconds after the push processing has finished', async () => {
+it('closes the leftover console sync notifications before showing, then closes them 3 seconds after the push processing has finished', async () => {
   const events: string[] = [];
   const staleClose = jest.fn(() => events.push('close'));
   const showNotification = jest.fn(async () => {
@@ -93,7 +93,7 @@ it('closes the leftover console sync notifications before showing, then closes t
   const setTimeoutSpy = jest
     .spyOn(globalThis, 'setTimeout')
     .mockImplementation(((callback: () => void, delay?: number) => {
-      if (delay === 10_000) {
+      if (delay === 3_000) {
         scheduled.push(callback);
         return 0;
       }
