@@ -4,7 +4,7 @@ import * as http2 from 'node:http2';
 export const LARGE_BODY_THRESHOLD_BYTES = 64 * 1024;
 export const PACED_CHUNK_BYTES = 16 * 1024;
 export const INITIAL_BUDGET_BYTES = 64 * 1024;
-export const MIN_BUDGET_BYTES = 16 * 1024;
+export const MIN_BUDGET_BYTES = 40 * 1024;
 export const MAX_BUDGET_BYTES = 1024 * 1024;
 export const QUEUE_DELAY_LIMIT_MS = 200;
 export const PING_TIMEOUT_MS = 10_000;
@@ -107,12 +107,14 @@ export const createLargeResponsePacer = (
     }, PING_TIMEOUT_MS);
     pingTimers.add(timeoutTimer);
     const sendPing = (): void => {
+      if (closed) return;
       const sent = session.ping(
         Buffer.alloc(PING_PAYLOAD_BYTES),
         (error, roundTripMs) => {
           clearTimeout(timeoutTimer);
           clearTimeout(retryTimer);
           pingTimers.delete(timeoutTimer);
+          if (retryTimer !== undefined) pingTimers.delete(retryTimer);
           if (closed) return;
           if (error !== null) {
             releaseWrite();
@@ -121,7 +123,13 @@ export const createLargeResponsePacer = (
           onAcknowledged(pending.bytes, roundTripMs, counted);
         },
       );
-      if (!sent) retryTimer = setTimeout(sendPing, PING_RETRY_MS);
+      if (sent) return;
+      const nextRetryTimer: ReturnType<typeof setTimeout> = setTimeout(() => {
+        pingTimers.delete(nextRetryTimer);
+        sendPing();
+      }, PING_RETRY_MS);
+      retryTimer = nextRetryTimer;
+      pingTimers.add(nextRetryTimer);
     };
     sendPing();
   };

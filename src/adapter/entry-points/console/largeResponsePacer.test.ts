@@ -285,6 +285,23 @@ describe('createLargeResponsePacer', () => {
       jest.useRealTimers();
     }
   });
+
+  it('stops re-sending a refused ping once the session closes', async () => {
+    jest.useFakeTimers();
+    try {
+      const session = new FakeSession();
+      session.pingAccepted = false;
+      const pingSpy = jest.spyOn(session, 'ping');
+      const pacer = createLargeResponsePacer(session);
+      await pacer.sendPaced(PACED_CHUNK_BYTES, openSignal(), () => {});
+      expect(pingSpy).toHaveBeenCalledTimes(1);
+      session.destroy();
+      jest.advanceTimersByTime(PING_RETRY_MS * 3);
+      expect(pingSpy).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });
 
 describe('endResponseBody without an HTTP/2 response', () => {
